@@ -85,6 +85,18 @@ class PageScratch : public Guest {
 
 // Memory as it was at the call (shadow mode): pages the original changed are read from their
 // saved copies; writes go to a scratch area.
+// Puts a native's result where the caller expects it.
+void set_result(Cpu& c, Signature::Returns kind, uint64_t result) {
+  uint32_t& eax = c.r[machine::EAX];
+  switch (kind) {
+    case Signature::Returns::Nothing: break;
+    case Signature::Returns::Eax: eax = uint32_t(result); break;
+    case Signature::Returns::EdxEax: eax = uint32_t(result); c.r[machine::EDX] = uint32_t(result >> 32); break;
+    case Signature::Returns::Al: eax = (eax & ~0xffu) | (uint32_t(result) & 0xff); break;
+    case Signature::Returns::Ax: eax = (eax & ~0xffffu) | (uint32_t(result) & 0xffff); break;
+  }
+}
+
 class ScratchGuest : public Guest {
  public:
   ScratchGuest(Memory& m, const Memory::Journal& before) : m_(m), before_(before) {}
@@ -204,6 +216,9 @@ void Shadow::on_entry(uint32_t original) {
     PageScratch g(m_.memory());
     NativeCall call{g, c.r[machine::ESP], c.r[machine::EAX], c.r[machine::EDX], c.r[machine::EBX], c.r[machine::ECX],
                     DosMachine::kProgramShift};
+    call.esi = c.r[machine::ESI];
+    call.edi = c.r[machine::EDI];
+    call.ebp = c.r[machine::EBP];
     call.replacing = true;
     call.guest_call = [](uint32_t, const std::vector<uint32_t>&) -> uint32_t { throw NotHandled{"needs an original function"}; };
     uint64_t result = 0;
@@ -222,8 +237,7 @@ void Shadow::on_entry(uint32_t original) {
       ++e.stats.replaced;
       return;
     }
-    if (e.sig.returns != Signature::Returns::Nothing) c.r[machine::EAX] = uint32_t(result);
-    if (e.sig.returns == Signature::Returns::EdxEax) c.r[machine::EDX] = uint32_t(result >> 32);
+    set_result(c, e.sig.returns, result);
     c.eip = c.pop32();  // back to the caller
     if (e.sig.callee_pops) c.r[machine::ESP] += 4 * uint32_t(e.sig.stack_args);
     ++e.stats.replaced;
@@ -240,6 +254,9 @@ void Shadow::on_entry(uint32_t original) {
   entry_regs_[1] = c.r[machine::EDX];
   entry_regs_[2] = c.r[machine::EBX];
   entry_regs_[3] = c.r[machine::ECX];
+  entry_regs_[4] = c.r[machine::ESI];
+  entry_regs_[5] = c.r[machine::EDI];
+  entry_regs_[6] = c.r[machine::EBP];
   entry_outside_ = m_.outside_events();
   entry_ms_ = m_.game_time_ms();
   journal_.clear();
@@ -270,6 +287,9 @@ void Shadow::on_return(uint32_t original) {
   }
   ScratchGuest g(mem, journal_);
   NativeCall call{g, entry_esp_, entry_regs_[0], entry_regs_[1], entry_regs_[2], entry_regs_[3], DosMachine::kProgramShift};
+  call.esi = entry_regs_[4];
+  call.edi = entry_regs_[5];
+  call.ebp = entry_regs_[6];
   struct CallMismatch { std::string what; };
   size_t next_call = 0;
   call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
@@ -327,7 +347,8 @@ void Shadow::on_return(uint32_t original) {
   std::vector<std::string> diffs;
   char b[160];
   const uint32_t eax = m_.cpu().r[machine::EAX], edx = m_.cpu().r[machine::EDX];
-  if (e.sig.returns != Signature::Returns::Nothing && uint32_t(result) != eax) {
+  const uint32_t kept = e.sig.returns == Signature::Returns::Al ? 0xff : e.sig.returns == Signature::Returns::Ax ? 0xffff : ~0u;
+  if (e.sig.returns != Signature::Returns::Nothing && (uint32_t(result) & kept) != (eax & kept)) {
     std::snprintf(b, sizeof b, "returned %x, the original %x", uint32_t(result), eax);
     diffs.push_back(b);
   }

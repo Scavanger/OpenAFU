@@ -374,6 +374,231 @@ uint64_t native_window_manager(NativeCall& c) {
   return 0;
 }
 
+
+// ---------------------------------------------------------------- Watcom C runtime (cdecl)
+
+uint64_t native_strlen(NativeCall& c) {  // 0xb14e0
+  uint32_t s = c.arg(0), n = 0;
+  while (c.mem.r8(s + n)) ++n;
+  return n;
+}
+
+uint64_t native_strcpy(NativeCall& c) {  // 0xb14f9: copies up to and including the 0; returns dst
+  const uint32_t dst = c.arg(0), src = c.arg(1);
+  for (uint32_t k = 0;; ++k) {
+    const uint8_t b = c.mem.r8(src + k);
+    c.mem.w8(dst + k, b);
+    if (!b) break;
+  }
+  return dst;
+}
+
+uint64_t native_strcat(NativeCall& c) {  // 0xb151e: returns dst
+  const uint32_t dst = c.arg(0), src = c.arg(1);
+  uint32_t end = dst;
+  while (c.mem.r8(end)) ++end;
+  for (uint32_t k = 0;; ++k) {
+    const uint8_t b = c.mem.r8(src + k);
+    c.mem.w8(end + k, b);
+    if (!b) break;
+  }
+  return dst;
+}
+
+// 0xb2860: 0 when equal, else -1 or 1 by the first differing byte (unsigned).
+uint64_t native_strcmp(NativeCall& c) {
+  const uint32_t a = c.arg(0), b = c.arg(1);
+  if (a == b) return 0;
+  for (uint32_t k = 0;; ++k) {
+    const uint8_t x = c.mem.r8(a + k), y = c.mem.r8(b + k);
+    if (x != y) return x < y ? 0xffffffffu : 1u;
+    if (!x) return 0;
+  }
+}
+
+// 0xb2829: dwords forward, then the remaining bytes (as rep movsd / rep movsb); returns dst.
+uint64_t native_memcpy(NativeCall& c) {
+  const uint32_t dst = c.arg(0), src = c.arg(1), n = c.arg(2);
+  uint32_t k = 0;
+  for (; k + 4 <= (n & ~3u); k += 4) c.mem.w32(dst + k, c.mem.r32(src + k));
+  for (; k < n; ++k) c.mem.w8(dst + k, c.mem.r8(src + k));
+  return dst;
+}
+
+// 0xb1560 (memset): every byte becomes the low byte of the value; returns dst.
+uint64_t native_memset(NativeCall& c) {
+  const uint32_t dst = c.arg(0), n = c.arg(2);
+  const uint8_t v = uint8_t(c.arg(1));
+  for (uint32_t k = 0; k < n; ++k) c.mem.w8(dst + k, v);
+  return dst;
+}
+
+// 0xb0b03 sprintf(buf, fmt, ...): integer, character and string conversions with flags, width,
+// precision and the h/l length letters. Floating-point and anything unusual are left to the
+// original. Returns the number of characters written (without the 0).
+uint64_t native_sprintf(NativeCall& c) {
+  Guest& m = c.mem;
+  const uint32_t buf = c.arg(0);
+  uint32_t fmt = c.arg(1);
+  int next = 2;
+  std::string out;
+  for (;;) {
+    char ch = char(m.r8(fmt++));
+    if (!ch) break;
+    if (ch != '%') { out += ch; continue; }
+    bool left = false, zero = false, plus = false, space = false, alt = false;
+    for (;; ++fmt) {
+      const char f = char(m.r8(fmt));
+      if (f == '-') left = true;
+      else if (f == '0') zero = true;
+      else if (f == '+') plus = true;
+      else if (f == ' ') space = true;
+      else if (f == '#') alt = true;
+      else break;
+    }
+    int width = 0, prec = -1;
+    if (char(m.r8(fmt)) == '*') {
+      width = int32_t(c.arg(next++));
+      ++fmt;
+      if (width < 0) { left = true; width = -width; }
+    } else {
+      while (char(m.r8(fmt)) >= '0' && char(m.r8(fmt)) <= '9') width = width * 10 + (char(m.r8(fmt++)) - '0');
+    }
+    if (char(m.r8(fmt)) == '.') {
+      ++fmt;
+      prec = 0;
+      if (char(m.r8(fmt)) == '*') { prec = int32_t(c.arg(next++)); ++fmt; if (prec < 0) prec = -1; }
+      else while (char(m.r8(fmt)) >= '0' && char(m.r8(fmt)) <= '9') prec = prec * 10 + (char(m.r8(fmt++)) - '0');
+    }
+    char len = 0;
+    if (const char l = char(m.r8(fmt)); l == 'h' || l == 'l') { len = l; ++fmt; }
+    if (char(m.r8(fmt)) == 'h' || char(m.r8(fmt)) == 'l' || char(m.r8(fmt)) == 'L' || char(m.r8(fmt)) == 'N' || char(m.r8(fmt)) == 'F')
+      throw NotHandled{"sprintf: unusual length letter"};
+    const char conv = char(m.r8(fmt++));
+    std::string body, sign, prefix;
+    switch (conv) {
+      case '%': out += '%'; continue;
+      case 'c': body = std::string(1, char(c.arg(next++))); prec = -1; zero = false; break;
+      case 's': {
+        const uint32_t p = c.arg(next++);
+        if (!p) throw NotHandled{"sprintf: null string"};
+        for (uint32_t k = 0; prec < 0 || int(k) < prec; ++k) {
+          const char b = char(m.r8(p + k));
+          if (!b) break;
+          body += b;
+        }
+        prec = -1;
+        zero = false;
+        break;
+      }
+      case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': {
+        uint32_t raw = c.arg(next++);
+        if (len == 'h') raw = conv == 'd' || conv == 'i' ? uint32_t(int32_t(int16_t(raw))) : raw & 0xffff;
+        uint32_t mag = raw;
+        if (conv == 'd' || conv == 'i') {
+          if (int32_t(raw) < 0) { sign = "-"; mag = 0u - raw; }
+          else if (plus) sign = "+";
+          else if (space) sign = " ";
+        }
+        const unsigned base = conv == 'o' ? 8 : (conv == 'x' || conv == 'X') ? 16 : 10;
+        const char* digits = conv == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+        while (mag) { body.insert(body.begin(), digits[mag % base]); mag /= base; }
+        if (prec < 0 && body.empty()) body = "0";
+        while (prec >= 0 && int(body.size()) < prec) body.insert(body.begin(), '0');
+        if (alt && raw) {
+          if (base == 16) prefix = conv == 'X' ? "0X" : "0x";
+          else if (base == 8 && body[0] != '0') body.insert(body.begin(), '0');
+        }
+        if (prec >= 0) zero = false;
+        break;
+      }
+      default:
+        throw NotHandled{std::string("sprintf: %") + conv};
+    }
+    const int used = int(sign.size() + prefix.size() + body.size());
+    const int pad = width > used ? width - used : 0;
+    if (left) out += sign + prefix + body + std::string(size_t(pad), ' ');
+    else if (zero) out += sign + prefix + std::string(size_t(pad), '0') + body;
+    else out += std::string(size_t(pad), ' ') + sign + prefix + body;
+  }
+  for (size_t k = 0; k < out.size(); ++k) m.w8(buf + uint32_t(k), uint8_t(out[k]));
+  m.w8(buf + uint32_t(out.size()), 0);
+  return out.size();
+}
+
+
+// WindowDispatchEvent(win, event, data, flags) (0x1aab0): offers an event to a window's handler
+// table (+0x28 count, +0x2c mask of events it has, +0x30 entries of 0x14 bytes: +0 event,
+// +0x10 handler) and then up the window tree (+0xc parent with flags 3 when flags & 2, +8 next
+// with flags 3 when flags & 1). Events 6/7 toggle the window's pointer-inside bit (+0x14 bit 0).
+// On busy screens almost every call only walks the tree: those are native. When a handler would
+// run, the original does the whole call (handlers are arbitrary game code).
+int32_t window_dispatch(NativeCall& c, uint32_t w, uint8_t ev, uint32_t data, uint32_t flags, int depth) {
+  Guest& m = c.mem;
+  if (depth > 64) throw NotHandled{"window tree too deep"};
+  auto s16 = [&](uint32_t a) { return int32_t(int16_t(m.r16(a))); };
+  int32_t r = -1;
+  if (w != c.at(0x18aa44)) {
+    const uint32_t p = m.r32(w);
+    m.w16(w + 0x20, uint16_t(m.r16(p + 0x20) + m.r16(w + 0x18)));
+    m.w16(w + 0x22, uint16_t(m.r16(p + 0x22) + m.r16(w + 0x1a)));
+    m.w16(w + 0x24, uint16_t(m.r16(p + 0x20) + m.r16(w + 0x1c)));
+    m.w16(w + 0x26, uint16_t(m.r16(p + 0x22) + m.r16(w + 0x1e)));
+  }
+  if (!(m.r8(w + 0x15) & 0x10) || ev == 8) {
+    if (m.r32(w + 0x28) != 0) {
+      bool outside = false;
+      if (ev != 8 && ev != 9 && ev != 5 && ev != 10) {
+        const int32_t x = int32_t(m.r32(data + 0xc)), y = int32_t(m.r32(data + 0x10));
+        outside = x < s16(w + 0x20) || s16(w + 0x24) < x || y < s16(w + 0x22) || s16(w + 0x26) < y;
+      }
+      if (m.r32(w + 0x2c) & (1u << (ev & 0x1f))) {
+        for (int32_t k = 0; k < int32_t(m.r32(w + 0x28)); ++k) {
+          const uint32_t e = m.r32(w + 0x30) + uint32_t(k) * 0x14;
+          if (m.r8(e) != ev) continue;
+          switch (ev) {
+            case 5: case 8: case 9: case 10:
+              if (m.r32(e + 0x10)) throw NotHandled{"handler"};
+              break;
+            case 6:
+              if (!outside && !(m.r8(w + 0x14) & 1)) {
+                m.w8(w + 0x14, m.r8(w + 0x14) | 1);
+                if (m.r32(e + 0x10)) throw NotHandled{"handler"};
+              }
+              break;
+            case 7:
+              if (outside && (m.r8(w + 0x14) & 1)) {
+                m.w8(w + 0x14, m.r8(w + 0x14) & 0xfe);
+                if (m.r32(e + 0x10)) throw NotHandled{"handler"};
+              }
+              break;
+            default:
+              if (!outside && m.r32(e + 0x10)) throw NotHandled{"handler"};
+          }
+        }
+      }
+    }
+    if (!(m.r8(w + 0x15) & 0x10)) {
+      if ((m.r8(w + 0x15) & 8) && (ev < 8 || ev > 9)) flags = 2;
+      if (r == -1 && (flags & 2) && m.r32(w + 0xc)) {
+        r = window_dispatch(c, m.r32(w + 0xc), ev, data, 3, depth + 1);
+        if (r >= 0) return r;
+      }
+    }
+  }
+  if (r == -1 && (flags & 1) && m.r32(w + 8)) {
+    const int32_t r2 = window_dispatch(c, m.r32(w + 8), ev, data, 3, depth + 1);
+    if (r2 >= 0) return r2;
+    r = r2;
+  }
+  if (flags == 0) r = -2;  // (no handler ran here: those calls are left to the original)
+  return r;
+}
+
+uint64_t native_window_dispatch(NativeCall& c) {
+  return uint32_t(window_dispatch(c, c.arg(0), uint8_t(c.arg(1)), c.arg(2), c.arg(3), 0));
+}
+
 struct Known {
   uint32_t address;
   const char* name;
@@ -384,7 +609,15 @@ struct Known {
 const Known kNatives[] = {
     {0xb1b57, "rand", {0, Signature::Returns::Eax, false}, native_rand},
     {0x281dd, "Random", {1, Signature::Returns::Eax, false}, native_random},
+    {0xb14e0, "strlen", {1, Signature::Returns::Eax, false}, native_strlen},
+    {0xb14f9, "strcpy", {2, Signature::Returns::Eax, false}, native_strcpy},
+    {0xb151e, "strcat", {2, Signature::Returns::Eax, false}, native_strcat},
+    {0xb2860, "strcmp", {2, Signature::Returns::Eax, false}, native_strcmp},
+    {0xb2829, "memcpy", {3, Signature::Returns::Eax, false}, native_memcpy},
+    {0xb1560, "memset", {3, Signature::Returns::Eax, false}, native_memset},
+    {0xb0b03, "sprintf", {2, Signature::Returns::Eax, false}, native_sprintf},
     {0x15f90, "ZipFind", {2, Signature::Returns::Eax, false}, native_zip_find},
+    {0x1aab0, "WindowDispatch", {4, Signature::Returns::Eax, false}, native_window_dispatch},
     {0x1b787, "WindowManager",
      {1, Signature::Returns::Nothing, false,
       {{0x1b5dd, 4}, {0x1b2e2, 4}, {0x1b6a1, 2}, {0x279d0, 1}, {0x279e0, 3}, {0x330b6, 6}, {0x1aab0, 4}, {0x345ba, 4}}},

@@ -54,7 +54,12 @@ int main(int argc, char** argv) {
   afu::dos::Shadow shadow(m);
   if (const char* nv = std::getenv("AFU_NATIVE")) {
     shadow.set_log([](const std::string& line) { std::fprintf(stderr, "log: %s\n", line.c_str()); });
-    afu::dos::add_natives(shadow, {{"*", std::string(nv) == "replace" ? afu::dos::Shadow::Mode::Replace : afu::dos::Shadow::Mode::Shadow}});
+    // AFU_NATIVE=shadow|replace|off for all natives; AFU_NATIVE_ONE=<name> replaces one of them.
+    const std::string all(nv);
+    std::map<std::string, afu::dos::Shadow::Mode> modes{
+        {"*", all == "replace" ? afu::dos::Shadow::Mode::Replace : all == "off" ? afu::dos::Shadow::Mode::Off : afu::dos::Shadow::Mode::Shadow}};
+    if (const char* one = std::getenv("AFU_NATIVE_ONE")) modes[one] = afu::dos::Shadow::Mode::Replace;
+    afu::dos::add_natives(shadow, modes);
   }
   if (argv[3][0] == '+') seconds += m.game_time_ms() / 1000.0;
   if (std::getenv("AFU_NOSKIP")) m.set_skip_waiting(false);

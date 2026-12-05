@@ -48,6 +48,7 @@ struct NativeCall {
   uint32_t esp = 0;               // at the call: [esp] is the return address
   uint32_t eax = 0, edx = 0, ebx = 0, ecx = 0;  // registers at the call (Watcom register calls)
   uint32_t shift = 0;             // where the program is loaded: original address + shift = guest address
+  uint32_t esi = 0, edi = 0, ebp = 0;  // more registers at the call (hand-written assembly routines)
   uint32_t arg(int i) { return mem.r32(esp + 4 + 4 * uint32_t(i)); }  // stack argument i (cdecl)
   uint32_t at(uint32_t original) const { return original + shift; }    // guest address of a program address
   // Calls an original function (program address `original`, cdecl) and returns its EAX. Only
@@ -75,7 +76,9 @@ using NativeFn = std::function<uint64_t(NativeCall&)>;
 
 // How a function is called, so that the comparison knows what belongs to the caller.
 struct Signature {
-  enum class Returns { Nothing, Eax, EdxEax };
+  // Al / Ax: a bool, char or short result; the rest of EAX holds whatever the original left there
+  // (callers do not read it), so only AL / AX is compared and set.
+  enum class Returns { Nothing, Eax, EdxEax, Al, Ax };
   int stack_args = 0;            // dword arguments on the stack (the function may change these slots)
   Returns returns = Returns::Eax;
   bool callee_pops = false;      // the function removes its stack arguments (else the caller: cdecl)
@@ -129,7 +132,7 @@ class Shadow {
   // The call being compared (one at a time; calls inside it are counted as nested).
   bool active_ = false;
   uint32_t active_fn_ = 0, entry_esp_ = 0;
-  uint32_t entry_regs_[4] = {};
+  uint32_t entry_regs_[7] = {};  // EAX EDX EBX ECX ESI EDI EBP
   uint64_t entry_outside_ = 0;
   double entry_ms_ = 0;
   machine::Memory::Journal journal_;
