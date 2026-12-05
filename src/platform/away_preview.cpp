@@ -26,6 +26,7 @@
 #include "afu/away/load.h"
 #include "afu/away/panel.h"
 #include "afu/audio.h"
+#include "afu/away/ambient.h"
 #include "afu/away/savegame.h"
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
@@ -38,7 +39,10 @@ namespace {
 class SdlSounds : public afu::away::SoundPlayer {
  public:
   SdlSounds(SDL_AudioDeviceID device, std::vector<fs::path> folders) : device_(device), folders_(std::move(folders)) {}
-  ~SdlSounds() override { for (auto& [h, s] : sounds_) if (s.stream) SDL_DestroyAudioStream(s.stream); }
+  ~SdlSounds() override {
+    for (auto& [h, s] : sounds_) if (s.stream) SDL_DestroyAudioStream(s.stream);
+    if (bed_stream_) SDL_DestroyAudioStream(bed_stream_);
+  }
   std::uint32_t play_file(const std::string& name, int, int volume) override {
     auto f = afu::away::find_game_file(folders_, name);
     if (!f) return 0;
@@ -52,14 +56,16 @@ class SdlSounds : public afu::away::SoundPlayer {
   std::uint32_t from_data(std::vector<std::uint8_t> block, const std::string& name) override {
     // 0x239d8: +8 volume in percent, +0x10 rate, ADPCM from +0x14 (length - 0x1c)
     if (block.size() < 0x1c) return 0;
-    std::int32_t percent, rate;
+    std::int32_t percent, rate, mode;
     std::memcpy(&percent, &block[8], 4);
+    std::memcpy(&mode, &block[0xc], 4);
     std::memcpy(&rate, &block[0x10], 4);
     const std::size_t n = block.size() - 0x1c;
     afu::AudioClip clip = afu::decode_audio(std::span<const std::uint8_t>(block.data() + 0x14, n), 1);
     if (rate > 4000 && rate < 50000) clip.sample_rate = rate;
     const std::uint32_t h = add(name, std::move(clip));
     sounds_[h].percent = percent;
+    sounds_[h].loop = mode != 0;  // 0x239d8: mode 6 (repeating) instead of 3
     return h;
   }
   void free(std::uint32_t h) override {
@@ -69,7 +75,9 @@ class SdlSounds : public afu::away::SoundPlayer {
     sounds_.erase(it);
   }
   std::string name(std::uint32_t h) override { auto it = sounds_.find(h); return it == sounds_.end() ? std::string() : it->second.name; }
-  void rewind(std::uint32_t h) override { if (auto it = sounds_.find(h); it != sounds_.end() && it->second.stream) SDL_ClearAudioStream(it->second.stream); }
+  void rewind(std::uint32_t h) override {
+    if (auto it = sounds_.find(h); it != sounds_.end() && it->second.stream) { SDL_ClearAudioStream(it->second.stream); it->second.started = false; }
+  }
   void play(std::uint32_t h, int volume) override {
     auto it = sounds_.find(h);
     if (it == sounds_.end() || !it->second.stream) return;
@@ -77,14 +85,52 @@ class SdlSounds : public afu::away::SoundPlayer {
     SDL_ClearAudioStream(s.stream);
     SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f);
     SDL_PutAudioStreamData(s.stream, s.clip.samples.data(), int(s.clip.samples.size() * 2));
+    s.started = true;
   }
   bool playing(std::uint32_t h) override {
     auto it = sounds_.find(h);
     return it != sounds_.end() && it->second.stream && SDL_GetAudioStreamQueued(it->second.stream) > 0;
   }
 
+  // The sound bed (0x22828's single channel): mission music once, then the screen's ambient, looped.
+  void set_bed(const std::string& file, int volume, bool loop) {
+    if (file == bed_name_ && bed_playing()) return;
+    bed_name_ = file;
+    bed_loop_ = loop;
+    bed_.samples.clear();
+    if (!bed_stream_) {
+      const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 22050};
+      bed_stream_ = SDL_CreateAudioStream(&spec, nullptr);
+      if (bed_stream_ && device_) SDL_BindAudioStream(device_, bed_stream_);
+    }
+    if (!bed_stream_) return;
+    SDL_ClearAudioStream(bed_stream_);
+    auto f = afu::away::find_game_file(folders_, file);
+    if (!f) return;
+    auto clip = afu::decode_audio_by_extension(*f, ".rac");
+    if (!clip || clip->samples.empty()) return;
+    bed_ = std::move(*clip);
+    if (bed_.channels == 1) {  // the stream is stereo
+      std::vector<std::int16_t> st;
+      for (std::int16_t v : bed_.samples) { st.push_back(v); st.push_back(v); }
+      bed_.samples = std::move(st);
+      bed_.channels = 2;
+    }
+    SDL_SetAudioStreamGain(bed_stream_, float(volume) / 32767.0f);
+    SDL_PutAudioStreamData(bed_stream_, bed_.samples.data(), int(bed_.samples.size() * 2));
+  }
+  bool bed_playing() const { return bed_stream_ && SDL_GetAudioStreamQueued(bed_stream_) > 0; }
+  const std::string& bed_name() const { return bed_name_; }
+  void service() {  // keeps the repeating sounds and a looping bed going
+    for (auto& [h, snd] : sounds_)
+      if (snd.loop && snd.started && snd.stream && !snd.clip.samples.empty() && SDL_GetAudioStreamQueued(snd.stream) < int(snd.clip.samples.size()))
+        SDL_PutAudioStreamData(snd.stream, snd.clip.samples.data(), int(snd.clip.samples.size() * 2));
+    if (bed_loop_ && bed_stream_ && !bed_.samples.empty() && SDL_GetAudioStreamQueued(bed_stream_) < int(bed_.samples.size()))
+      SDL_PutAudioStreamData(bed_stream_, bed_.samples.data(), int(bed_.samples.size() * 2));
+  }
+
  private:
-  struct Sound { std::string name; afu::AudioClip clip; SDL_AudioStream* stream = nullptr; int percent = 100; };
+  struct Sound { std::string name; afu::AudioClip clip; SDL_AudioStream* stream = nullptr; int percent = 100; bool loop = false; bool started = false; };
   std::uint32_t add(const std::string& name, afu::AudioClip clip) {
     const SDL_AudioSpec spec{SDL_AUDIO_S16, clip.channels, clip.sample_rate};
     Sound s{name, std::move(clip), SDL_CreateAudioStream(&spec, nullptr)};
@@ -95,6 +141,10 @@ class SdlSounds : public afu::away::SoundPlayer {
   }
   SDL_AudioDeviceID device_;
   std::vector<fs::path> folders_;
+  SDL_AudioStream* bed_stream_ = nullptr;
+  afu::AudioClip bed_;
+  std::string bed_name_;
+  bool bed_loop_ = false;
   std::map<std::uint32_t, Sound> sounds_;
   std::uint32_t next_ = 1;
 };
@@ -162,6 +212,7 @@ int main(int argc, char** argv) {
   }
   LoadedRoom& r = *loaded;
   r.room.sounds = sounds.get();
+  bool music_pending = !save;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
   if (save) host.load_save(*save);
   host.setup_screen();
@@ -353,6 +404,20 @@ int main(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     host.runner.frame();                       // the script goes on until it waits again
+    if (sounds) {  // the sound bed: the mission music, then the screen's ambient (0x3bc19 / 0x3b486)
+      sounds->service();
+      if (music_pending) {
+        const SoundBed m = mission_music(host.current_sector(), unsigned(SDL_GetTicks()));
+        if (!m.file.empty()) sounds->set_bed(m.file, m.volume, false);
+        music_pending = false;
+      } else {
+        afu::script::Object* probe = host.object_find_loaded(0x40603);
+        const SoundBed a = ambient_sound(host.current_sector(), host.current_screen(), probe && (probe->m[4] & 0x20));
+        const bool music_on = sounds->bed_playing() && sounds->bed_name().find("int") != std::string::npos;
+        if (!a.file.empty() && !music_on && a.file != sounds->bed_name()) sounds->set_bed(a.file, a.volume, true);
+        else if (!a.file.empty() && !sounds->bed_playing()) sounds->set_bed(a.file, a.volume, true);
+      }
+    }
     if (host.panel_changed && !host.screen_changed) {
       host.panel_changed = false;
       fill_panel();
