@@ -4,7 +4,8 @@
 // then walks there, or looks at / uses / talks to what is under the cursor, running the game's own
 // scripts (lines are shown in a box; click to go on; choices are picked by clicking one).
 // 1-9 select a member of the away team.
-// away_save=<path to savegame.N> in openafu.ini (or AFU_SAVE) starts from that save of the original.
+// away_save=<number, or path to savegame.N> in openafu.ini (or AFU_SAVE) starts from that save of the
+// original (a number: save\\savegame\\savegame.N next to this program).
 // F11: borderless full screen. Esc: quit.
 //
 // Game files: the "data=" folders of openafu.ini next to this program, or the folders given on the
@@ -45,6 +46,9 @@ int main(int argc, char** argv) {
 
   using namespace afu::away;
   if (const char* sp = SDL_getenv("AFU_SAVE")) save_path = fs::u8path(sp);
+  // "away_save=2": save number 2 in the save\savegame folder next to this program
+  if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
+    save_path = base / "save" / "savegame" / ("savegame." + n);
   std::optional<SaveGame> save;
   std::vector<CrewSpot> crew = {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}};
   if (!save_path.empty()) {

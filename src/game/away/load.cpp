@@ -102,7 +102,7 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
       if (p < text.size() && text[p] != '\n') { line += text[p]; continue; }
       char file[64] = {};
       unsigned id = 0;
-      if (std::sscanf(line.c_str(), "%x %63s", &id, file) == 2 && file[0] != '#') r.icons[std::int32_t(id)] = file;
+      if (std::sscanf(line.c_str(), "%x %63s", &id, file) == 2 && file[0] != '#') r.icons.emplace(std::int32_t(id), file);  // the first line for an id counts (0x1cb23 searches in order)
       line.clear();
     }
   }
