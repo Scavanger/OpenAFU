@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -230,24 +231,32 @@ int main(int argc, char** argv) {
     for (std::size_t k = 0; k < crew_ids.size(); ++k)
       if (crew_ids[k] == save->current) selected = int(k);
   host.select(crew_ids[std::size_t(selected)]);
+  if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
   std::int32_t held = -1;              // the item picked up from the panel (used on the next click)
   std::int32_t using_item = -1;        // the item being used while its script runs
   std::string status;                  // the status line (bottom left)
+  int phaser_slot = save ? save->phaser_slot : 0;
+  int item_offset = 0;                 // first carried item shown (the arrows scroll)
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
     panel->items.clear();
     item_ids.clear();
     set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
     if (save || !host.list_objects(0x80).empty()) {
+      std::vector<std::int32_t> all;
       for (afu::script::Object* o : host.list_objects(0x80)) {  // 0x3986f, not for the communicator
         std::int32_t id;
         std::memcpy(&id, &o->m[0], 4);
-        if (id != 0x7002) {
-          add_item(*panel, r, icon_file(r, id));
-          item_ids.push_back(id);
-        }
+        if (id != 0x7002) all.push_back(id);
       }
+      item_offset = std::clamp(item_offset, 0, std::max(0, int(all.size()) - 6));
+      for (std::size_t k = std::size_t(item_offset); k < all.size() && item_ids.size() < 6; ++k) {
+        add_item(*panel, r, icon_file(r, all[k]));
+        item_ids.push_back(all[k]);
+      }
+      panel->can_scroll = all.size() > 6;
+      panel->has_phaser = std::find(all.begin(), all.end(), 0x7003) != all.end();
     } else {
       add_item(*panel, r, "TRICRDR.SPR");
       add_item(*panel, r, "PHASER2.SPR");
@@ -326,6 +335,16 @@ int main(int argc, char** argv) {
         return;
       }
       held = -1;
+      if (const int slot = phaser_slot_at(x, y); slot >= 0 && panel->has_phaser) {  // 0x38a00
+        phaser_slot = slot;
+        host.set_phaser_slot(slot);
+        return;
+      }
+      if (panel->can_scroll && y >= 427 && y < 475 && x >= 413 && x < 463) {  // inventory arrows
+        item_offset += x < 438 ? -1 : 1;
+        fill_panel();
+        return;
+      }
       click(*panel, x, y);
     }
     else if (x >= 0 && x < 640 && y >= 0) picture_click(x, y);
@@ -452,6 +471,18 @@ int main(int argc, char** argv) {
     }
     draw(r.room, *r.bank, canvas);
     if (!host.runner.busy()) using_item = -1;
+    if (panel) {  // health of the selected crew member, phaser marker (blinks every 0x32 ticks)
+      panel->show_health = false;
+      if (afu::script::Object* o = host.object_find_loaded(crew_ids[std::size_t(selected)]); o && o->phaser) {
+        const auto& ph = *o->phaser;
+        const int full = std::int8_t(ph[6]) > 0 ? std::int8_t(ph[6]) : 1;
+        panel->health = std::max(0, int(std::int8_t(ph[7]))) * 100 / full;
+        panel->stun = int(std::int8_t(ph[9])) * 100 / full;
+        panel->show_health = true;
+      }
+      panel->phaser_slot = phaser_slot;
+      panel->blink = (r.room.clock / 0x32) % 3;
+    }
     if (panel) {  // the item in hand (or being used) is not in its slot
       const std::int32_t hidden = held >= 0 ? held : using_item;
       std::vector<std::uint8_t> keep;
@@ -467,6 +498,10 @@ int main(int argc, char** argv) {
       // the status line follows the cursor while nothing runs, and stays while a script runs
       if (!host.runner.busy() && panel) {
         status.clear();
+        if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
+          const int ps = phaser_slot;
+          status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
+        }
         if (mouse_y >= 0 && mouse_y < 400) {
           const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1);
           std::string name = id >= 0 ? host.object_name(id) : std::string();

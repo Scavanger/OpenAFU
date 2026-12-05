@@ -33,7 +33,9 @@ struct SaveGame {
   std::vector<std::array<std::uint8_t, 0x18>> queue0, queue1;   // waiting events
   // objects in the away team (0x7c), the room (0x78) and list 0xa4: 0xe4-byte records (layout of type 2)
   std::array<std::vector<std::vector<std::uint8_t>>, 3> objects;
-  std::vector<std::pair<std::int32_t, std::int32_t>> listed;  // (list kind, object id): 3 inventory, 5 action squares, ...
+  std::vector<std::pair<std::int32_t, std::int32_t>> listed;
+  // loader block (0x9e025): (id, data) until -1; id 5 = the phaser bar's slot (0x20fdc8)
+  std::int32_t phaser_slot = 0;  // (list kind, object id): 3 inventory, 5 action squares, ...
 };
 
 // The regions block (0x3ff9c): the walk regions' states per screen (world +0xd8 records: sector,

@@ -92,6 +92,17 @@ std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file) {
       list.push_back(std::move(rec));
     }
   }
+  {  // loader block
+    Reader l{s.blocks[8]};
+    for (;;) {
+      const std::int32_t id = l.i32();
+      if (!l.ok || id == -1) break;
+      const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
+      const auto* p = l.take(n);
+      if (!p) break;
+      if (id == 5) std::memcpy(&s.phaser_slot, p, 4);
+    }
+  }
   if (r.u32() != 0x20202020) return std::nullopt;
   for (;;) {
     const std::int32_t kind = r.i32(), id = r.i32();

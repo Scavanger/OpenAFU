@@ -2,6 +2,8 @@
 // The away-team control panel; see afu/away/panel.h.
 #include "afu/away/panel.h"
 
+#include <algorithm>
+
 namespace afu::away {
 
 namespace {
@@ -57,7 +59,10 @@ std::optional<Panel> load_panel(LoadedRoom& r) {
 
 void set_portrait(Panel& p, LoadedRoom& r, int who) {
   // the portrait window is (50,426)-(98,477): the sprite's anchor is its bottom centre
-  if (auto a = make_portrait(r, who, 75, 476)) p.portrait = std::move(a);
+  if (auto a = make_portrait(r, who, 75, 476)) {  // 0x36f51: animation 1 at (75,476)
+    start_animation(*r.bank, *a, 1);
+    p.portrait = std::move(a);
+  }
 }
 
 void add_item(Panel& p, LoadedRoom& r, const std::string& sprite_file) {
@@ -86,7 +91,33 @@ void draw(Panel& p, LoadedRoom& r, sprite::Canvas& c) {
   for (const Button& b : kButtons) blit(c, p.pictures[std::size_t(b.mode == p.mode ? b.lit : b.normal)], b.x, b.y);
   for (std::size_t s = p.items.size(); s < std::size(kSlotX); ++s) blit(c, p.pictures[12], kSlotX[s], kSlotY);
   if (p.portrait) sprite::draw_sprite(c, p.portrait->s, *r.bank);
+  if (p.show_health)  // 0x36e54: 25 bands of 2 rows at (100,426): grey above health, green, red below the stun level
+    for (int band = 0; band < 25; ++band) {
+      const int threshold = 100 - (band * 2 * 100) / 50;
+      for (int k = 0; k < 5; ++k) {
+        std::uint8_t v = 132;
+        if (p.health < threshold) v = 132;
+        else if (p.stun < threshold) v = 196;
+        else v = (k == 0 || k == 4) ? 162 : 163;
+        c.pixels[std::size_t(426 + band * 2) * 640 + std::size_t(100 + k)] = v;
+        c.pixels[std::size_t(427 + band * 2) * 640 + std::size_t(100 + k)] = 128;
+      }
+    }
+  if (!p.has_phaser) {
+    if (p.pictures.size() > 22) blit(c, p.pictures[22], 410, 401);
+  } else if (p.pictures.size() > 5) {
+    blit(c, p.pictures[std::size_t(3 + p.blink % 3)], 412 + 14 * std::clamp(p.phaser_slot, 0, 15), 403);
+  }
+  if (!p.can_scroll && p.pictures.size() > 11) {
+    blit(c, p.pictures[11], 413, 427);
+    blit(c, p.pictures[8], 438, 427);
+  }
   for (Actor& a : p.items) sprite::draw_sprite(c, a.s, *r.bank);
+}
+
+int phaser_slot_at(int x, int y) {
+  if (x < 410 || x > 639 || y < 401 || y > 420) return -1;
+  return std::clamp((x - 0x19e) / 14, 0, 15);
 }
 
 bool click(Panel& p, int x, int y) {

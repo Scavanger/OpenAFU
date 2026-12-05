@@ -25,6 +25,16 @@ struct Panel {
   Mode mode = Mode::Walk;
   std::optional<Actor> portrait;        // small head of the selected crew member (SMHD….SPR)
   std::vector<Actor> items;             // carried items shown in the slots
+  // health bar (0x36e54) right of the portrait: percent of full health and of the stun level
+  int health = 100, stun = 0;
+  bool show_health = false;
+  // phaser bar (410,401)-(639,420): dark (picture 22) without a phaser; with one, a blinking marker
+  // (pictures 3, 4, 5; 0x3898c) over setting slot 0..15 (0x38a00: x = 412 + 14 * slot, y = 403)
+  bool has_phaser = false;
+  int phaser_slot = 0;
+  int blink = 0;
+  // inventory arrows (left (413,427) pictures 9/10/11, right (438,427) 6/7/8): dim when nothing to scroll
+  bool can_scroll = false;
 };
 
 // Draws a .mrg picture (index 13 transparent).
@@ -42,6 +52,8 @@ void add_item(Panel& p, LoadedRoom& r, const std::string& sprite_file);
 // Runs the portrait's and items' animations.
 void update(Panel& p, LoadedRoom& r);
 void draw(Panel& p, LoadedRoom& r, sprite::Canvas& c);
+// The phaser setting slot (0..15) under a click in the phaser bar, -1 if none (0x38a00).
+int phaser_slot_at(int x, int y);
 // A click in the panel: selects an action button. true if the click hit something of the panel.
 bool click(Panel& p, int x, int y);
 

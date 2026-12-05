@@ -5,6 +5,7 @@
 // recorded in `unhandled` (by name) so it is visible which ones a screen needs next.
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <map>
@@ -20,6 +21,8 @@
 #include "afu/script/event.h"
 
 namespace afu::away {
+
+inline void w32_world(std::vector<std::uint8_t>& w, std::size_t at, std::int32_t v) { std::memcpy(&w[at], &v, 4); }
 
 // A line someone says (TalkSay 0xafd5f, conversation lines 0x1e3d0): shown in a speech box.
 struct Speech {
@@ -98,6 +101,8 @@ class ScriptHost : public script::EventHost {
   bool panel_changed = false;   // the carried items or the panel changed (the front end rebuilds it)
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
+  // The phaser bar's setting (0x38a00): world +0x18 = 0 stun (slots 0-3), 1 low, 2 medium, 3 high.
+  void set_phaser_slot(int slot) { w32_world(world_, 0x18, slot < 4 ? 0 : slot < 8 ? 1 : slot < 12 ? 2 : 3); }
   // Call every tick after the room's update: walks that ended run the events waiting for them.
   void tick();
 
