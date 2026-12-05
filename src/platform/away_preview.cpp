@@ -224,6 +224,19 @@ int main(int argc, char** argv) {
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
   std::optional<Panel> panel = load_panel(r);
+  // cursor.dat (0x3d483): 12 pictures of 37x23, each u16 width, u16 height, pixels (0x0d blank)
+  std::vector<afu::sprite::Picture> cursors;
+  if (auto f = find_game_file(folders, "cursor.dat"))
+    for (std::size_t at = 0; at + 4 <= f->size() && cursors.size() < 12;) {
+      afu::sprite::Picture p;
+      p.width = (*f)[at] | (*f)[at + 1] << 8;
+      p.height = (*f)[at + 2] | (*f)[at + 3] << 8;
+      const std::size_t n = std::size_t(p.width) * std::size_t(p.height);
+      if (at + 4 + n > f->size()) break;
+      p.pixels.assign(f->begin() + std::ptrdiff_t(at + 4), f->begin() + std::ptrdiff_t(at + 4 + n));
+      cursors.push_back(std::move(p));
+      at += 4 + n;
+    }
   // the away team (1-9 select) and what they carry
   std::vector<int> crew_ids;
   for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
@@ -281,6 +294,7 @@ int main(int argc, char** argv) {
   SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
   SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
+  SDL_HideCursor();  // the game draws its own pointer
   SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
   afu::sprite::Canvas canvas;
@@ -288,8 +302,37 @@ int main(int argc, char** argv) {
   const Uint64 start = SDL_GetTicks();
   long ticks_done = 0;
   bool running = true;
-  // what a click in the picture does
-  auto picture_click = [&](int x, int y) {
+  // ---- the mouse, as objects/awayteam.cpp handles it (0x37f93 picture, 0x3928c item slots,
+  // 0x38e38 mode buttons, 0x388ec portrait, 0x38fbd right button and keys)
+  auto crew_down = [&](std::int32_t id) {  // health (phaser data +7) at or below the stun level (+9)
+    afu::script::Object* o = host.object_find(id);
+    return !o || !o->phaser || std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
+  };
+  auto choose_crew = [&](int k) {
+    selected = k;
+    if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
+    host.select(crew_ids[std::size_t(selected)]);
+    SDL_SetWindowTitle(window, title().c_str());
+  };
+  auto next_crew = [&] {  // 0x36f51(1): the next one in the team who is still standing
+    if (crew_ids.empty()) return;
+    int k = selected;
+    for (std::size_t n = 0; n < crew_ids.size(); ++n) {
+      k = (k + 1) % int(crew_ids.size());
+      afu::script::Object* o = host.object_find(crew_ids[std::size_t(k)]);
+      const bool in_team = o && (o->m[4] & 0x20);
+      if (in_team && (!crew_down(crew_ids[std::size_t(k)]) || k == selected)) break;
+    }
+    choose_crew(k);
+  };
+  auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
+    if (!panel) return;
+    panel->mode = m;
+    if (m != Mode::Use) held = -1;
+  };
+  std::int32_t pressed_on = -1;  // use mode, nothing in hand: the object the button went down on (0x20fd84)
+  // a press in the picture (0x37f93, event 3)
+  auto picture_press = [&](int x, int y) {
     if (host.runner.line()) {  // a click ends the line (and its voice)
       host.runner.answer(0);
       line_shown_at = -1;
@@ -302,22 +345,29 @@ int main(int argc, char** argv) {
         if (x >= menu_boxes[k][0] && x < menu_boxes[k][2] && y >= menu_boxes[k][1] && y < menu_boxes[k][3]) host.runner.answer(int(k));
       return;
     }
+    if (host.runner.busy()) return;
     const int who = crew_ids[std::size_t(selected)];
+    if (crew_down(who)) return;
     const Mode mode = panel ? panel->mode : Mode::Walk;
     const std::int32_t id = host.object_at(x - 1, y - 1);  // at the cursor's hot spot
-    if (held >= 0 && id < 0) { held = -1; return; }
-    // walking onto something walks to it (or to its transition square, which is then used)
-    if (mode == Mode::Walk) { host.click(afu::script::kWalk, id, who, x - 1, y - 1); return; }  // the cursor's hot spot
-    if (id < 0) return;
-    if (held >= 0) {  // use the held item on it
-      status = "Use " + host.object_name(held) + " on " + host.object_name(id);
-      host.click(afu::script::kUse, id, who, x, y, held);
-      using_item = held;
-      held = -1;
+    if (id < 0) {
+      if (mode == Mode::Walk) host.click(afu::script::kWalk, -1, who, x - 1, y - 1);
       return;
     }
-    const std::uint8_t ev = mode == Mode::Look ? afu::script::kLook : mode == Mode::Use ? afu::script::kUse : afu::script::kTalk;
-    host.click(ev, id, who, x, y);
+    switch (mode) {
+      case Mode::Look: host.click(afu::script::kLook, id, who, x, y); break;
+      case Mode::Walk: host.click(afu::script::kWalk, id, who, x - 1, y - 1); break;
+      case Mode::Talk: host.click(afu::script::kTalk, id, who, x, y, held); break;
+      case Mode::Use:
+        if (held < 0) {
+          pressed_on = id;  // decided when the button comes up
+        } else {
+          status = "Use " + host.object_name(held) + " on " + host.object_name(id);
+          host.click(afu::script::kUse, id, who, x, y, held);
+          using_item = held;
+        }
+        break;
+    }
   };
   // the item slots of the panel (x 242, 296, 350, 474, 528, 582; y 427; 52x48)
   auto slot_at = [&](int x, int y) {
@@ -326,32 +376,78 @@ int main(int argc, char** argv) {
       if (x >= kX[k] && x < kX[k] + 52 && y >= 427 && y < 475) return k < int(item_ids.size()) ? k : -1;
     return -1;
   };
-  auto any_click = [&](int x, int y) {
-    if (y >= 400) {
-      if (!panel || host.runner.busy()) return;
-      if (const int slot = slot_at(x, y); slot >= 0) {
-        const std::int32_t item = item_ids[std::size_t(slot)];
-        const int who = crew_ids[std::size_t(selected)];
-        if (held >= 0 && held != item) { host.click(afu::script::kUse, item, who, -1, -1, held); held = -1; }  // item on item
-        else if (panel->mode == Mode::Look) host.click(afu::script::kLook, item, who, -1, -1);
-        else if (panel->mode == Mode::Use && held < 0) held = item;                   // picked up: used on the next click
-        else held = -1;
+  // the button comes up (0x37f93 event 4 / 0x3928c event 4)
+  auto any_release = [&](int x, int y) {
+    const int who = crew_ids[std::size_t(selected)];
+    if (pressed_on >= 0) {
+      const std::int32_t a = pressed_on;
+      pressed_on = -1;
+      if (host.runner.busy()) return;
+      if (x > 0xf2 && x < 0x279 && y > 0x1ab && y < 0x1da) {  // dropped on the item slots: take it
+        host.click(afu::script::kGet, a, who, x, y);
         return;
       }
-      held = -1;
-      if (const int slot = phaser_slot_at(x, y); slot >= 0 && panel->has_phaser) {  // 0x38a00
-        phaser_slot = slot;
-        host.set_phaser_slot(slot);
-        return;
-      }
-      if (panel->can_scroll && y >= 427 && y < 475 && x >= 413 && x < 463) {  // inventory arrows
-        item_offset = std::max(0, item_offset + (x < 438 ? -1 : 1));
-        fill_panel();
-        return;
-      }
-      click(*panel, x, y);
+      if (y >= 400) return;
+      const std::int32_t b = host.object_at(x - 1, y - 1);
+      if (b < 0) return;
+      if (b == a) host.click(afu::script::kUse, a, who, x, y);
+      else host.click(afu::script::kUse, a, who, x, y, b);
+      return;
     }
-    else if (x >= 0 && x < 640 && y >= 0) picture_click(x, y);
+    // the item picked up from this slot, button up on it: the item is used by itself
+    if (const int slot = slot_at(x, y); slot >= 0 && held >= 0 && item_ids[std::size_t(slot)] == held && !host.runner.busy())
+      host.click(afu::script::kUse, held, who, -1, -1);
+  };
+  auto any_click = [&](int x, int y) {
+    if (y < 400) {
+      if (x >= 0 && x < 640 && y >= 0) picture_press(x, y);
+      return;
+    }
+    if (!panel || host.runner.busy()) return;
+    const int who = crew_ids[std::size_t(selected)];
+    if (x >= 0x32 && x <= 0x62 && y >= 0x1aa && y <= 0x1dd) {  // the portrait: the next crew member
+      next_crew();
+      return;
+    }
+    if (crew_down(who)) return;
+    if (const int slot = slot_at(x, y); slot >= 0) {  // 0x3928c
+      const std::int32_t item = item_ids[std::size_t(slot)];
+      if (held == item) held = -1;                                           // put back
+      else if (held < 0 && panel->mode != Mode::Look) {                      // picked up: use mode
+        held = item;
+        panel->mode = Mode::Use;
+      } else if (held >= 0 && panel->mode == Mode::Use) {                    // the item in hand on this one
+        status = "Use " + host.object_name(held) + " on " + host.object_name(item);
+        host.click(afu::script::kUse, item, who, -1, -1, held);
+        using_item = held;
+      } else {
+        host.click(afu::script::kLook, item, who, -1, -1);                   // look at it
+      }
+      return;
+    }
+    if (const int slot = phaser_slot_at(x, y); slot >= 0 && panel->has_phaser) {  // 0x38a00
+      phaser_slot = slot;
+      host.set_phaser_slot(slot);
+      return;
+    }
+    if (panel->can_scroll && y >= 427 && y < 475 && x >= 413 && x < 463) {  // inventory arrows
+      item_offset = std::max(0, item_offset + (x < 438 ? -1 : 1));
+      fill_panel();
+      return;
+    }
+    const Mode before = panel->mode;
+    click(*panel, x, y);
+    if (panel->mode != before) set_mode(panel->mode);
+  };
+  // the right button cycles the modes: look -> use -> walk -> talk -> look (0x38fbd)
+  auto right_click = [&] {
+    if (!panel) return;
+    switch (panel->mode) {
+      case Mode::Look: set_mode(Mode::Use); break;
+      case Mode::Use: set_mode(Mode::Walk); break;
+      case Mode::Walk: set_mode(Mode::Talk); break;
+      case Mode::Talk: set_mode(Mode::Look); break;
+    }
   };
   int mouse_x = -1, mouse_y = -1;
   // for automatic checks: AFU_CLICK="ms,x,y;ms,x,y;..." clicks there after ms; AFU_SHOT="ms,file.bmp" saves the picture and quits
@@ -412,7 +508,12 @@ int main(int argc, char** argv) {
       }
     }
     for (auto& pl : planned)
-      if (pl.ms >= 0 && now_ms >= pl.ms) { mouse_x = pl.x; mouse_y = pl.y; any_click(pl.x, pl.y); pl.ms = -1; }
+      if (pl.ms >= 0 && now_ms >= pl.ms) {  // x+1000: only moves the mouse there
+        mouse_x = pl.x % 1000;
+        mouse_y = pl.y;
+        if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
+        pl.ms = -1;
+      }
     if (shot_ms >= 0 && now_ms >= shot_ms) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, shot_file);
@@ -426,21 +527,28 @@ int main(int argc, char** argv) {
         case SDL_EVENT_KEY_DOWN:
           if (e.key.key == SDLK_ESCAPE) running = false;
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-          if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy()) {
-            selected = int(e.key.key - SDLK_1);
-            if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
-            host.select(crew_ids[std::size_t(selected)]);
-            SDL_SetWindowTitle(window, title().c_str());
+          if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy())
+            choose_crew(int(e.key.key - SDLK_1));
+          if (!host.runner.busy()) {  // 0x38fbd: space = next crew member, L T U W = modes
+            if (e.key.key == SDLK_SPACE) next_crew();
+            if (e.key.key == SDLK_L) set_mode(Mode::Look);
+            if (e.key.key == SDLK_T) set_mode(Mode::Talk);
+            if (e.key.key == SDLK_U) set_mode(Mode::Use);
+            if (e.key.key == SDLK_W) set_mode(Mode::Walk);
           }
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-          if (e.button.button == SDL_BUTTON_RIGHT) held = -1;
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+          float x = e.button.x, y = e.button.y;
+          SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
+          const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu()) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
-            float x = e.button.x, y = e.button.y;
-            SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
-            any_click(int(x), int(y));
+            if (down) any_click(int(x), int(y));
+            else any_release(int(x), int(y));
           }
           break;
+        }
         case SDL_EVENT_MOUSE_MOTION: {
           float x = e.motion.x, y = e.motion.y;
           SDL_RenderCoordinatesFromWindow(renderer, e.motion.x, e.motion.y, &x, &y);
@@ -573,6 +681,61 @@ int main(int argc, char** argv) {
         draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank);
       } else if (const auto* menu = host.runner.menu()) {
         menu_boxes = draw_choices(canvas, *art, *menu);
+      }
+    }
+    // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
+    // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
+    // byte 0x31 when byte 0x32 is odd, in walk mode), or the item in hand (0x3d89d)
+    if (mouse_x >= 0 && mouse_y >= 0 && mouse_x < 640 && mouse_y < 480) {
+      auto put = [&](int x, int y, std::uint8_t v) {
+        if (v != 0x0d && x >= 0 && x < 640 && y >= 0 && y < 480) canvas.pixels[std::size_t(y) * 640 + std::size_t(x)] = v;
+      };
+      auto g16 = [](const std::vector<std::uint8_t>& v, std::size_t at) { std::int16_t x; std::memcpy(&x, &v[at], 2); return int(x); };
+      auto s16 = [](std::vector<std::uint8_t>& v, std::size_t at, int x) { const std::int16_t y = std::int16_t(x); std::memcpy(&v[at], &y, 2); };
+      bool drawn = false;
+      if (mouse_y < 400 && held >= 0 && panel) {
+        for (std::size_t k = 0; k < item_ids.size() && k < panel->items.size(); ++k)
+          if (item_ids[k] == held) {
+            Actor a = panel->items[k];
+            const int w = g16(a.s, afu::sprite::spr::kShownW), h = g16(a.s, afu::sprite::spr::kShownH);
+            const int mx = g16(a.s, afu::sprite::spr::kMposX), my = g16(a.s, afu::sprite::spr::kMposY);
+            const int hx = mx ? mx : w / 2, hy = my ? my : h / 2;
+            s16(a.s, afu::sprite::spr::kX, mouse_x - hx + w / 2);
+            s16(a.s, afu::sprite::spr::kY, mouse_y - hy + h);
+            a.s[afu::sprite::spr::kFlags] |= afu::sprite::spr::kVisible;
+            afu::sprite::draw_sprite(canvas, a.s, *r.bank);
+            drawn = true;
+          }
+      }
+      if (!drawn && (mouse_y >= 400 || cursors.size() < 12 || host.runner.line() || host.runner.menu())) {
+        static const char* kArrow[16] = {"WW", "WBW", "WBBW", "WBBBW", "WBBBBW", "WBBBBBW", "WBBBBBBW", "WBBBBBBBW",
+                                         "WBBBBBBBBW", "WBBBBBWWWWW", "WBBWBBW", "WBW.WBBW", "WW..WBBW", ".....WBBW",
+                                         ".....WBBW", "......WWW"};
+        for (int y = 0; y < 16; ++y)
+          for (int x = 0; kArrow[y][x]; ++x)
+            if (kArrow[y][x] != '.') put(mouse_x + x, mouse_y + y, kArrow[y][x] == 'W' ? 0x8f : 0x80);
+        drawn = true;
+      }
+      if (!drawn) {
+        static const int kHot[12][2] = {{18, 11}, {18, 11}, {33, 11}, {33, 11}, {4, 4}, {4, 4},
+                                        {33, 22}, {33, 22}, {36, 22}, {36, 22}, {36, 22}, {36, 22}};
+        const Mode mode = panel ? panel->mode : Mode::Walk;
+        int index = mode == Mode::Look ? 0 : mode == Mode::Use ? 2 : mode == Mode::Talk ? 4 : 6;
+        const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1);
+        afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
+        if (o && o->m[0xc9] != 2 && o->m[0xc9] != 3) {
+          const std::int8_t exit = std::int8_t(o->m[0x32]);
+          if (exit > 0 && mode == Mode::Walk && (exit & 1)) index = 8 + o->m[0x31];
+          else index += 1;
+        } else if (mode == Mode::Walk) {
+          std::int32_t c4 = 0;
+          if (host.f3fa61_r(0, mouse_x, mouse_y, c4, nullptr)) index += 1;
+        }
+        index = std::clamp(index, 0, 11);
+        const auto& pic = cursors[std::size_t(index)];
+        for (int y = 0; y < pic.height; ++y)
+          for (int x = 0; x < pic.width; ++x)
+            put(mouse_x - kHot[index][0] + x, mouse_y - kHot[index][1] + y, pic.pixels[std::size_t(y * pic.width + x)]);
       }
     }
     for (std::size_t i = 0; i < rgb.size(); ++i) {
