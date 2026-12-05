@@ -63,10 +63,7 @@
   void fad435(std::span<std::uint8_t> info) override { throw NotHandled{"fad435"}; }
   void fad6d4(std::span<std::uint8_t> info) override { throw NotHandled{"fad6d4"}; }
   void set_global_2114dc(std::int32_t v) override { throw NotHandled{"set_global_2114dc"}; }
-  void f3ff40(std::int32_t v) override { throw NotHandled{"f3ff40"}; }
-  void f3ff6e(std::int32_t v) override { throw NotHandled{"f3ff6e"}; }
   void f24b72(std::uint32_t sprite, std::uint32_t slot, std::span<std::uint8_t> path_data) override { throw NotHandled{"f24b72"}; }
-  void start_conversation(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d, std::int8_t e) override { throw NotHandled{"start_conversation"}; }
   std::int32_t global_i32(std::uint32_t address) override { throw NotHandled{"global_i32"}; }
   void f19ec1(std::int32_t v) override { throw NotHandled{"f19ec1"}; }
   void f148f8() override { throw NotHandled{"f148f8"}; }
@@ -82,9 +79,6 @@
   void f5732a(std::int32_t g, std::int32_t idx) override { throw NotHandled{"f5732a"}; }
   void f572f8(std::int32_t g, std::int32_t idx) override { throw NotHandled{"f572f8"}; }
   void f572c9(std::int32_t g, std::int32_t idx) override { throw NotHandled{"f572c9"}; }
-  std::span<std::uint8_t> comm_globals() override { throw NotHandled{"comm_globals"}; }
-  void fb09df(const char* name, std::int32_t& a, std::int32_t& b) override { throw NotHandled{"fb09df"}; }
-  void f659b0() override { throw NotHandled{"f659b0"}; }
   std::int16_t choice_dialog(std::int32_t a, std::int32_t b, const char* title, const char* option0, const char* option1, std::int32_t c) override { throw NotHandled{"choice_dialog"}; }
   void f1be4d_after_choice() override { throw NotHandled{"f1be4d_after_choice"}; }
   bool list_contains(std::size_t list, Object& o) override { throw NotHandled{"list_contains"}; }

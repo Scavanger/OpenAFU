@@ -54,11 +54,28 @@ int main(int argc, char** argv) {
   afu::dos::Shadow shadow(m);
   if (const char* nv = std::getenv("AFU_NATIVE")) {
     shadow.set_log([](const std::string& line) { std::fprintf(stderr, "log: %s\n", line.c_str()); });
-    // AFU_NATIVE=shadow|replace|off for all natives; AFU_NATIVE_ONE=<name> replaces one of them.
+    // AFU_NATIVE=shadow|replace|off for all natives; AFU_NATIVE_ONE=<name> replaces one of them;
+    // AFU_NATIVE_SET="name=mode,name=mode" sets several.
     const std::string all(nv);
     std::map<std::string, afu::dos::Shadow::Mode> modes{
         {"*", all == "replace" ? afu::dos::Shadow::Mode::Replace : all == "off" ? afu::dos::Shadow::Mode::Off : afu::dos::Shadow::Mode::Shadow}};
     if (const char* one = std::getenv("AFU_NATIVE_ONE")) modes[one] = afu::dos::Shadow::Mode::Replace;
+    if (const char* set = std::getenv("AFU_NATIVE_SET")) {
+      std::string list(set);
+      for (size_t at = 0; at < list.size();) {
+        size_t end = list.find(',', at);
+        if (end == std::string::npos) end = list.size();
+        const std::string item = list.substr(at, end - at);
+        const size_t eq = item.find('=');
+        if (eq != std::string::npos) {
+          const std::string mode = item.substr(eq + 1);
+          modes[item.substr(0, eq)] = mode == "replace" ? afu::dos::Shadow::Mode::Replace
+                                      : mode == "off"   ? afu::dos::Shadow::Mode::Off
+                                                        : afu::dos::Shadow::Mode::Shadow;
+        }
+        at = end + 1;
+      }
+    }
     afu::dos::add_natives(shadow, modes);
   }
   if (argv[3][0] == '+') seconds += m.game_time_ms() / 1000.0;

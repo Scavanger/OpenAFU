@@ -629,6 +629,9 @@ const Known kNatives[] = {
     {0xa49bb, "ExecBeamDown", {2, Signature::Returns::Eax, false}, native_exec_beam_down},
     {0xa4a86, "ExecTrigger", {2, Signature::Returns::Eax, false}, native_exec_trigger},
     {0xa5047, "ExecPlanet", {2, Signature::Returns::Eax, false}, native_exec_planet},
+    {0xa4cd4, "ExecConversation", {2, Signature::Returns::Eax, false, {{0x9cd76, 5}}}, native_exec_conversation},
+    {0xa4b4f, "ExecCommunicate", {2, Signature::Returns::Eax, false, {{0x659b0, 0}}}, native_exec_communicate},
+    {0xa45f0, "ExecPath", {2, Signature::Returns::Eax, false, {{0x3ff40, 1}, {0x3ff6e, 1}, {0x24b72, 4}}}, native_exec_path},
     {0xa50a6, "ExecEncounter", {0, Signature::Returns::Eax, false}, native_exec_encounter},
 };
 

@@ -139,12 +139,33 @@ class GuestHost : public script::ResultHost {
     return &it->second.now;
   }
   void fatal(const char* message) override { throw NotHandled{std::string("fatal: ") + message}; }
+  // Services that are original functions: called through NativeCall::call (checked in shadow
+  // mode against the calls the original made; in replace mode they leave the call to the original).
+  void start_conversation(int32_t a, int32_t b, int32_t c, int32_t d, int8_t e) override {  // 0x9cd76
+    c_.call(0x9cd76, {uint32_t(a), uint32_t(b), uint32_t(c), uint32_t(d), uint32_t(int32_t(e))});
+  }
+  void f3ff40(int32_t v) override { c_.call(0x3ff40, {uint32_t(v)}); }
+  void f3ff6e(int32_t v) override { c_.call(0x3ff6e, {uint32_t(v)}); }
+  void f659b0() override { c_.call(0x659b0, {}); }
+  // The original passes addresses of its own stack slots for the two results: not reproducible
+  // from here, so the original does those calls.
+  void fb09df(const char*, int32_t&, int32_t&) override { throw NotHandled{"talk string with results on the stack"}; }
+  std::span<uint8_t> comm_globals() override {  // 9 bytes at 0x21157c
+    if (comm_.empty()) {
+      comm_.resize(9);
+      for (uint32_t k = 0; k < 9; ++k) comm_[k] = c_.mem.r8(c_.at(0x21157c) + k);
+      comm_before_ = comm_;
+    }
+    return comm_;
+  }
 #include "natives_script_stubs.inc"
 
   // Writes back what the port changed in the world structure and the triggers.
   void write_back() {
     for (uint32_t k = 0; k < world_.size(); ++k)
       if (world_[k] != world_before_[k]) c_.mem.w8(world_addr_ + k, world_[k]);
+    for (uint32_t k = 0; k < comm_.size(); ++k)
+      if (comm_[k] != comm_before_[k]) c_.mem.w8(c_.at(0x21157c) + k, comm_[k]);
     for (auto& [a, t] : triggers_)
       for (uint32_t k = 0; k < 0x20; ++k)
         if (t.now[k] != t.before[k]) c_.mem.w8(a + k, t.now[k]);
@@ -160,6 +181,7 @@ class GuestHost : public script::ResultHost {
   uint32_t world_addr_ = 0;
   std::vector<uint8_t> world_, world_before_;
   std::map<uint32_t, Trigger> triggers_;
+  std::vector<uint8_t> comm_, comm_before_;
 };
 
 }  // namespace
@@ -220,6 +242,29 @@ uint64_t run_executor(NativeCall& c, F exec) {
 uint64_t native_exec_beam_down(NativeCall& c) { return run_executor(c, script::execute_beam_down); }
 uint64_t native_exec_trigger(NativeCall& c) { return run_executor(c, script::execute_trigger); }
 uint64_t native_exec_planet(NativeCall& c) { return run_executor(c, script::execute_planet); }
+uint64_t native_exec_conversation(NativeCall& c) { return run_executor(c, script::execute_conversation); }
+uint64_t native_exec_communicate(NativeCall& c) { return run_executor(c, script::execute_communicate); }
+
+// ExecPath (0xa45f0), written out here rather than through the port: the original counts the
+// path slots from an uninitialised stack slot ([ebp-4], entry ESP - 20), which the port starts at
+// 0; reading the slot's actual value keeps the call identical.
+uint64_t native_exec_path(NativeCall& c) {
+  Guest& m = c.mem;
+  if (m.r32(c.at(kMonoEnabled)) != 0) throw NotHandled{"debug screen on"};
+  const uint32_t ctx = c.arg(0), rec = c.arg(1);
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (int8_t(m.r8(rec + 0x13 + i)) != -1) c.call(0x3ff40, {uint32_t(int32_t(int8_t(m.r8(rec + 0x13 + i))))});
+    if (int8_t(m.r8(rec + 0x17 + i)) != -1) c.call(0x3ff6e, {uint32_t(int32_t(int8_t(m.r8(rec + 0x17 + i))))});
+  }
+  if (int32_t(m.r32(rec + 0x1c)) != -1) {
+    uint32_t slot = m.r32(c.esp - 20);
+    while (int32_t(m.r32(rec + slot * 0x10 + 0x1c)) != -1 && int32_t(slot) < 6) ++slot;
+    const uint32_t self = m.r32(ctx + 4);
+    if (m.r32(self + 0xe8) != 0 && m.r32(self + 0xec) == 1) c.call(0x24b72, {m.r32(self + 0xe8), slot, rec + 0x1c, 0});
+  }
+  return m.r8(rec + 0xc) ? 0x800 : 0;  // "Stop Here"
+}
+
 uint64_t native_exec_encounter(NativeCall& c) {
   if (c.mem.r32(c.at(kMonoEnabled)) != 0) throw NotHandled{"debug screen on"};
   return 0;  // "Encounter react type not implemented" (debug screen only)
