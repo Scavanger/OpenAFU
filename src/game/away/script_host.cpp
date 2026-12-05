@@ -1263,11 +1263,21 @@ void ScriptHost::apply_screen_advice() {
   for (const ScreenEntry& e : list->screens) {
     if (e.id != screen) continue;
     std::int32_t advice = std::int16_t(e.f24), time = std::int16_t(e.f26);
+    std::uint8_t closeup = e.f28, comm = e.f29, keys = e.f2a;
     if (save_)
       if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector)) {
         advice = r16(d->rec, 0x30);
         time = r16(d->rec, 0x32);
+        closeup = d->rec[0x34];
+        comm = d->rec[0x35];
+        keys = d->rec[0x36];
       }
+    // world +0x3c..+0x5f is a copy of the entry from +8 (0xa139a); the panel (0x3b13f) then applies
+    // +0x5e (keys blocked) and +0x5d (communicator) with 0x3b38c; +0x5c marks a close-up (no walking)
+    world_[0x5c] = closeup;
+    world_[0x5d] = comm;
+    world_[0x5e] = keys;
+    f3b38c(std::int8_t(keys), std::int8_t(comm));
     if (tracing) trace.push_back("screen advice " + std::to_string(advice) + " (entry " + std::to_string(std::int16_t(e.f24)) + ")");
     advice_timer(advice, time);
   }

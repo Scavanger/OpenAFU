@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
   std::printf("after 20 s:\n");
   for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
-  std::printf("  screen now %d\n", host.current_screen());
+  std::printf("  screen now %d, communicator %s, keys %s\n", host.current_screen(), host.comm_enabled ? "on" : "off", host.keys_blocked ? "blocked" : "free");
   for (const auto& a : r->room.actors) std::printf("  actor %06x %s flags %02x at %d,%d\n", unsigned(a.object), host.object_name(a.object).c_str(), a.s[0x38], a.obj_x, a.obj_y);
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
   host.unhandled.clear();

@@ -101,6 +101,7 @@ class ScriptHost : public script::EventHost {
   bool screen_changed = false;
   bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
   bool comm_enabled = true;    // 0x3b38c b (0x20fda1): the communicator button works
+  bool closeup() const { return world_[0x5c] != 0; }  // world +0x5c: a close-up screen (no walk mode)
   bool panel_changed = false;
   // The phaser beam being drawn (0xab55e); drawn by the room among the actors.
   PhaserBeam phaser;

@@ -327,6 +327,7 @@ int main(int argc, char** argv) {
   };
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
+    if (m == Mode::Walk && host.closeup()) m = Mode::Use;  // no walking on a close-up (world +0x5c)
     panel->mode = m;
     if (m != Mode::Use) held = -1;
   };
@@ -356,13 +357,21 @@ int main(int argc, char** argv) {
     if (crew_down(who)) return;
     const Mode mode = panel ? panel->mode : Mode::Walk;
     const std::int32_t id = host.object_at(x - 1, y - 1);  // at the cursor's hot spot
+    const bool closeup = host.closeup();
     if (id < 0) {
-      if (mode == Mode::Walk) host.click(afu::script::kWalk, -1, who, x - 1, y - 1);
+      if (mode == Mode::Walk && !closeup) host.click(afu::script::kWalk, -1, who, x - 1, y - 1);
       return;
     }
+    afu::script::Object* target = host.object_find(id);
+    const bool square = target && target->m[0xc9] == 2;  // a "TS" square
     switch (mode) {
-      case Mode::Look: host.click(afu::script::kLook, id, who, x, y); break;
-      case Mode::Walk: host.click(afu::script::kWalk, id, who, x - 1, y - 1); break;
+      case Mode::Look:  // on a close-up a square is used, not looked at
+        host.click(closeup && square ? afu::script::kUse : afu::script::kLook, id, who, x, y);
+        break;
+      case Mode::Walk:
+        if (!closeup) host.click(afu::script::kWalk, id, who, x - 1, y - 1);
+        else if (square) host.click(afu::script::kUse, id, who, x, y, id);
+        break;
       case Mode::Talk: host.click(afu::script::kTalk, id, who, x, y, held); break;
       case Mode::Use:
         if (held < 0) {
@@ -477,7 +486,7 @@ int main(int argc, char** argv) {
     if (!panel) return;
     switch (panel->mode) {
       case Mode::Look: set_mode(Mode::Use); break;
-      case Mode::Use: set_mode(Mode::Walk); break;
+      case Mode::Use: set_mode(host.closeup() ? Mode::Talk : Mode::Walk); break;
       case Mode::Walk: set_mode(Mode::Talk); break;
       case Mode::Talk: set_mode(Mode::Look); break;
     }
@@ -597,6 +606,7 @@ int main(int argc, char** argv) {
     for (int n = 0; ticks_done < due && n < 20; ++n, ++ticks_done) {
       r.room.clock += 4;
       r.room.hurry = (SDL_GetModState() & SDL_KMOD_SHIFT) && !host.runner.busy();
+      if (panel && panel->mode == Mode::Walk && host.closeup()) panel->mode = Mode::Use;  // 0x3b13f
       if (!host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
         afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
         if (!cur || !(cur->m[4] & 0x20) || crew_down(crew_ids[std::size_t(selected)])) next_crew();
