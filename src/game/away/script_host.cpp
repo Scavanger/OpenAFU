@@ -358,11 +358,31 @@ void ScriptHost::load_save(const SaveGame& s) {
       w32(o->m, script::obj::kWorldY, -1);
     }
   }
-  // conversation states
+  // conversation states, walk region states
   if (!conversations_.load(s.blocks[4])) note("save: conversation block not read");
+  region_records_ = parse_region_records(s);
+}
+
+void ScriptHost::apply_region_states() {
+  // 0x3fbb7: the screen's region states come from its record (scripts change them), or a record is
+  // made from the file's states on the first visit
+  const std::int32_t sector = r32(world_, 0x24), screen = r32(world_, 0x20);
+  for (RegionRecord& rec : region_records_)
+    if (rec.sector == sector && rec.screen == screen) {
+      for (std::size_t k = 0; k < rec.states.size() && k < r_.room.regions.size(); ++k) r_.room.regions[k].state = rec.states[k];
+      return;
+    }
+  RegionRecord rec;
+  rec.sector = sector;
+  rec.screen = screen;
+  for (const Region& g : r_.room.regions) rec.states.push_back(std::uint8_t(g.state));
+  region_records_.insert(region_records_.begin(), std::move(rec));
 }
 
 void ScriptHost::setup_screen() {
+  apply_region_states();
+  for (Actor& a : r_.room.actors)  // the away team's sizes with these states (0xa1c49)
+    if (a.crew) set_size(a, size_at(r_.room.regions, a.obj_x, a.obj_y, 2).value_or(0x100));
   // the away team: their sprites already stand in the room
   for (std::size_t i = 0; i < r_.room.actors.size(); ++i) {
     Actor& a = r_.room.actors[i];
@@ -432,6 +452,7 @@ void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who
 
 void ScriptHost::change_screen(int screen, int flag) {
   // 0xa139a
+  if (tracing) trace.push_back("screen change to " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x28)) + " flag " + std::to_string(flag));
   script::process_queue(*this, nullptr, 3);
   const int sector = r32(world_, 0x24);
   auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
@@ -474,6 +495,7 @@ void ScriptHost::change_screen(int screen, int flag) {
     }
     return false;
   };
+  apply_region_states();
   int start = 0;
   {
     const auto& team = lists_[0x7c];

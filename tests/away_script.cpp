@@ -102,7 +102,8 @@ int main(int argc, char** argv) {
     std::printf("squares:");
     for (auto* o : host.list_objects(0x88)) { std::int32_t rg; std::memcpy(&rg, &o->m[0xc4], 4); std::printf(" %s(region %d)", (const char*)&o->m[0x48], rg); }
     std::printf("\n");
-    host.click_event(script::kWalk, -1, host.leader_id(), x, y);
+    const std::int32_t on = std::getenv("AFU_WALKON") ? std::int32_t(std::strtol(std::getenv("AFU_WALKON"), nullptr, 16)) : -1;
+    std::printf("walk -> %x\n", host.click_event(script::kWalk, on, host.leader_id(), x, y));
   }
   // let the screen run 20 seconds (timers)
   host.runner.said.clear();
@@ -110,6 +111,7 @@ int main(int argc, char** argv) {
   std::printf("after 20 s:\n");
   for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
+  std::printf("  screen now %d\n", host.current_screen());
   for (const auto& a : r->room.actors) std::printf("  actor %06x %s flags %02x at %d,%d\n", unsigned(a.object), host.object_name(a.object).c_str(), a.s[0x38], a.obj_x, a.obj_y);
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
   host.unhandled.clear();

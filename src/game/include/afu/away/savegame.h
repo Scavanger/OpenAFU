@@ -36,6 +36,11 @@ struct SaveGame {
   std::vector<std::pair<std::int32_t, std::int32_t>> listed;  // (list kind, object id): 3 inventory, 5 action squares, ...
 };
 
+// The regions block (0x3ff9c): the walk regions' states per screen (world +0xd8 records: sector,
+// screen, count, one state byte per region in file order; 0x3fbb7 makes one on the first visit).
+struct RegionRecord { std::int32_t sector = 0, screen = 0; std::vector<std::uint8_t> states; };
+std::vector<RegionRecord> parse_region_records(const SaveGame& s);
+
 std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file);
 // The diff of this type for this object (DiffFind); types 8 and 0x10 also need the sector to match.
 const SaveDiff* find_diff(const SaveGame& s, std::int32_t id, std::uint32_t type, std::int32_t sector);

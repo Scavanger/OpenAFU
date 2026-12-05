@@ -143,8 +143,9 @@ int main(int argc, char** argv) {
     }
     const int who = crew_ids[std::size_t(selected)];
     const Mode mode = panel ? panel->mode : Mode::Walk;
-    if (mode == Mode::Walk) { host.click(afu::script::kWalk, -1, who, x - 1, y - 1); return; }  // the cursor's hot spot
-    const std::int32_t id = host.object_at(x, y);
+    const std::int32_t id = host.object_at(x - 1, y - 1);  // at the cursor's hot spot
+    // walking onto something walks to it (or to its transition square, which is then used)
+    if (mode == Mode::Walk) { host.click(afu::script::kWalk, id, who, x - 1, y - 1); return; }  // the cursor's hot spot
     if (id < 0) return;
     const std::uint8_t ev = mode == Mode::Look ? afu::script::kLook : mode == Mode::Use ? afu::script::kUse : afu::script::kTalk;
     host.click(ev, id, who, x, y);

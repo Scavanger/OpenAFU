@@ -253,6 +253,8 @@ class ScriptHost : public script::EventHost {
   script::EventState events_;
   std::int32_t leader_ = 1;
   std::optional<SaveGame> save_;
+  std::vector<RegionRecord> region_records_;
+  void apply_region_states();
   void apply_diff(script::Object& o);
   std::uint32_t rand_ = 1;
 };

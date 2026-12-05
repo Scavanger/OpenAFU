@@ -102,6 +102,26 @@ std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file) {
   return s;
 }
 
+std::vector<RegionRecord> parse_region_records(const SaveGame& s) {
+  std::vector<RegionRecord> out;
+  Reader r{s.blocks[3]};
+  for (;;) {
+    const std::uint32_t n = r.u32();
+    if (!r.ok || n == 0xffffffff || n < 12) break;
+    const auto* p = r.take(n);
+    if (!p) break;
+    RegionRecord rec;
+    std::memcpy(&rec.sector, p, 4);
+    std::memcpy(&rec.screen, p + 4, 4);
+    std::int32_t count;
+    std::memcpy(&count, p + 8, 4);
+    if (count < 0 || std::uint32_t(count) + 12 > n) continue;
+    rec.states.assign(p + 12, p + 12 + count);
+    out.push_back(std::move(rec));
+  }
+  return out;
+}
+
 const SaveDiff* find_diff(const SaveGame& s, std::int32_t id, std::uint32_t type, std::int32_t sector) {
   for (const SaveDiff& d : s.diffs) {
     if (d.type != type || d.id != id || d.rec.empty()) continue;
