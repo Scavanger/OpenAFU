@@ -50,10 +50,10 @@ int main(int argc, char** argv) {
   LoadedRoom& r = *loaded;
   ScriptHost host(r, world, screen);
   host.setup_screen();
-  std::optional<afu::Font> font;
-  if (auto f = find_game_file(folders, "font0.fon")) font = afu::parse_font(*f);
-  TextStyle style{nearest(r.palette, 255, 255, 160), nearest(r.palette, 0, 0, 40), nearest(r.palette, 120, 140, 255)};
+  std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
+  std::optional<Actor> head;                // the speaker's head in the speech box
+  std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
   std::optional<Panel> panel = load_panel(r);
   if (panel) {
@@ -160,44 +160,42 @@ int main(int argc, char** argv) {
       update(r.room, *r.bank);
       host.tick();
       if (panel) update(*panel, r);
+      if (head) {  // the head animates like the panel's portrait
+        Room scratch;
+        scratch.clock = r.room.clock;
+        scratch.rand_state = r.room.rand_state;
+        scratch.actors.push_back(std::move(*head));
+        update(scratch, *r.bank);
+        head = std::move(scratch.actors[0]);
+      }
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     host.runner.frame();                       // the script goes on until it waits again
     if (const Speech* line = host.runner.line()) {
-      if (line_shown_at < 0) line_shown_at = r.room.clock;
+      if (line_shown_at < 0) {  // a new line
+        line_shown_at = r.room.clock;
+        head = make_portrait(r, line->speaker, kSpeechHeadX, kSpeechHeadY);
+        if (head) start_animation(*r.bank, *head, 2);  // 0x1e3d0: the head talks
+        if (art) line_text = speech_lines(*art, line->text);
+      }
       if (r.room.clock - line_shown_at >= speech_time(line->text)) { host.runner.answer(0); line_shown_at = -1; }
+    } else {
+      line_shown_at = -1;
     }
     draw(r.room, *r.bank, canvas);
     if (panel) draw(*panel, r, canvas);
     menu_boxes.clear();
-    if (font) {
-      if (const Speech* line = host.runner.line()) {
-        int x = 320, bottom = 60;
-        for (const Actor& a : r.room.actors)
-          if (a.object == line->speaker && a.object >= 0) {
-            std::int16_t ax, ay, ah;
-            std::memcpy(&ax, &a.s[afu::sprite::spr::kX], 2);
-            std::memcpy(&ay, &a.s[afu::sprite::spr::kY], 2);
-            std::memcpy(&ah, &a.s[afu::sprite::spr::kShownH], 2);
-            x = ax;
-            bottom = ay - ah - 4;
-          }
-        std::string text = line->text;
-        if (const std::string name = host.object_name(line->speaker); !name.empty()) text = name + ": " + text;
-        draw_box(canvas, *font, x, std::max(bottom, 40), wrap(*font, text, 300), style);
+    if (art) {
+      if (host.runner.line()) {
+        draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank);
       } else if (const auto* menu = host.runner.menu()) {
-        int bottom = 396;
-        for (std::size_t k = menu->size(); k-- > 0;) {
-          const auto box = draw_box(canvas, *font, 320, bottom, wrap(*font, (*menu)[k], 560), style);
-          menu_boxes.insert(menu_boxes.begin(), box);
-          bottom = box[1] - 2;
-        }
-      } else if (!host.runner.busy() && mouse_y >= 0 && mouse_y < 400) {
+        menu_boxes = draw_choices(canvas, *art, *menu);
+      } else if (!host.runner.busy() && mouse_y >= 0 && mouse_y < 400 && panel) {
         const std::int32_t id = host.object_at(mouse_x, mouse_y);
-        if (id >= 0) {
-          const std::string name = host.object_name(id);
-          if (!name.empty() && name[0] != '[') draw_text(canvas, *font, mouse_x - text_width(*font, name) / 2, mouse_y - 14, name, style.ink);
-        }
+        std::string name = id >= 0 ? host.object_name(id) : std::string();
+        if (!name.empty() && name[0] == '[') name.clear();
+        const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Use ? "Use " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
+        if (!name.empty() || panel->mode == Mode::Walk) draw_status(canvas, *art, verb + name);
       }
     }
     for (std::size_t i = 0; i < rgb.size(); ++i) {

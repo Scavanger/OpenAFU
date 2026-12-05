@@ -12,6 +12,8 @@ constexpr Button kButtons[] = {
 constexpr int kSlotX[] = {242, 296, 350, 474, 528, 582};
 constexpr int kSlotY = 427, kSlotW = 52, kSlotH = 48;
 
+}  // namespace
+
 void blit(sprite::Canvas& c, const IndexedBitmap& b, int x, int y) {
   for (std::uint32_t row = 0; row < b.height; ++row)
     for (std::uint32_t col = 0; col < b.width; ++col) {
@@ -22,7 +24,16 @@ void blit(sprite::Canvas& c, const IndexedBitmap& b, int x, int y) {
     }
 }
 
+namespace {
+
 const char* kPortraits[] = {"SMHDPCRD", "SMHDRIKR", "SMHDDATA", "SMHDTROI", "SMHDWORF", "SMHDBEVY", "SMHDGEOR"};
+
+}  // namespace
+
+std::optional<Actor> make_portrait(LoadedRoom& r, int who, int x, int y) {
+  if (who < 0 || who > 6) return std::nullopt;
+  return make_static(r, std::string(kPortraits[who]) + ".SPR", x, y);
+}
 
 std::optional<Actor> make_static(LoadedRoom& r, const std::string& file, int x, int y) {
   const int f = r.bank->load(file);
@@ -32,8 +43,6 @@ std::optional<Actor> make_static(LoadedRoom& r, const std::string& file, int x, 
   start_animation(*r.bank, a, 0x4e);
   return a;
 }
-
-}  // namespace
 
 std::optional<Panel> load_panel(LoadedRoom& r) {
   auto f = find_game_file(r.folders, "awayteam.mrg");
@@ -46,9 +55,8 @@ std::optional<Panel> load_panel(LoadedRoom& r) {
 }
 
 void set_portrait(Panel& p, LoadedRoom& r, int who) {
-  if (who < 0 || who > 6) return;
   // the portrait window is (50,426)-(98,477): the sprite's anchor is its bottom centre
-  p.portrait = make_static(r, std::string(kPortraits[who]) + ".SPR", 75, 476);
+  if (auto a = make_portrait(r, who, 75, 476)) p.portrait = std::move(a);
 }
 
 void add_item(Panel& p, LoadedRoom& r, const std::string& sprite_file) {

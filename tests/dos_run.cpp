@@ -174,6 +174,20 @@ int main(int argc, char** argv) {
         for (int k : {0, 2, 3, 1}) {
           try { std::fprintf(stderr, " [%d+14]=%x", k, c.mem.read32(c.r[k] + 0x14)); } catch (...) {}
         }
+        // registers that point at text (Watcom passes the first four arguments in eax, edx, ebx, ecx)
+        for (int k : {0, 2, 3, 1}) {
+          try {
+            const uint32_t base = c.seg[afu::machine::DS].base + c.r[k];
+            std::string t;
+            for (uint32_t n = 0; n < 200; ++n) {
+              const uint8_t ch = c.mem.read8(base + n);
+              if (ch == 0) break;
+              if (ch < 32 || ch > 126) { t.clear(); break; }
+              t += char(ch);
+            }
+            if (t.size() >= 3) std::fprintf(stderr, " text[%d]=\"%s\"", k, t.c_str());
+          } catch (...) {}
+        }
         std::fprintf(stderr, "\n");
       });
       p = q == std::string::npos ? list.size() : q + 1;

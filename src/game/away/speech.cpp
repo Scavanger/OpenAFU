@@ -2,9 +2,28 @@
 #include "afu/away/speech.h"
 
 #include <algorithm>
-#include <array>
+
+#include "afu/away/panel.h"
 
 namespace afu::away {
+
+std::optional<SpeechArt> load_speech_art(const LoadedRoom& r) {
+  auto d = find_game_file(r.folders, "dialog.mrg");
+  auto f = find_game_file(r.folders, "font2.fon");
+  auto f0 = find_game_file(r.folders, "font0.fon");
+  if (!d || !f || !f0) return std::nullopt;
+  auto pics = parse_mrg(*d);
+  auto font = parse_font(*f);
+  auto small = parse_font(*f0);
+  if (!pics || pics->size() < 9 || !font || !small) return std::nullopt;
+  SpeechArt a;
+  a.dialog = std::move(*pics);
+  a.font = std::move(*font);
+  a.small = std::move(*small);
+  const IndexedBitmap& frame = a.dialog[8];
+  a.fill = frame.pixels[std::size_t(frame.height / 2) * frame.width + frame.width / 2];
+  return a;
+}
 
 std::uint8_t nearest(const FullPalette& pal, int r, int g, int b) {
   int best = 0, best_d = 1 << 30;
@@ -18,7 +37,7 @@ std::uint8_t nearest(const FullPalette& pal, int r, int g, int b) {
 
 int text_width(const Font& f, const std::string& s) {
   int w = 0;
-  for (unsigned char ch : s) if (const FontGlyph* g = f.glyph(ch)) w += g->width + 1;
+  for (unsigned char ch : s) if (const FontGlyph* g = f.glyph(ch)) w += g->width;
   return w;
 }
 
@@ -50,27 +69,61 @@ void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string
         const std::uint8_t v = g->pixels[std::size_t(gy * g->width + gx)];
         if (!v) continue;
         const int px = x + gx, py = y + gy;
-        if (px < 0 || px >= 640 || py < 0 || py >= 480) continue;
-        c.pixels[std::size_t(py * 640 + px)] = f.type == 0 ? ink : v;
+        if (px < 0 || px >= c.width || py < 0 || py >= c.height) continue;
+        c.pixels[std::size_t(py * c.width + px)] = f.type == 0 ? ink : v;
       }
-    x += g->width + 1;
+    x += g->width;
   }
 }
 
-std::array<int, 4> draw_box(sprite::Canvas& c, const Font& f, int x, int bottom, const std::vector<std::string>& lines,
-                            const TextStyle& st) {
+void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int width, int height) {
+  for (int y = top + 4; y < top + height - 4; ++y)
+    for (int x = left + 4; x < left + width - 4; ++x)
+      if (x >= 0 && x < c.width && y >= 0 && y < c.height) c.pixels[std::size_t(y * c.width + x)] = art.fill;
+  const int right = left + width - 8, bottom = top + height - 8;
+  for (int x = left + 8; x < right; x += 8) {
+    blit(c, art.dialog[4], std::min(x, right - 8), top);
+    blit(c, art.dialog[5], std::min(x, right - 8), bottom);
+  }
+  for (int y = top + 8; y < bottom; y += 8) {
+    blit(c, art.dialog[6], left, std::min(y, bottom - 8));
+    blit(c, art.dialog[7], right, std::min(y, bottom - 8));
+  }
+  blit(c, art.dialog[0], left, top);
+  blit(c, art.dialog[1], right, top);
+  blit(c, art.dialog[2], left, bottom);
+  blit(c, art.dialog[3], right, bottom);
+}
+
+void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
+                 SpriteBank& bank) {
   int w = 0;
-  for (const auto& l : lines) w = std::max(w, text_width(f, l));
-  const int lh = f.height + 2;
-  const int bw = w + 12, bh = int(lines.size()) * lh + 8;
-  int left = std::clamp(x - bw / 2, 2, 638 - bw), top = std::clamp(bottom - bh, 2, 398 - bh);
-  for (int yy = top; yy < top + bh; ++yy)
-    for (int xx = left; xx < left + bw; ++xx) {
-      const bool edge = yy == top || yy == top + bh - 1 || xx == left || xx == left + bw - 1;
-      c.pixels[std::size_t(yy * 640 + xx)] = edge ? st.edge : st.box;
-    }
-  for (std::size_t k = 0; k < lines.size(); ++k) draw_text(c, f, left + 6, top + 4 + int(k) * lh, lines[k], st.ink);
-  return {left, top, left + bw, top + bh};
+  for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
+  const int n = std::max<int>(1, int(lines.size()));
+  const int left = 181, top = 54, width = (w + 53 + 7) / 8 * 8, height = 64 + 24 * n;
+  draw_frame(c, art, left, top, width, height);
+  for (int k = 0; k < int(lines.size()); ++k) draw_text(c, art.font, left + 37, top + 35 - 8 * (n - 1) + 24 * k, lines[std::size_t(k)]);
+  blit(c, art.dialog[8], 158, 71);
+  if (portrait) sprite::draw_sprite(c, portrait->s, bank);
+}
+
+void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text) { draw_text(c, art.font, 0, 402, text); }
+
+std::vector<std::array<int, 4>> draw_choices(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& choices) {
+  std::vector<std::array<int, 4>> boxes(choices.size());
+  int bottom = 396;
+  for (std::size_t k = choices.size(); k-- > 0;) {
+    const auto lines = wrap(art.font, choices[k], 520);
+    int w = 0;
+    for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
+    const int width = (w + 32 + 7) / 8 * 8, height = 16 + 24 * int(lines.size());
+    const int left = 320 - width / 2, top = bottom - height;
+    draw_frame(c, art, left, top, width, height);
+    for (std::size_t l = 0; l < lines.size(); ++l) draw_text(c, art.font, left + 16, top + 8 + 24 * int(l), lines[l]);
+    boxes[k] = {left, top, left + width, top + height};
+    bottom = top - 2;
+  }
+  return boxes;
 }
 
 }  // namespace afu::away

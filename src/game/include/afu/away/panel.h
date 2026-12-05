@@ -27,6 +27,12 @@ struct Panel {
   std::vector<Actor> items;             // carried items shown in the slots
 };
 
+// Draws a .mrg picture (index 13 transparent).
+void blit(sprite::Canvas& c, const IndexedBitmap& b, int x, int y);
+// A still sprite (animation 0x4e) anchored at its bottom centre (x, y).
+std::optional<Actor> make_static(LoadedRoom& r, const std::string& file, int x, int y);
+// A crew member's small head (SMHD….SPR), anchored at (x, y).
+std::optional<Actor> make_portrait(LoadedRoom& r, int who, int x, int y);
 // Loads awayteam.mrg; nullopt if missing.
 std::optional<Panel> load_panel(LoadedRoom& r);
 // Shows `who`'s portrait (Picard, Riker, Data, Troi, Worf, Crusher, La Forge).

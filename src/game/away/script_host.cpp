@@ -511,6 +511,7 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
 void ScriptHost::run_conversation(int world, int number, int situation, int who) {
   // 0x9d0fc(world, number, situation, who, run=1)
   Object* const saved = events_.current;
+  if (tracing) trace.push_back("conversation " + std::to_string(world) + "," + std::to_string(number) + "," + std::to_string(situation) + " who " + std::to_string(who));
   try {
     bool flag = false;
     conversations_.open(*conv_host_, world == 0 ? 0x5f : world, number, situation, who, true, flag);
