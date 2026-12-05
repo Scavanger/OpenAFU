@@ -39,7 +39,7 @@ void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int 
 // The speech box with these lines; `portrait`: the speaker's head (already placed at the anchor above).
 void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
                  SpriteBank& bank);
-inline std::vector<std::string> speech_lines(const SpeechArt& art, const std::string& text) { return wrap(art.font, text, 300); }
+inline std::vector<std::string> speech_lines(const SpeechArt& art, const std::string& text) { return wrap(art.font, text, 300); }  // 0x5efac wraps at 320 with the box's margins
 inline constexpr int kSpeechHeadX = 186, kSpeechHeadY = 125;
 void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text);
 // A list of choices from the bottom of the picture up; returns the boxes (left, top, right, bottom).

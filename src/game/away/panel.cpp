@@ -108,9 +108,9 @@ void draw(Panel& p, LoadedRoom& r, sprite::Canvas& c) {
   } else if (p.pictures.size() > 5) {
     blit(c, p.pictures[std::size_t(3 + p.blink % 3)], 412 + 14 * std::clamp(p.phaser_slot, 0, 15), 403);
   }
-  if (!p.can_scroll && p.pictures.size() > 11) {
-    blit(c, p.pictures[11], 413, 427);
-    blit(c, p.pictures[8], 438, 427);
+  if (p.pictures.size() > 11) {
+    if (!p.left_lit) blit(c, p.pictures[11], 413, 427);
+    if (!p.right_lit) blit(c, p.pictures[8], 438, 427);
   }
   for (Actor& a : p.items) sprite::draw_sprite(c, a.s, *r.bank);
 }

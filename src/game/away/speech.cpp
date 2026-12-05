@@ -100,9 +100,14 @@ void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std:
   int w = 0;
   for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
   const int n = std::max<int>(1, int(lines.size()));
-  const int left = 181, top = 54, width = (w + 53 + 7) / 8 * 8, height = 64 + 24 * n;
+  // one or two lines: 64 + 24 per line with the text centred (the minimum size of 0x1e3d0);
+  // three or more: 26 above the text, 24 below (measured with five lines); the bottom stays above 211
+  const int left = 181, width = (w + 53 + 7) / 8 * 8;
+  const int height = n <= 2 ? 64 + 24 * n : 24 * n + 42;
+  const int top = std::min(54, 211 - height);
+  const int text_top = n <= 2 ? top + 35 - 8 * (n - 1) : top + 26;
   draw_frame(c, art, left, top, width, height);
-  for (int k = 0; k < int(lines.size()); ++k) draw_text(c, art.font, left + 37, top + 35 - 8 * (n - 1) + 24 * k, lines[std::size_t(k)]);
+  for (int k = 0; k < int(lines.size()); ++k) draw_text(c, art.font, left + 37, text_top + 24 * k, lines[std::size_t(k)]);
   blit(c, art.dialog[8], 158, 71);
   if (portrait) sprite::draw_sprite(c, portrait->s, bank);
 }

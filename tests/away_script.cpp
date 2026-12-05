@@ -138,10 +138,11 @@ int main(int argc, char** argv) {
     for (std::size_t i = 0; i < r->room.actors.size(); ++i) r->room.actors[i].s[0x38] = keep[i];
   }
   if (const char* th = std::getenv("AFU_THEN")) {  // "event,id": one more event after the 20 s, then 20 s more
-    int ev = 0; unsigned id = 0;
-    std::sscanf(th, "%d,%x", &ev, &id);
+    int ev = 0; unsigned id = 0; int other = -1;
+    std::sscanf(th, "%d,%x,%x", &ev, &id, &other);
     host.runner.said.clear();
-    std::printf("then %d on %06x -> %x\n", ev, id, host.click_event(std::uint8_t(ev), std::int32_t(id), host.leader_id(), -1, -1));
+    std::printf("then %d on %06x -> %x\n", ev, id, host.click_event(std::uint8_t(ev), std::int32_t(id), host.leader_id(), -1, -1, other));
+    for (auto* o : host.list_objects(0x78)) if (o->phaser) std::printf("  phaser data: %06x %s health %d/%d stun %d state %d\n", unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48], int(std::int8_t((*o->phaser)[7])), int(std::int8_t((*o->phaser)[6])), int(std::int8_t((*o->phaser)[9])), o->m[8]);
     for (int t = 0; t < 73 * 20; ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
     for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
     for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());

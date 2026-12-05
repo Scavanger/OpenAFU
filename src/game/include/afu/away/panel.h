@@ -34,7 +34,8 @@ struct Panel {
   int phaser_slot = 0;
   int blink = 0;
   // inventory arrows (left (413,427) pictures 9/10/11, right (438,427) 6/7/8): dim when nothing to scroll
-  bool can_scroll = false;
+  bool can_scroll = false;          // (kept) any arrow lit
+  bool left_lit = false, right_lit = false;
 };
 
 // Draws a .mrg picture (index 13 transparent).

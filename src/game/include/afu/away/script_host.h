@@ -98,7 +98,13 @@ class ScriptHost : public script::EventHost {
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
   bool screen_changed = false;
-  bool panel_changed = false;   // the carried items or the panel changed (the front end rebuilds it)
+  bool panel_changed = false;
+  // A phaser beam being drawn (0xab55e): from (x0,y0) to (x1,y1), `length` 0..1024 of the way.
+  struct Beam { bool on = false; int x0 = 0, y0 = 0, x1 = 0, y1 = 0, length = 0; };
+  Beam beam;
+  // Sounds the engine plays itself (phaser, transporter): the front end plays and clears them.
+  std::vector<std::string> sounds_to_play;
+  std::int32_t selected_crew() const { std::int32_t v; std::memcpy(&v, &world_[8], 4); return v; }   // the carried items or the panel changed (the front end rebuilds it)
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
   // The phaser bar's setting (0x38a00): world +0x18 = 0 stun (slots 0-3), 1 low, 2 medium, 3 high.
@@ -153,7 +159,7 @@ class ScriptHost : public script::EventHost {
   void f24090(std::uint32_t sprite) override;
   void f20d30(std::uint32_t sprite) override;
   void f24492(std::uint32_t sprite, std::int32_t value) override;
-  void wait_for_sprite(std::uint32_t, std::int32_t) override { note("wait_for_sprite"); }
+  void wait_for_sprite(std::uint32_t sprite, std::int32_t anim) override;
   void talk(std::int32_t world, script::Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) override;
   void faaf8e(std::int32_t who, script::Object& o) override;
   void fabe6a(script::Object&) override {}
@@ -163,17 +169,17 @@ class ScriptHost : public script::EventHost {
   std::int32_t current_sector() override { return world_number_; }
   std::uint32_t rand_b1b57() override;
   std::int32_t f275d0(std::uint32_t sprite) override;
-  void damage(script::Object&, std::int32_t, std::int8_t) override { note("damage"); }
-  void fab55e(script::Object*, script::Object&) override { note("fab55e"); }
-  void fa5415(script::Object&) override { note("fa5415"); }
-  void fa52f8(script::Object&, int) override { note("fa52f8"); }
+  void damage(script::Object& o, std::int32_t slot, std::int8_t amount) override;
+  void fab55e(script::Object* shooter, script::Object& target) override;
+  void fa5415(script::Object& o) override;
+  void fa52f8(script::Object& o, int flag) override;
   void fa7eac(script::Object& o) override { script::object_setup_impl(*this, o); }
   std::int32_t fad7e4(std::int32_t) override { note("fad7e4"); return 0; }
   void fad1a8(std::int32_t) override { note("fad1a8"); }
   void fad301(script::Object&, std::int32_t) override { note("fad301"); }
-  void f62be4(const std::vector<std::uint32_t>&, int, int) override { note("f62be4 (beam effect)"); }
+  void f62be4(const std::vector<std::uint32_t>& sprites, int out, int quick) override;
   void f23940(int, int) override { note("f23940"); }
-  void f3f7b5(std::int32_t, std::int32_t, std::int32_t, std::int32_t& x, std::int32_t& y) override { note("f3f7b5"); x = y = -1; }
+  void f3f7b5(std::int32_t screen, std::int32_t entrance, std::int32_t index, std::int32_t& x, std::int32_t& y) override;
   void remove_from_away_team(script::Object& o) override { list_remove(0x7c, o); }
   void remove_from_room(script::Object& o) override { list_remove(0x78, o); }
   void remove_from_list_a4(script::Object& o) override { list_remove(0xa4, o); }
@@ -184,7 +190,7 @@ class ScriptHost : public script::EventHost {
   std::int32_t leader_id() override { return leader_; }
   std::array<std::uint8_t, 36>* screen_info(std::int32_t) override { note("screen_info"); return nullptr; }
   void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
-  void wait_game_ticks(std::int32_t) override { note("wait_game_ticks"); }
+  void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks * 4); }
   void f24d94(std::uint32_t sprite) override;
   void f3b38c(std::int32_t, std::int32_t) override { note("f3b38c"); }
   void f3ccc4(std::int32_t advice, std::int32_t) override { set_advice(advice); }
@@ -253,6 +259,9 @@ class ScriptHost : public script::EventHost {
   }
   std::int32_t advice_ = -1;
   void apply_screen_advice();
+  void wait_clock(std::int32_t units);            // the script waits while the screen runs
+  bool entrance_place(int screen, int slot, int pos, int& x, int& y);
+  void fall(Actor& a, script::Object& o, int slot);  // 0xab260
   bool advise(std::int32_t speaker, int level);   // TalkSay's '!' branch; false: nothing to say
   static const char* default_text(int event, std::int32_t who, std::uint32_t status);
   void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);

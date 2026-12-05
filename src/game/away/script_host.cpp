@@ -205,6 +205,11 @@ class ScriptHost::Conv : public ConversationHost {
     ctx.x = c.x;
     ctx.y = c.y;
     auto entries = to_entries(blocks);
+    if (h_.tracing) {
+      std::string t = "conversation results:";
+      for (const auto& b : blocks) { t += b.condition ? " [c]" : " []"; for (const auto& r : b.results) { char x[16]; std::snprintf(x, sizeof x, " %x", r.type); t += x; } }
+      h_.trace.push_back(t);
+    }
     script::run_entries(h_, ctx, entries, [&](const script::ConditionContext& cc, Result& r) { return script::execute_result(h_, cc, r); });
   }
   void log(const std::string& m) override { h_.unhandled.insert("conversation: " + m); }
@@ -498,27 +503,7 @@ void ScriptHost::change_screen(int screen, int flag) {
   world_number_ = sector;
   // the away team (0xa1c49): at the entrance's places (sl%03d.scr) when there is an entrance
   const std::int32_t entrance = r32(world_, 0x28);
-  std::vector<std::uint8_t> table;
-  {
-    char name[32];
-    std::snprintf(name, sizeof name, "sl%03d.scr", sector);
-    if (auto f = find_game_file(r_.folders, name)) table = *f;
-  }
-  auto place = [&](int slot, int pos, int& x, int& y) {  // 0x3f7b5
-    if (table.size() < 2) return false;
-    const int count = r16(table, 0);
-    for (int k = 0; k < count && std::size_t(6 + 8 * k + 4) <= table.size(); ++k) {
-      if (r32(table, std::size_t(2 + 8 * k)) != screen) continue;
-      const std::size_t at = std::size_t(r32(table, std::size_t(6 + 8 * k)));
-      if (at + 0x1c >= table.size() || slot >= table[at + 0x1c] || pos >= 4) return false;
-      const std::size_t p = at + std::size_t(slot) * 0x12 + std::size_t(pos) * 4;
-      if (p + 0x23 > table.size()) return false;
-      x = r16(table, p + 0x1f);
-      y = r16(table, p + 0x21);
-      return true;
-    }
-    return false;
-  };
+  auto place = [&](int slot, int pos, int& x, int& y) { return entrance_place(screen, slot, pos, x, y); };
   apply_region_states();
   int start = 0;
   {
@@ -561,6 +546,216 @@ void ScriptHost::change_screen(int screen, int flag) {
       }
   }
   screen_changed = true;
+}
+
+bool ScriptHost::entrance_place(int screen, int slot, int pos, int& x, int& y) {
+  // 0x3f7b5 on sl%03d.scr
+  char name[32];
+  std::snprintf(name, sizeof name, "sl%03d.scr", r32(world_, 0x24));
+  auto f = find_game_file(r_.folders, name);
+  if (!f || f->size() < 2) return false;
+  const auto& table = *f;
+  const int count = r16(table, 0);
+  for (int k = 0; k < count && std::size_t(6 + 8 * k + 4) <= table.size(); ++k) {
+    if (r32(table, std::size_t(2 + 8 * k)) != screen) continue;
+    const std::size_t at = std::size_t(r32(table, std::size_t(6 + 8 * k)));
+    if (at + 0x1c >= table.size() || slot >= table[at + 0x1c] || pos >= 4 || pos < 0) return false;
+    const std::size_t p = at + std::size_t(slot) * 0x12 + std::size_t(pos) * 4;
+    if (p + 0x23 > table.size()) return false;
+    x = r16(table, p + 0x1f);
+    y = r16(table, p + 0x21);
+    return true;
+  }
+  return false;
+}
+
+void ScriptHost::f3f7b5(std::int32_t screen, std::int32_t entrance, std::int32_t index, std::int32_t& x, std::int32_t& y) {
+  int px = -1, py = -1;
+  entrance_place(screen, entrance & 0xf, index % 4, px, py);
+  x = px;
+  y = py;
+}
+
+void ScriptHost::wait_clock(std::int32_t units) {
+  if (runner.auto_answer) { r_.room.clock += units; return; }  // tools: no screen to wait for
+  const std::int32_t until = r_.room.clock + units;
+  for (int guard = 0; r_.room.clock < until && guard < 100000; ++guard) runner.wait_frame();
+}
+
+void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t) {
+  // waits until the sprite's animation has stopped (flag 4), at most about 5 seconds
+  Actor* a = actor(sprite);
+  if (!a || runner.auto_answer) return;
+  const std::int32_t until = r_.room.clock + 0x5b0;
+  while (r_.room.clock < until && !(a->s[spr::kFlags] & spr::kStopped)) {
+    runner.wait_frame();
+    a = actor(sprite);
+    if (!a) return;
+  }
+}
+
+void ScriptHost::fall(Actor& a, Object& o, int slot) {
+  // 0xab260: the crew member stops and plays the falling animation 0x3c + slot
+  a.path.reset();
+  w32(o.m, script::obj::kWorldX, a.obj_x);
+  w32(o.m, script::obj::kWorldY, a.obj_y);
+  const std::int16_t frame = std::int16_t(slot + 0x3c);
+  std::memcpy(&o.m[0x0c], &frame, 2);
+  start_animation(*r_.bank, a, frame);
+}
+
+void ScriptHost::damage(Object& o, std::int32_t slot, std::int8_t amount) {
+  // 0xab389
+  if (!o.phaser) return;
+  auto& p = *o.phaser;
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  script::ConditionContext ctx;
+  ctx.self = &o;
+  ctx.event = 0;
+  p[7] = std::uint8_t(std::int8_t(p[7]) - amount);
+  if (id < 0x10) panel_changed = true;
+  if (slot < 0) slot = 6;
+  auto run = [&](int list) {
+    if (!o.phaser_lists[std::size_t(list)].empty())
+      script::run_entries(*this, ctx, o.phaser_lists[std::size_t(list)],
+                          [&](const script::ConditionContext& c, Result& r) { return script::execute_result(*this, c, r); });
+  };
+  auto crew_falls = [&] {
+    if (id < 0x10)
+      for (Actor& a : r_.room.actors)
+        if (a.crew && a.object == id) fall(a, o, slot);
+  };
+  if (std::int8_t(p[7]) < 1) {
+    if (std::int8_t(p[7]) < 0) { p[7] = 0xff; o.m[8] = 3; }  // dead
+    else o.m[8] = 2;
+    run(2);  // kill list (+0x18)
+    if (p[10] == 0) {
+      crew_falls();
+      w32(p, 0x1c, r_.room.clock);
+      w32(p, 0x20, r_.room.clock);
+    }
+  } else if (std::int8_t(p[9]) < std::int8_t(p[7]) || p[10] != 0) {
+    o.m[8] = 1;  // hurt
+  } else {
+    run(0);  // stun list (+0x10)
+    o.m[8] = 2;
+    p[10] = 1;
+    w32(p, 0x1c, r_.room.clock);
+    w32(p, 0x20, r_.room.clock);
+    crew_falls();
+  }
+  p[0x24] |= 4;
+}
+
+void ScriptHost::fa5415(Object& o) {
+  // 0xa5415: a stunned or dead crew member leaves the away team (stays on the screen as an object)
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  if (id >= 0x10) return;
+  if (!list_contains(0x78, o)) list_append(0x78, o);
+  list_remove(0x7c, o);
+  for (Actor& a : r_.room.actors)
+    if (a.crew && a.object == id) a.path.reset();
+  script::process_queue(*this, &o, 2);
+  if (id == r32(world_, 8)) {  // 0x36f51(1): the next able member becomes the current one
+    for (Object* m : lists_[0x7c])
+      if ((m->m[script::obj::kFlags] & 0x20) && m->phaser && std::int8_t((*m->phaser)[7]) > std::int8_t((*m->phaser)[9])) {
+        select(r32(m->m, script::obj::kId));
+        leader_ = r32(m->m, script::obj::kId);
+        break;
+      }
+  }
+  o.m[0x104] |= 2;
+  panel_changed = true;
+}
+
+void ScriptHost::fa52f8(Object& o, int flag) {
+  // 0xa52f8: a crew member is back on their feet and in the away team
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  if (id >= 0x10) return;
+  if (flag) {
+    for (Actor& a : r_.room.actors)
+      if (a.crew && a.object == id) start_animation(*r_.bank, a, r32(a.s, spr::kListIndex) < 0x42 ? 0x39 : 0x3a);
+    const std::int16_t stand = 0x4e;
+    std::memcpy(&o.m[0x0c], &stand, 2);
+    if (o.phaser) (*o.phaser)[10] = 0;
+  }
+  list_remove(0x78, o);
+  if (!list_contains(0x7c, o)) list_append(0x7c, o);
+  o.m[0x104] |= 2;
+  panel_changed = true;
+}
+
+void ScriptHost::fab55e(Object* shooter, Object& target) {
+  // 0xab55e: the shooter turns to the target and fires; a beam is drawn from the phaser to the
+  // target while hphaser.rac (crew) or c_phaser.mac plays
+  int tx = r32(target.m, script::obj::kWorldX), ty = r32(target.m, script::obj::kWorldY);
+  if (Actor* t = actor(std::uint32_t(r32(target.m, kSpriteField)))) {
+    tx = r16(t->s, spr::kX);
+    ty = r16(t->s, spr::kY) - r16(t->s, spr::kShownH) / 2;
+  } else {
+    const int h = r16(target.m, 0x40);
+    ty -= h ? h / 2 : r16(target.m, 0x3e) / 2;
+  }
+  if (!shooter) return;
+  const std::int32_t sid = r32(shooter->m, script::obj::kId);
+  Actor* s = nullptr;
+  for (Actor& a : r_.room.actors) if (a.object == sid) s = &a;
+  if (!s) return;
+  const int sx = r32(shooter->m, script::obj::kWorldX), sy = r32(shooter->m, script::obj::kWorldY);
+  const int half_w = r16(s->s, spr::kShownW) / 2, half_h = r16(s->s, spr::kShownH) / 2;
+  int code;
+  auto across = [&](int l, int m, int r) { return tx < sx - half_w ? l : tx < sx + half_w ? m : r; };
+  if (sy < ty) code = across(7, 6, 5);
+  else if (ty < sy - half_h) code = across(10, 0, 2);
+  else code = across(9, 6, 5);
+  if (sid < 0x10) {
+    s->path.reset();
+    start_animation(*r_.bank, *s, code + 0xc);
+    wait_clock(0x48);  // until the phaser is raised
+    sounds_to_play.push_back("hphaser.rac");
+  } else {
+    sounds_to_play.push_back("c_phaser.mac");
+  }
+  // the beam: from the shooter's hands to the target, growing every 6 ticks
+  beam.on = true;
+  beam.x0 = r16(s->s, spr::kX) + (tx < sx ? -half_w / 2 : half_w / 2);
+  beam.y0 = r16(s->s, spr::kY) - r16(s->s, spr::kShownH) * 5 / 8;
+  beam.x1 = tx;
+  beam.y1 = ty;
+  for (int k = 1; k <= 8; ++k) { beam.length = k * 128; wait_clock(6); }
+  wait_clock(0x90);
+  beam.on = false;
+  if (sid < 0x10) start_animation(*r_.bank, *s, 0x4e);
+}
+
+void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int quick) {
+  // 0x62be4 (bridge/energize.cpp): the transporter effect on each sprite (teffect.spr), with
+  // beamout.rac / beamin.rac; the people fade out or in
+  sounds_to_play.push_back(out ? "beamout.rac" : "beamin.rac");
+  std::vector<std::size_t> sparkles;
+  const int file = r_.bank->load("TEFFECT.SPR");
+  for (std::uint32_t h : sprites)
+    if (Actor* a = actor(h); a && file >= 0) {
+      Actor fx = make_actor(*r_.bank, file, r_.room.clock);
+      move_to(fx, r16(a->s, spr::kX), r16(a->s, spr::kY));
+      set_size(fx, r32(a->s, spr::kScale) ? r32(a->s, spr::kScale) : 0x100);
+      start_animation(*r_.bank, fx, 0);
+      fx.s[spr::kFlags] |= spr::kVisible;
+      fx.depth = a->depth - 1;
+      r_.room.actors.push_back(std::move(fx));
+      sparkles.push_back(r_.room.actors.size() - 1);
+    }
+  const int steps = quick ? 4 : 12;
+  for (int k = 0; k < steps; ++k) {
+    for (std::uint32_t h : sprites)
+      if (Actor* a = actor(h)) {
+        const bool shown = out ? (k < steps / 2 ? (k % 2 == 0) : false) : (k >= steps / 2 ? true : (k % 2 == 1));
+        if (shown) a->s[spr::kFlags] |= spr::kVisible; else a->s[spr::kFlags] &= std::uint8_t(~spr::kVisible);
+      }
+    wait_clock(0x18);
+  }
+  for (std::size_t i : sparkles)
+    if (i < r_.room.actors.size()) { hide(r_.room.actors[i]); r_.room.actors[i].object = -1; }
 }
 
 void ScriptHost::select(std::int32_t who) {
@@ -919,8 +1114,14 @@ std::vector<Object*> ScriptHost::list_objects(std::size_t list) { return lists_[
 
 std::uint32_t ScriptHost::run_list(const script::ConditionContext& ctx, Object& owner, int list) {
   std::vector<script::Entry>& entries = list < 4 ? owner.lists[std::size_t(list)] : owner.phaser_lists[std::size_t(list - 4)];
-  return script::run_entries(*this, ctx, entries,
-                             [&](const script::ConditionContext& c, Result& r) { return script::execute_result(*this, c, r); });
+  return script::run_entries(*this, ctx, entries, [&](const script::ConditionContext& c, Result& r) {
+    if (tracing) {
+      char t[96];
+      std::snprintf(t, sizeof t, "  result %x of %s list %d (event %d)", r.type, object_name(r32(owner.m, 0)).c_str(), list, c.event);
+      trace.push_back(t);
+    }
+    return script::execute_result(*this, c, r);
+  });
 }
 
 bool ScriptHost::walk_start(Object& who, std::int16_t& x, std::int16_t& y) {

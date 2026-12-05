@@ -213,7 +213,8 @@ int main(int argc, char** argv) {
   }
   LoadedRoom& r = *loaded;
   r.room.sounds = sounds.get();
-  bool music_pending = !save;  // a mission start (not a loaded save) begins with the world's music
+  bool music_pending = !save;
+  std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
   if (save) host.load_save(*save);
   host.setup_screen();
@@ -237,7 +238,7 @@ int main(int argc, char** argv) {
   std::int32_t using_item = -1;        // the item being used while its script runs
   std::string status;                  // the status line (bottom left)
   int phaser_slot = save ? save->phaser_slot : 0;
-  int item_offset = 0;                 // first carried item shown (the arrows scroll)
+  int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
     panel->items.clear();
@@ -250,12 +251,15 @@ int main(int argc, char** argv) {
         std::memcpy(&id, &o->m[0], 4);
         if (id != 0x7002) all.push_back(id);
       }
+      if (item_offset < 0 && !all.empty()) item_offset = int(all.size()) - 6;  // 0x3986f: the last items show
       item_offset = std::clamp(item_offset, 0, std::max(0, int(all.size()) - 6));
       for (std::size_t k = std::size_t(item_offset); k < all.size() && item_ids.size() < 6; ++k) {
         add_item(*panel, r, icon_file(r, all[k]));
         item_ids.push_back(all[k]);
       }
       panel->can_scroll = all.size() > 6;
+      panel->left_lit = item_offset > 0;
+      panel->right_lit = item_offset + 6 < int(all.size());
       panel->has_phaser = std::find(all.begin(), all.end(), 0x7003) != all.end();
     } else {
       add_item(*panel, r, "TRICRDR.SPR");
@@ -341,7 +345,7 @@ int main(int argc, char** argv) {
         return;
       }
       if (panel->can_scroll && y >= 427 && y < 475 && x >= 413 && x < 463) {  // inventory arrows
-        item_offset += x < 438 ? -1 : 1;
+        item_offset = std::max(0, item_offset + (x < 438 ? -1 : 1));
         fill_panel();
         return;
       }
@@ -439,8 +443,16 @@ int main(int argc, char** argv) {
     }
     if (host.panel_changed && !host.screen_changed) {
       host.panel_changed = false;
+      for (std::size_t k = 0; k < crew_ids.size(); ++k)  // the current member may have changed (0x36f51)
+        if (crew_ids[k] == host.selected_crew() && int(k) != selected) { selected = int(k); SDL_SetWindowTitle(window, title().c_str()); }
       fill_panel();
     }
+    if (sounds) {  // phaser and transporter sounds, freed when done
+      for (const std::string& name : host.sounds_to_play)
+        if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
+      std::erase_if(oneshots, [&](std::uint32_t h) { if (sounds->playing(h)) return false; sounds->free(h); return true; });
+    }
+    host.sounds_to_play.clear();
     if (host.screen_changed) {
       host.screen_changed = false;
       host.panel_changed = false;
@@ -492,6 +504,17 @@ int main(int argc, char** argv) {
       }
       draw(*panel, r, canvas);
       for (std::size_t k = 0; k < panel->items.size(); ++k) panel->items[k].s[afu::sprite::spr::kFlags] = keep[k];
+    }
+    if (host.beam.on) {  // the phaser beam (0xab55e)
+      const auto& b = host.beam;
+      const std::uint8_t core = nearest(r.palette, 255, 220, 120), edge = nearest(r.palette, 230, 90, 30);
+      const int ex = b.x0 + (b.x1 - b.x0) * b.length / 1024, ey = b.y0 + (b.y1 - b.y0) * b.length / 1024;
+      const int n = std::max(std::abs(ex - b.x0), std::abs(ey - b.y0));
+      for (int k = 0; k <= n; ++k) {
+        const int x = b.x0 + (n ? (ex - b.x0) * k / n : 0), y = b.y0 + (n ? (ey - b.y0) * k / n : 0);
+        for (int dy = -1; dy <= 1; ++dy)
+          if (x >= 0 && x < 640 && y + dy >= 0 && y + dy < 400) canvas.pixels[std::size_t(y + dy) * 640 + std::size_t(x)] = dy ? edge : core;
+      }
     }
     menu_boxes.clear();
     if (art) {
