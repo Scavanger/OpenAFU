@@ -107,12 +107,27 @@ std::vector<PathPoint> find_path(Room& room, const Actor& a, int who, int sx, in
 bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y);
 
 // ---------------------------------------------------------------- the screen
+// Sounds the sprite programs play (SNDF, DIGI, PLAY, SILE, SNDW; lib/sounds.cpp 0x22708 and
+// relatives). Handles are nonzero; the front end mixes and plays them.
+class SoundPlayer {
+ public:
+  virtual ~SoundPlayer() = default;
+  virtual std::uint32_t play_file(const std::string& name, int channel, int volume) = 0;  // 0x22708: loads and starts
+  virtual std::uint32_t from_data(std::vector<std::uint8_t> adpcm, const std::string& name) = 0;  // 0x239d8 (not started)
+  virtual void free(std::uint32_t h) = 0;
+  virtual std::string name(std::uint32_t h) = 0;
+  virtual void rewind(std::uint32_t h) = 0;
+  virtual void play(std::uint32_t h, int volume) = 0;
+  virtual bool playing(std::uint32_t h) = 0;
+};
+
 struct Room {
   std::vector<std::uint8_t> background;  // 640x480 palette indices
   std::vector<Region> regions;
   std::vector<Actor> actors;
   std::int32_t clock = 0;  // game clock (ticks)
   std::uint32_t rand_state = 1;
+  SoundPlayer* sounds = nullptr;  // none: the sprites are silent
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.

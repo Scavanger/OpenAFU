@@ -487,7 +487,9 @@ void ScriptHost::change_screen(int screen, int flag) {
   areas.clear();
   const std::int32_t clock = r_.room.clock;
   const std::uint32_t rand_state = r_.room.rand_state;
+  SoundPlayer* const sounds = r_.room.sounds;
   r_ = std::move(*fresh);
+  r_.room.sounds = sounds;
   r_.room.clock = clock;
   r_.room.rand_state = rand_state;
   w32(world_, 0x20, screen);

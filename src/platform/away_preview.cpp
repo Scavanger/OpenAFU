@@ -18,6 +18,8 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,75 @@
 #include "afu/away/speech.h"
 
 namespace fs = std::filesystem;
+
+namespace {
+
+// The sprites' sounds (.mac/.vac files or sound data inside the sprite), each on its own stream.
+class SdlSounds : public afu::away::SoundPlayer {
+ public:
+  SdlSounds(SDL_AudioDeviceID device, std::vector<fs::path> folders) : device_(device), folders_(std::move(folders)) {}
+  ~SdlSounds() override { for (auto& [h, s] : sounds_) if (s.stream) SDL_DestroyAudioStream(s.stream); }
+  std::uint32_t play_file(const std::string& name, int, int volume) override {
+    auto f = afu::away::find_game_file(folders_, name);
+    if (!f) return 0;
+    const auto dot = name.rfind('.');
+    auto clip = afu::decode_audio_by_extension(*f, dot == std::string::npos ? ".mac" : name.substr(dot));
+    if (!clip) return 0;
+    const std::uint32_t h = add(name, std::move(*clip));
+    play(h, volume);
+    return h;
+  }
+  std::uint32_t from_data(std::vector<std::uint8_t> block, const std::string& name) override {
+    // 0x239d8: +8 volume in percent, +0x10 rate, ADPCM from +0x14 (length - 0x1c)
+    if (block.size() < 0x1c) return 0;
+    std::int32_t percent, rate;
+    std::memcpy(&percent, &block[8], 4);
+    std::memcpy(&rate, &block[0x10], 4);
+    const std::size_t n = block.size() - 0x1c;
+    afu::AudioClip clip = afu::decode_audio(std::span<const std::uint8_t>(block.data() + 0x14, n), 1);
+    if (rate > 4000 && rate < 50000) clip.sample_rate = rate;
+    const std::uint32_t h = add(name, std::move(clip));
+    sounds_[h].percent = percent;
+    return h;
+  }
+  void free(std::uint32_t h) override {
+    auto it = sounds_.find(h);
+    if (it == sounds_.end()) return;
+    if (it->second.stream) SDL_DestroyAudioStream(it->second.stream);
+    sounds_.erase(it);
+  }
+  std::string name(std::uint32_t h) override { auto it = sounds_.find(h); return it == sounds_.end() ? std::string() : it->second.name; }
+  void rewind(std::uint32_t h) override { if (auto it = sounds_.find(h); it != sounds_.end() && it->second.stream) SDL_ClearAudioStream(it->second.stream); }
+  void play(std::uint32_t h, int volume) override {
+    auto it = sounds_.find(h);
+    if (it == sounds_.end() || !it->second.stream) return;
+    Sound& s = it->second;
+    SDL_ClearAudioStream(s.stream);
+    SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f);
+    SDL_PutAudioStreamData(s.stream, s.clip.samples.data(), int(s.clip.samples.size() * 2));
+  }
+  bool playing(std::uint32_t h) override {
+    auto it = sounds_.find(h);
+    return it != sounds_.end() && it->second.stream && SDL_GetAudioStreamQueued(it->second.stream) > 0;
+  }
+
+ private:
+  struct Sound { std::string name; afu::AudioClip clip; SDL_AudioStream* stream = nullptr; int percent = 100; };
+  std::uint32_t add(const std::string& name, afu::AudioClip clip) {
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, clip.channels, clip.sample_rate};
+    Sound s{name, std::move(clip), SDL_CreateAudioStream(&spec, nullptr)};
+    if (s.stream && device_) SDL_BindAudioStream(device_, s.stream);
+    const std::uint32_t h = next_++;
+    sounds_[h] = std::move(s);
+    return h;
+  }
+  SDL_AudioDeviceID device_;
+  std::vector<fs::path> folders_;
+  std::map<std::uint32_t, Sound> sounds_;
+  std::uint32_t next_ = 1;
+};
+
+}  // namespace
 
 int main(int argc, char** argv) {
   std::vector<fs::path> folders;
@@ -82,12 +153,15 @@ int main(int argc, char** argv) {
     if (voice) SDL_ResumeAudioStreamDevice(voice);
   }
   bool voice_playing = false;
+  SDL_AudioDeviceID sound_device = voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
+  std::unique_ptr<SdlSounds> sounds = sound_device ? std::make_unique<SdlSounds>(sound_device, folders) : nullptr;
   if (!loaded) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen",
                              "Could not find the game files. Put this program next to openafu.ini (with data= lines).", nullptr);
     return 1;
   }
   LoadedRoom& r = *loaded;
+  r.room.sounds = sounds.get();
   ScriptHost host(r, world, screen);
   if (save) host.load_save(*save);
   host.setup_screen();
@@ -362,6 +436,9 @@ int main(int argc, char** argv) {
     for (const auto& l : host.runner.said) std::fprintf(stderr, "said [%s] %s\n", host.object_name(l.speaker).c_str(), l.text.c_str());
     for (const auto& u : host.unhandled) std::fprintf(stderr, "not connected: %s\n", u.c_str());
   }
+  r.room.sounds = nullptr;
+  sounds.reset();
+  if (sound_device) SDL_CloseAudioDevice(sound_device);
   if (voice) SDL_DestroyAudioStream(voice);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);

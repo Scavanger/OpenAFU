@@ -31,7 +31,7 @@ std::string lower(std::string s) {
   return s;
 }
 
-// The native engine's services for the sprite player. Sounds are not connected yet (sprites stay silent).
+// The native engine's services for the sprite player; sounds go to room.sounds when set.
 class Host : public sprite::SpriteHost {
  public:
   Host(Room& room, SpriteBank& bank) : room_(room), bank_(bank) {}
@@ -42,15 +42,22 @@ class Host : public sprite::SpriteHost {
     room_.rand_state = room_.rand_state * 0x41c64e6du + 0x3039u;
     return std::int32_t((room_.rand_state >> 16) & 0x7fff);
   }
-  bool sound_off() override { return true; }
+  bool sound_off() override { return room_.sounds == nullptr; }
   std::int32_t sound_volume() override { return 0x7fff; }
-  void sound_free(std::uint32_t) override {}
-  std::uint32_t sound_from_data(std::uint32_t, std::int32_t, std::uint32_t) override { return 0; }
-  std::string sound_name(std::uint32_t) override { return {}; }
-  std::uint32_t sound_load(std::uint32_t, std::int32_t, std::int32_t) override { return 0; }
-  void sound_rewind(std::uint32_t) override {}
-  void sound_play(std::uint32_t, std::int32_t) override {}
-  bool sound_playing(std::uint32_t) override { return false; }
+  void sound_free(std::uint32_t h) override { if (room_.sounds) room_.sounds->free(h); }
+  std::uint32_t sound_from_data(std::uint32_t data, std::int32_t length, std::uint32_t name) override {
+    if (!room_.sounds || length <= 0) return 0;
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));
+    for (std::int32_t k = 0; k < length; ++k) bytes[std::size_t(k)] = bank_.data8(data + std::uint32_t(k));
+    return room_.sounds->from_data(std::move(bytes), name ? text(name) : std::string());
+  }
+  std::string sound_name(std::uint32_t h) override { return room_.sounds ? room_.sounds->name(h) : std::string(); }
+  std::uint32_t sound_load(std::uint32_t name, std::int32_t channel, std::int32_t volume) override {
+    return room_.sounds ? room_.sounds->play_file(text(name), channel, volume) : 0;
+  }
+  void sound_rewind(std::uint32_t h) override { if (room_.sounds) room_.sounds->rewind(h); }
+  void sound_play(std::uint32_t h, std::int32_t volume) override { if (room_.sounds) room_.sounds->play(h, volume); }
+  bool sound_playing(std::uint32_t h) override { return room_.sounds && room_.sounds->playing(h); }
   void set_palette(std::uint32_t) override {}
   void redraw(std::span<std::uint8_t>) override {}  // the native engine redraws the whole screen every frame
   void fatal(const char*) override {}
@@ -59,6 +66,15 @@ class Host : public sprite::SpriteHost {
   void buffer_box(std::int16_t box[4]) override { box[0] = box[1] = box[2] = box[3] = 0; }
 
  private:
+  std::string text(std::uint32_t p) {
+    std::string out;
+    for (std::uint32_t k = 0; k < 64; ++k) {
+      const std::uint8_t c = bank_.data8(p + k);
+      if (!c) break;
+      out += char(c);
+    }
+    return out;
+  }
   Room& room_;
   SpriteBank& bank_;
 };
