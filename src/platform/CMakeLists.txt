@@ -10,3 +10,7 @@ target_compile_definitions(openafu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
 # graphics-card drawing against the software one without the game.
 add_executable(afu-gl-test gl_view_test.cpp)
 target_link_libraries(afu-gl-test PRIVATE afu-glview)
+
+# The away-team screen in the native engine (no original program code), as it is being built.
+add_executable(openafu-away WIN32 away_preview.cpp)
+target_link_libraries(openafu-away PRIVATE afu-game SDL3::SDL3)

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Building an away-team screen from the game files; see afu/away/load.h.
+#include "afu/away/load.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+
+#include "afu/background.h"
+#include "afu/records.h"
+
+namespace afu::away {
+
+namespace {
+
+std::int16_t i16(std::span<const std::uint8_t> s, std::size_t at) { std::int16_t v; std::memcpy(&v, &s[at], 2); return v; }
+std::int32_t i32(std::span<const std::uint8_t> s, std::size_t at) { std::int32_t v; std::memcpy(&v, &s[at], 4); return v; }
+
+std::string lower(std::string s) {
+  for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+}  // namespace
+
+std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+  const std::string want = lower(name);
+  for (const auto& dir : folders) {
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+      if (lower(e.path().filename().string()) != want) continue;
+      std::ifstream in(e.path(), std::ios::binary);
+      return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+  }
+  return std::nullopt;
+}
+
+void add_crew(LoadedRoom& r, int who, int x, int y) {
+  if (who < 0 || who >= int(r.sprite_names.size())) return;
+  const int file = r.bank->load(r.sprite_names[std::size_t(who)] + ".SPR");
+  if (file < 0) return;
+  Actor a = make_actor(*r.bank, file, r.room.clock);
+  std::int32_t region = -1;
+  const auto size = size_at(r.room.regions, x, y, 2, &region);
+  set_size(a, size.value_or(256));
+  move_to(a, x, y);
+  start_animation(*r.bank, a, 0x4e);
+  a.depth = -y;
+  a.object = who;
+  a.crew = true;
+  a.obj_x = x;
+  a.obj_y = y;
+  a.last_region = region;
+  r.room.actors.push_back(std::move(a));
+  char line[96];
+  std::snprintf(line, sizeof line, "crew %d at %d,%d: region %x, size %d/256", who, x, y, unsigned(region), size.value_or(-1));
+  r.log.push_back(line);
+}
+
+std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
+                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active) {
+  LoadedRoom r;
+  r.folders = folders;
+  char name[32];
+  auto pal_file = find_game_file(folders, "standard.pal");
+  std::snprintf(name, sizeof name, "sb%03d%03d.scr", world, screen);
+  auto bg_file = find_game_file(folders, name);
+  auto global = pal_file ? parse_half_palette(*pal_file) : std::nullopt;
+  auto bg = (bg_file && global) ? parse_background(*bg_file, *global) : std::nullopt;
+  if (!bg) return std::nullopt;
+  r.palette = bg->palette;
+  r.room.background.assign(640 * 480, 0);
+  std::copy(bg->pixels.begin(), bg->pixels.end(), r.room.background.begin());
+
+  std::snprintf(name, sizeof name, "st%03d%03d.scr", world, screen);
+  if (auto f = find_game_file(folders, name))
+    if (auto regions = parse_regions(*f)) r.room.regions = *regions;
+
+  // sprite.lst: u32 count, then that many zero-terminated names in index order
+  if (auto f = find_game_file(folders, "sprite.lst"); f && f->size() >= 4) {
+    const std::uint32_t count = std::uint32_t(i32(*f, 0));
+    std::string cur;
+    for (std::size_t k = 4; k < f->size() && r.sprite_names.size() < count; ++k) {
+      if ((*f)[k] == 0) { r.sprite_names.push_back(cur); cur.clear(); }
+      else cur += char((*f)[k]);
+    }
+  }
+  r.bank = std::make_unique<SpriteBank>(folders);
+
+  std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world, screen);
+  if (auto list = find_game_file(folders, name)) {
+    for (std::size_t at = 0; at + 0x128 <= list->size(); at += 0x128) {
+      const std::int32_t id = i32(*list, at + 2);
+      std::snprintf(name, sizeof name, "o_%06x.bst", id);
+      auto of = find_game_file(folders, name);
+      if (!of) continue;
+      auto obj = parse_object_file(*of);
+      if (!obj) continue;
+      const auto& h = obj->header;
+      const bool on = active.empty() ? (h[0x04] & 0x20) != 0 : std::find(active.begin(), active.end(), id) != active.end();
+      const int sprite_index = i16(h, 0x0e), x = i32(h, 0x10), y = i32(h, 0x14);
+      if (!on || sprite_index < 0 || sprite_index >= int(r.sprite_names.size())) continue;
+      const int file = r.bank->load(r.sprite_names[std::size_t(sprite_index)] + ".SPR");
+      if (file < 0) continue;
+      // 0xa1c49: create, place, size from the region, animation 0x4e
+      Actor a = make_actor(*r.bank, file, r.room.clock);
+      a.object = id;
+      const int size = size_at(r.room.regions, x, y, 2).value_or(0);
+      set_size(a, size);
+      if (x != -1 && y != -1) move_to(a, x, y);
+      start_animation(*r.bank, a, 0x4e);
+      // depth: the object's own value (header +0x24) when it has one, else -y
+      a.depth = i32(h, 0x24) != -1 ? -i32(h, 0x24) : -y;
+      a.obj_x = x;
+      a.obj_y = y;
+      r.room.actors.push_back(std::move(a));
+      char line[128];
+      std::snprintf(line, sizeof line, "object %06x %s at %d,%d sprite %s", id, reinterpret_cast<const char*>(&h[0x48]), x, y,
+                    r.sprite_names[std::size_t(sprite_index)].c_str());
+      r.log.push_back(line);
+    }
+  }
+  for (const CrewSpot& c : crew) add_crew(r, c.who, c.x, c.y);
+  return r;
+}
+
+}  // namespace afu::away
