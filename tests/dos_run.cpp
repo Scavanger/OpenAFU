@@ -2,6 +2,7 @@
 // Runs the original game without a window for a given time and saves the picture as a
 // PPM image. Used to check the machine on a computer without a display.
 //   afu-dos-run STTNG.OVL write-folder seconds out.ppm data-folder...
+// AFU_COMPARE_LIMIT=n: compare each shadowed function at most n times.
 // Environment: AFU_EVENTS="ms:m:x:y:buttons,ms:k:scancode,ms:shot,..." injects mouse moves/clicks,
 // key scan codes, extra pictures (out.ppm.<ms>.ppm) and machine snapshots ("ms:n", out.ppm.<ms>.snap)
 // at the given game times.
@@ -54,6 +55,7 @@ int main(int argc, char** argv) {
   afu::dos::Shadow shadow(m);
   if (const char* nv = std::getenv("AFU_NATIVE")) {
     shadow.set_log([](const std::string& line) { std::fprintf(stderr, "log: %s\n", line.c_str()); });
+    if (const char* lim = std::getenv("AFU_COMPARE_LIMIT")) shadow.set_compare_limit(std::strtoull(lim, nullptr, 10));
     // AFU_NATIVE=shadow|replace|off for all natives; AFU_NATIVE_ONE=<name> replaces one of them;
     // AFU_NATIVE_SET="name=mode,name=mode" sets several.
     const std::string all(nv);

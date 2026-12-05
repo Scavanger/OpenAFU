@@ -57,6 +57,13 @@ class GuestObjects {
       for (uint32_t k = 0; k < 0x108; ++k)
         if (cp.obj->m[k] != cp.before[k]) c_.mem.w8(addr + k, cp.obj->m[k]);
   }
+  // After an original function ran (it may change the objects): the copies take its changes.
+  void refresh() {
+    for (auto& [addr, cp] : by_addr_) {
+      for (uint32_t k = 0; k < 0x108; ++k) cp.obj->m[k] = c_.mem.r8(addr + k);
+      cp.before.assign(cp.obj->m.begin(), cp.obj->m.end());
+    }
+  }
 
  private:
   struct Copy {
@@ -141,12 +148,22 @@ class GuestHost : public script::ResultHost {
   void fatal(const char* message) override { throw NotHandled{std::string("fatal: ") + message}; }
   // Services that are original functions: called through NativeCall::call (checked in shadow
   // mode against the calls the original made; in replace mode they leave the call to the original).
-  void start_conversation(int32_t a, int32_t b, int32_t c, int32_t d, int8_t e) override {  // 0x9cd76
-    c_.call(0x9cd76, {uint32_t(a), uint32_t(b), uint32_t(c), uint32_t(d), uint32_t(int32_t(e))});
+  // The port's changes so far go into memory before the call (the original function sees them and
+  // may change them again), and the copies are read again after it.
+  uint32_t call_original(uint32_t address, const std::vector<uint32_t>& args) {
+    write_back();
+    objs_.write_back();
+    const uint32_t r = c_.call(address, args);
+    refresh();
+    objs_.refresh();
+    return r;
   }
-  void f3ff40(int32_t v) override { c_.call(0x3ff40, {uint32_t(v)}); }
-  void f3ff6e(int32_t v) override { c_.call(0x3ff6e, {uint32_t(v)}); }
-  void f659b0() override { c_.call(0x659b0, {}); }
+  void start_conversation(int32_t a, int32_t b, int32_t c, int32_t d, int8_t e) override {  // 0x9cd76
+    call_original(0x9cd76, {uint32_t(a), uint32_t(b), uint32_t(c), uint32_t(d), uint32_t(int32_t(e))});
+  }
+  void f3ff40(int32_t v) override { call_original(0x3ff40, {uint32_t(v)}); }
+  void f3ff6e(int32_t v) override { call_original(0x3ff6e, {uint32_t(v)}); }
+  void f659b0() override { call_original(0x659b0, {}); }
   // The original passes addresses of its own stack slots for the two results: not reproducible
   // from here, so the original does those calls.
   void fb09df(const char*, int32_t&, int32_t&) override { throw NotHandled{"talk string with results on the stack"}; }
@@ -160,6 +177,17 @@ class GuestHost : public script::ResultHost {
   }
 #include "natives_script_stubs.inc"
 
+  // Reads the world structure, communication globals and triggers again (after an original function ran).
+  void refresh() {
+    for (uint32_t k = 0; k < world_.size(); ++k) world_[k] = c_.mem.r8(world_addr_ + k);
+    world_before_ = world_;
+    for (uint32_t k = 0; k < comm_.size(); ++k) comm_[k] = c_.mem.r8(c_.at(0x21157c) + k);
+    comm_before_ = comm_;
+    for (auto& [a, t] : triggers_) {
+      for (uint32_t k = 0; k < 0x20; ++k) t.now[k] = c_.mem.r8(a + k);
+      t.before = t.now;
+    }
+  }
   // Writes back what the port changed in the world structure and the triggers.
   void write_back() {
     for (uint32_t k = 0; k < world_.size(); ++k)

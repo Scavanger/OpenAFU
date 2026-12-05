@@ -128,11 +128,34 @@ Shadow::Shadow(DosMachine& machine) : m_(machine) {
 
 Shadow::~Shadow() {
   m_.cpu().on_hardware_interrupt = nullptr;
-  if (irq_depth_) m_.memory().stop_journal2();
+  reset();
+}
+
+Shadow::Frame* Shadow::find_frame(uint64_t id, size_t* index) {
+  for (size_t i = 0; i < frames_.size(); ++i)
+    if (frames_[i]->id == id) {
+      if (index) *index = i;
+      return frames_[i].get();
+    }
+  return nullptr;
+}
+
+// Forgets a call being compared (no comparison).
+void Shadow::drop_frame(size_t index) {
+  Frame& f = *frames_[index];
+  m_.memory().stop_journal(&f.journal);
+  if (f.return_watch) m_.cpu().clear_return_watch(f.return_watch);
+  if (in_callee_ && callee_frame_ == f.id) {
+    m_.memory().stop_journal3();
+    m_.cpu().clear_return_watch(callee_watch_);
+    in_callee_ = false;
+  }
+  frames_.erase(frames_.begin() + ptrdiff_t(index));
+  if (frames_.empty() && irq_depth_) { m_.memory().stop_journal2(); irq_depth_ = 0; }
 }
 
 void Shadow::on_interrupt(bool entering) {
-  if (!active_) return;
+  if (frames_.empty()) return;
   Memory& mem = m_.memory();
   if (entering) {
     if (irq_depth_++ == 0) {
@@ -144,11 +167,18 @@ void Shadow::on_interrupt(bool entering) {
   }
   if (irq_depth_ == 0 || --irq_depth_ != 0) return;
   mem.stop_journal2();
-  irq_outside_ += m_.outside_events() - irq_outside_start_;
+  const uint64_t outside = m_.outside_events() - irq_outside_start_;
+  std::vector<uint32_t> written;
+  uint8_t now_page[Memory::kPageSize];
   for (const auto& [page, before] : irq_journal_) {
     const uint32_t base = page << Memory::kPageBits;
+    mem.read(base, now_page, Memory::kPageSize);
     for (uint32_t k = 0; k < Memory::kPageSize; ++k)
-      if (mem.read8(base + k) != before[k]) irq_written_.insert(base + k);
+      if (now_page[k] != before[k]) written.push_back(base + k);
+  }
+  for (auto& f : frames_) {
+    f->irq_outside += outside;
+    f->irq_written.insert(written.begin(), written.end());
   }
   irq_journal_.clear();
 }
@@ -168,24 +198,33 @@ void Shadow::add(uint32_t original, std::string name, Signature sig, NativeFn fn
   }
 }
 
-// A declared callee of the function being compared is called (directly from it or deeper):
-// record its arguments, return value and the bytes it changes, for playing back to the native.
+// A declared callee of a function being compared is called (directly from it or deeper): record
+// its arguments, return value and the bytes it changes, for playing back to the native. The
+// innermost compared call that declares it owns the record.
 void Shadow::on_callee_entry(uint32_t address) {
-  if (!active_ || in_callee_ || irq_depth_) return;
-  const Entry& e = entries_[active_fn_];
+  if (frames_.empty() || irq_depth_) return;
+  Frame* owner = nullptr;
   int args = -1;
-  for (const auto& c : e.sig.callees)
-    if (c.address == address) args = c.args;
-  if (args < 0) return;
+  for (size_t i = frames_.size(); i-- > 0 && !owner;) {
+    for (const auto& c : entries_[frames_[i]->fn].sig.callees)
+      if (c.address == address) { owner = frames_[i].get(); args = c.args; }
+  }
+  if (!owner) return;
+  if (in_callee_) {  // already recording one for another call: this one cannot be played back
+    owner->spoiled = true;
+    return;
+  }
   Cpu& c = m_.cpu();
   CalleeCall call;
   call.address = address;
   const uint32_t esp = c.r[machine::ESP];
   for (int i = 0; i < args; ++i) call.args.push_back(m_.memory().read32(esp + 4 + 4 * uint32_t(i)));
-  callee_calls_.push_back(std::move(call));
+  owner->callee_calls.push_back(std::move(call));
   in_callee_ = true;
+  callee_frame_ = owner->id;
   callee_outside_start_ = m_.outside_events();
-  callee_irq_outside_start_ = irq_outside_;
+  callee_irq_outside_start_ = owner->irq_outside;
+  callee_start_ms_ = m_.game_time_ms();
   callee_journal_.clear();
   m_.memory().start_journal3(&callee_journal_);
   callee_watch_ = c.watch_return(m_.memory().read32(esp), esp + 4, [this](Cpu&) { on_callee_return(); });
@@ -196,8 +235,11 @@ void Shadow::on_callee_return() {
   mem.stop_journal3();
   in_callee_ = false;
   callee_watch_ = 0;
-  callee_outside_ += (m_.outside_events() - callee_outside_start_) - (irq_outside_ - callee_irq_outside_start_);
-  CalleeCall& call = callee_calls_.back();
+  Frame* f = find_frame(callee_frame_);
+  if (!f) { callee_journal_.clear(); return; }
+  f->callee_outside += (m_.outside_events() - callee_outside_start_) - (f->irq_outside - callee_irq_outside_start_);
+  f->callee_ms += m_.game_time_ms() - callee_start_ms_;
+  CalleeCall& call = f->callee_calls.back();
   call.eax = m_.cpu().r[machine::EAX];
   for (const auto& [page, before] : callee_journal_) {
     const uint32_t base = page << Memory::kPageBits;
@@ -243,62 +285,86 @@ void Shadow::on_entry(uint32_t original) {
     ++e.stats.replaced;
     return;
   }
-  if (active_) {  // inside another call being compared: compared only on its own
+  if (compare_limit_ && e.stats.same + e.stats.different + e.stats.not_handled + e.stats.outside + e.stats.abandoned >= compare_limit_) {
+    ++e.stats.enough;
+    return;
+  }
+  // Inside an interrupt handler, or too deep: not compared.
+  if (irq_depth_ || frames_.size() >= kMaxFrames) {
     ++e.stats.nested;
     return;
   }
-  active_ = true;
-  active_fn_ = original;
-  entry_esp_ = c.r[machine::ESP];
-  entry_regs_[0] = c.r[machine::EAX];
-  entry_regs_[1] = c.r[machine::EDX];
-  entry_regs_[2] = c.r[machine::EBX];
-  entry_regs_[3] = c.r[machine::ECX];
-  entry_regs_[4] = c.r[machine::ESI];
-  entry_regs_[5] = c.r[machine::EDI];
-  entry_regs_[6] = c.r[machine::EBP];
-  entry_outside_ = m_.outside_events();
-  entry_ms_ = m_.game_time_ms();
-  journal_.clear();
-  irq_depth_ = 0;
-  irq_outside_ = 0;
-  irq_written_.clear();
-  callee_calls_.clear();
-  in_callee_ = false;
-  callee_outside_ = 0;
-  m_.memory().start_journal(&journal_);
-  const uint32_t ret = m_.memory().read32(entry_esp_);
-  const uint32_t after = entry_esp_ + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
-  return_watch_ = c.watch_return(ret, after, [this, original](Cpu&) { on_return(original); });
+  // Calls being compared whose stack slot this call reuses have been left without a return (the
+  // game unwound the stack past them): they can no longer be compared, and their return watch
+  // would match this call's return.
+  const uint32_t esp_now = c.r[machine::ESP];
+  for (size_t i = frames_.size(); i-- > 0;) {
+    if (frames_[i]->entry_esp > esp_now) continue;
+    ++entries_[frames_[i]->fn].stats.abandoned;
+    drop_frame(i);
+  }
+  auto f = std::make_unique<Frame>();
+  f->id = next_frame_id_++;
+  f->fn = original;
+  f->entry_esp = c.r[machine::ESP];
+  f->regs[0] = c.r[machine::EAX];
+  f->regs[1] = c.r[machine::EDX];
+  f->regs[2] = c.r[machine::EBX];
+  f->regs[3] = c.r[machine::ECX];
+  f->regs[4] = c.r[machine::ESI];
+  f->regs[5] = c.r[machine::EDI];
+  f->regs[6] = c.r[machine::EBP];
+  f->entry_outside = m_.outside_events();
+  f->entry_ms = m_.game_time_ms();
+  m_.memory().start_journal(&f->journal);
+  const uint32_t ret = m_.memory().read32(f->entry_esp);
+  const uint32_t after = f->entry_esp + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
+  const uint64_t id = f->id;
+  f->return_watch = c.watch_return(ret, after, [this, id](Cpu&) { on_return(id); });
+  frames_.push_back(std::move(f));
 }
 
-void Shadow::on_return(uint32_t original) {
-  Memory& mem = m_.memory();
-  mem.stop_journal();
-  return_watch_ = 0;
-  const bool in_handler = irq_depth_ != 0 || in_callee_;  // returned while a handler or callee runs: not compared
-  if (irq_depth_) { mem.stop_journal2(); irq_depth_ = 0; }
-  if (in_callee_) { mem.stop_journal3(); m_.cpu().clear_return_watch(callee_watch_); in_callee_ = false; }
-  active_ = false;
-  Entry& e = entries_[original];
-  if (in_handler || m_.outside_events() - irq_outside_ - callee_outside_ != entry_outside_) {
-    ++e.stats.outside;
-    return;
+void Shadow::on_return(uint64_t frame_id) {
+  size_t index = 0;
+  Frame* f = find_frame(frame_id, &index);
+  if (!f) return;
+  f->return_watch = 0;
+  // Calls compared inside this one that never returned (the stack was unwound past them).
+  while (frames_.size() > index + 1) {
+    ++entries_[frames_.back()->fn].stats.abandoned;
+    drop_frame(frames_.size() - 1);
   }
-  ScratchGuest g(mem, journal_);
-  NativeCall call{g, entry_esp_, entry_regs_[0], entry_regs_[1], entry_regs_[2], entry_regs_[3], DosMachine::kProgramShift};
-  call.esi = entry_regs_[4];
-  call.edi = entry_regs_[5];
-  call.ebp = entry_regs_[6];
+  Memory& mem = m_.memory();
+  mem.stop_journal(&f->journal);
+  Entry& e = entries_[f->fn];
+  const bool in_handler = irq_depth_ != 0 || (in_callee_ && callee_frame_ == f->id);  // returned inside a handler or callee
+  if (in_handler || f->spoiled ||
+      m_.outside_events() - f->irq_outside - f->callee_outside != f->entry_outside) {
+    ++e.stats.outside;
+  } else {
+    compare(*f);
+  }
+  drop_frame(index);
+}
+
+void Shadow::compare(Frame& f) {
+  Memory& mem = m_.memory();
+  Entry& e = entries_[f.fn];
+  ScratchGuest g(mem, f.journal);
+  NativeCall call{g, f.entry_esp, f.regs[0], f.regs[1], f.regs[2], f.regs[3], DosMachine::kProgramShift};
+  call.esi = f.regs[4];
+  call.edi = f.regs[5];
+  call.ebp = f.regs[6];
   struct CallMismatch { std::string what; };
   size_t next_call = 0;
+  const auto& callee_calls = f.callee_calls;
   call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
     char b[200];
-    if (next_call >= callee_calls_.size()) {
+    if (next_call >= callee_calls.size()) {
       std::snprintf(b, sizeof b, "native called %x, the original made no more calls", fn);
       throw CallMismatch{b};
     }
-    const CalleeCall& rec = callee_calls_[next_call++];
+    const CalleeCall& rec = callee_calls[next_call++];
     if (rec.address != fn || rec.args != args) {
       std::string got, want;
       for (uint32_t a : args) { std::snprintf(b, sizeof b, " %x", a); got += b; }
@@ -313,8 +379,8 @@ void Shadow::on_return(uint32_t original) {
   std::string call_problem;
   try {
     result = e.fn(call);
-    if (next_call < callee_calls_.size())
-      call_problem = "the original made " + std::to_string(callee_calls_.size() - next_call) + " more calls";
+    if (next_call < callee_calls.size())
+      call_problem = "the original made " + std::to_string(callee_calls.size() - next_call) + " more calls";
   } catch (const NotHandled&) {
     ++e.stats.not_handled;
     return;
@@ -331,17 +397,20 @@ void Shadow::on_return(uint32_t original) {
   }
   // Not compared: the function's own stack frame (below the return address) and its argument slots,
   // which belong to it during the call.
-  const uint32_t frame_low = entry_esp_ >= 0x10000 ? entry_esp_ - 0x10000 : 0;
-  const uint32_t frame_high = entry_esp_ + 4 + 4 * uint32_t(e.sig.stack_args);
+  const uint32_t frame_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
+  const uint32_t frame_high = f.entry_esp + 4 + 4 * uint32_t(e.sig.stack_args);
   std::map<uint32_t, uint8_t> changed;
-  for (const auto& [page, before] : journal_) {
+  uint8_t now_page[Memory::kPageSize];
+  for (const auto& [page, before] : f.journal) {
     const uint32_t base = page << Memory::kPageBits;
+    mem.read(base, now_page, Memory::kPageSize);
+    if (std::memcmp(now_page, before.get(), Memory::kPageSize) == 0) continue;  // written back as it was
     for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
+      if (now_page[k] == before[k]) continue;
       const uint32_t a = base + k;
       if (a >= frame_low && a < frame_high) continue;
-      if (irq_written_.count(a)) continue;  // written by an interrupt handler during the call
-      const uint8_t now = mem.read8(a);
-      if (now != before[k]) changed[a] = now;
+      if (!f.irq_written.empty() && f.irq_written.count(a)) continue;  // written by an interrupt handler during the call
+      changed[a] = now_page[k];
     }
   }
   std::vector<std::string> diffs;
@@ -368,7 +437,7 @@ void Shadow::on_return(uint32_t original) {
   }
   for (const auto& [a, v] : g.writes) {
     if (a >= frame_low && a < frame_high) continue;
-    if (changed.count(a) || irq_written_.count(a)) continue;
+    if (changed.count(a) || f.irq_written.count(a)) continue;
     uint8_t was = 0;
     try {
       was = g.original(a);
@@ -402,25 +471,25 @@ void Shadow::on_return(uint32_t original) {
 }
 
 void Shadow::tick() {
-  if (!active_ || m_.game_time_ms() - entry_ms_ < 2000) return;
-  Entry& e = entries_[active_fn_];
-  ++e.stats.abandoned;
-  if (log_ && e.logged < 5) {
-    ++e.logged;
-    log_("native " + e.name + ": the original did not return within 2 s of game time; that call is not compared");
+  for (size_t i = 0; i < frames_.size();) {
+    const Frame& f = *frames_[i];
+    double busy = m_.game_time_ms() - f.entry_ms - f.callee_ms;
+    if (in_callee_ && callee_frame_ == f.id) busy -= m_.game_time_ms() - callee_start_ms_;
+    if (busy < 2000) { ++i; continue; }
+    Entry& e = entries_[frames_[i]->fn];
+    ++e.stats.abandoned;
+    if (log_ && e.logged < 5) {
+      ++e.logged;
+      log_("native " + e.name + ": the original did not return within 2 s of game time; that call is not compared");
+    }
+    drop_frame(i);
   }
-  reset();
 }
 
 void Shadow::reset() {
-  if (!active_) return;
-  m_.memory().stop_journal();
-  if (irq_depth_) { m_.memory().stop_journal2(); irq_depth_ = 0; }
+  while (!frames_.empty()) drop_frame(frames_.size() - 1);
   if (in_callee_) { m_.memory().stop_journal3(); m_.cpu().clear_return_watch(callee_watch_); in_callee_ = false; }
-  m_.cpu().clear_return_watch(return_watch_);
-  return_watch_ = 0;
-  journal_.clear();
-  active_ = false;
+  if (irq_depth_) { m_.memory().stop_journal2(); irq_depth_ = 0; }
 }
 
 std::string Shadow::report() const {
@@ -431,11 +500,11 @@ std::string Shadow::report() const {
     if (!s.calls) continue;
     std::snprintf(b, sizeof b,
                   "native %s (%x, %s): %llu calls, %llu same, %llu different, %llu skipped (outside world %llu, "
-                  "nested %llu, not handled %llu, abandoned %llu), %llu replaced\n",
+                  "nested %llu, not handled %llu, abandoned %llu), %llu replaced, %llu not compared (enough)\n",
                   e.name.c_str(), addr, mode_name(e.mode), (unsigned long long)s.calls, (unsigned long long)s.same,
                   (unsigned long long)s.different, (unsigned long long)(s.outside + s.nested + s.not_handled + s.abandoned),
                   (unsigned long long)s.outside, (unsigned long long)s.nested, (unsigned long long)s.not_handled,
-                  (unsigned long long)s.abandoned, (unsigned long long)s.replaced);
+                  (unsigned long long)s.abandoned, (unsigned long long)s.replaced, (unsigned long long)s.enough);
     out += b;
   }
   return out;

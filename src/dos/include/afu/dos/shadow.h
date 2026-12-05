@@ -92,17 +92,23 @@ class Shadow {
   enum class Mode { Off, Shadow, Replace };
   struct Stats {
     uint64_t calls = 0, same = 0, different = 0, outside = 0, nested = 0, not_handled = 0, replaced = 0, abandoned = 0;
+    uint64_t enough = 0;  // not compared: the function already had compare_limit comparisons
   };
 
   explicit Shadow(DosMachine& machine);
   ~Shadow();
   // Where messages go (first differences per function, ...).
   void set_log(std::function<void(const std::string&)> log) { log_ = std::move(log); }
+  // Stop comparing a function after this many calls watched (compared, not handled, outside world
+  // or abandoned; 0: no limit), to keep long test
+  // runs with many shadowed functions fast.
+  void set_compare_limit(uint64_t n) { compare_limit_ = n; }
 
   // Register a native stand-in for the original function at `original` (program address).
   void add(uint32_t original, std::string name, Signature sig, NativeFn fn, Mode mode);
   // Call regularly (each frame): gives up a comparison whose call has not returned within 2 s of
-  // game time (the game shut down inside it, a long loop of its own, ...).
+  // game time (the game shut down inside it, a long loop of its own, ...). Time spent in a
+  // declared callee (a conversation or a hail waiting for the player) does not count.
   void tick();
   // After loading a machine state: forget a comparison in progress.
   void reset();
@@ -120,7 +126,7 @@ class Shadow {
     int logged = 0;
   };
   void on_entry(uint32_t original);
-  void on_return(uint32_t original);
+  void on_return(uint64_t frame_id);
   void on_interrupt(bool entering);
   void on_callee_entry(uint32_t address);
   void on_callee_return();
@@ -129,30 +135,46 @@ class Shadow {
   std::function<void(const std::string&)> log_;
   std::map<uint32_t, Entry> entries_;
   mutable std::map<uint32_t, Stats> stats_view_;
-  // The call being compared (one at a time; calls inside it are counted as nested).
-  bool active_ = false;
-  uint32_t active_fn_ = 0, entry_esp_ = 0;
-  uint32_t entry_regs_[7] = {};  // EAX EDX EBX ECX ESI EDI EBP
-  uint64_t entry_outside_ = 0;
-  double entry_ms_ = 0;
-  machine::Memory::Journal journal_;
-  // Hardware interrupts during the call being compared: what their handlers wrote is left out of
-  // the comparison, and their own contact with the outside world (ports, ...) does not count.
-  int irq_depth_ = 0;
-  uint64_t irq_outside_start_ = 0, irq_outside_ = 0;
-  machine::Memory::Journal irq_journal_;
-  std::unordered_set<uint32_t> irq_written_;
-  int return_watch_ = 0;
-  // Calls the compared function made to its declared callees, for playing back to the native.
-  struct CalleeCall {
+  // Calls being compared. A call to a shadowed function inside another one being compared is
+  // compared too, on its own (its own journal, from its own start); up to kMaxFrames deep.
+  static constexpr size_t kMaxFrames = 8;
+  struct CalleeCall {  // a call to a declared callee, for playing back to the native
     uint32_t address = 0, eax = 0;
     std::vector<uint32_t> args;
     std::vector<std::pair<uint32_t, uint8_t>> writes;  // bytes the callee changed
   };
-  std::vector<CalleeCall> callee_calls_;
+  struct Frame {
+    uint64_t id = 0;
+    uint32_t fn = 0, entry_esp = 0;
+    uint32_t regs[7] = {};  // EAX EDX EBX ECX ESI EDI EBP
+    uint64_t entry_outside = 0;
+    double entry_ms = 0;
+    machine::Memory::Journal journal;
+    // Hardware interrupts during the call: what their handlers wrote is left out of the
+    // comparison, and their own contact with the outside world (ports, ...) does not count.
+    uint64_t irq_outside = 0;
+    std::unordered_set<uint32_t> irq_written;
+    int return_watch = 0;
+    std::vector<CalleeCall> callee_calls;
+    uint64_t callee_outside = 0;
+    double callee_ms = 0;  // game time spent in recorded callees (not counted toward the 2 s limit)
+    bool spoiled = false;  // something made this call impossible to compare (counted as outside world)
+  };
+  std::vector<std::unique_ptr<Frame>> frames_;
+  uint64_t compare_limit_ = 0;
+  uint64_t next_frame_id_ = 1;
+  Frame* find_frame(uint64_t id, size_t* index = nullptr);
+  void compare(Frame& f);
+  void drop_frame(size_t index);
+  int irq_depth_ = 0;
+  uint64_t irq_outside_start_ = 0;
+  machine::Memory::Journal irq_journal_;
+  // One declared callee call is recorded at a time (for the frame that owns it).
   bool in_callee_ = false;
+  uint64_t callee_frame_ = 0;
   int callee_watch_ = 0;
-  uint64_t callee_outside_start_ = 0, callee_irq_outside_start_ = 0, callee_outside_ = 0;
+  uint64_t callee_outside_start_ = 0, callee_irq_outside_start_ = 0;
+  double callee_start_ms_ = 0;
   machine::Memory::Journal callee_journal_;
   std::unordered_set<uint32_t> callee_probes_;
 };

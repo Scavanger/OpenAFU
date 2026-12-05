@@ -75,15 +75,20 @@ class Memory {
   // Recording what changes (for checking native code against the original): while a journal is
   // set, the first write to each page keeps a copy of that page as it was before.
   using Journal = std::unordered_map<uint32_t, std::unique_ptr<uint8_t[]>>;  // page number -> old contents
-  void start_journal(Journal* j) { journal_ = j; any_journal_ = true; }
-  void stop_journal() { journal_ = nullptr; any_journal_ = journal2_ || journal3_; }
-  bool journaling() const { return journal_ != nullptr; }
+  // Several can be recorded at once (calls being compared inside other calls being compared).
+  void start_journal(Journal* j) { journals_.push_back(j); any_journal_ = true; }
+  void stop_journal(Journal* j) {
+    for (size_t i = 0; i < journals_.size(); ++i)
+      if (journals_[i] == j) { journals_.erase(journals_.begin() + ptrdiff_t(i)); break; }
+    any_journal_ = !journals_.empty() || journal2_ || journal3_;
+  }
+  bool journaling() const { return !journals_.empty(); }
   // A second, independent journal (used to find what an interrupt handler wrote during a call).
   void start_journal2(Journal* j) { journal2_ = j; any_journal_ = true; }
-  void stop_journal2() { journal2_ = nullptr; any_journal_ = journal_ || journal3_; }
+  void stop_journal2() { journal2_ = nullptr; any_journal_ = !journals_.empty() || journal3_; }
   // A third one (what a guest function called during a compared call wrote).
   void start_journal3(Journal* j) { journal3_ = j; any_journal_ = true; }
-  void stop_journal3() { journal3_ = nullptr; any_journal_ = journal_ || journal2_; }
+  void stop_journal3() { journal3_ = nullptr; any_journal_ = !journals_.empty() || journal2_; }
 
   void write8(uint32_t a, uint8_t v) { *page(a, true) = v; }
   void write16(uint32_t a, uint16_t v) {
@@ -117,7 +122,7 @@ class Memory {
     uint8_t* p = pages_[a >> kPageBits];
     if (!p) throw PageFault{a, write};
     if (write && any_journal_) {
-      if (journal_) note(*journal_, a >> kPageBits, p);
+      for (Journal* j : journals_) note(*j, a >> kPageBits, p);
       if (journal2_) note(*journal2_, a >> kPageBits, p);
       if (journal3_) note(*journal3_, a >> kPageBits, p);
     }
@@ -130,7 +135,7 @@ class Memory {
       std::memcpy(it->second.get(), p, kPageSize);
     }
   }
-  Journal* journal_ = nullptr;
+  std::vector<Journal*> journals_;
   Journal* journal2_ = nullptr;
   Journal* journal3_ = nullptr;
   bool any_journal_ = false;
