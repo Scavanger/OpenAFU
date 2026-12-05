@@ -245,13 +245,21 @@ int main(int argc, char** argv) {
       cursors.push_back(std::move(p));
       at += 4 + n;
     }
-  // the away team (1-9 select) and what they carry
+  // the away team and what they carry
   std::vector<int> crew_ids;
   for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
+  // 0x3bcf1 -> 0xab0f9: entering the screen, the current person is the first of Picard, Riker, Data,
+  // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team, else the first one
   int selected = 0;
-  if (save)
-    for (std::size_t k = 0; k < crew_ids.size(); ++k)
-      if (crew_ids[k] == save->current) selected = int(k);
+  {
+    static const int kOrder[9] = {0, 1, 2, 6, 5, 4, 3, 7, 8};
+    bool found = false;
+    for (int who : kOrder) {
+      for (std::size_t k = 0; k < crew_ids.size() && !found; ++k)
+        if (crew_ids[k] == who) { selected = int(k); found = true; }
+      if (found) break;
+    }
+  }
   host.select(crew_ids[std::size_t(selected)]);
   if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
@@ -638,8 +646,6 @@ int main(int argc, char** argv) {
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-          if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy())
-            choose_crew(int(e.key.key - SDLK_1));
           if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
             if (e.key.key == SDLK_BACKSPACE && voice) {
