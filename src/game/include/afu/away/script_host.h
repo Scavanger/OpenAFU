@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "afu/away/effects.h"
+#include "afu/away/tricorder.h"
 #include "afu/away/load.h"
 #include "afu/away/savegame.h"
 #include "afu/conversation/store.h"
@@ -99,6 +100,15 @@ class ScriptHost : public script::EventHost {
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
   bool screen_changed = false;
+  // the computer's readings (save block 0) and a tricorder screen a script asked for ("~n"):
+  // the front end opens it and clears tricorder_pending when it is closed
+  ComputerState computer;
+  // 0x9d595f6: the record of conversation `index` (newest first) as text ("Name: line" per line);
+  // empty when there is none
+  std::string replay_text(int index);
+  int replay_count() const { return int(conversations_.replay_list().size()); }
+  int tricorder_request = 0;
+  bool tricorder_pending = false;
   bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
   bool comm_enabled = true;    // 0x3b38c b (0x20fda1): the communicator button works
   bool closeup() const { return world_[0x5c] != 0; }  // world +0x5c: a close-up screen (no walk mode)
@@ -132,7 +142,13 @@ class ScriptHost : public script::EventHost {
   std::vector<script::Object*> objects_for_position_test() override;
   std::uint32_t random(std::uint32_t n) override;
   void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) override;
-  void tricorder_sound() override { note("tricorder_sound"); }
+  void tricorder_sound() override {  // tricordr.rac, unless it is still playing
+    if (!r_.room.sounds) return;
+    if (tricorder_sound_ && r_.room.sounds->playing(tricorder_sound_)) return;
+    if (tricorder_sound_) r_.room.sounds->free(tricorder_sound_);
+    tricorder_sound_ = r_.room.sounds->play_file("tricordr.rac", 0, 0x7fff);
+  }
+  std::uint32_t tricorder_sound_ = 0;
   bool world_flag0() override { return world_[0] != 0; }
   std::int32_t world_field8() override;
   std::int32_t now() override { return r_.room.clock; }

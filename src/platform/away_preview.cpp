@@ -31,6 +31,7 @@
 #include "afu/away/savegame.h"
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
+#include "afu/away/tricorder.h"
 
 namespace fs = std::filesystem;
 
@@ -331,6 +332,33 @@ int main(int argc, char** argv) {
     panel->mode = m;
     if (m != Mode::Use) held = -1;
   };
+  // the tricorder (objects/tricord.cpp)
+  Tricorder tric;
+  std::vector<std::uint8_t> computer_db;
+  if (auto f = find_game_file(folders, "computer.db")) computer_db = std::move(*f);
+  std::optional<afu::Font> number_font;
+  if (auto f = find_game_file(folders, "font3.fon")) number_font = afu::parse_font(*f);
+  auto open_tricorder = [&](int reading) {
+    if (tric.pictures.empty())
+      if (auto f = find_game_file(folders, "tricord.mrg"))
+        if (auto p = afu::parse_mrg(*f)) tric.pictures = std::move(*p);
+    tric.conversation_text = [&host](int i) { return host.replay_text(i); };
+    tric.conversation_count = host.replay_count();
+    tric.font = art ? &art->font : nullptr;
+    tricorder_open(tric, host.computer, computer_db, host.current_sector(), reading);
+    if (!tric.open) return;
+    held = -1;
+    const int file = r.bank->load("TRICORD.SPR");
+    if (file >= 0) {
+      tric.device = make_actor(*r.bank, file, r.room.clock);
+      start_animation(*r.bank, *tric.device, 0);
+      Room scratch;
+      scratch.clock = r.room.clock;
+      scratch.actors.push_back(std::move(*tric.device));
+      update(scratch, *r.bank);
+      tric.device = std::move(scratch.actors[0]);
+    }
+  };
   int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   bool asking_ship = false;          // 0x38bf8: "Do you wish to contact the ship?"
   std::vector<std::array<int, 4>> ask_boxes;
@@ -396,6 +424,7 @@ int main(int argc, char** argv) {
   };
   // the button comes up (0x37f93 event 4 / 0x3928c event 4)
   auto any_release = [&](int x, int y) {
+    if (tric.open) { tricorder_release(tric); return; }
     const int who = crew_ids[std::size_t(selected)];
     if (pressed_on >= 0) {
       const std::int32_t a = pressed_on;
@@ -418,6 +447,12 @@ int main(int argc, char** argv) {
       host.click(afu::script::kUse, held, who, -1, -1);
   };
   auto any_click = [&](int x, int y) {
+    if (tric.open) {
+      std::string sound;
+      if (!tricorder_press(tric, host.computer, computer_db, x, y, sound)) host.tricorder_pending = false;
+      if (!sound.empty() && sounds) sounds->play_file(sound, 0, 0x7fff);
+      return;
+    }
     if (asking_ship) {  // only its buttons answer
       for (std::size_t k = 0; k < ask_boxes.size(); ++k)
         if (x >= ask_boxes[k][0] && x < ask_boxes[k][2] && y >= ask_boxes[k][1] && y < ask_boxes[k][3]) {
@@ -455,6 +490,7 @@ int main(int argc, char** argv) {
     if (const int slot = slot_at(x, y); slot >= 0) {  // 0x3928c
       const std::int32_t item = item_ids[std::size_t(slot)];
       if (held == item) held = -1;                                           // put back
+      else if (held < 0 && panel->mode == Mode::Look && item == 0x7001) open_tricorder(0x8000);  // its screen
       else if (held < 0 && panel->mode != Mode::Look) {                      // picked up: use mode
         held = item;
         panel->mode = Mode::Use;
@@ -571,7 +607,7 @@ int main(int argc, char** argv) {
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy())
             choose_crew(int(e.key.key - SDLK_1));
-          if (!host.runner.busy() && !host.keys_blocked && !asking_ship) {  // 0x38fbd: space = next crew member, L T U W = modes
+          if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
             if (e.key.key == SDLK_L) set_mode(Mode::Look);
             if (e.key.key == SDLK_T) set_mode(Mode::Talk);
@@ -584,7 +620,7 @@ int main(int argc, char** argv) {
           float x = e.button.x, y = e.button.y;
           SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship) right_click();
+          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
             if (down) any_click(int(x), int(y));
             else any_release(int(x), int(y));
@@ -607,6 +643,13 @@ int main(int argc, char** argv) {
       r.room.clock += 4;
       r.room.hurry = (SDL_GetModState() & SDL_KMOD_SHIFT) && !host.runner.busy();
       if (panel && panel->mode == Mode::Walk && host.closeup()) panel->mode = Mode::Use;  // 0x3b13f
+      if (tric.open && tric.device) {  // the tricorder's lights
+        Room scratch;
+        scratch.clock = r.room.clock;
+        scratch.actors.push_back(std::move(*tric.device));
+        update(scratch, *r.bank);
+        tric.device = std::move(scratch.actors[0]);
+      }
       if (!host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
         afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
         if (!cur || !(cur->m[4] & 0x20) || crew_down(crew_ids[std::size_t(selected)])) next_crew();
@@ -707,21 +750,28 @@ int main(int argc, char** argv) {
     if (art) {
       // the status line follows the cursor while nothing runs, and stays while a script runs
       if (!host.runner.busy() && panel) {
-        status.clear();
-        if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
+        // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)
+        if (tric.open || asking_ship) {
+        } else if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
           const int ps = phaser_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
-        }
-        if (mouse_y >= 0 && mouse_y < 400) {
+        } else if (mouse_y >= 0 && mouse_y < 400) {
           const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1);
+          afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
           std::string name = id >= 0 ? host.object_name(id) : std::string();
           if (!name.empty() && name[0] == '[') name.clear();
-          if (held >= 0) {
-            status = "Use " + host.object_name(held) + (name.empty() ? std::string() : " on " + name);
+          if (!o || o->m[0xc9] == 2 || o->m[0xc9] == 3 || name.empty()) {
+            status.clear();  // nothing (or a square) under the pointer
+          } else if (held >= 0) {
+            status = "Use " + host.object_name(held) + " on " + name;
           } else {
             const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Use ? "Use " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
-            if (!name.empty() || panel->mode == Mode::Walk) status = verb + name;
+            status = verb + name;
           }
+        } else if (const int slot = slot_at(mouse_x, mouse_y); slot >= 0 && item_ids[std::size_t(slot)] != held) {
+          const std::string name = host.object_name(item_ids[std::size_t(slot)]);
+          if (panel->mode == Mode::Look) status = "Look at " + name;
+          else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? "Use " + host.object_name(held) + " on " + name : status) : "Use " + name;
         }
       }
       if (!status.empty()) draw_status(canvas, *art, status);
@@ -730,6 +780,11 @@ int main(int argc, char** argv) {
       } else if (const auto* menu = host.runner.menu()) {
         menu_boxes = draw_choices(canvas, *art, *menu);
       }
+      if (host.tricorder_pending && !tric.open) {
+        open_tricorder(host.tricorder_request);
+        if (!tric.open) host.tricorder_pending = false;
+      }
+      if (tric.open && number_font) tricorder_draw(canvas, tric, *r.bank, art->font, *number_font);
       if (asking_ship)
         ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
                                    *r.bank, nearest(r.palette, 32, 142, 227));
@@ -754,7 +809,7 @@ int main(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = asking_ship || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = asking_ship || tric.open || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;

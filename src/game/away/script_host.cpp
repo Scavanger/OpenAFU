@@ -349,6 +349,7 @@ void ScriptHost::apply_diff(Object& o) {
 
 void ScriptHost::load_save(const SaveGame& s) {
   save_ = s;
+  computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
   world_[0] = s.world_flag;
   w32(world_, 0x18, s.phaser_setting);
@@ -1074,6 +1075,13 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
     if (!advise(adviser, level) && in_away_team(self)) talk(world, self, adviser, "@95,34,42", -1, -1, -1);
     return;
   }
+  if (!t.empty() && t[0] == '~') {  // a tricorder reading (0xafd5f -> 0x4158d(sector, n))
+    tricorder_request = std::atoi(t.c_str() + 1);
+    tricorder_pending = true;
+    for (int guard = 0; tricorder_pending && !runner.auto_answer && guard < 1000000; ++guard) runner.wait_frame();
+    tricorder_pending = false;
+    return;
+  }
   if (!t.empty() && t[0] == '@') {
     // "@conversation,situation" in this world, or "@world,conversation,situation"; "?n" = random 0..n
     std::vector<std::string> parts;
@@ -1252,6 +1260,68 @@ void ScriptHost::team_tick() {
     }
     advice_due_ = clock + advice_period_ * 0x123;
   }
+}
+
+std::string ScriptHost::replay_text(int index) {
+  // 0x9d5f6 on the replay list (0x2114f0): after a 4-byte length, records of six bytes (world,
+  // conversation, situation, response id, speaker, reply) or (byte, 0xff, text) until 0xff
+  const auto& list = conversations_.replay_list();
+  if (index < 0 || index >= int(list.size())) return {};
+  const std::vector<std::uint8_t>& b = list[std::size_t(index)];
+  std::string out;
+  auto name_of = [&](int id) -> std::string {
+    if (id >= 0x10) return "Chorus";
+    Object* o = object_find(id);
+    return o ? std::string(reinterpret_cast<const char*>(&o->m[0x48])) : std::string();
+  };
+  auto trim_voice = [](std::string t) {  // a trailing "@...@" (the voice) is cut, with the spaces before it
+    if (!t.empty() && t.back() == '@') {
+      const std::size_t at = t.find_last_of('@', t.size() - 2);
+      if (at != std::string::npos) {
+        t.erase(at);
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+      }
+    }
+    return t;
+  };
+  int world = -1, number = -1;
+  Conversation conv;
+  for (std::size_t p = 4; p < b.size() && b[p] != 0xff;) {
+    if (p + 1 < b.size() && b[p + 1] == 0xff) {
+      std::string t;
+      for (p += 2; p < b.size() && b[p]; ++p) t += char(b[p]);
+      out += t + "\n";
+      ++p;
+      continue;
+    }
+    if (p + 6 > b.size()) break;
+    if (int(std::int8_t(b[p])) != world || int(std::int8_t(b[p + 1])) != number) {
+      world = std::int8_t(b[p]);
+      number = std::int8_t(b[p + 1]);
+      conv = Conversation{};
+      conv.world = std::int8_t(world);
+      conv.number = std::int8_t(number);
+      if (auto f = find_game_file(r_.folders, conversation_file_name(conv.world, conv.number))) load_conversation(conv, *f, true);
+    }
+    const int situation = b[p + 2], response = b[p + 3], speaker = b[p + 4], reply = b[p + 5];
+    if (situation < int(conv.situations.size()))
+      for (const ConvResponse& r : conv.situations[std::size_t(situation)].responses) {
+        if (r.id != response) continue;
+        const std::string said = trim_voice(r.text);
+        if (!said.empty()) out += name_of(speaker) + ": " + said + "\n";
+        if (reply < int(r.texts.size()) && !r.texts[std::size_t(reply)].text.empty()) {
+          int who = r.f34;
+          if (who >= 0x20 && who <= 0x30) who -= 0x20;
+          else if (who >= 0x30 && who < 0x41) who -= 0x30;
+          Object* responder = object_find(who);  // not found: no name, the line starts with a space
+          const std::string n = responder ? std::string(reinterpret_cast<const char*>(&responder->m[0x48])) + ":" : std::string();
+          out += n + " " + trim_voice(r.texts[std::size_t(reply)].text) + "\n";
+        }
+        break;
+      }
+    p += 6;
+  }
+  return out;
 }
 
 void ScriptHost::apply_screen_advice() {
