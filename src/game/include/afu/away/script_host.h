@@ -177,7 +177,7 @@ class ScriptHost : public script::EventHost {
   void wait_game_ticks(std::int32_t) override { note("wait_game_ticks"); }
   void f24d94(std::uint32_t sprite) override;
   void f3b38c(std::int32_t, std::int32_t) override { note("f3b38c"); }
-  void f3ccc4(std::int32_t, std::int32_t) override { note("f3ccc4"); }
+  void f3ccc4(std::int32_t advice, std::int32_t) override { set_advice(advice); }
   void fad435(std::span<std::uint8_t>) override { note("fad435"); }
   void fad6d4(std::span<std::uint8_t>) override { note("fad6d4"); }
   void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
@@ -236,6 +236,14 @@ class ScriptHost : public script::EventHost {
 
  private:
   void note(const char* what) { unhandled.insert(what); }
+  // 0x3ccc4 (the advice part): the advice the crew gives when talked to (-1 none, -2 none either)
+  void set_advice(std::int32_t advice) {
+    if (advice == -1) return;
+    advice_ = advice >= 0 ? advice : -1;
+  }
+  std::int32_t advice_ = -1;
+  void apply_screen_advice();
+  bool advise(std::int32_t speaker, int level);   // TalkSay's '!' branch; false: nothing to say
   static const char* default_text(int event, std::int32_t who, std::uint32_t status);
   void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);
   void run_conversation(int world, int number, int situation, int who);

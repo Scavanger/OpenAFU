@@ -137,6 +137,16 @@ int main(int argc, char** argv) {
     }
     for (std::size_t i = 0; i < r->room.actors.size(); ++i) r->room.actors[i].s[0x38] = keep[i];
   }
+  if (const char* th = std::getenv("AFU_THEN")) {  // "event,id": one more event after the 20 s, then 20 s more
+    int ev = 0; unsigned id = 0;
+    std::sscanf(th, "%d,%x", &ev, &id);
+    host.runner.said.clear();
+    std::printf("then %d on %06x -> %x\n", ev, id, host.click_event(std::uint8_t(ev), std::int32_t(id), host.leader_id(), -1, -1));
+    for (int t = 0; t < 73 * 20; ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
+    for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+    for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
+    for (const auto& a : r->room.actors) if (a.crew) std::printf("  crew %s at %d,%d%s\n", host.object_name(a.object).c_str(), a.obj_x, a.obj_y, a.path ? " walking" : "");
+  }
   for (const auto& t : host.trace) std::printf("T %s\n", t.c_str());
   std::printf("hit test:");
   for (int y = 0; y < 400; y += 40) { std::printf("\n "); for (int x = 0; x < 640; x += 20) { auto id = host.object_at(x, y); std::printf("%c", id < 0 ? '.' : id < 0x10 ? char('0' + id) : char('a' + (id & 0xf))); } }

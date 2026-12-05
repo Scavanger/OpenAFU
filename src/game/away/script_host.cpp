@@ -383,6 +383,7 @@ void ScriptHost::apply_region_states() {
 
 void ScriptHost::setup_screen() {
   apply_region_states();
+  apply_screen_advice();
   for (Actor& a : r_.room.actors)  // the away team's sizes with these states (0xa1c49)
     if (a.crew) set_size(a, size_at(r_.room.regions, a.obj_x, a.obj_y, 2).value_or(0x100));
   // the away team: their sprites already stand in the room
@@ -472,6 +473,7 @@ void ScriptHost::change_screen(int screen, int flag) {
   r_.room.clock = clock;
   r_.room.rand_state = rand_state;
   w32(world_, 0x20, screen);
+  world_[0] = 0;  // the change asked for by a screen result is done
   screen_ = screen;
   world_number_ = sector;
   // the away team (0xa1c49): at the entrance's places (sl%03d.scr) when there is an entrance
@@ -702,8 +704,13 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   // TalkSay 0xafd5f
   std::string t = text ? text : "";
   if (!t.empty() && t[0] == '1') t.erase(0, 1);  // "immediate" token
-  (void)self;
-  if (!t.empty() && t[0] == '!') { note("talk: advice ('!')"); return; }
+  if (!t.empty() && t[0] == '!') {  // advice from a crew member
+    // the one talked to gives it (TalkSay uses its object id, at most 15)
+    const int level = (t.size() > 1 && t[1] >= '0' && t[1] <= '9') ? t[1] - '0' : 2;
+    const std::int32_t adviser = r32(self.m, script::obj::kId);
+    if (!advise(adviser, level) && in_away_team(self)) talk(world, self, adviser, "@95,34,42", -1, -1, -1);
+    return;
+  }
   if (!t.empty() && t[0] == '@') {
     // "@conversation,situation" in this world, or "@world,conversation,situation"; "?n" = random 0..n
     std::vector<std::string> parts;
@@ -728,6 +735,79 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   s.voice[1] = b;
   s.voice[2] = c;
   runner.say(std::move(s));
+}
+
+bool ScriptHost::advise(std::int32_t speaker, int level) {
+  // 0x3cfa9 on the world's advice file (w%03da000.dat): "#", the advice number, a time, then lines
+  // "Name,text" for level 1, "~", lines for level 2, "#"
+  if (tracing) trace.push_back("advice " + std::to_string(advice_) + " level " + std::to_string(level) + " by " + std::to_string(speaker));
+  if (level == 3 || advice_ == -1) return false;
+  char name[32];
+  std::snprintf(name, sizeof name, "w%03da000.dat", world_number_);
+  auto f = find_game_file(r_.folders, name);
+  if (!f) return false;
+  std::string text(f->begin(), f->end());
+  std::vector<std::string> lines;
+  for (std::size_t p = 0, q; p < text.size(); p = q + 1) {
+    q = text.find('\n', p);
+    if (q == std::string::npos) q = text.size();
+    std::string l = text.substr(p, q - p);
+    if (!l.empty() && l.back() == '\r') l.pop_back();
+    lines.push_back(l);
+  }
+  static const struct { const char* name; int id; } kNames[] = {{"ANYONE", 15}, {"PICARD", 0}, {"RIKER", 1}, {"DATA", 2}, {"TROI", 3},
+                                                                  {"WORF", 4}, {"CRUSHER", 5}, {"LAFORGE", 6}, {"CARLSTROM", 7}, {"BUTLER", 8}};
+  const int who = speaker < 15 ? speaker : 15;
+  for (std::size_t k = 0; k + 1 < lines.size(); ++k) {
+    if (lines[k].empty() || lines[k][0] != '#' || std::atoi(lines[k + 1].c_str()) != advice_) continue;
+    std::size_t at = k + 3;  // after the number and the time
+    for (int skip = level == 2 ? 1 : 0; skip > 0 && at < lines.size(); ++at)
+      if (!lines[at].empty() && lines[at][0] == '~') --skip;
+    for (; at < lines.size() && !lines[at].empty() && lines[at][0] != '#' && lines[at][0] != '~'; ++at) {
+      const std::string& l = lines[at];
+      const auto comma = l.find(',');
+      if (comma == std::string::npos) return false;
+      for (const auto& n : kNames) {
+        const std::size_t len = std::strlen(n.name);
+        if (l.size() < len) continue;
+        bool same = true;
+        for (std::size_t c = 0; c < len; ++c) same = same && std::toupper(static_cast<unsigned char>(l[c])) == n.name[c];
+        if (!same) continue;
+        if (n.id != who) break;
+        std::string said = l.substr(comma + 1);
+        while (!said.empty() && said[0] == ' ') said.erase(0, 1);
+        while (!said.empty() && said.back() == ' ') said.pop_back();
+        Object* self = object_find(speaker);
+        if (!self) return false;
+        if (!said.empty() && said[0] == '@') talk(r32(world_, 0x24), *self, speaker, said.c_str(), -1, -1, -1);
+        else {
+          Speech sp;
+          sp.speaker = speaker;
+          sp.text = said;
+          runner.say(std::move(sp));
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+void ScriptHost::apply_screen_advice() {
+  // 0xa139a ends with 0x3ccc4(screen entry +0x24, +0x26), the entry possibly changed by a saved
+  // screen-info diff (type 0x10, 0xad6d4)
+  const std::int32_t sector = r32(world_, 0x24), screen = r32(world_, 0x20);
+  auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
+  if (!list) return;
+  for (const ScreenEntry& e : list->screens) {
+    if (e.id != screen) continue;
+    std::int32_t advice = std::int16_t(e.f24);
+    if (save_)
+      if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector)) advice = r16(d->rec, 0x30);
+    if (tracing) trace.push_back("screen advice " + std::to_string(advice) + " (entry " + std::to_string(std::int16_t(e.f24)) + ")");
+    if (advice != -1) set_advice(advice);
+  }
 }
 
 void ScriptHost::run_conversation(int world, int number, int situation, int who) {
