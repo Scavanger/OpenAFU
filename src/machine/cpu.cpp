@@ -136,6 +136,10 @@ bool Cpu::external_interrupt(uint32_t handler, uint16_t code_selector) {
   eflags &= ~(IF | TF);  // an interrupt gate turns interrupts off until IRETD
   load_segment(CS, code_selector);
   eip = handler;
+  if (on_hardware_interrupt) {
+    irq_frames_.push_back(r[ESP]);
+    on_hardware_interrupt(true);
+  }
   return true;
 }
 
@@ -708,12 +712,17 @@ void Cpu::execute() {
     case 0xcd: { uint8_t v = fetch8(); flags_now(); host_.interrupt(*this, v); return; }
     case 0xce: if (flag(OF)) host_.interrupt(*this, 4); return;
     case 0xcf: {  // IRETD
+      const bool irq_end = !irq_frames_.empty() && r[ESP] == irq_frames_.back();
       uint32_t off = pop(osz);
       uint16_t sel = uint16_t(pop(osz));
       uint32_t fl = pop(osz);
       far_jump(sel, off);
       lazy_ = false;
       eflags = (fl & 0x00257fd5u) | 2;
+      if (irq_end) {
+        irq_frames_.pop_back();
+        if (on_hardware_interrupt) on_hardware_interrupt(false);
+      }
       return;
     }
     case 0xd4: {  // AAM

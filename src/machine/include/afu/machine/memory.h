@@ -75,9 +75,12 @@ class Memory {
   // Recording what changes (for checking native code against the original): while a journal is
   // set, the first write to each page keeps a copy of that page as it was before.
   using Journal = std::unordered_map<uint32_t, std::unique_ptr<uint8_t[]>>;  // page number -> old contents
-  void start_journal(Journal* j) { journal_ = j; }
-  void stop_journal() { journal_ = nullptr; }
+  void start_journal(Journal* j) { journal_ = j; any_journal_ = journal_ || journal2_; }
+  void stop_journal() { journal_ = nullptr; any_journal_ = journal2_ != nullptr; }
   bool journaling() const { return journal_ != nullptr; }
+  // A second, independent journal (used to find what an interrupt handler wrote during a call).
+  void start_journal2(Journal* j) { journal2_ = j; any_journal_ = true; }
+  void stop_journal2() { journal2_ = nullptr; any_journal_ = journal_ != nullptr; }
 
   void write8(uint32_t a, uint8_t v) { *page(a, true) = v; }
   void write16(uint32_t a, uint16_t v) {
@@ -110,17 +113,22 @@ class Memory {
   uint8_t* page(uint32_t a, bool write) const {
     uint8_t* p = pages_[a >> kPageBits];
     if (!p) throw PageFault{a, write};
-    if (write && journal_) note(a >> kPageBits, p);
+    if (write && any_journal_) {
+      if (journal_) note(*journal_, a >> kPageBits, p);
+      if (journal2_) note(*journal2_, a >> kPageBits, p);
+    }
     return p + (a & (kPageSize - 1));
   }
-  void note(uint32_t number, const uint8_t* p) const {
-    auto [it, added] = journal_->try_emplace(number);
+  static void note(Journal& j, uint32_t number, const uint8_t* p) {
+    auto [it, added] = j.try_emplace(number);
     if (added) {
       it->second = std::make_unique<uint8_t[]>(kPageSize);
       std::memcpy(it->second.get(), p, kPageSize);
     }
   }
   Journal* journal_ = nullptr;
+  Journal* journal2_ = nullptr;
+  bool any_journal_ = false;
   std::vector<uint8_t*> pages_;                    // page table: null = not mapped
   std::vector<std::unique_ptr<uint8_t[]>> owned_;  // the page storage
 };

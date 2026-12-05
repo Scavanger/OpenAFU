@@ -49,6 +49,37 @@ const char* mode_name(Shadow::Mode m) {
 
 }  // namespace
 
+Shadow::Shadow(DosMachine& machine) : m_(machine) {
+  m_.cpu().on_hardware_interrupt = [this](bool entering) { on_interrupt(entering); };
+}
+
+Shadow::~Shadow() {
+  m_.cpu().on_hardware_interrupt = nullptr;
+  if (irq_depth_) m_.memory().stop_journal2();
+}
+
+void Shadow::on_interrupt(bool entering) {
+  if (!active_) return;
+  Memory& mem = m_.memory();
+  if (entering) {
+    if (irq_depth_++ == 0) {
+      irq_outside_start_ = m_.outside_events();
+      irq_journal_.clear();
+      mem.start_journal2(&irq_journal_);
+    }
+    return;
+  }
+  if (irq_depth_ == 0 || --irq_depth_ != 0) return;
+  mem.stop_journal2();
+  irq_outside_ += m_.outside_events() - irq_outside_start_;
+  for (const auto& [page, before] : irq_journal_) {
+    const uint32_t base = page << Memory::kPageBits;
+    for (uint32_t k = 0; k < Memory::kPageSize; ++k)
+      if (mem.read8(base + k) != before[k]) irq_written_.insert(base + k);
+  }
+  irq_journal_.clear();
+}
+
 void Shadow::add(uint32_t original, std::string name, Signature sig, NativeFn fn, Mode mode) {
   Entry& e = entries_[original];
   e.name = std::move(name);
@@ -107,6 +138,9 @@ void Shadow::on_entry(uint32_t original) {
   entry_outside_ = m_.outside_events();
   entry_ms_ = m_.game_time_ms();
   journal_.clear();
+  irq_depth_ = 0;
+  irq_outside_ = 0;
+  irq_written_.clear();
   m_.memory().start_journal(&journal_);
   const uint32_t ret = m_.memory().read32(entry_esp_);
   const uint32_t after = entry_esp_ + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
@@ -116,9 +150,11 @@ void Shadow::on_entry(uint32_t original) {
 void Shadow::on_return(uint32_t original) {
   Memory& mem = m_.memory();
   mem.stop_journal();
+  const bool in_handler = irq_depth_ != 0;  // returned while a handler runs: not compared
+  if (in_handler) { mem.stop_journal2(); irq_depth_ = 0; }
   active_ = false;
   Entry& e = entries_[original];
-  if (m_.outside_events() != entry_outside_) {
+  if (in_handler || m_.outside_events() - irq_outside_ != entry_outside_) {
     ++e.stats.outside;
     return;
   }
@@ -144,6 +180,7 @@ void Shadow::on_return(uint32_t original) {
     for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
       const uint32_t a = base + k;
       if (a >= frame_low && a < frame_high) continue;
+      if (irq_written_.count(a)) continue;  // written by an interrupt handler during the call
       const uint8_t now = mem.read8(a);
       if (now != before[k]) changed[a] = now;
     }
@@ -171,7 +208,7 @@ void Shadow::on_return(uint32_t original) {
   }
   for (const auto& [a, v] : g.writes) {
     if (a >= frame_low && a < frame_high) continue;
-    if (changed.count(a)) continue;
+    if (changed.count(a) || irq_written_.count(a)) continue;
     uint8_t was = 0;
     try {
       was = g.original(a);
@@ -218,6 +255,7 @@ void Shadow::tick() {
 void Shadow::reset() {
   if (!active_) return;
   m_.memory().stop_journal();
+  if (irq_depth_) { m_.memory().stop_journal2(); irq_depth_ = 0; }
   m_.cpu().clear_return_watch();
   journal_.clear();
   active_ = false;

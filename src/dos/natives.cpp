@@ -76,6 +76,102 @@ uint64_t native_zip_find(NativeCall& c) {
   return 0;
 }
 
+
+// ---------------------------------------------------------------- 4-bit ADPCM decoders (lib/win.cpp area)
+// Both decode the game's .vac/.mac/.rac sound data while it plays. Tables in the code segment:
+// index changes (signed bytes) at 0x35a52, step sizes (89 shorts) at 0x35a62. Output is 16-bit
+// samples when the state's word at +0xc is 0x10, else unsigned 8-bit ((sample + 0x8000) >> 8).
+
+int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7fff ? 0x7fff : v; }
+
+// Decode(src, dst, n, state) for mono (0x35b38). State: +0 predictor (i32), +8 step (i16),
+// +0xa step index (i16), +0xc output bits. n / 2 (rounded toward zero) samples are written, two
+// per source byte, low nibble first.
+uint64_t native_adpcm_mono(NativeCall& c) {
+  uint32_t src = c.arg(0), dst = c.arg(1);
+  const int32_t n = int32_t(c.arg(2));
+  const uint32_t st = c.arg(3);
+  Guest& m = c.mem;
+  int16_t step_out = int16_t(m.r16(st + 8));
+  int32_t step = step_out;
+  int32_t pred = int32_t(m.r32(st));
+  int16_t index = int16_t(m.r16(st + 0xa));
+  const int32_t samples = n / 2;
+  const bool wide = int16_t(m.r16(st + 0xc)) == 0x10;
+  auto delta_index = [&](uint8_t nib) { return int16_t(int8_t(m.r8(c.at(0x35a52) + nib))); };
+  auto step_at = [&](int16_t i) { return int16_t(m.r16(c.at(0x35a62) + 2 * uint32_t(i))); };
+  auto put = [&](int32_t v, int which) {  // which: 0 first, 1 second sample of the byte
+    if (wide) m.w16(dst + 2 * uint32_t(which), uint16_t(int16_t(v)));
+    else m.w8(dst + uint32_t(which), uint8_t(uint32_t(v + 0x8000) >> 8));
+  };
+  for (int32_t k = 0; k < samples; k += 2) {
+    const uint8_t b = m.r8(src);
+    uint8_t nib = b & 0xf;
+    int32_t d = int32_t((uint32_t(nib & 7) * 2 + 1) * uint32_t(step)) >> 3;
+    if (b & 8) d = -d;
+    pred = clamp16(pred + d);
+    put(pred, 0);
+    index = int16_t(index + delta_index(nib));
+    if (index < 0) index = 0; else if (index > 0x58) index = 0x58;
+    nib = b >> 4;
+    ++src;
+    d = int32_t((uint32_t(nib & 7) * 2 + 1) * uint32_t(int32_t(step_at(index)))) >> 3;
+    if (nib & 8) d = -d;
+    pred = clamp16(pred + d);
+    put(pred, 1);
+    dst += wide ? 4 : 2;
+    index = int16_t(index + delta_index(nib));
+    if (index < 0) index = 0; else if (index > 0x58) index = 0x58;
+    step = step_at(index);
+    step_out = step_at(index);
+  }
+  m.w16(st + 8, uint16_t(step_out));
+  m.w32(st, uint32_t(pred));
+  m.w16(st + 0xa, uint16_t(index));
+  return 0;
+}
+
+// Decode(src, dst, n, state) for stereo (0x35e15): n >> 2 sample pairs. Each channel has its own
+// stream state (left at +0, right at +0x10: predictor i32, held byte u16 at +4, step i16 at +8,
+// index i16 at +0xa, toggle u16 at +0xe) and takes a new source byte every other sample.
+uint64_t native_adpcm_stereo(NativeCall& c) {
+  uint32_t src = c.arg(0), dst = c.arg(1);
+  const uint32_t pairs = c.arg(2) >> 2;
+  const uint32_t st = c.arg(3);
+  Guest& m = c.mem;
+  const bool wide = int16_t(m.r16(st + 0xc)) == 0x10;
+  auto channel = [&](uint32_t s) -> int32_t {  // one sample of the channel whose state is at s
+    const uint16_t toggle = m.r16(s + 0xe);
+    m.w16(s + 0xe, uint16_t(toggle ^ 1));
+    uint32_t nib;
+    if (uint8_t(toggle) == 1) {
+      nib = uint32_t(m.r16(s + 4) >> 4);
+    } else {
+      const uint8_t b = m.r8(src);
+      m.w16(s + 4, b);
+      nib = b & 0xf;
+      ++src;
+    }
+    int32_t d = int32_t(((nib & 7) * 2 + 1) * uint32_t(int32_t(int16_t(m.r16(s + 8))))) >> 3;
+    if (nib & 8) d = -d;
+    const int32_t pred = clamp16(d + int32_t(m.r32(s)));
+    m.w32(s, uint32_t(pred));
+    int16_t index = int16_t(int16_t(int8_t(m.r8(c.at(0x35a52) + nib))) + int16_t(m.r16(s + 0xa)));
+    if (index < 0) index = 0; else if (index > 0x58) index = 0x58;
+    m.w16(s + 0xa, uint16_t(index));
+    m.w16(s + 8, m.r16(c.at(0x35a62) + 2 * uint32_t(index)));
+    return pred;
+  };
+  for (uint32_t k = 0; k < pairs; ++k) {
+    const int32_t l = channel(st);
+    if (wide) m.w16(dst, uint16_t(int16_t(l))); else m.w8(dst, uint8_t(uint32_t(l + 0x8000) >> 8));
+    const int32_t r = channel(st + 0x10);
+    if (wide) { m.w16(dst + 2, uint16_t(int16_t(r))); dst += 4; }
+    else { m.w8(dst + 1, uint8_t(uint32_t(r + 0x8000) >> 8)); dst += 2; }
+  }
+  return 0;
+}
+
 struct Known {
   uint32_t address;
   const char* name;
@@ -87,6 +183,8 @@ const Known kNatives[] = {
     {0xb1b57, "rand", {0, Signature::Returns::Eax, false}, native_rand},
     {0x281dd, "Random", {1, Signature::Returns::Eax, false}, native_random},
     {0x15f90, "ZipFind", {2, Signature::Returns::Eax, false}, native_zip_find},
+    {0x35b38, "AdpcmMono", {4, Signature::Returns::Nothing, false}, native_adpcm_mono},
+    {0x35e15, "AdpcmStereo", {4, Signature::Returns::Nothing, false}, native_adpcm_stereo},
     {0xa5939, "EvaluateCondition", {2, Signature::Returns::Eax, false}, native_evaluate_condition},
     {0xa49bb, "ExecBeamDown", {2, Signature::Returns::Eax, false}, native_exec_beam_down},
     {0xa4a86, "ExecTrigger", {2, Signature::Returns::Eax, false}, native_exec_trigger},

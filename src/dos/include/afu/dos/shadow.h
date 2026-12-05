@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "afu/dos/dos_machine.h"
@@ -69,7 +70,8 @@ class Shadow {
     uint64_t calls = 0, same = 0, different = 0, outside = 0, nested = 0, not_handled = 0, replaced = 0, abandoned = 0;
   };
 
-  explicit Shadow(DosMachine& machine) : m_(machine) {}
+  explicit Shadow(DosMachine& machine);
+  ~Shadow();
   // Where messages go (first differences per function, ...).
   void set_log(std::function<void(const std::string&)> log) { log_ = std::move(log); }
 
@@ -95,6 +97,7 @@ class Shadow {
   };
   void on_entry(uint32_t original);
   void on_return(uint32_t original);
+  void on_interrupt(bool entering);
 
   DosMachine& m_;
   std::function<void(const std::string&)> log_;
@@ -107,6 +110,12 @@ class Shadow {
   uint64_t entry_outside_ = 0;
   double entry_ms_ = 0;
   machine::Memory::Journal journal_;
+  // Hardware interrupts during the call being compared: what their handlers wrote is left out of
+  // the comparison, and their own contact with the outside world (ports, ...) does not count.
+  int irq_depth_ = 0;
+  uint64_t irq_outside_start_ = 0, irq_outside_ = 0;
+  machine::Memory::Journal irq_journal_;
+  std::unordered_set<uint32_t> irq_written_;
 };
 
 // The native functions written so far (see natives.cpp), each in the mode chosen for it by name in

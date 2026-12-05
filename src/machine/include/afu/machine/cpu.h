@@ -66,6 +66,9 @@ class Cpu {
   // Call `fn` instead of executing the instruction at `address` (function replacement).
   // The hook must leave eip pointing at the next instruction to run (usually it emulates a RET).
   using Hook = std::function<void(Cpu&)>;
+  // Called when a hardware interrupt handler starts (true) and when its IRETD returns (false).
+  // Only interrupts delivered while this is set are tracked.
+  std::function<void(bool)> on_hardware_interrupt;
   void add_hook(uint32_t address, Hook fn);
   // Call `fn` just before the instruction at `address` runs, then run it normally (for tracing).
   void add_probe(uint32_t address, Hook fn);
@@ -190,6 +193,7 @@ class Cpu {
   uint32_t lf_a_ = 0, lf_b_ = 0, lf_res_ = 0;
   std::unordered_map<uint32_t, Hook> hooks_;
   std::unordered_map<uint32_t, Hook> probes_;
+  std::vector<uint32_t> irq_frames_;  // ESP just after each tracked interrupt frame was pushed
   uint32_t return_eip_ = 0, return_esp_ = 0;
   Hook return_hook_;
   std::vector<uint8_t> hook_pages_;  // one byte per 4 KB page: any hook on this page?
