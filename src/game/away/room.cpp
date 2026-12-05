@@ -85,6 +85,12 @@ std::optional<std::vector<Region>> parse_regions(std::span<const std::uint8_t> f
       const std::size_t p = at + 4 + 6 * std::size_t(v);
       r.polygon.push_back({r16(f, p), r16(f, p + 2), r16(f, p + 4)});
     }
+    const std::size_t links = at + 4 + 6 * std::size_t(n);
+    if (links < f.size()) {
+      const int m = f[links];
+      for (int l = 0; l < m && links + 2 + 2 * std::size_t(l) < f.size(); ++l)
+        r.links.push_back({std::int8_t(f[links + 1 + 2 * std::size_t(l)]), f[links + 2 + 2 * std::size_t(l)]});
+    }
     out.push_back(std::move(r));
   }
   return out;
@@ -301,17 +307,115 @@ void hide(Actor& a) {
 
 // ---------------------------------------------------------------- the screen
 
+namespace {
+
+// The walking part of 0x2678a: one step along the path each time the sprite shows a new picture.
+void walk_step(Room& room, SpriteBank& bank, Actor& a, Host& host) {
+  Path& p = *a.path;
+  std::span<std::uint8_t> s = a.s;
+  const PathPoint& to = p.points[std::size_t(p.index)];
+  const int dx = std::abs(to.x - p.x), dy = std::abs(to.y - p.y);
+  const int factor = r32(s, spr::kScale) < 0x96 ? 8 : 10;
+  int step_x, step_y;
+  if (dx < dy) {
+    step_y = std::max(1, r16(s, spr::kShownW) / factor);
+    step_x = dx * step_y / dy;
+  } else if (dx == 0) {
+    step_x = step_y = 0;
+  } else {
+    step_x = std::max(1, r16(s, spr::kShownW) / factor);
+    step_y = dy * step_x / dx;
+  }
+  if (to.x < p.x) step_x = -step_x;
+  if (to.y < p.y) step_y = -step_y;
+  if (p.index != 0) {
+    const PathPoint& from = p.points[std::size_t(p.index - 1)];
+    const int sx = to.x - from.x, sy = to.y - from.y;
+    if (sx != 0 || sy != 0) {
+      if (std::abs(sy) < std::abs(sx)) {
+        p.x = std::int16_t(p.x + step_x);
+        p.y = std::int16_t(sy * std::abs(p.x - from.x) / std::abs(sx) + from.y);
+      } else {
+        p.y = std::int16_t(p.y + step_y);
+        p.x = std::int16_t(sx * std::abs(p.y - from.y) / std::abs(sy) + from.x);
+      }
+    }
+  }
+  if (step_x < 0) { if (p.x < to.x) p.x = std::int16_t(to.x); }
+  else if (step_x > 0 && to.x < p.x) p.x = std::int16_t(to.x);
+  if (step_y < 0) { if (p.y < to.y) p.y = std::int16_t(to.y); }
+  else if (step_y > 0 && to.y < p.y) p.y = std::int16_t(to.y);
+  // size: interpolated between the points
+  if (p.index == 0) {
+    w32(s, spr::kScale, to.size);
+  } else {
+    const PathPoint& from = p.points[std::size_t(p.index - 1)];
+    const int l2 = (to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y);
+    const int ds = to.size - from.size;
+    const int rx = p.x - from.x, ry = p.y - from.y;
+    const int len = int(std::sqrt(double(l2)));
+    int d = 0;
+    if (ds != 0 && len != 0)
+      d = int((long double)(double(ds) * std::sqrt(double(rx * rx + ry * ry))) / (long double)std::sqrt(double(l2)));
+    w32(s, spr::kScale, d + from.size);
+  }
+  w16(s, spr::kShownW, shown(s, spr::kFrameW));
+  w16(s, spr::kShownH, shown(s, spr::kFrameH));
+  a.depth = -(p.y + shown(s, spr::kHotY));
+  // near the screen edge the walker jumps to the point
+  const int half = r16(s, spr::kShownW) / 2;
+  if ((p.x - half < 0 || 640 <= half + p.x || p.y - r16(s, spr::kShownH) < 0) &&
+      ((0x140 < p.x && p.x < to.x) || (p.x < 0x140 && to.x < p.x))) {
+    p.x = std::int16_t(to.x);
+    p.y = std::int16_t(to.y);
+  }
+  if (p.index > 0) a.last_region = p.points[std::size_t(p.index - 1)].region;
+  w16(s, spr::kX, shown(s, spr::kHotX) + p.x);
+  w16(s, spr::kY, shown(s, spr::kHotY) + p.y);
+  if (r16(s, spr::kX) - r16(s, spr::kShownW) / 2 < 0) w16(s, spr::kX, r16(s, spr::kShownW) / 2);
+  if (r16(s, spr::kY) - r16(s, spr::kShownH) < 0) w16(s, spr::kY, r16(s, spr::kShownH));
+  if (p.y == to.y && p.x == to.x) {
+    ++p.index;
+    if (p.index < int(p.points.size())) {
+      const int frames = r32(s, spr::kFrameCount);
+      const int anim = p.mode * 12 + p.points[std::size_t(p.index)].direction;
+      if (r32(s, spr::kListIndex) != anim) {
+        start_animation(bank, a, anim);
+        for (int k = frames - 1; k > 0; --k) sprite::step(s, host);  // keeps the walk cycle's phase
+      }
+    } else {
+      a.path.reset();  // arrived
+    }
+  }
+}
+
+// Object position and width follow the sprite (0x24f2f writes them into the object).
+void follow(Actor& a) {
+  std::span<std::uint8_t> s = a.s;
+  a.obj_x = r16(s, spr::kX) - shown(s, spr::kHotX);
+  a.obj_y = r16(s, spr::kY) - shown(s, spr::kHotY);
+  a.width = r16(s, spr::kShownW);
+}
+
+}  // namespace
+
 void update(Room& room, SpriteBank& bank) {
   Host host(room, bank);
   for (Actor& a : room.actors) {
     std::uint8_t& flags = a.s[spr::kFlags];
-    if ((flags & spr::kStopped) || !(flags & spr::kVisible)) continue;
-    if (!(flags & spr::kWaiting)) {
-      sprite::step(a.s, host);
-    } else if (r32(a.s, spr::kWake) <= room.clock) {
-      flags &= ~spr::kWaiting;
-      sprite::step(a.s, host);
+    if (!(flags & spr::kStopped) && (flags & spr::kVisible)) {
+      if (!(flags & spr::kWaiting)) {
+        sprite::step(a.s, host);
+      } else if (r32(a.s, spr::kWake) <= room.clock) {
+        flags &= ~spr::kWaiting;
+        sprite::step(a.s, host);
+      }
     }
+    if (a.path && r16(a.s, spr::kShownW) != 0 && r16(a.s, spr::kShownH) != 0 && (flags & spr::kVisible) &&
+        (a.s[spr::kWinFlags] & 4))
+      walk_step(room, bank, a, host);
+    if (a.object >= 0) follow(a);
+    a.s[spr::kWinFlags] &= 0xc1;  // drawn: the window manager clears these after drawing
   }
 }
 

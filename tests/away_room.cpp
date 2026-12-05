@@ -128,7 +128,8 @@ int main(int argc, char** argv) {
       afu::away::move_to(a, x, y);
       afu::away::start_animation(bank, a, 0x4e);
     }
-    a.depth = -y;
+    // depth: the object's own value (header +0x24) when it has one, else -y
+    a.depth = i32(h, 0x24) != -1 ? -i32(h, 0x24) : -y;
     room.actors.push_back(std::move(a));
   }
 
@@ -152,17 +153,52 @@ int main(int argc, char** argv) {
       afu::away::move_to(a, x, y);
       afu::away::start_animation(bank, a, 0x4e);
       a.depth = -y;
+      a.object = it->second;  // crew object ids are their sprite numbers (Riker 1, Data 2, Troi 3, La Forge 6)
+      a.crew = true;
+      a.obj_x = x;
+      a.obj_y = y;
+      a.width = 0;
       std::printf("crew %-8s at %d,%d: region %x, size %d/256\n", who.c_str(), x, y, unsigned(region), size.value_or(-1));
       room.actors.push_back(std::move(a));
     }
   }
 
+  // AFU_WALK="who:x:y": that crew member walks there (the path is printed)
+  if (const char* wk = std::getenv("AFU_WALK")) {
+    const std::string t = wk;
+    const auto c1 = t.find(':'), c2 = t.find(':', c1 + 1);
+    const std::string who = t.substr(0, c1);
+    const int x = std::atoi(t.substr(c1 + 1, c2 - c1 - 1).c_str()), y = std::atoi(t.substr(c2 + 1).c_str());
+    const int id = crew_sprites.count(who) ? crew_sprites.at(who) : -1;
+    for (afu::away::Actor& a : room.actors) {
+      if (a.object != id) continue;
+      for (afu::away::Actor& o : room.actors)  // widths as the sprites show them
+        if (o.crew) o.width = std::int16_t(o.s[afu::sprite::spr::kShownW] | o.s[afu::sprite::spr::kShownW + 1] << 8);
+      auto pts = afu::away::find_path(room, a, id, a.obj_x, a.obj_y, x, y);
+      std::printf("path for %s to %d,%d:\n", who.c_str(), x, y);
+      for (const auto& p : pts) std::printf("  %d %d dir %d region %x\n", p.x, p.y, p.direction, unsigned(p.region & 0xffff));
+      afu::away::walk_to(room, bank, a, id, x, y);
+    }
+  }
   // run: the game clock goes up 4 per timer tick at 72.8 Hz (about 291 per second)
   afu::sprite::Canvas canvas;
   const int steps = int(seconds * 72.8);
   for (int k = 0; k < steps; ++k) {
     room.clock += 4;
     afu::away::update(room, bank);
+    // AFU_FRAMES=prefix: a picture every 5 ticks (prefix0000.ppm, ...)
+    if (const char* fr = std::getenv("AFU_FRAMES"); fr && k % 5 == 0) {
+      afu::away::draw(room, bank, canvas);
+      char fn[256];
+      std::snprintf(fn, sizeof fn, "%s%04d.ppm", fr, k / 5);
+      write_ppm(fn, canvas, bg->palette);
+    }
+    if (std::getenv("AFU_TRACE") && k % 73 == 0)
+      for (const afu::away::Actor& a : room.actors)
+        if (a.crew && a.path)
+          std::printf("t=%5.2fs actor %d at %d,%d size %d anim %d point %d\n", k / 72.8, a.object, a.obj_x, a.obj_y,
+                      int(a.s[afu::sprite::spr::kScale] | a.s[afu::sprite::spr::kScale + 1] << 8),
+                      int(std::int32_t(a.s[afu::sprite::spr::kListIndex] | a.s[afu::sprite::spr::kListIndex + 1] << 8)), a.path->index);
   }
   afu::away::draw(room, bank, canvas);
   write_ppm(argv[5], canvas, bg->palette);

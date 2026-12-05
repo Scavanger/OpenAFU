@@ -19,11 +19,16 @@ namespace afu::away {
 // The file: i16 count, then per region an i32 id and an i32 offset of its polygon. A polygon starts
 // with 4 bytes (byte 0: the region's initial state, byte 3: vertex count), then vertices of three i16:
 // x, y and the size (in 1/256) a character has standing at that vertex.
+// After the vertices: a count byte, then (neighbour region id: signed byte, shared edge: vertex index)
+// pairs. The polygon header's byte 1 is the path finder's "visited" mark.
 struct Vertex { int x = 0, y = 0, size = 0; };
 struct Region {
   std::int32_t id = 0;
   std::uint8_t state = 0;  // 1: walkable (scripts can change it)
   std::vector<Vertex> polygon;
+  struct Link { std::int8_t region; std::uint8_t edge; };
+  std::vector<Link> links;
+  std::uint8_t visited = 0;
 };
 std::optional<std::vector<Region>> parse_regions(std::span<const std::uint8_t> file);
 
@@ -57,10 +62,25 @@ class SpriteBank : public sprite::PictureSource {
   std::vector<std::pair<std::uint32_t, std::unique_ptr<sprite::Picture>>> pictures_;
 };
 
+// A walk path (the original's 0x20-byte structure at sprite +0xb0): the current position and the
+// points (0x10 bytes each in the original: x, y, direction code at +8, region at +0xc, size at +0xe).
+struct PathPoint { int x = 0, y = 0; std::int16_t direction = 0, region = 0, size = 0; };
+struct Path {
+  std::int16_t x = 0, y = 0, w = 0, h = 0;  // position (picture corner) and size on screen
+  int index = 0;                           // the point being walked to
+  std::vector<PathPoint> points;
+  int mode = 0;                            // walk animations are mode * 12 + direction
+};
+
 struct Actor {
   std::vector<std::uint8_t> s = std::vector<std::uint8_t>(sprite::spr::kSize);  // the sprite structure
   std::int32_t depth = 0;    // window +0x10: drawn from high to low (-y for things on the floor)
   std::int32_t object = -1;  // the game object it shows (-1 none)
+  std::optional<Path> path;  // walking
+  std::int32_t last_region = -1;  // sprite +0xac: region of the last path point passed
+  int width = 0;             // object +0x3e: width on screen (kept by the sprite, used to walk around it)
+  int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
+  bool crew = false;         // in the away team (others walk around it)
 };
 
 // 0x23ce6: a new actor for sprite file `file` (its script prepared, nothing shown yet).
@@ -73,6 +93,17 @@ void set_size(Actor& a, int size);
 void start_animation(SpriteBank& bank, Actor& a, int index);
 // 0x24090: hides the actor.
 void hide(Actor& a);
+
+// ---------------------------------------------------------------- walking (objects/awaycurs.cpp)
+// 0x3c31c: direction code (0, 2, 3, 4, 6, 8, 9, 10 for the eight compass directions) from a to b.
+int direction(int x1, int y1, int x2, int y2);
+struct Room;
+// 0x3f0fd: the path for actor `a` from (sx, sy) to (dx, dy) across the walk regions, walking round
+// other away team members. Returns the points (the first is the start); empty if there is no source
+// region. `who` is the object id (ids below 0x10 are the crew).
+std::vector<PathPoint> find_path(Room& room, const Actor& a, int who, int sx, int sy, int dx, int dy);
+// 0x3c405 + 0x24b72: sends the actor walking to (x, y). false if there is nowhere to go.
+bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y);
 
 // ---------------------------------------------------------------- the screen
 struct Room {
