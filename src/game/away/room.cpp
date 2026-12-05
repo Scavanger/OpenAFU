@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The away-team screen in the native engine; see afu/away/room.h.
+#include "afu/away/room.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+
+#include "afu/sprite.h"
+
+namespace afu::away {
+
+namespace {
+
+std::int16_t r16(std::span<const std::uint8_t> s, std::size_t at) { std::int16_t v; std::memcpy(&v, &s[at], 2); return v; }
+std::int32_t r32(std::span<const std::uint8_t> s, std::size_t at) { std::int32_t v; std::memcpy(&v, &s[at], 4); return v; }
+void w16(std::span<std::uint8_t> s, std::size_t at, std::int32_t v) { std::int16_t x = std::int16_t(v); std::memcpy(&s[at], &x, 2); }
+void w32(std::span<std::uint8_t> s, std::size_t at, std::int32_t v) { std::memcpy(&s[at], &v, 4); }
+
+namespace spr = sprite::spr;
+
+std::int32_t shown(std::span<const std::uint8_t> s, std::size_t at) {
+  const std::int32_t v = r16(s, at);
+  return (s[spr::kFlags] & spr::kScaled) ? (v * r32(s, spr::kScale) + 0x80) >> 8 : v;
+}
+
+std::string lower(std::string s) {
+  for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// The native engine's services for the sprite player. Sounds are not connected yet (sprites stay silent).
+class Host : public sprite::SpriteHost {
+ public:
+  Host(Room& room, SpriteBank& bank) : room_(room), bank_(bank) {}
+  std::uint8_t data8(std::uint32_t p) override { return bank_.data8(p); }
+  std::uint32_t data32(std::uint32_t p) override { return bank_.data32(p); }
+  std::int32_t clock() override { return room_.clock; }
+  std::int32_t rand() override {  // Watcom rand()
+    room_.rand_state = room_.rand_state * 0x41c64e6du + 0x3039u;
+    return std::int32_t((room_.rand_state >> 16) & 0x7fff);
+  }
+  bool sound_off() override { return true; }
+  std::int32_t sound_volume() override { return 0x7fff; }
+  void sound_free(std::uint32_t) override {}
+  std::uint32_t sound_from_data(std::uint32_t, std::int32_t, std::uint32_t) override { return 0; }
+  std::string sound_name(std::uint32_t) override { return {}; }
+  std::uint32_t sound_load(std::uint32_t, std::int32_t, std::int32_t) override { return 0; }
+  void sound_rewind(std::uint32_t) override {}
+  void sound_play(std::uint32_t, std::int32_t) override {}
+  bool sound_playing(std::uint32_t) override { return false; }
+  void set_palette(std::uint32_t) override {}
+  void redraw(std::span<std::uint8_t>) override {}  // the native engine redraws the whole screen every frame
+  void fatal(const char*) override {}
+  std::span<std::uint8_t> sub() override { return {}; }
+  std::span<std::uint8_t> path() override { return {}; }
+  void buffer_box(std::int16_t box[4]) override { box[0] = box[1] = box[2] = box[3] = 0; }
+
+ private:
+  Room& room_;
+  SpriteBank& bank_;
+};
+
+}  // namespace
+
+// ---------------------------------------------------------------- regions
+
+std::optional<std::vector<Region>> parse_regions(std::span<const std::uint8_t> f) {
+  if (f.size() < 2) return std::nullopt;
+  const int count = r16(f, 0);
+  std::vector<Region> out;
+  for (int k = 0; k < count; ++k) {
+    const std::size_t e = 2 + 8 * std::size_t(k);
+    if (e + 8 > f.size()) return std::nullopt;
+    Region r;
+    r.id = r32(f, e);
+    const std::size_t at = std::size_t(r32(f, e + 4));
+    if (at + 4 > f.size()) return std::nullopt;
+    r.state = f[at];
+    const int n = f[at + 3];
+    if (at + 4 + 6 * std::size_t(n) > f.size()) return std::nullopt;
+    for (int v = 0; v < n; ++v) {
+      const std::size_t p = at + 4 + 6 * std::size_t(v);
+      r.polygon.push_back({r16(f, p), r16(f, p + 2), r16(f, p + 4)});
+    }
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+bool contains(const Region& r, int x, int y) {
+  bool inside = false;
+  const int n = int(r.polygon.size());
+  for (int i = 0, j = n - 1; i < n; j = i++) {
+    const Vertex& a = r.polygon[std::size_t(i)];
+    const Vertex& b = r.polygon[std::size_t(j)];
+    if (((a.y <= y && y < b.y) || (b.y <= y && y < a.y)) && x < a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y))
+      inside = !inside;
+  }
+  return inside;
+}
+
+const Region* region_at(const std::vector<Region>& regions, int x, int y, int mode) {
+  if (mode == 0) {
+    for (const Region& r : regions)
+      if (r.state == 1 && contains(r, x, y)) return &r;
+    return nullptr;
+  }
+  const Region* state0 = nullptr;
+  for (const Region& r : regions) {
+    if (!contains(r, x, y)) continue;
+    if (r.state == 1) return &r;
+    if (r.state == 0) state0 = &r;
+  }
+  if (mode == 1) return state0;
+  const Region* fallback = nullptr;
+  for (int d = 1; d < 11; ++d)
+    for (int dx = -d; dx <= d; ++dx)
+      for (int dy = -d; dy <= d; ++dy)
+        for (const Region& r : regions) {
+          if (!contains(r, x + dx, y + dy)) continue;
+          if (r.state == 1) return &r;
+          if (!fallback) fallback = &r;
+        }
+  return fallback;
+}
+
+int plane_size(const Region& r, int px, int py) {
+  // Newell's method over the vertices (x, y, size), single-precision sums as in the original
+  float a = 0, b = 0, c = 0, sx = 0, sy = 0, sz = 0;
+  const int n = int(r.polygon.size());
+  for (int i = 0; i < n; ++i) {
+    const Vertex& p = r.polygon[std::size_t(i)];
+    const Vertex& q = r.polygon[std::size_t((i + 1) % n)];
+    a = float((long double)((p.y - q.y) * (p.size + q.size)) + a);
+    b = float((long double)((p.size - q.size) * (p.x + q.x)) + b);
+    c = float((long double)((p.x - q.x) * (p.y + q.y)) + c);
+    sx = float((long double)p.x + sx);
+    sy = float((long double)p.y + sy);
+    sz = float((long double)p.size + sz);
+  }
+  float len2 = float((long double)c * c + (long double)a * a + (long double)b * b);
+  if (len2 < 0) len2 = 0;
+  const float f = float(std::sqrt(double(len2)));
+  const long double d = -((long double)sz * c + (long double)sx * a + (long double)sy * b);
+  const std::int32_t t = std::int32_t(d);  // the game truncates (control word set by __CHP)
+  const long double e = -((long double)t / ((long double)n * f)) - (long double)px * ((long double)a / f) -
+                        (long double)py * ((long double)b / f);
+  const std::int32_t t2 = std::int32_t(e);
+  return std::int32_t((long double)t2 / ((long double)c / f));
+}
+
+std::optional<int> size_at(const std::vector<Region>& regions, int x, int y, int mode, std::int32_t* region_id) {
+  if (regions.empty()) {
+    if (region_id) *region_id = -1;
+    return 256;
+  }
+  const Region* r = region_at(regions, x, y, mode);
+  if (!r) return std::nullopt;
+  if (region_id) *region_id = r->id;
+  int s = plane_size(*r, x, y);
+  if (s >= 0x12d) s = 0x100;
+  else if (s < 2) s = 2;
+  return s;
+}
+
+// ---------------------------------------------------------------- sprite files
+
+int SpriteBank::load(const std::string& name) {
+  const std::string want = lower(name);
+  for (std::size_t i = 0; i < names_.size(); ++i)
+    if (names_[i] == want) return int(i);
+  for (const auto& dir : folders_) {
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+      if (lower(e.path().filename().string()) != want) continue;
+      std::ifstream in(e.path(), std::ios::binary);
+      std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      files_.push_back(std::move(bytes));
+      names_.push_back(want);
+      return int(files_.size() - 1);
+    }
+  }
+  return -1;
+}
+
+std::uint8_t SpriteBank::data8(std::uint32_t p) const {
+  const std::size_t f = p >> 24, off = p & 0xffffff;
+  if (f >= files_.size() || off >= files_[f].size()) return 0;
+  return files_[f][off];
+}
+
+std::uint32_t SpriteBank::data32(std::uint32_t p) const {
+  return std::uint32_t(data8(p) | data8(p + 1) << 8 | data8(p + 2) << 16 | data8(p + 3) << 24);
+}
+
+const sprite::Picture* SpriteBank::picture(std::uint32_t data) {
+  if (!data) return nullptr;
+  for (const auto& [d, pic] : pictures_)
+    if (d == data) return pic.get();
+  const std::size_t f = data >> 24;
+  std::unique_ptr<sprite::Picture> pic;
+  if (f < files_.size())
+    if (auto img = decode_sprite_image(files_[f], (data & 0xffffff) - 0x10))
+      pic = std::make_unique<sprite::Picture>(sprite::make_picture(*img));
+  const sprite::Picture* r = pic.get();
+  pictures_.emplace_back(data, std::move(pic));
+  return r;
+}
+
+// ---------------------------------------------------------------- actors
+
+Actor make_actor(SpriteBank& bank, int file, std::int32_t clock) {
+  Actor a;
+  std::span<std::uint8_t> s = a.s;
+  w32(s, spr::kFlags, 1);  // visible (the whole dword: 0x39..0x3b cleared)
+  w16(s, spr::kX, 0x140);
+  w16(s, spr::kY, 0xf0);
+  const std::uint32_t base = std::uint32_t(file) << 24;
+  std::uint32_t script = base + 0xc;
+  if (bank.data32(base + 0xc) == 0x4c495354u) {  // "LIST" directly after the header
+    const std::int32_t count = std::int32_t(bank.data32(base + 0x14));
+    w32(s, spr::kListCount, count);
+    w32(s, spr::kList, std::int32_t(base + 0x18));
+    script = base + 0x18 + 4 * std::uint32_t(count);
+  }
+  w32(s, spr::kScript, std::int32_t(script));
+  // the first run sets the picture size and position; the script then starts over
+  Room scratch;
+  scratch.clock = clock;
+  Host host(scratch, bank);
+  sprite::step(s, host);
+  w32(s, spr::kScript, std::int32_t(script));
+  w32(s, spr::kFlags, 1);
+  w32(s, spr::kFrame, 0);
+  w32(s, spr::kListIndex, -1);
+  w32(s, spr::kWake, clock);
+  w32(s, spr::kFrameCount, 0);
+  w16(s, spr::kShownW, 0);
+  w16(s, spr::kShownH, 0);
+  return a;
+}
+
+void move_to(Actor& a, int x, int y) {
+  std::span<std::uint8_t> s = a.s;
+  if (x < 1 || y < 1) {
+    x = 0x140;
+    y = 0xf0;
+  }
+  const std::size_t at = (s[spr::kFlags] & spr::kSecondary) ? spr::kSecX : spr::kX;
+  w16(s, at, x + shown(s, spr::kHotX));
+  w16(s, at + 2, y + shown(s, spr::kHotY));
+  if (s[spr::kFlags] & spr::kScaled) {
+    w16(s, spr::kShownW, shown(s, spr::kFrameW));
+    w16(s, spr::kShownH, shown(s, spr::kFrameH));
+    a.depth = -(r16(s, spr::kHotY) + r16(s, spr::kY));
+  }
+}
+
+void set_size(Actor& a, int size) {
+  std::span<std::uint8_t> s = a.s;
+  if (size < 1 || size > 0xff) {
+    s[spr::kFlags] &= ~spr::kScaled;
+  } else {
+    w32(s, spr::kScale, size);
+    s[spr::kFlags] |= spr::kScaled;
+  }
+  w16(s, spr::kShownW, shown(s, spr::kFrameW));
+  w16(s, spr::kShownH, shown(s, spr::kFrameH));
+}
+
+void start_animation(SpriteBank& bank, Actor& a, int index) {
+  std::span<std::uint8_t> s = a.s;
+  w32(s, spr::kFrameCount, 0);
+  const std::uint32_t table = std::uint32_t(r32(s, spr::kList));
+  if (index < 0 || index >= r32(s, spr::kListCount) || bank.data32(table + 4 * std::uint32_t(index)) == 0 ||
+      r32(s, spr::kListIndex) == index)
+    return;
+  s[spr::kFlags] &= 0xdb;
+  if (!(s[spr::kFlags] & spr::kSecondary)) {
+    w16(s, spr::kX, r16(s, spr::kX) - shown(s, spr::kHotX));
+    w16(s, spr::kY, r16(s, spr::kY) - shown(s, spr::kHotY));
+  } else {
+    w16(s, spr::kSecX, r16(s, spr::kSecX) - shown(s, spr::kHotX));
+    w16(s, spr::kSecY, r16(s, spr::kSecY) - shown(s, spr::kHotY));
+    w16(s, spr::kX, r16(s, spr::kX) - shown(s, spr::kMarkHotX));
+    w16(s, spr::kY, r16(s, spr::kY) - shown(s, spr::kMarkHotY));
+  }
+  w16(s, spr::kHotX, 0);
+  w16(s, spr::kHotY, 0);
+  w32(s, spr::kListIndex, index);
+  w32(s, spr::kScript, std::int32_t(table - 0xc + bank.data32(table + 4 * std::uint32_t(index))));
+}
+
+void hide(Actor& a) {
+  a.s[spr::kFlags] &= 0xfe;
+  w32(a.s, spr::kListIndex, -1);
+}
+
+// ---------------------------------------------------------------- the screen
+
+void update(Room& room, SpriteBank& bank) {
+  Host host(room, bank);
+  for (Actor& a : room.actors) {
+    std::uint8_t& flags = a.s[spr::kFlags];
+    if ((flags & spr::kStopped) || !(flags & spr::kVisible)) continue;
+    if (!(flags & spr::kWaiting)) {
+      sprite::step(a.s, host);
+    } else if (r32(a.s, spr::kWake) <= room.clock) {
+      flags &= ~spr::kWaiting;
+      sprite::step(a.s, host);
+    }
+  }
+}
+
+void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
+  std::copy(room.background.begin(), room.background.end(), canvas.pixels.begin());
+  std::vector<Actor*> order;
+  for (Actor& a : room.actors) order.push_back(&a);
+  std::stable_sort(order.begin(), order.end(), [](const Actor* x, const Actor* y) { return x->depth > y->depth; });
+  for (Actor* a : order) sprite::draw_sprite(canvas, a->s, bank);
+}
+
+}  // namespace afu::away

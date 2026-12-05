@@ -35,3 +35,7 @@ target_link_libraries(afu-dos-run PRIVATE afu-dos)
 # Native sprite drawing against a snapshot of the original (development check tool).
 add_executable(afu-away-render away_render.cpp)
 target_link_libraries(afu-away-render PRIVATE afu-game afu-formats)
+
+# An away-team screen built natively from the game files (development tool).
+add_executable(afu-away-room away_room.cpp)
+target_link_libraries(afu-away-room PRIVATE afu-game afu-formats)
