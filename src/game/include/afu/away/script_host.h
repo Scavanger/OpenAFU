@@ -39,7 +39,7 @@ class ScriptRunner {
   ~ScriptRunner();
   void post(std::function<void()> job);     // runs after the jobs before it
   void frame();                             // screen side: let the script go on until it waits again
-  bool busy() const { return active_; }
+  bool busy() const;  // a script is running or waiting to run
   // what the script waits for
   const Speech* line() const { return line_ ? &*line_ : nullptr; }
   const std::vector<std::string>* menu() const { return menu_.empty() ? nullptr : &menu_; }
@@ -82,14 +82,15 @@ class ScriptHost : public script::EventHost {
   // The object under (x, y): sprites and click areas from front to back; -1 none.
   std::int32_t object_at(int x, int y);
   // Runs an event the way a click does (Execute 0xa92ee), on the script runner.
-  void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
+  void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1);
   // The same, run at once (tools); lines and choices go through `runner` with auto_answer.
-  std::uint32_t click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
+  std::uint32_t click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1);
   // Screen change (0xa139a): the room is rebuilt for `screen` of the current world, the away team
   // placed at the entrance (world +0x28) or where they are, the screen's objects set up, and the
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
   bool screen_changed = false;
+  bool panel_changed = false;   // the carried items or the panel changed (the front end rebuilds it)
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
   // Call every tick after the room's update: walks that ended run the events waiting for them.
@@ -209,8 +210,8 @@ class ScriptHost : public script::EventHost {
   void list_remove(std::size_t list, script::Object& o) override;
   void list_push_front(std::size_t list, script::Object& o) override;
   void list_append(std::size_t list, script::Object& o) override;
-  void f3986f(std::int32_t) override { note("f3986f"); }
-  void f39be9(std::int32_t) override { note("f39be9"); }
+  void f3986f(std::int32_t) override { panel_changed = true; }   // 0x3986f: an item's icon added to the panel
+  void f39be9(std::int32_t) override { panel_changed = true; }   // an item's icon taken off the panel
   void queue_event(script::Object& o, int event) override { script::process_queue(*this, &o, event); }
   script::EventState& events() override { return events_; }
   void set_leader_id(std::int32_t id) override { leader_ = id; }
@@ -221,7 +222,7 @@ class ScriptHost : public script::EventHost {
   void faced6(script::Object&) override {}
   std::vector<script::Object*> list_objects(std::size_t list) override;
   void fa139a(std::int32_t screen, int flag) override { change_screen(screen, flag); }
-  void f3b13f() override { note("f3b13f"); }
+  void f3b13f() override { panel_changed = true; }               // 0x3b13f: the away-team panel redrawn
   bool f3fa61_r(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t* out_value) override;
   std::uint32_t sprite_create(std::int16_t bitmap) override;
   void sprite_set_bounds(std::uint32_t, std::int16_t, std::int16_t, std::int16_t, std::int16_t) override {}
@@ -235,6 +236,7 @@ class ScriptHost : public script::EventHost {
 
  private:
   void note(const char* what) { unhandled.insert(what); }
+  static const char* default_text(int event, std::int32_t who, std::uint32_t status);
   void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);
   void run_conversation(int world, int number, int situation, int who);
   class Conv;

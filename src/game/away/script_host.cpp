@@ -75,6 +75,8 @@ ScriptRunner::~ScriptRunner() {
 
 void ScriptRunner::post(std::function<void()> job) { impl_->jobs.push_back(std::move(job)); }
 
+bool ScriptRunner::busy() const { return active_ || !impl_->jobs.empty(); }
+
 void ScriptRunner::frame() {
   if (!active_ && impl_->jobs.empty()) return;
   if ((line_ || !menu_.empty()) && !answered_) return;  // waiting for the player
@@ -434,10 +436,10 @@ std::int32_t ScriptHost::object_at(int x, int y) {
   return best;
 }
 
-std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y) {
+std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other) {
   if (tracing) trace.push_back("event " + std::to_string(event) + " on " + object_name(object));
   try {
-    return execute_event(object >= 0 ? object_find(object) : nullptr, event, who, -1, x, y);
+    return execute_event(object >= 0 ? object_find(object) : nullptr, event, who, other, x, y);
   } catch (const std::exception& e) {
     unhandled.insert(std::string("stopped: ") + e.what());
     events_.executing = false;
@@ -445,9 +447,9 @@ std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, s
   }
 }
 
-void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y) {
+void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other) {
   if (runner.busy()) return;  // the original ignores clicks while a script runs
-  runner.post([=, this] { click_event(event, object, who, x, y); });
+  runner.post([=, this] { click_event(event, object, who, x, y, other); });
 }
 
 void ScriptHost::change_screen(int screen, int flag) {
@@ -756,7 +758,28 @@ void ScriptHost::faaf8e(std::int32_t who, Object& o) {
     talk(id >> 16, o, who, reinterpret_cast<const char*>(&m[0xf]), -1, -1, -1);
     return;
   }
-  note("faaf8e: generic description text (0xb0874)");
+  // no description for this character: the default line for looking (0xb0874(2, who, 0))
+  talk(r32(world_, 0x24), o, who, default_text(2, who, 0), -1, -1, -1);
+}
+
+const char* ScriptHost::default_text(int event, std::int32_t who, std::uint32_t status) {
+  // 0xb0874: table 0x168484 {event, who, status, text}; best match wins (event must match)
+  struct Entry { int event, who; std::int32_t status; const char* text; };
+  static const Entry kTable[] = {
+      {2, -2, -1, "@95,34,1"}, {5, -2, -1, "@95,34,2"}, {0, -2, -1, "@95,34,3"}, {0, -2, 2, "@95,34,4"},
+      {0, -2, 0x80000, "@95,34,5"}, {0, -2, 0x100000, "@5,15,23"}};
+  // the original lists these six for each character 0..8; any other character gets no +2
+  const char* best = nullptr;
+  unsigned best_score = 0;
+  for (const Entry& e : kTable) {
+    unsigned score = 0;
+    if (e.event == event) score += 0x200;
+    if (std::uint32_t(e.status) == status) score += 0x20;
+    if (e.status == -1) score += 0x10;
+    if (who >= 0 && who <= 8) score += 2;
+    if (score > best_score && score > 0x1ff) { best = e.text; best_score = score; }
+  }
+  return best ? best : "";
 }
 
 Object* ScriptHost::object_from_sprite(std::uint32_t sprite) {
