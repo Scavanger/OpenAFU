@@ -29,9 +29,9 @@ std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::f
 
 // Loads world/screen: background sbWWWSSS.scr, regions stWWWSSS.scr, the active objects of wWWSSobj.bst
 // with their sprites, and the away team at the given spots. `active`: object ids to treat as active
-// (empty: the objects' own flags). nullopt if the background is missing.
+// (empty: the objects' own flags). objects=false: leave them out (the script system sets them up). nullopt if the background is missing.
 std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
-                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active = {});
+                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active = {}, bool objects = true);
 
 // Adds a crew member standing at (x, y) (size from the region there, standing animation 0x4e).
 void add_crew(LoadedRoom& r, int who, int x, int y);

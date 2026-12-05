@@ -61,7 +61,7 @@ void add_crew(LoadedRoom& r, int who, int x, int y) {
 }
 
 std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
-                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active) {
+                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active, bool objects) {
   LoadedRoom r;
   r.folders = folders;
   char name[32];
@@ -91,7 +91,7 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
   r.bank = std::make_unique<SpriteBank>(folders);
 
   std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world, screen);
-  if (auto list = find_game_file(folders, name)) {
+  if (auto list = objects ? find_game_file(folders, name) : std::nullopt) {
     for (std::size_t at = 0; at + 0x128 <= list->size(); at += 0x128) {
       const std::int32_t id = i32(*list, at + 2);
       std::snprintf(name, sizeof name, "o_%06x.bst", id);
@@ -112,8 +112,8 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
       set_size(a, size);
       if (x != -1 && y != -1) move_to(a, x, y);
       start_animation(*r.bank, a, 0x4e);
-      // depth: the object's own value (header +0x24) when it has one, else -y
-      a.depth = i32(h, 0x24) != -1 ? -i32(h, 0x24) : -y;
+      // depth: the object's priority (header i16 +0x0a) when it has one, else -y
+      a.depth = i16(h, 0x0a) != -1 ? -i16(h, 0x0a) : -y;
       a.obj_x = x;
       a.obj_y = y;
       r.room.actors.push_back(std::move(a));

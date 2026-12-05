@@ -1,0 +1,608 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The script system on the native away-team screen; see afu/away/script_host.h.
+#include "afu/away/script_host.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <semaphore>
+#include <stdexcept>
+#include <thread>
+
+#include "afu/conversation.h"
+#include "afu/records.h"
+#include "afu/script/layout.h"
+
+namespace afu::away {
+
+namespace {
+
+namespace spr = sprite::spr;
+using script::Object;
+
+constexpr std::uint32_t kSpriteTag = 0x1000000, kAreaTag = 0x2000000;
+constexpr std::size_t kSpriteField = 0xe8;
+
+std::int16_t r16(std::span<const std::uint8_t> s, std::size_t at) { std::int16_t v; std::memcpy(&v, &s[at], 2); return v; }
+std::int32_t r32(std::span<const std::uint8_t> s, std::size_t at) { std::int32_t v; std::memcpy(&v, &s[at], 4); return v; }
+void w32(std::span<std::uint8_t> s, std::size_t at, std::int32_t v) { std::memcpy(&s[at], &v, 4); }
+
+std::vector<script::Entry> to_entries(const std::vector<ResultBlock>& blocks) {
+  std::vector<script::Entry> out;
+  for (std::size_t k = 0; k < blocks.size(); ++k) {
+    script::Entry e;
+    e.condition = blocks[k].condition;
+    e.results = blocks[k].results;
+    e.order = std::int32_t(k);
+    out.push_back(std::move(e));
+  }
+  return out;
+}
+
+}  // namespace
+
+// ---- ScriptRunner: two semaphores pass a single "turn" between the screen and the script thread.
+struct ScriptRunner::Impl {
+  std::binary_semaphore to_script{0}, to_screen{0};
+  std::deque<std::function<void()>> jobs;
+  std::thread thread;
+  bool quit = false;
+};
+
+ScriptRunner::ScriptRunner() : impl_(std::make_unique<Impl>()) {
+  impl_->thread = std::thread([this] {
+    for (;;) {
+      impl_->to_script.acquire();
+      if (impl_->quit) return;
+      while (!impl_->jobs.empty()) {
+        auto job = std::move(impl_->jobs.front());
+        impl_->jobs.pop_front();
+        job();
+      }
+      active_ = false;
+      impl_->to_screen.release();
+    }
+  });
+}
+
+ScriptRunner::~ScriptRunner() {
+  // a script waiting in a box is abandoned: it is only ever resumed from frame()
+  impl_->quit = true;
+  if (!active_) { impl_->to_script.release(); impl_->thread.join(); }
+  else impl_->thread.detach();
+}
+
+void ScriptRunner::post(std::function<void()> job) { impl_->jobs.push_back(std::move(job)); }
+
+void ScriptRunner::frame() {
+  if (!active_ && impl_->jobs.empty()) return;
+  if ((line_ || !menu_.empty()) && !answered_) return;  // waiting for the player
+  active_ = true;
+  impl_->to_script.release();
+  impl_->to_screen.acquire();
+}
+
+void ScriptRunner::answer(int pick) {
+  if (!line_ && menu_.empty()) return;
+  answer_ = pick;
+  answered_ = true;
+}
+
+void ScriptRunner::wait_frame() {
+  if (auto_answer) return;
+  impl_->to_screen.release();
+  impl_->to_script.acquire();
+}
+
+void ScriptRunner::say(Speech s) {
+  said.push_back(s);
+  if (auto_answer) return;
+  line_ = std::move(s);
+  answered_ = false;
+  while (!answered_) wait_frame();
+  line_.reset();
+  answered_ = false;
+}
+
+int ScriptRunner::choose(std::vector<std::string> options) {
+  if (auto_answer) {
+    Speech s;
+    s.text = "(choice) ";
+    for (std::size_t k = 0; k < options.size(); ++k) s.text += (k ? " | " : "") + options[k];
+    said.push_back(s);
+    return 0;
+  }
+  menu_ = std::move(options);
+  answered_ = false;
+  while (!answered_) wait_frame();
+  menu_.clear();
+  answered_ = false;
+  return answer_;
+}
+
+// ---- conversations (newobj/converse.cpp) on the script objects
+class ScriptHost::Conv : public ConversationHost {
+ public:
+  explicit Conv(ScriptHost& h) : h_(h) {}
+  std::vector<std::uint8_t> file(std::int8_t world, std::int8_t number) override {
+    auto f = find_game_file(h_.r_.folders, conversation_file_name(world, number));
+    return f ? *f : std::vector<std::uint8_t>{};
+  }
+  const ConvWorld& world() override {
+    w_.flag = h_.world_[0] != 0;
+    w_.default_speaker = r32(h_.world_, 8);
+    w_.screen = r32(h_.world_, 0x20);
+    w_.sector = r32(h_.world_, 0x24);
+    return w_;
+  }
+  ConvObject* find_object(int id) override {
+    Object* o = h_.object_find(id);
+    return o ? fill(*o) : nullptr;
+  }
+  bool in_away_team(const ConvObject* c) override {
+    if (!c) return false;
+    Object* o = h_.object_find_loaded(c->id);
+    return o && h_.in_away_team(*o);
+  }
+  ConvObject* executing_object() override {
+    Object* o = h_.events_.current;
+    return o ? fill(*o) : nullptr;
+  }
+  std::uint32_t sprite_flags(int sprite) override {
+    Actor* a = h_.actor(std::uint32_t(sprite));
+    return a && (a->s[spr::kFlags] & spr::kVisible) ? 1 : 0;
+  }
+  ConvSpriteInfo sprite_info(int sprite) override {
+    Actor* a = h_.actor(std::uint32_t(sprite));
+    if (!a) return {};
+    return {a->object, r16(a->s, spr::kX), r16(a->s, spr::kY)};
+  }
+  void sprite_play(int sprite, int anim) override { h_.f24492(std::uint32_t(sprite), anim); }
+  int sprite_animation(int sprite) override { return h_.f275d0(std::uint32_t(sprite)); }
+  int run_dialog(int handle, int mode) override {
+    if (mode == 8) { h_.runner.wait_frame(); return 0; }   // one turn of the screen
+    if (handle == kMenu) return h_.runner.choose(menu_);
+    if (handle == kLine) { h_.runner.say(line_); return 0; }
+    return 0;
+  }
+  void pump() override {}
+  int menu_create(const std::vector<std::string>& texts) override { menu_ = texts; return kMenu; }
+  int voice(int, int a, int b, int c, bool) override { voice_[0] = a; voice_[1] = b; voice_[2] = c; return 0; }
+  int dialog_create(const std::string& text, int who, int, int, int) override {
+    line_ = Speech{};
+    line_.speaker = who;
+    line_.text = text;
+    for (int k = 0; k < 3; ++k) line_.voice[k] = voice_[k];
+    return kLine;
+  }
+  int random() override { return int(h_.rand_b1b57()); }
+  void run_results(const ConvRunContext& c, const std::vector<ResultBlock>& blocks) override {
+    script::ConditionContext ctx;
+    ctx.event = c.event;
+    ctx.self = c.self_id ? h_.object_find(c.self_id) : nullptr;
+    ctx.other = c.other;
+    ctx.who = c.who;
+    ctx.x = c.x;
+    ctx.y = c.y;
+    auto entries = to_entries(blocks);
+    script::run_entries(h_, ctx, entries, [&](const script::ConditionContext& cc, Result& r) { return script::execute_result(h_, cc, r); });
+  }
+  void log(const std::string& m) override { h_.unhandled.insert("conversation: " + m); }
+
+ private:
+  static constexpr int kMenu = 0x7000001, kLine = 0x7000002;
+  ConvObject* fill(Object& o) {
+    const std::int32_t id = r32(o.m, script::obj::kId);
+    ConvObject& c = cache_[id];
+    c.id = id;
+    c.flags = o.m[script::obj::kFlags];
+    c.x = r32(o.m, script::obj::kWorldX);
+    c.y = r32(o.m, script::obj::kWorldY);
+    c.screen = std::int8_t(o.m[script::obj::kScreen]);
+    c.sprite = r32(o.m, kSpriteField);
+    c.sprite_kind = r32(o.m, 0xec);
+    return &c;
+  }
+  ScriptHost& h_;
+  ConvWorld w_;
+  std::map<std::int32_t, ConvObject> cache_;
+  std::vector<std::string> menu_;
+  Speech line_;
+  int voice_[3] = {-1, -1, -1};
+};
+
+ScriptHost::~ScriptHost() = default;
+
+ScriptHost::ScriptHost(LoadedRoom& room, int world, int screen)
+    : r_(room), world_number_(world), screen_(screen), conv_host_(std::make_unique<Conv>(*this)) {
+  w32(world_, 0x08, kRiker);   // default speaker
+  w32(world_, 0x18, 1);        // phaser setting
+  w32(world_, 0x20, screen);
+  w32(world_, 0x24, world);
+  w32(world_, 0x28, -1);
+}
+
+std::string ScriptHost::object_name(std::int32_t id) {
+  Object* o = object_find_loaded(id);
+  if (!o) return {};
+  return std::string(reinterpret_cast<const char*>(&o->m[0x48]));
+}
+
+Object* ScriptHost::object_find_loaded(std::int32_t id) {
+  auto it = objects_.find(id);
+  return it == objects_.end() ? nullptr : it->second.get();
+}
+
+Object* ScriptHost::object_find(std::int32_t id) {
+  if (Object* o = object_find_loaded(id)) return o;
+  if (id < 0 || id > 0x610000 || id == 0x10) return nullptr;
+  char name[32];
+  std::snprintf(name, sizeof name, "o_%06x.bst", unsigned(id));
+  auto f = find_game_file(r_.folders, name);
+  if (!f) return nullptr;
+  auto file = parse_object_file(*f);
+  if (!file) return nullptr;
+  auto o = std::make_unique<Object>();
+  o->m = file->header;
+  o->m.resize(0x108);
+  for (int k = 0; k < 4; ++k) o->lists[std::size_t(k)] = to_entries(file->lists[std::size_t(k)]);
+  descriptions_[id] = file->descriptions;
+  std::snprintf(name, sizeof name, "p_%06x.bst", unsigned(id));
+  if (auto pf = find_game_file(r_.folders, name)) {
+    if (auto p = parse_phaser_file(*pf)) {
+      o->phaser = p->image;
+      o->phaser_lists[0] = to_entries(p->stun);
+      o->phaser_lists[1] = to_entries(p->gtp);
+      o->phaser_lists[2] = to_entries(p->kill);
+    }
+  }
+  Object* raw = o.get();
+  objects_[id] = std::move(o);
+  return raw;
+}
+
+void ScriptHost::setup_screen() {
+  // the away team: their sprites already stand in the room
+  for (std::size_t i = 0; i < r_.room.actors.size(); ++i) {
+    Actor& a = r_.room.actors[i];
+    if (!a.crew) continue;
+    Object* o = object_find(a.object);
+    if (!o) continue;
+    w32(o->m, script::obj::kWorldX, a.obj_x);
+    w32(o->m, script::obj::kWorldY, a.obj_y);
+    o->m[script::obj::kScreen] = std::uint8_t(screen_);
+    o->m[script::obj::kFlags] |= script::obj::kActive;
+    w32(o->m, kSpriteField, std::int32_t(kSpriteTag | i));
+    w32(o->m, 0xec, 1);
+    list_append(0x7c, *o);
+  }
+  // the screen's objects
+  char name[32];
+  std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world_number_, screen_);
+  auto list = find_game_file(r_.folders, name);
+  if (!list) return;
+  for (std::size_t at = 0; at + 0x128 <= list->size(); at += 0x128) {
+    Object* o = object_find(r32(*list, at + 2));
+    if (!o) continue;
+    list_append(0x78, *o);
+    script::object_setup_impl(*this, *o);
+    // entering a screen the sprites are then set up by 0xa1c49 (newobj/screen.cpp): size from the
+    // region at the object, animation 0x4e (the depth stays as object setup set it: -priority (+0x0a) when set, else -y)
+    if (r32(o->m, 0xec) == 1)
+      if (Actor* a = actor(std::uint32_t(r32(o->m, kSpriteField)))) {
+        const int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
+        set_size(*a, size_at(r_.room.regions, x, y, 2).value_or(0));
+        if (x != -1 && y != -1) move_to(*a, x, y);
+        const int cur = r32(a->s, spr::kListIndex);
+        if (cur < 0x0c || cur > 0x46) start_animation(*r_.bank, *a, 0x4e);
+        if (!(o->m[script::obj::kFlags] & 0x20)) hide(*a);
+      }
+  }
+}
+
+std::int32_t ScriptHost::object_at(int x, int y) {
+  // the away team by their pictures, the screen's objects by the box list 0x90 keeps (x ± width/2, y - height .. y)
+  std::int32_t best = -1, best_depth = 0;
+  bool found = false;
+  auto consider = [&](std::int32_t id, std::int32_t depth) {
+    if (!found || depth < best_depth) { best = id; best_depth = depth; found = true; }
+  };
+  for (const Actor& a : r_.room.actors) {
+    if (!a.crew || !(a.s[spr::kFlags] & spr::kVisible)) continue;
+    const int w = r16(a.s, spr::kShownW), h = r16(a.s, spr::kShownH);
+    const int left = r16(a.s, spr::kX) - w / 2, top = r16(a.s, spr::kY) - h;
+    if (x >= left && x < left + w && y >= top && y < top + h) consider(a.object, a.depth);
+  }
+  for (Object* o : lists_[0x90]) {
+    if ((o->m[script::obj::kFlags] & 0xa0) == 0) continue;
+    const int ox = r32(o->m, script::obj::kWorldX), oy = r32(o->m, script::obj::kWorldY);
+    const int w = r16(o->m, 0x3e), h = r16(o->m, 0x40);
+    if (x < ox - w / 2 || x > ox + w / 2 || y < oy - h || y > oy) continue;
+    const std::int16_t pri = r16(o->m, 0x0a);
+    consider(r32(o->m, script::obj::kId), pri == -1 ? -oy : -pri);
+  }
+  return best;
+}
+
+std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y) {
+  if (tracing) trace.push_back("event " + std::to_string(event) + " on " + object_name(object));
+  try {
+    return execute_event(object >= 0 ? object_find(object) : nullptr, event, who, -1, x, y);
+  } catch (const std::exception& e) {
+    unhandled.insert(std::string("stopped: ") + e.what());
+    events_.executing = false;
+    return 0;
+  }
+}
+
+void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y) {
+  if (runner.busy()) return;  // the original ignores clicks while a script runs
+  runner.post([=, this] { click_event(event, object, who, x, y); });
+}
+
+void ScriptHost::select(std::int32_t who) {
+  w32(world_, 0x08, who);
+  w32(world_, 0x10, who);
+}
+
+void ScriptHost::tick() {
+  // timed results (0xa7be9): each object on list 0xa8 runs its timer list when its time comes
+  if (!runner.busy()) {
+    auto& timed = lists_[0xa8];
+    for (std::size_t k = 0; k < timed.size(); ++k) {
+      Object* o = timed[k];
+      if (r32(o->m, 0x100) > r_.room.clock) continue;
+      w32(o->m, 0x100, r_.room.clock + r16(o->m, 0xd2) * 0x123);
+      const std::int32_t who = r32(world_, 8);
+      runner.post([this, o, who] {
+        if (tracing) trace.push_back(std::to_string(r_.room.clock) + " timer " + object_name(r32(o->m, 0)));
+        try {
+          execute_event(o, script::kTimer, who, -1, -1, -1);
+        } catch (const std::exception& e) {
+          unhandled.insert(std::string("stopped: ") + e.what());
+          events_.executing = false;
+        }
+      });
+    }
+  }
+  for (Actor& a : r_.room.actors) {
+    if (!a.crew) continue;
+    Object* o = object_find_loaded(a.object);
+    if (!o) continue;
+    const bool walking = a.path.has_value();
+    const bool was = (o->m[0xc8] & 0x80) != 0;  // our own mark: was walking at the last tick
+    w32(o->m, script::obj::kWorldX, a.obj_x);
+    w32(o->m, script::obj::kWorldY, a.obj_y);
+    if (walking) o->m[0xc8] |= 0x80;
+    else if (was) {
+      o->m[0xc8] &= 0x7f;
+      runner.post([this, o] {  // arrived: run the events that waited for this walk
+        try {
+          script::process_queue(*this, o, 0);
+        } catch (const std::exception& e) {
+          unhandled.insert(std::string("stopped: ") + e.what());
+        }
+      });
+    }
+  }
+}
+
+Object* ScriptHost::current_character() { return object_find(leader_); }
+
+bool ScriptHost::in_away_team(const Object& o) {
+  for (Object* m : lists_[0x7c]) if (m == &o) return true;
+  return false;
+}
+
+bool ScriptHost::is_stunned(const Object& o) {
+  return o.phaser && std::int8_t((*o.phaser)[7]) <= std::int8_t((*o.phaser)[9]);
+}
+
+std::vector<Object*> ScriptHost::objects_for_position_test() {
+  std::vector<Object*> out = lists_[0x7c];
+  for (Object* o : lists_[0x78]) out.push_back(o);
+  return out;
+}
+
+std::uint32_t ScriptHost::rand_b1b57() {
+  rand_ = rand_ * 0x41c64e6du + 0x3039u;
+  return (rand_ >> 16) & 0x7fff;
+}
+
+std::uint32_t ScriptHost::random(std::uint32_t n) { return (((rand_b1b57() & 0xff) * n + 0x80) >> 8); }
+
+void ScriptHost::walk_to(std::int32_t who, std::int32_t x, std::int32_t y) {
+  execute_event(nullptr, script::kWalk, who, -1, x, y);
+}
+
+std::int32_t ScriptHost::world_field8() { return r32(world_, 8); }
+
+bool ScriptHost::f3fa61_r(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t* out_value) {
+  std::int32_t region = -1;
+  const auto size = size_at(r_.room.regions, x, y, kind, &region);
+  if (!size) return false;
+  out_field_c4 = region;
+  if (out_value) *out_value = *size;
+  return true;
+}
+
+void ScriptHost::f3fa61(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t& out_value) {
+  f3fa61_r(kind, x, y, out_field_c4, &out_value);
+}
+
+Actor* ScriptHost::actor(std::uint32_t sprite) {
+  if ((sprite & 0xff000000u) != kSpriteTag) return nullptr;
+  const std::size_t i = sprite & 0xffffff;
+  return i < r_.room.actors.size() ? &r_.room.actors[i] : nullptr;
+}
+
+ClickArea* ScriptHost::area(std::uint32_t handle) {
+  if ((handle & 0xff000000u) != kAreaTag) return nullptr;
+  const std::size_t i = handle & 0xffffff;
+  return i < areas.size() ? &areas[i] : nullptr;
+}
+
+void ScriptHost::log(const char* what, std::uint32_t sprite, std::int32_t a, std::int32_t b) {
+  if (!tracing) return;
+  char line[160];
+  Actor* ac = actor(sprite);
+  std::snprintf(line, sizeof line, "%6d %s %x (%s) %d %d", r_.room.clock, what, sprite, ac ? object_name(ac->object).c_str() : "-", a, b);
+  trace.push_back(line);
+}
+
+void ScriptHost::f24749(std::uint32_t sprite, std::int32_t value) { log("size", sprite, value); if (Actor* a = actor(sprite)) set_size(*a, value); }
+void ScriptHost::sprite_move(std::uint32_t sprite, std::int32_t x, std::int32_t y) {
+  log("move", sprite, x, y);
+  if (Actor* a = actor(sprite)) {
+    move_to(*a, x, y);
+    a->obj_x = x;
+    a->obj_y = y;
+  }
+}
+void ScriptHost::f124b8(std::uint32_t sprite, std::int32_t value) {
+  if (Actor* a = actor(sprite)) a->depth = value;
+  if (ClickArea* c = area(sprite)) c->depth = value;
+}
+void ScriptHost::f24090(std::uint32_t sprite) { log("hide", sprite); if (Actor* a = actor(sprite)) hide(*a); }
+void ScriptHost::f20d30(std::uint32_t sprite) { log("show", sprite); if (Actor* a = actor(sprite)) a->s[spr::kFlags] |= spr::kVisible; }
+void ScriptHost::f24492(std::uint32_t sprite, std::int32_t value) { log("anim", sprite, value); if (Actor* a = actor(sprite)) start_animation(*r_.bank, *a, value); }
+std::int32_t ScriptHost::f275d0(std::uint32_t sprite) { Actor* a = actor(sprite); return a ? r32(a->s, spr::kListIndex) : -1; }
+void ScriptHost::f24d94(std::uint32_t sprite) { if (Actor* a = actor(sprite)) a->path.reset(); }
+void ScriptHost::dispose_sprite(std::uint32_t sprite) {
+  log("dispose", sprite);
+  if (Actor* a = actor(sprite)) {
+    hide(*a);
+    a->object = -1;
+  }
+}
+
+void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) {
+  // TalkSay 0xafd5f
+  std::string t = text ? text : "";
+  if (!t.empty() && t[0] == '1') t.erase(0, 1);  // "immediate" token
+  (void)self;
+  if (!t.empty() && t[0] == '!') { note("talk: advice ('!')"); return; }
+  if (!t.empty() && t[0] == '@') {
+    // "@conversation,situation" in this world, or "@world,conversation,situation"; "?n" = random 0..n
+    std::vector<std::string> parts;
+    std::string cur;
+    for (std::size_t k = 1; k < t.size() && t[k] != ' '; ++k) {
+      if (t[k] == ',') { parts.push_back(cur); cur.clear(); }
+      else cur += t[k];
+    }
+    parts.push_back(cur);
+    auto num = [&](const std::string& p) {
+      if (!p.empty() && p[0] == '?') return int((rand_b1b57() >> 2) % std::uint32_t(std::atoi(p.c_str() + 1) + 1));
+      return std::atoi(p.c_str());
+    };
+    if (parts.size() >= 3) run_conversation(num(parts[0]), num(parts[1]), num(parts[2]), speaker);
+    else if (parts.size() == 2) run_conversation(world, std::atoi(parts[0].c_str()), num(parts[1]), speaker);
+    return;
+  }
+  Speech s;
+  s.speaker = speaker;
+  s.text = t;
+  s.voice[0] = a;
+  s.voice[1] = b;
+  s.voice[2] = c;
+  runner.say(std::move(s));
+}
+
+void ScriptHost::run_conversation(int world, int number, int situation, int who) {
+  // 0x9d0fc(world, number, situation, who, run=1)
+  Object* const saved = events_.current;
+  try {
+    bool flag = false;
+    conversations_.open(*conv_host_, world == 0 ? 0x5f : world, number, situation, who, true, flag);
+  } catch (const std::exception& e) {
+    unhandled.insert(std::string("conversation stopped: ") + e.what());
+  }
+  events_.current = saved;
+}
+
+void ScriptHost::start_conversation(std::int32_t world, std::int32_t number, std::int32_t situation, std::int32_t response, std::int8_t value) {
+  conversations_.set_state(*conv_host_, world, number, situation, response, std::uint8_t(value));
+}
+
+void ScriptHost::faaf8e(std::int32_t who, Object& o) {
+  // looking at something without a look list: its description for this character (0xaaf8e)
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  for (const Description& d : descriptions_[id]) {
+    const auto& m = d.image;
+    bool match = false;
+    for (int k = 0; k < 0xf; ++k) if (m[std::size_t(k)] == std::uint8_t(who)) match = true;
+    if (!match || m[0xf] == 0) continue;
+    talk(id >> 16, o, who, reinterpret_cast<const char*>(&m[0xf]), -1, -1, -1);
+    return;
+  }
+  note("faaf8e: generic description text (0xb0874)");
+}
+
+Object* ScriptHost::object_from_sprite(std::uint32_t sprite) {
+  for (auto& [id, o] : objects_) if (std::uint32_t(r32(o->m, kSpriteField)) == sprite) return o.get();
+  return nullptr;
+}
+
+void ScriptHost::fatal(const char* message) { throw std::runtime_error(message); }
+
+void ScriptHost::f3c405(Object& o, std::int16_t x, std::int16_t y) {
+  std::int16_t xx = x, yy = y;
+  walk_start(o, xx, yy);
+}
+
+std::int32_t ScriptHost::global_i32(std::uint32_t address) {
+  if (address == 0x105340) return 640;
+  if (address == 0x105344) return 480;
+  note("global_i32");
+  return 0;
+}
+
+bool ScriptHost::list_contains(std::size_t list, Object& o) {
+  auto& l = lists_[list];
+  return std::find(l.begin(), l.end(), &o) != l.end();
+}
+void ScriptHost::list_remove(std::size_t list, Object& o) { std::erase(lists_[list], &o); }
+void ScriptHost::list_push_front(std::size_t list, Object& o) { lists_[list].insert(lists_[list].begin(), &o); }
+void ScriptHost::list_append(std::size_t list, Object& o) { lists_[list].push_back(&o); }
+std::vector<Object*> ScriptHost::list_objects(std::size_t list) { return lists_[list]; }
+
+std::uint32_t ScriptHost::run_list(const script::ConditionContext& ctx, Object& owner, int list) {
+  std::vector<script::Entry>& entries = list < 4 ? owner.lists[std::size_t(list)] : owner.phaser_lists[std::size_t(list - 4)];
+  return script::run_entries(*this, ctx, entries,
+                             [&](const script::ConditionContext& c, Result& r) { return script::execute_result(*this, c, r); });
+}
+
+bool ScriptHost::walk_start(Object& who, std::int16_t& x, std::int16_t& y) {
+  const std::int32_t id = r32(who.m, script::obj::kId);
+  for (Actor& a : r_.room.actors)
+    if (a.crew && a.object == id) return away::walk_to(r_.room, *r_.bank, a, id, x, y);
+  return false;
+}
+
+std::uint32_t ScriptHost::sprite_create(std::int16_t bitmap) {
+  if (bitmap < 0 || bitmap >= std::int16_t(r_.sprite_names.size())) return 0;
+  const int file = r_.bank->load(r_.sprite_names[std::size_t(bitmap)] + ".SPR");
+  if (file < 0) return 0;
+  r_.room.actors.push_back(make_actor(*r_.bank, file, r_.room.clock));
+  log("create", kSpriteTag | std::uint32_t(r_.room.actors.size() - 1), bitmap);
+  return kSpriteTag | std::uint32_t(r_.room.actors.size() - 1);
+}
+
+std::uint32_t ScriptHost::region_create(std::int16_t left, std::int16_t top, std::int16_t right, std::int16_t bottom) {
+  // object setup stores the handle in the object being set up; the area's owner is filled in from there
+  areas.push_back({left, top, right, bottom, 0, -1, true});
+  return kAreaTag | std::uint32_t(areas.size() - 1);
+}
+void ScriptHost::region_disable(std::uint32_t region) { if (ClickArea* c = area(region)) c->enabled = false; }
+void ScriptHost::dispose_region(std::uint32_t region) { if (ClickArea* c = area(region)) { c->enabled = false; c->object = -1; } }
+
+void ScriptHost::sprite_set_owner(std::uint32_t sprite, Object& o) {
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  if (Actor* a = actor(sprite)) {
+    a->object = id;
+    a->obj_x = r32(o.m, script::obj::kWorldX);
+    a->obj_y = r32(o.m, script::obj::kWorldY);
+  }
+}
+
+}  // namespace afu::away

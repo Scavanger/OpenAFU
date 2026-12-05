@@ -1,0 +1,248 @@
+// The game's script system (the ported newobj/ code, afu/script/) running on the native away-team
+// screen: objects are loaded from their o_XXXXXX.bst files, object setup (0xa7eac) creates their
+// sprites and clickable areas in the Room, and events (look, use, talk, walk) run their scripts.
+// Engine services the scripts call are implemented where the native engine has them; the others are
+// recorded in `unhandled` (by name) so it is visible which ones a screen needs next.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "afu/away/load.h"
+#include "afu/conversation/store.h"
+#include "afu/script/event.h"
+
+namespace afu::away {
+
+// A line someone says (TalkSay 0xafd5f, conversation lines 0x1e3d0): shown in a speech box.
+struct Speech {
+  std::int32_t speaker = -1;  // object id
+  std::string text;
+  std::int32_t voice[3] = {-1, -1, -1};
+};
+
+// Scripts run the way the original runs them: straight through, stopping inside a speech box or a
+// choice until the player answers, while the screen keeps animating. Here a script runs on its own
+// thread, and only one side (script or screen) runs at any moment: the script hands control back at
+// every point where the original would let the screen go on (a box waiting for a click, waiting for
+// an animation), so nothing is shared while both run.
+class ScriptRunner {
+ public:
+  ScriptRunner();
+  ~ScriptRunner();
+  void post(std::function<void()> job);     // runs after the jobs before it
+  void frame();                             // screen side: let the script go on until it waits again
+  bool busy() const { return active_; }
+  // what the script waits for
+  const Speech* line() const { return line_ ? &*line_ : nullptr; }
+  const std::vector<std::string>* menu() const { return menu_.empty() ? nullptr : &menu_; }
+  void answer(int pick);                    // the player clicked the box / picked a choice
+  // script side
+  void wait_frame();
+  void say(Speech s);
+  int choose(std::vector<std::string> options);
+  bool auto_answer = false;                 // tools: lines are recorded and the first choice is taken
+  std::vector<Speech> said;                 // every line, oldest first (tools)
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+  bool active_ = false;
+  std::optional<Speech> line_;
+  std::vector<std::string> menu_;
+  int answer_ = -1;
+  bool answered_ = false;
+};
+
+// A clickable area without a picture (0x1ae45), e.g. "TS-Control Panel".
+struct ClickArea {
+  std::int16_t left = 0, top = 0, right = 0, bottom = 0;
+  std::int32_t depth = 0;
+  std::int32_t object = -1;
+  bool enabled = true;
+};
+
+class ScriptHost : public script::EventHost {
+ public:
+  ScriptHost(LoadedRoom& room, int world, int screen);
+  ~ScriptHost();
+  // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
+  void setup_screen();
+  // The object under (x, y): sprites and click areas from front to back; -1 none.
+  std::int32_t object_at(int x, int y);
+  // Runs an event the way a click does (Execute 0xa92ee), on the script runner.
+  void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
+  // The same, run at once (tools); lines and choices go through `runner` with auto_answer.
+  std::uint32_t click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
+  // The player picked a crew member (world +8 speaker, +0x10 current character).
+  void select(std::int32_t who);
+  // Call every tick after the room's update: walks that ended run the events waiting for them.
+  void tick();
+
+  ScriptRunner runner;
+  bool tracing = false;
+  std::vector<std::string> trace;          // engine calls, when tracing
+  std::set<std::string> unhandled;         // engine services called but not connected yet
+  std::vector<ClickArea> areas;
+  std::string object_name(std::int32_t id);
+
+  // ---- script::EventHost
+  script::Object* object_find(std::int32_t id) override;
+  script::Object* object_find_loaded(std::int32_t id) override;
+  script::Object* current_character() override;
+  std::int32_t current_screen() override { return screen_; }
+  bool in_away_team(const script::Object& o) override;
+  bool is_stunned(const script::Object& o) override;
+  std::vector<script::Object*> objects_for_position_test() override;
+  std::uint32_t random(std::uint32_t n) override;
+  void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) override;
+  void tricorder_sound() override { note("tricorder_sound"); }
+  bool world_flag0() override { return world_[0] != 0; }
+  std::int32_t world_field8() override;
+  std::int32_t now() override { return r_.room.clock; }
+  void f3fa61(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t& out_value) override;
+  void f24749(std::uint32_t sprite, std::int32_t value) override;
+  void sprite_move(std::uint32_t sprite, std::int32_t x, std::int32_t y) override;
+  void f124b8(std::uint32_t sprite, std::int32_t value) override;
+  void set_time(std::int32_t) override { note("set_time"); }
+  void set_global_210350(std::int32_t) override { note("set_global_210350"); }
+  void set_global_210354(std::int32_t) override { note("set_global_210354"); }
+  void queue_travel(std::int32_t, std::int32_t, std::int32_t, const std::int32_t[3], const std::int32_t[3]) override { note("queue_travel"); }
+  void object_get(script::Object& o) override { script::object_get_impl(*this, o); }
+  void object_drop(script::Object& o) override { script::object_drop_impl(*this, o); }
+  void object_activate(script::Object& o) override { script::object_activate_impl(*this, o); }
+  void object_deactivate(script::Object& o) override { script::object_deactivate_impl(*this, o); }
+  void execute(script::Object* self, int event, std::int32_t a, std::int32_t b, std::int32_t x, std::int32_t y) override {
+    execute_event(self, std::uint8_t(event), a, b, x, y);
+  }
+  void f56c2(script::Object& o) override { script::object_f56c2_impl(*this, o); }
+  void f56a3() override {}
+  void f570c(script::Object& o) override { script::object_f570c_impl(*this, o); }
+  void f57ad(script::Object& o) override { script::object_f57ad_impl(*this, o); }
+  bool timed_contains(script::Object& o) override { return list_contains(0xa8, o); }
+  void timed_add(script::Object& o) override { list_append(0xa8, o); }
+  void timed_remove(script::Object& o) override { list_remove(0xa8, o); }
+  void f5fcf2() override { note("f5fcf2"); }
+  void f24090(std::uint32_t sprite) override;
+  void f20d30(std::uint32_t sprite) override;
+  void f24492(std::uint32_t sprite, std::int32_t value) override;
+  void wait_for_sprite(std::uint32_t, std::int32_t) override { note("wait_for_sprite"); }
+  void talk(std::int32_t world, script::Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) override;
+  void faaf8e(std::int32_t who, script::Object& o) override;
+  void fabe6a(script::Object&) override {}
+  script::Object* object_from_sprite(std::uint32_t sprite) override;
+  std::vector<script::Object*> away_team() override { return list_objects(0x7c); }
+  std::vector<script::Object*> room_objects() override { return list_objects(0x78); }
+  std::int32_t current_sector() override { return world_number_; }
+  std::uint32_t rand_b1b57() override;
+  std::int32_t f275d0(std::uint32_t sprite) override;
+  void damage(script::Object&, std::int32_t, std::int8_t) override { note("damage"); }
+  void fab55e(script::Object*, script::Object&) override { note("fab55e"); }
+  void fa5415(script::Object&) override { note("fa5415"); }
+  void fa52f8(script::Object&, int) override { note("fa52f8"); }
+  void fa7eac(script::Object& o) override { script::object_setup_impl(*this, o); }
+  std::int32_t fad7e4(std::int32_t) override { note("fad7e4"); return 0; }
+  void fad1a8(std::int32_t) override { note("fad1a8"); }
+  void fad301(script::Object&, std::int32_t) override { note("fad301"); }
+  void f62be4(const std::vector<std::uint32_t>&, int, int) override { note("f62be4 (beam effect)"); }
+  void f23940(int, int) override { note("f23940"); }
+  void f3f7b5(std::int32_t, std::int32_t, std::int32_t, std::int32_t& x, std::int32_t& y) override { note("f3f7b5"); x = y = -1; }
+  void remove_from_away_team(script::Object& o) override { list_remove(0x7c, o); }
+  void remove_from_room(script::Object& o) override { list_remove(0x78, o); }
+  void remove_from_list_a4(script::Object& o) override { list_remove(0xa4, o); }
+  void remove_from_list_74(script::Object& o) override { list_append(0x74, o); }
+  void dispose_sprite(std::uint32_t sprite) override;
+  [[noreturn]] void fatal(const char* message) override;
+  std::span<std::uint8_t> world_bytes() override { return world_; }
+  std::int32_t leader_id() override { return leader_; }
+  std::array<std::uint8_t, 36>* screen_info(std::int32_t) override { note("screen_info"); return nullptr; }
+  void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
+  void wait_game_ticks(std::int32_t) override { note("wait_game_ticks"); }
+  void f24d94(std::uint32_t sprite) override;
+  void f3b38c(std::int32_t, std::int32_t) override { note("f3b38c"); }
+  void f3ccc4(std::int32_t, std::int32_t) override { note("f3ccc4"); }
+  void fad435(std::span<std::uint8_t>) override { note("fad435"); }
+  void fad6d4(std::span<std::uint8_t>) override { note("fad6d4"); }
+  void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
+  void f3ff40(std::int32_t) override { note("f3ff40"); }
+  void f3ff6e(std::int32_t) override { note("f3ff6e"); }
+  void f24b72(std::uint32_t, std::uint32_t, std::span<std::uint8_t>) override { note("f24b72 (scripted path)"); }
+  std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t) override { note("trigger_find"); return nullptr; }
+  void start_conversation(std::int32_t world, std::int32_t number, std::int32_t situation, std::int32_t response, std::int8_t value) override;
+  std::int32_t global_i32(std::uint32_t address) override;
+  void f19ec1(std::int32_t) override { note("f19ec1"); }
+  void f148f8() override { note("f148f8"); }
+  void f345ba(std::int32_t, std::int32_t, std::int32_t, std::int32_t) override {}
+  void f14964() override { note("f14964"); }
+  void f23b58(std::int32_t) override { note("f23b58"); }
+  void set_flag_21066c() override { note("set_flag_21066c"); }
+  void f505e4(std::int32_t) override { note("f505e4"); }
+  void f628e0(std::int32_t) override { note("f628e0"); }
+  void f76c9() override { note("f76c9"); }
+  void f6ed42(std::int32_t, std::int32_t, std::int32_t) override { note("f6ed42"); }
+  void f70173() override { note("f70173"); }
+  void f5732a(std::int32_t, std::int32_t) override { note("f5732a"); }
+  void f572f8(std::int32_t, std::int32_t) override { note("f572f8"); }
+  void f572c9(std::int32_t, std::int32_t) override { note("f572c9"); }
+  std::span<std::uint8_t> comm_globals() override { return comm_; }
+  void fb09df(const char*, std::int32_t& a, std::int32_t& b) override { note("fb09df"); a = b = -1; }
+  void f659b0() override { note("f659b0 (hail)"); }
+  std::int16_t choice_dialog(std::int32_t, std::int32_t, const char*, const char*, const char*, std::int32_t) override { note("choice_dialog"); return 0; }
+  void f1be4d_after_choice() override {}
+  bool list_contains(std::size_t list, script::Object& o) override;
+  void list_remove(std::size_t list, script::Object& o) override;
+  void list_push_front(std::size_t list, script::Object& o) override;
+  void list_append(std::size_t list, script::Object& o) override;
+  void f3986f(std::int32_t) override { note("f3986f"); }
+  void f39be9(std::int32_t) override { note("f39be9"); }
+  void queue_event(script::Object& o, int event) override { script::process_queue(*this, &o, event); }
+  script::EventState& events() override { return events_; }
+  void set_leader_id(std::int32_t id) override { leader_ = id; }
+  void f3db6a(int) override {}
+  std::uint32_t run_list(const script::ConditionContext& ctx, script::Object& owner, int list) override;
+  void delay(script::ConditionContext& ctx, int queue) override { script::delay_event(*this, ctx, queue); }
+  bool walk_start(script::Object& who, std::int16_t& x, std::int16_t& y) override;
+  void faced6(script::Object&) override {}
+  std::vector<script::Object*> list_objects(std::size_t list) override;
+  void fa139a(std::int32_t, int) override { note("fa139a (screen change)"); }
+  void f3b13f() override { note("f3b13f"); }
+  bool f3fa61_r(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t* out_value) override;
+  std::uint32_t sprite_create(std::int16_t bitmap) override;
+  void sprite_set_bounds(std::uint32_t, std::int16_t, std::int16_t, std::int16_t, std::int16_t) override {}
+  std::uint32_t region_create(std::int16_t left, std::int16_t top, std::int16_t right, std::int16_t bottom) override;
+  void region_disable(std::uint32_t region) override;
+  void dispose_region(std::uint32_t region) override;
+  void sprite_set_owner(std::uint32_t sprite, script::Object& o) override;
+  std::uint32_t execute_event(script::Object* self, std::uint8_t event, std::int32_t who, std::int32_t other, std::int32_t x, std::int32_t y) override {
+    return script::execute_event_impl(*this, self, event, who, other, x, y);
+  }
+
+ private:
+  void note(const char* what) { unhandled.insert(what); }
+  void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);
+  void run_conversation(int world, int number, int situation, int who);
+  class Conv;
+  friend class Conv;
+  std::unique_ptr<Conv> conv_host_;
+  ConversationStore conversations_;
+  Actor* actor(std::uint32_t sprite);
+  ClickArea* area(std::uint32_t handle);
+  LoadedRoom& r_;
+  int world_number_, screen_;
+  std::vector<std::uint8_t> world_ = std::vector<std::uint8_t>(0x100);
+  std::vector<std::uint8_t> comm_ = std::vector<std::uint8_t>(9);
+  std::map<std::int32_t, std::unique_ptr<script::Object>> objects_;
+  std::map<std::int32_t, std::vector<Description>> descriptions_;
+  std::map<std::size_t, std::vector<script::Object*>> lists_;
+  script::EventState events_;
+  std::int32_t leader_ = 1;
+  std::uint32_t rand_ = 1;
+};
+
+}  // namespace afu::away

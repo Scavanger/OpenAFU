@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs the game's script system on the native away-team screen: sets the screen up through object
+// setup (0xa7eac), then looks at / talks to / uses every object and prints what happens.
+//
+// usage: afu-away-script GAMEDIR WORLD SCREEN [who]
+#include <cstdio>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+#include "afu/away/load.h"
+#include "afu/away/script_host.h"
+#include "afu/script/event.h"
+#include "afu/sprite/render.h"
+
+using namespace afu;
+
+int main(int argc, char** argv) {
+  if (argc < 4) { std::fprintf(stderr, "usage: %s GAMEDIR WORLD SCREEN [who]\n", argv[0]); return 2; }
+  const int world = std::atoi(argv[2]), screen = std::atoi(argv[3]);
+  const int who = argc > 4 ? std::atoi(argv[4]) : away::kRiker;
+  auto r = away::load_room({argv[1]}, world, screen,
+                           {{away::kRiker, 203, 265}, {away::kData, 553, 109}, {away::kTroi, 569, 109}, {away::kLaForge, 583, 107}},
+                           {}, false);
+  if (!r) { std::fprintf(stderr, "no screen\n"); return 1; }
+  away::ScriptHost host(*r, world, screen);
+  host.runner.auto_answer = true;
+  host.tracing = std::getenv("AFU_TRACE") != nullptr;
+  host.setup_screen();
+  std::printf("actors %zu, click areas %zu\n", r->room.actors.size(), host.areas.size());
+  for (const auto& a : r->room.actors)
+    std::printf("  actor object %06x depth %d at %d,%d flags %02x anim %d shown %dx%d %s\n", unsigned(a.object), a.depth, a.obj_x, a.obj_y, a.s[0x38], int(a.s[0x8c]), int(a.s[0x54] | a.s[0x55] << 8), int(a.s[0x56] | a.s[0x57] << 8), host.object_name(a.object).c_str());
+  for (const auto& c : host.areas)
+    std::printf("  area object %06x (%d,%d)-(%d,%d) depth %d %s %s\n", unsigned(c.object), c.left, c.top, c.right, c.bottom, c.depth,
+                c.enabled ? "on" : "off", host.object_name(c.object).c_str());
+  std::vector<std::int32_t> ids;
+  for (const auto& a : r->room.actors) if (a.object >= 0 && !a.crew) ids.push_back(a.object);
+  for (auto* o : host.list_objects(0x90)) { std::int32_t id; std::memcpy(&id, &o->m[0], 4); if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id); }
+  const char* names[] = {"walk", "look", "use", "talk"};
+  const std::uint8_t events[] = {script::kLook, script::kUse, script::kTalk};
+  if (std::getenv("AFU_NOCLICK")) ids.clear();
+  for (std::int32_t id : ids) {
+    if (auto* o = host.object_find(id)) {
+      std::printf("object %06x flags %02x kind %d width %d lists:", unsigned(id), o->m[4], o->m[0xc9], int(std::int16_t(o->m[0x3e] | o->m[0x3f] << 8)));
+      for (auto& l : o->lists) { std::printf(" ["); for (auto& e : l) { std::printf("%s", e.condition ? "c:" : ""); for (auto& r : e.results) std::printf("%x ", r.type); std::printf("|"); } std::printf("]"); }
+      std::printf("\n");
+    }
+    for (int e = 0; e < 3; ++e) {
+      host.runner.said.clear();
+      const auto res = host.click_event(events[e], id, who, -1, -1);
+      std::printf("%s %06x %s -> %x\n", names[e + 1], unsigned(id), host.object_name(id).c_str(), res);
+      for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
+      host.unhandled.clear();
+      for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+      if (host.runner.said.empty() && (res & 4)) {
+        for (int t = 0; t < 3000 && host.runner.said.empty(); ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
+        for (const auto& s : host.runner.said) std::printf("    (after walk) [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+        for (const auto& a : r->room.actors) if (a.object == who) std::printf("    %s now at %d,%d%s\n", host.object_name(who).c_str(), a.obj_x, a.obj_y, a.path ? " (walking)" : "");
+        for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
+        host.unhandled.clear();
+      }
+    }
+  }
+  // let the screen run 20 seconds (timers)
+  host.runner.said.clear();
+  for (int t = 0; t < 73 * 20; ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
+  std::printf("after 20 s:\n");
+  for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+  for (const auto& a : r->room.actors) std::printf("  actor %06x %s flags %02x at %d,%d\n", unsigned(a.object), host.object_name(a.object).c_str(), a.s[0x38], a.obj_x, a.obj_y);
+  for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
+  host.unhandled.clear();
+  {  // how many pixels each actor changes when drawn
+    sprite::Canvas base, with;
+    std::vector<std::uint8_t> keep;
+    for (auto& a : r->room.actors) keep.push_back(a.s[0x38]);
+    for (auto& a : r->room.actors) a.s[0x38] &= std::uint8_t(~1);
+    away::draw(r->room, *r->bank, base);
+    for (std::size_t i = 0; i < r->room.actors.size(); ++i) {
+      r->room.actors[i].s[0x38] = keep[i] | 1;
+      away::draw(r->room, *r->bank, with);
+      int n = 0;
+      for (std::size_t k = 0; k < base.pixels.size(); ++k) n += base.pixels[k] != with.pixels[k];
+      std::printf("  actor %zu %s draws %d pixels\n", i, host.object_name(r->room.actors[i].object).c_str(), n);
+      r->room.actors[i].s[0x38] &= std::uint8_t(~1);
+    }
+    for (std::size_t i = 0; i < r->room.actors.size(); ++i) r->room.actors[i].s[0x38] = keep[i];
+  }
+  for (const auto& t : host.trace) std::printf("T %s\n", t.c_str());
+  std::printf("hit test:");
+  for (int y = 0; y < 400; y += 40) { std::printf("\n "); for (int x = 0; x < 640; x += 20) { auto id = host.object_at(x, y); std::printf("%c", id < 0 ? '.' : id < 0x10 ? char('0' + id) : char('a' + (id & 0xf))); } }
+  std::printf("\nnot connected yet:\n");
+  for (const auto& u : host.unhandled) std::printf("  %s\n", u.c_str());
+}

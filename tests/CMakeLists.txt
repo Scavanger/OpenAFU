@@ -39,3 +39,5 @@ target_link_libraries(afu-away-render PRIVATE afu-game afu-formats)
 # An away-team screen built natively from the game files (development tool).
 add_executable(afu-away-room away_room.cpp)
 target_link_libraries(afu-away-room PRIVATE afu-game afu-formats)
+add_executable(afu-away-script away_script.cpp)
+target_link_libraries(afu-away-script PRIVATE afu-game afu-formats)
