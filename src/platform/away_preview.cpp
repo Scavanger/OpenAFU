@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
   // 0x38e38 mode buttons, 0x388ec portrait, 0x38fbd right button and keys)
   auto crew_down = [&](std::int32_t id) {  // health (phaser data +7) at or below the stun level (+9)
     afu::script::Object* o = host.object_find(id);
-    return !o || !o->phaser || std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
+    return o && o->phaser && std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
   };
   auto choose_crew = [&](int k) {
     selected = k;
@@ -323,14 +323,20 @@ int main(int argc, char** argv) {
       const bool in_team = o && (o->m[4] & 0x20);
       if (in_team && (!crew_down(crew_ids[std::size_t(k)]) || k == selected)) break;
     }
-    choose_crew(k);
+    if (k != selected) choose_crew(k);
   };
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
     panel->mode = m;
     if (m != Mode::Use) held = -1;
   };
+  int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
+  bool asking_ship = false;          // 0x38bf8: "Do you wish to contact the ship?"
+  std::vector<std::array<int, 4>> ask_boxes;
+  std::optional<Actor> ask_icon;
   std::int32_t pressed_on = -1;  // use mode, nothing in hand: the object the button went down on (0x20fd84)
+  int pressed_x = 0, pressed_y = 0;  // where (0x20fd9c)
+  std::optional<Actor> drag_icon;    // 0x37dc9: moved more than 15 pixels: the object's icon follows the pointer
   // a press in the picture (0x37f93, event 3)
   auto picture_press = [&](int x, int y) {
     if (host.runner.line()) {  // a click ends the line (and its voice)
@@ -361,6 +367,9 @@ int main(int argc, char** argv) {
       case Mode::Use:
         if (held < 0) {
           pressed_on = id;  // decided when the button comes up
+          pressed_x = x;
+          pressed_y = y;
+          drag_icon.reset();
         } else {
           status = "Use " + host.object_name(held) + " on " + host.object_name(id);
           host.click(afu::script::kUse, id, who, x, y, held);
@@ -382,6 +391,7 @@ int main(int argc, char** argv) {
     if (pressed_on >= 0) {
       const std::int32_t a = pressed_on;
       pressed_on = -1;
+      drag_icon.reset();
       if (host.runner.busy()) return;
       if (x > 0xf2 && x < 0x279 && y > 0x1ab && y < 0x1da) {  // dropped on the item slots: take it
         host.click(afu::script::kGet, a, who, x, y);
@@ -399,6 +409,14 @@ int main(int argc, char** argv) {
       host.click(afu::script::kUse, held, who, -1, -1);
   };
   auto any_click = [&](int x, int y) {
+    if (asking_ship) {  // only its buttons answer
+      for (std::size_t k = 0; k < ask_boxes.size(); ++k)
+        if (x >= ask_boxes[k][0] && x < ask_boxes[k][2] && y >= ask_boxes[k][1] && y < ask_boxes[k][3]) {
+          asking_ship = false;
+          if (k == 0) host.click(afu::script::kUse, 0x7002, crew_ids[std::size_t(selected)], -1, -1);  // Hail
+        }
+      return;
+    }
     if (y < 400) {
       if (x >= 0 && x < 640 && y >= 0) picture_press(x, y);
       return;
@@ -407,6 +425,21 @@ int main(int argc, char** argv) {
     const int who = crew_ids[std::size_t(selected)];
     if (x >= 0x32 && x <= 0x62 && y >= 0x1aa && y <= 0x1dd) {  // the portrait: the next crew member
       next_crew();
+      return;
+    }
+    if (x >= 0xbf && x <= 0xe7 && y >= 0x1ab && y <= 0x1da) {  // the communicator (0x38bf8)
+      if (!host.comm_enabled) return;
+      if (sounds) sounds->play_file("combadge.rac", 0, 0x7fff);
+      held = -1;
+      ask_icon = make_static(r, icon_file(r, 0x7002), 297 + 28, 233 + 54);
+      if (ask_icon) {  // its first picture
+        Room scratch;
+        scratch.clock = r.room.clock;
+        scratch.actors.push_back(std::move(*ask_icon));
+        update(scratch, *r.bank);
+        ask_icon = std::move(scratch.actors[0]);
+      }
+      asking_ship = true;
       return;
     }
     if (crew_down(who)) return;
@@ -529,11 +562,11 @@ int main(int argc, char** argv) {
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy())
             choose_crew(int(e.key.key - SDLK_1));
-          if (!host.runner.busy()) {  // 0x38fbd: space = next crew member, L T U W = modes
+          if (!host.runner.busy() && !host.keys_blocked && !asking_ship) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
             if (e.key.key == SDLK_L) set_mode(Mode::Look);
             if (e.key.key == SDLK_T) set_mode(Mode::Talk);
-            if (e.key.key == SDLK_U) set_mode(Mode::Use);
+            if (e.key.key == SDLK_U) { held = -1; set_mode(Mode::Use); }  // 0x55 also drops the item in hand
             if (e.key.key == SDLK_W) set_mode(Mode::Walk);
           }
           break;
@@ -542,7 +575,7 @@ int main(int argc, char** argv) {
           float x = e.button.x, y = e.button.y;
           SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu()) right_click();
+          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
             if (down) any_click(int(x), int(y));
             else any_release(int(x), int(y));
@@ -563,6 +596,11 @@ int main(int argc, char** argv) {
     const long due = long(double(SDL_GetTicks() - start) * 72.8 / 1000.0);
     for (int n = 0; ticks_done < due && n < 20; ++n, ++ticks_done) {
       r.room.clock += 4;
+      r.room.hurry = (SDL_GetModState() & SDL_KMOD_SHIFT) && !host.runner.busy();
+      if (!host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
+        afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
+        if (!cur || !(cur->m[4] & 0x20) || crew_down(crew_ids[std::size_t(selected)])) next_crew();
+      }
       update(r.room, *r.bank);
       host.tick();
       if (panel) update(*panel, r);
@@ -682,6 +720,9 @@ int main(int argc, char** argv) {
       } else if (const auto* menu = host.runner.menu()) {
         menu_boxes = draw_choices(canvas, *art, *menu);
       }
+      if (asking_ship)
+        ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
+                                   *r.bank, nearest(r.palette, 32, 142, 227));
     }
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
@@ -693,10 +734,27 @@ int main(int argc, char** argv) {
       auto g16 = [](const std::vector<std::uint8_t>& v, std::size_t at) { std::int16_t x; std::memcpy(&x, &v[at], 2); return int(x); };
       auto s16 = [](std::vector<std::uint8_t>& v, std::size_t at, int x) { const std::int16_t y = std::int16_t(x); std::memcpy(&v[at], &y, 2); };
       bool drawn = false;
-      if (mouse_y < 400 && held >= 0 && panel) {
+      // 0x37dc9: dragging an object (use mode) more than 15 pixels: its icon (not the default one)
+      if (pressed_on >= 0 && !drag_icon && pressed_on > 0x10 &&
+          (std::abs(mouse_x - pressed_x) > 15 || std::abs(mouse_y - pressed_y) > 15)) {
+        const std::string file = icon_file(r, pressed_on);
+        if (file != "deficon.spr") drag_icon = make_static(r, file, 0, 0);
+      }
+      // the arrow only over the panel's left part (0x38f7b on window (0,400)-(0xf1,479)) and over
+      // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
+      const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
+                              !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
+      const bool arrow = asking_ship || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+                         (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
+      Actor* hand = nullptr;  // the picture that follows the pointer
+      if (drag_icon) hand = &*drag_icon;
+      else if (held >= 0 && panel && panel->mode == Mode::Use)
         for (std::size_t k = 0; k < item_ids.size() && k < panel->items.size(); ++k)
-          if (item_ids[k] == held) {
-            Actor a = panel->items[k];
+          if (item_ids[k] == held) hand = &panel->items[k];
+      if (!arrow && hand) {
+        {
+            Actor a = *hand;
+
             const int w = g16(a.s, afu::sprite::spr::kShownW), h = g16(a.s, afu::sprite::spr::kShownH);
             const int mx = g16(a.s, afu::sprite::spr::kMposX), my = g16(a.s, afu::sprite::spr::kMposY);
             const int hx = mx ? mx : w / 2, hy = my ? my : h / 2;
@@ -707,7 +765,7 @@ int main(int argc, char** argv) {
             drawn = true;
           }
       }
-      if (!drawn && (mouse_y >= 400 || cursors.size() < 12 || host.runner.line() || host.runner.menu())) {
+      if (!drawn && (arrow || cursors.size() < 12 || host.runner.line() || host.runner.menu())) {
         static const char* kArrow[16] = {"WW", "WBW", "WBBW", "WBBBW", "WBBBBW", "WBBBBBW", "WBBBBBBW", "WBBBBBBBW",
                                          "WBBBBBBBBW", "WBBBBBWWWWW", "WBBWBBW", "WBW.WBBW", "WW..WBBW", ".....WBBW",
                                          ".....WBBW", "......WWW"};
@@ -721,9 +779,14 @@ int main(int argc, char** argv) {
                                         {33, 22}, {33, 22}, {36, 22}, {36, 22}, {36, 22}, {36, 22}};
         const Mode mode = panel ? panel->mode : Mode::Walk;
         int index = mode == Mode::Look ? 0 : mode == Mode::Use ? 2 : mode == Mode::Talk ? 4 : 6;
-        const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1);
+        const std::int32_t id = mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1) : -1;
         afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
-        if (o && o->m[0xc9] != 2 && o->m[0xc9] != 3) {
+        if (mouse_y >= 400) {
+          // 0x37a0a: over an item, lit in look mode (and use mode with nothing in hand); elsewhere
+          // on the panel the pointer stays as it was
+          if (over_items && slot_at(mouse_x, mouse_y) >= 0 && (mode == Mode::Look || mode == Mode::Use)) index += 1;
+          else index = last_pointer;
+        } else if (o && o->m[0xc9] != 2 && o->m[0xc9] != 3) {
           const std::int8_t exit = std::int8_t(o->m[0x32]);
           if (exit > 0 && mode == Mode::Walk && (exit & 1)) index = 8 + o->m[0x31];
           else index += 1;
@@ -732,6 +795,7 @@ int main(int argc, char** argv) {
           if (host.f3fa61_r(0, mouse_x, mouse_y, c4, nullptr)) index += 1;
         }
         index = std::clamp(index, 0, 11);
+        last_pointer = index;
         const auto& pic = cursors[std::size_t(index)];
         for (int y = 0; y < pic.height; ++y)
           for (int x = 0; x < pic.width; ++x)

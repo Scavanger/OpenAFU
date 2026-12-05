@@ -42,6 +42,11 @@ void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std:
 inline std::vector<std::string> speech_lines(const SpeechArt& art, const std::string& text) { return wrap(art.font, text, 300); }  // 0x5efac wraps at 320 with the box's margins
 inline constexpr int kSpeechHeadX = 186, kSpeechHeadY = 125;
 void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text);
+// 0x1ffb2: a question box with buttons (the communicator's "Hail" / "Ignore"); returns the buttons' boxes
+inline constexpr int kRequesterTextDown = 34, kRequesterIconDown = 33, kRequesterLabelDown = 1;
+std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechArt& art, const std::string& text,
+                                               const std::vector<std::string>& buttons, Actor* icon, SpriteBank& bank,
+                                               std::uint8_t square, int left = 320, int top = 200);
 // A list of choices from the bottom of the picture up; returns the boxes (left, top, right, bottom).
 std::vector<std::array<int, 4>> draw_choices(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& choices);
 // How long a line stays up, in clock units (0x1e3d0).

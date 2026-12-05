@@ -99,6 +99,8 @@ class ScriptHost : public script::EventHost {
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
   bool screen_changed = false;
+  bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
+  bool comm_enabled = true;    // 0x3b38c b (0x20fda1): the communicator button works
   bool panel_changed = false;
   // The phaser beam being drawn (0xab55e); drawn by the room among the actors.
   PhaserBeam phaser;
@@ -192,8 +194,12 @@ class ScriptHost : public script::EventHost {
   void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
   void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks * 4); }
   void f24d94(std::uint32_t sprite) override;
-  void f3b38c(std::int32_t, std::int32_t) override { note("f3b38c"); }
-  void f3ccc4(std::int32_t advice, std::int32_t) override { set_advice(advice); }
+  // 0x3b38c: keys and the right button off (a != 0) / on (a == 0); the communicator on/off (b); -1 leaves it
+  void f3b38c(std::int32_t a, std::int32_t b) override {
+    if (a != -1) keys_blocked = a != 0;
+    if (b != -1) comm_enabled = b != 0;
+  }
+  void f3ccc4(std::int32_t advice, std::int32_t time) override { advice_timer(advice, time); }
   void fad435(std::span<std::uint8_t>) override { note("fad435"); }
   void fad6d4(std::span<std::uint8_t>) override { note("fad6d4"); }
   void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
@@ -258,6 +264,10 @@ class ScriptHost : public script::EventHost {
     advice_ = advice >= 0 ? advice : -1;
   }
   std::int32_t advice_ = -1;
+  std::int32_t advice_period_ = 0, advice_due_ = 0;  // 0x20fdd0 (seconds), 0x20fdd4
+  void advice_timer(std::int32_t advice, std::int32_t time);  // 0x3ccc4
+  int advice_time_from_file();                                // 0x3cfa9's time line, -1 none
+  void team_tick();                                           // 0x37263 (states, stun recovery) and 0x3d1f6
   void apply_screen_advice();
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
@@ -265,7 +275,7 @@ class ScriptHost : public script::EventHost {
   void wait_sound(std::uint32_t h);  // until the sound has played, then frees it
   std::vector<sprite::Picture> blast_;  // phaser.anm (0x41f14)
   WatcomRand beam_rand_;
-  bool advise(std::int32_t speaker, int level);   // TalkSay's '!' branch; false: nothing to say
+  bool advise(std::int32_t speaker, int level, bool speak = true);   // TalkSay's '!' branch; false: nothing to say
   static const char* default_text(int event, std::int32_t who, std::uint32_t status);
   void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);
   void run_conversation(int world, int number, int situation, int who);

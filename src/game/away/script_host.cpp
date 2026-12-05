@@ -911,6 +911,7 @@ void ScriptHost::select(std::int32_t who) {
 }
 
 void ScriptHost::tick() {
+  if (!runner.busy()) team_tick();
   // events waiting for the next opportunity (queue 1)
   if (!runner.busy() && !events_.queue1.empty())
     runner.post([this] {
@@ -1102,7 +1103,7 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   runner.say(std::move(s));
 }
 
-bool ScriptHost::advise(std::int32_t speaker, int level) {
+bool ScriptHost::advise(std::int32_t speaker, int level, bool speak) {
   // 0x3cfa9 on the world's advice file (w%03da000.dat): "#", the advice number, a time, then lines
   // "Name,text" for level 1, "~", lines for level 2, "#"
   if (tracing) trace.push_back("advice " + std::to_string(advice_) + " level " + std::to_string(level) + " by " + std::to_string(speaker));
@@ -1144,6 +1145,7 @@ bool ScriptHost::advise(std::int32_t speaker, int level) {
         while (!said.empty() && said.back() == ' ') said.pop_back();
         Object* self = object_find(speaker);
         if (!self) return false;
+        if (!speak) return true;
         if (!said.empty() && said[0] == '@') talk(r32(world_, 0x24), *self, speaker, said.c_str(), -1, -1, -1);
         else {
           Speech sp;
@@ -1160,6 +1162,98 @@ bool ScriptHost::advise(std::int32_t speaker, int level) {
   return false;
 }
 
+int ScriptHost::advice_time_from_file() {
+  // the line after "#" and the advice number
+  char name[32];
+  std::snprintf(name, sizeof name, "w%03da000.dat", world_number_);
+  auto f = find_game_file(r_.folders, name);
+  if (!f || advice_ == -1) return -1;
+  std::string text(f->begin(), f->end());
+  std::vector<std::string> lines;
+  for (std::size_t p = 0, q; p < text.size(); p = q + 1) {
+    q = text.find('\n', p);
+    if (q == std::string::npos) q = text.size();
+    std::string l = text.substr(p, q - p);
+    if (!l.empty() && l.back() == '\r') l.pop_back();
+    lines.push_back(l);
+  }
+  for (std::size_t k = 0; k + 2 < lines.size(); ++k)
+    if (!lines[k].empty() && lines[k][0] == '#' && std::atoi(lines[k + 1].c_str()) == advice_) return std::atoi(lines[k + 2].c_str());
+  return -1;
+}
+
+void ScriptHost::advice_timer(std::int32_t advice, std::int32_t time) {
+  // 0x3ccc4(advice, time): -1 leaves a value; advice -2: none; time -2: no timed advice, -1: the
+  // time from the advice file; then the next advice in `time` seconds
+  if (advice == -1 && time == -1) return;
+  if (advice >= 0 || advice < -2) advice_ = advice;
+  else if (advice == -2) advice_ = -1;
+  if (std::uint32_t(time) > 0xfffffffdu) {
+    if (time != -1) {
+      advice_period_ = 0;
+      return;
+    }
+    time = advice_time_from_file();
+    if (time == -1) return;  // "Bad timer val in advice timer"
+  }
+  advice_due_ = r_.room.clock + time * 0x123;
+  advice_period_ = time;
+}
+
+void ScriptHost::team_tick() {
+  // 0x37263: the away team's states (object +8: 0 well, 1 hurt, 2 stunned, 3 dead) and stunned
+  // people coming round (one point every 0x110d ticks); stunned room objects get up (0xa52f8)
+  const std::int32_t clock = r_.room.clock, before = clock - 0x110d;
+  auto ph32 = [](auto& p, std::size_t at) { std::int32_t v; std::memcpy(&v, &p[at], 4); return v; };
+  auto set32 = [](auto& p, std::size_t at, std::int32_t v) { std::memcpy(&p[at], &v, 4); };
+  for (Object* o : lists_[0x7c]) {
+    if (!o->phaser || o->phaser->size() < 0x24) continue;
+    auto& p = *o->phaser;
+    const auto health = std::int8_t(p[7]), stun = std::int8_t(p[9]), full = std::int8_t(p[6]);
+    if (stun < health) o->m[8] = health < full ? 1 : 0;
+    else if (health < 0) o->m[8] = 3;
+    else {
+      o->m[8] = 2;
+      if (ph32(p, 0x1c) < before) {
+        p[7] = std::uint8_t(health + 1);
+        set32(p, 0x1c, clock);
+        set32(p, 0x20, clock);
+        if (std::int8_t(p[9]) < std::int8_t(p[7])) p[10] = 0;
+      }
+    }
+  }
+  const std::vector<Object*> room = lists_[0x78];
+  for (Object* o : room) {
+    if (!o->phaser || o->phaser->size() < 0x24) continue;
+    auto& p = *o->phaser;
+    if (!(std::int8_t(p[7]) <= std::int8_t(p[9]) && ph32(p, 0x1c) < before && std::int8_t(p[7]) > 0)) continue;
+    p[7] = std::uint8_t(p[7] + 1);
+    set32(p, 0x1c, clock);
+    set32(p, 0x20, clock);
+    if (std::int8_t(p[7]) <= std::int8_t(p[9]) || o->m[0x30] != std::uint8_t(r32(world_, 0x20))) continue;  // (0xaced6)
+    fa52f8(*o, 1);
+    o->m[8] = 1;
+  }
+  // 0x3d1f6: timed advice from a random member of a four-person team
+  if (advice_period_ != 0 && advice_ != -1 && clock >= advice_due_ && world_[0] == 0 && r32(world_, 0xe4) == 0 && !runner.busy()) {
+    std::vector<std::int32_t> ids;
+    for (Object* o : lists_[0x7c]) ids.push_back(r32(o->m, script::obj::kId));
+    int k = int(ids.size()) - 1, pick = -1;
+    for (; k >= 0; --k) {
+      pick = int(rand_b1b57() % std::uint32_t(k + 1));
+      if (advise(ids[std::size_t(pick)], 1, false)) break;
+      ids[std::size_t(pick)] = ids[std::size_t(k)];
+    }
+    if (k >= 0 && lists_[0x7c].size() == 4) {
+      const std::int32_t who = ids[std::size_t(pick)];
+      runner.post([this, who] {
+        if (Object* self = object_find(who)) talk(r32(world_, 0x24), *self, who, "!", -1, -1, -1);
+      });
+    }
+    advice_due_ = clock + advice_period_ * 0x123;
+  }
+}
+
 void ScriptHost::apply_screen_advice() {
   // 0xa139a ends with 0x3ccc4(screen entry +0x24, +0x26), the entry possibly changed by a saved
   // screen-info diff (type 0x10, 0xad6d4)
@@ -1168,11 +1262,14 @@ void ScriptHost::apply_screen_advice() {
   if (!list) return;
   for (const ScreenEntry& e : list->screens) {
     if (e.id != screen) continue;
-    std::int32_t advice = std::int16_t(e.f24);
+    std::int32_t advice = std::int16_t(e.f24), time = std::int16_t(e.f26);
     if (save_)
-      if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector)) advice = r16(d->rec, 0x30);
+      if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector)) {
+        advice = r16(d->rec, 0x30);
+        time = r16(d->rec, 0x32);
+      }
     if (tracing) trace.push_back("screen advice " + std::to_string(advice) + " (entry " + std::to_string(std::int16_t(e.f24)) + ")");
-    if (advice != -1) set_advice(advice);
+    advice_timer(advice, time);
   }
 }
 

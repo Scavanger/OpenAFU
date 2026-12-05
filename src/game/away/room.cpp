@@ -417,9 +417,20 @@ void follow(Actor& a) {
 
 void update(Room& room, SpriteBank& bank) {
   Host host(room, bank);
+  // 0x2678a: a shift key held (BIOS flags & 3) hurries walkers: their script runs every tick, waiting
+  // or not; every 0x41st tick is a normal one
+  bool hurry = room.hurry;
+  if (!hurry) room.hurry_ticks = 0;
+  else if (++room.hurry_ticks > 0x40) {
+    room.hurry_ticks = 0;
+    hurry = false;
+  }
   for (Actor& a : room.actors) {
     std::uint8_t& flags = a.s[spr::kFlags];
-    if (!(flags & spr::kStopped) && (flags & spr::kVisible)) {
+    if (hurry && a.path) {
+      sprite::step(a.s, host);
+      a.s[spr::kWinFlags] |= 4;
+    } else if (!(flags & spr::kStopped) && (flags & spr::kVisible)) {
       if (!(flags & spr::kWaiting)) {
         sprite::step(a.s, host);
       } else if (r32(a.s, spr::kWake) <= room.clock) {

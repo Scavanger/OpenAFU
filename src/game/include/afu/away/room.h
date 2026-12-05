@@ -136,6 +136,8 @@ struct Room {
   // A window drawn by code (the phaser beam, 0x41d43): drawn at `overlay_depth` among the actors
   std::function<void(sprite::Canvas&)> overlay;
   std::int32_t overlay_depth = 0;
+  bool hurry = false;          // a shift key is held (the front end sets it; 0x2678a)
+  int hurry_ticks = 0;         // 0x20fa00
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.

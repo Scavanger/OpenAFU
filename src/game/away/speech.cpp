@@ -112,6 +112,28 @@ void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std:
   if (portrait) sprite::draw_sprite(c, portrait->s, bank);
 }
 
+std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechArt& art, const std::string& text,
+                                               const std::vector<std::string>& buttons, Actor* icon, SpriteBank& bank,
+                                               std::uint8_t square, int left, int top) {
+  // 0x1ffb2 (lib/newwins.cpp), measured on "Do you wish to contact the ship?" / Hail / Ignore:
+  // the speech frame, the text 37 in, the buttons (a 14x12 square, the label 22 further) 90 down
+  const int width = (text_width(art.font, text) + 53 + 7) / 8 * 8, height = 120;
+  draw_frame(c, art, left, top, width, height);
+  draw_text(c, art.font, left + 37, top + kRequesterTextDown, text);
+  blit(c, art.dialog[8], left - 23, top + kRequesterIconDown);
+  if (icon) sprite::draw_sprite(c, icon->s, bank);
+  std::vector<std::array<int, 4>> boxes;
+  static const int kButtonX[2] = {71, 183};
+  for (std::size_t k = 0; k < buttons.size() && k < 2; ++k) {
+    const int x = left + kButtonX[k], y = top + 90;
+    for (int yy = 0; yy < 12; ++yy)
+      for (int xx = 0; xx < 14; ++xx) c.pixels[std::size_t(y + yy) * 640 + std::size_t(x + xx)] = square;
+    draw_text(c, art.font, x + 22, y + kRequesterLabelDown, buttons[k]);
+    boxes.push_back({x, y - 2, x + 22 + text_width(art.font, buttons[k]), y + 18});
+  }
+  return boxes;
+}
+
 void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text) { draw_text(c, art.font, 0, 402, text); }
 
 std::vector<std::array<int, 4>> draw_choices(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& choices) {
