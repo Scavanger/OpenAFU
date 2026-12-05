@@ -23,6 +23,18 @@ using script::Object;
 
 constexpr std::uint32_t kSpriteTag = 0x1000000, kAreaTag = 0x2000000;
 constexpr std::size_t kSpriteField = 0xe8;
+// 0x159924: per crew member (sprite 0..7) and direction code (0..11): the phaser's offset from
+// the sprite's anchor (x, up, at full size) and the picture count at which it fires (0x41b53)
+constexpr std::int16_t kPhaserMuzzle[8][12][3] = {
+    {{14, 138, 8}, {36, 105, 8}, {36, 105, 8}, {50, 96, 7}, {28, 97, 8}, {28, 97, 8}, {-21, 82, 8}, {-40, 94, 7}, {-40, 94, 7}, {-56, 101, 8}, {-15, 104, 8}, {-15, 104, 8}},
+    {{14, 136, 6}, {37, 127, 6}, {37, 127, 6}, {52, 118, 5}, {25, 105, 5}, {25, 105, 5}, {-5, 107, 6}, {-43, 97, 6}, {-43, 97, 6}, {-79, 117, 6}, {-62, 115, 6}, {-62, 115, 6}},
+    {{7, 129, 7}, {50, 110, 7}, {50, 110, 7}, {55, 110, 7}, {48, 104, 7}, {48, 104, 7}, {-12, 110, 7}, {-48, 100, 7}, {-48, 100, 7}, {-57, 105, 7}, {-40, 106, 7}, {-40, 106, 7}},
+    {{1, 113, 7}, {38, 94, 7}, {38, 94, 7}, {47, 88, 7}, {39, 77, 7}, {39, 77, 7}, {1, 75, 6}, {-35, 77, 7}, {-35, 77, 7}, {-41, 91, 7}, {-32, 97, 7}, {-32, 97, 7}},
+    {{2, 154, 6}, {42, 128, 6}, {42, 128, 6}, {61, 120, 6}, {44, 104, 6}, {44, 104, 6}, {6, 96, 5}, {-47, 102, 5}, {-47, 102, 5}, {-64, 110, 5}, {-39, 136, 5}, {-39, 136, 5}},
+    {{0, 135, 6}, {37, 107, 6}, {37, 107, 6}, {55, 90, 6}, {40, 97, 5}, {40, 97, 5}, {2, 107, 6}, {-38, 101, 6}, {-38, 101, 6}, {-66, 102, 5}, {-42, 109, 5}, {-42, 109, 5}},
+    {{8, 114, 7}, {44, 100, 7}, {44, 100, 7}, {46, 68, 6}, {47, 77, 6}, {47, 77, 7}, {-7, 96, 7}, {-52, 68, 6}, {-52, 68, 6}, {-42, 76, 7}, {-30, 81, 7}, {-30, 81, 7}},
+    {{23, 118, 6}, {50, 117, 6}, {50, 117, 6}, {59, 95, 6}, {43, 95, 6}, {43, 95, 6}, {-11, 90, 6}, {-48, 102, 6}, {-48, 102, 6}, {-66, 98, 6}, {-46, 114, 6}, {-46, 114, 6}},
+};
 
 std::int16_t r16(std::span<const std::uint8_t> s, std::size_t at) { std::int16_t v; std::memcpy(&v, &s[at], 2); return v; }
 std::int32_t r32(std::span<const std::uint8_t> s, std::size_t at) { std::int32_t v; std::memcpy(&v, &s[at], 4); return v; }
@@ -685,77 +697,212 @@ void ScriptHost::fa52f8(Object& o, int flag) {
   panel_changed = true;
 }
 
-void ScriptHost::fab55e(Object* shooter, Object& target) {
-  // 0xab55e: the shooter turns to the target and fires; a beam is drawn from the phaser to the
-  // target while hphaser.rac (crew) or c_phaser.mac plays
-  int tx = r32(target.m, script::obj::kWorldX), ty = r32(target.m, script::obj::kWorldY);
-  if (Actor* t = actor(std::uint32_t(r32(target.m, kSpriteField)))) {
-    tx = r16(t->s, spr::kX);
-    ty = r16(t->s, spr::kY) - r16(t->s, spr::kShownH) / 2;
-  } else {
-    const int h = r16(target.m, 0x40);
-    ty -= h ? h / 2 : r16(target.m, 0x3e) / 2;
-  }
-  if (!shooter) return;
-  const std::int32_t sid = r32(shooter->m, script::obj::kId);
-  Actor* s = nullptr;
-  for (Actor& a : r_.room.actors) if (a.object == sid) s = &a;
-  if (!s) return;
-  const int sx = r32(shooter->m, script::obj::kWorldX), sy = r32(shooter->m, script::obj::kWorldY);
-  const int half_w = r16(s->s, spr::kShownW) / 2, half_h = r16(s->s, spr::kShownH) / 2;
-  int code;
-  auto across = [&](int l, int m, int r) { return tx < sx - half_w ? l : tx < sx + half_w ? m : r; };
-  if (sy < ty) code = across(7, 6, 5);
-  else if (ty < sy - half_h) code = across(10, 0, 2);
-  else code = across(9, 6, 5);
-  if (sid < 0x10) {
-    s->path.reset();
-    start_animation(*r_.bank, *s, code + 0xc);
-    wait_clock(0x48);  // until the phaser is raised
-    sounds_to_play.push_back("hphaser.rac");
-  } else {
-    sounds_to_play.push_back("c_phaser.mac");
-  }
-  // the beam: from the shooter's hands to the target, growing every 6 ticks
-  beam.on = true;
-  beam.x0 = r16(s->s, spr::kX) + (tx < sx ? -half_w / 2 : half_w / 2);
-  beam.y0 = r16(s->s, spr::kY) - r16(s->s, spr::kShownH) * 5 / 8;
-  beam.x1 = tx;
-  beam.y1 = ty;
-  for (int k = 1; k <= 8; ++k) { beam.length = k * 128; wait_clock(6); }
-  wait_clock(0x90);
-  beam.on = false;
-  if (sid < 0x10) start_animation(*r_.bank, *s, 0x4e);
+void ScriptHost::wait_sound(std::uint32_t h) {
+  if (!h || !r_.room.sounds) return;
+  for (int guard = 0; guard < 20000 && !runner.auto_answer && r_.room.sounds->playing(h); ++guard) runner.wait_frame();
+  r_.room.sounds->free(h);
 }
 
-void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int quick) {
-  // 0x62be4 (bridge/energize.cpp): the transporter effect on each sprite (teffect.spr), with
-  // beamout.rac / beamin.rac; the people fade out or in
-  sounds_to_play.push_back(out ? "beamout.rac" : "beamin.rac");
-  std::vector<std::size_t> sparkles;
-  const int file = r_.bank->load("TEFFECT.SPR");
-  for (std::uint32_t h : sprites)
-    if (Actor* a = actor(h); a && file >= 0) {
-      Actor fx = make_actor(*r_.bank, file, r_.room.clock);
-      move_to(fx, r16(a->s, spr::kX), r16(a->s, spr::kY));
-      set_size(fx, r32(a->s, spr::kScale) ? r32(a->s, spr::kScale) : 0x100);
-      start_animation(*r_.bank, fx, 0);
-      fx.s[spr::kFlags] |= spr::kVisible;
-      fx.depth = a->depth - 1;
-      r_.room.actors.push_back(std::move(fx));
-      sparkles.push_back(r_.room.actors.size() - 1);
+void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
+  // 0xab55e (newobj/object.cpp): `shooter` fires at `target`
+  if (!shooter_obj) return;
+  Object& shooter = *shooter_obj;
+  auto scaled = [](const Actor& a, int v) {  // (v * size + 0x80) / 256 when the sprite is scaled
+    return (a.s[spr::kFlags] & spr::kScaled) ? (v * r32(a.s, spr::kScale) + 0x80) / 256 : v;
+  };
+  // where the beam hits: the target sprite's MPOS point, else half way up the target
+  int tx = -1, ty = 0;
+  const std::uint32_t th = std::uint32_t(r32(target.m, kSpriteField));
+  Actor* ta = th ? actor(th) : nullptr;
+  if (ta && r32(target.m, 0xec) == 1) {
+    const int mx = r16(ta->s, spr::kMposX), my = r16(ta->s, spr::kMposY);
+    if (mx != 0 || my != 0) {
+      tx = r16(ta->s, spr::kX) + scaled(*ta, mx) - scaled(*ta, r16(ta->s, spr::kHotX));
+      ty = r16(ta->s, spr::kY) + scaled(*ta, my) - scaled(*ta, r16(ta->s, spr::kHotY));
     }
-  const int steps = quick ? 4 : 12;
-  for (int k = 0; k < steps; ++k) {
-    for (std::uint32_t h : sprites)
-      if (Actor* a = actor(h)) {
-        const bool shown = out ? (k < steps / 2 ? (k % 2 == 0) : false) : (k >= steps / 2 ? true : (k % 2 == 1));
-        if (shown) a->s[spr::kFlags] |= spr::kVisible; else a->s[spr::kFlags] &= std::uint8_t(~spr::kVisible);
-      }
-    wait_clock(0x18);
   }
-  for (std::size_t i : sparkles)
-    if (i < r_.room.actors.size()) { hide(r_.room.actors[i]); r_.room.actors[i].object = -1; }
+  if (tx == -1) {
+    int half = 0;
+    if (r16(target.m, 0x40) == 0) half = ta ? r16(ta->s, spr::kShownH) / 2 : 0;
+    else half = r16(target.m, 0x40) / 2;
+    tx = r32(target.m, script::obj::kWorldX);
+    ty = r32(target.m, script::obj::kWorldY) - half;
+  }
+  const std::int32_t sid = r32(shooter.m, script::obj::kId);
+  Actor* s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
+  const bool crew = sid < 0x10;
+  int code = 0;
+  if (crew) {
+    const int sx = r32(shooter.m, script::obj::kWorldX), sy = r32(shooter.m, script::obj::kWorldY);
+    const int hw = r16(shooter.m, 0x3e) / 2, hh = r16(shooter.m, 0x40) / 2;
+    auto across = [&](int l, int m, int r) { return tx < sx - hw ? l : tx < hw + sx ? m : r; };
+    if (sy < ty) code = across(7, 6, 5);
+    else if (ty < sy - hh) code = across(10, 0, 2);
+    else code = across(9, 6, 5);
+    if (!s || r32(shooter.m, 0xec) != 1) return;  // "User of phaser does not have correct sprite."
+    s->path.reset();
+    w32(s->s, spr::kListIndex, -1);
+    start_animation(*r_.bank, *s, code + 0xc);
+  }
+  if (!s) return;
+  // 0x41b53: the phaser's place and the picture at which it fires (table 0x159924, per crew
+  // member and direction: x, y, picture)
+  auto muzzle = [&](int& x, int& y, int& fire) {
+    if (crew) {
+      const int size = r32(s->s, spr::kScale);
+      const auto& t = kPhaserMuzzle[std::size_t(sid) & 7][std::size_t(code)];
+      fire = t[2];
+      x = r16(s->s, spr::kX) + ((size * t[0]) >> 8);
+      y = r16(s->s, spr::kY) - ((size * t[1]) >> 8);
+    } else {
+      const std::int32_t ox = r32(shooter.m, 0x1c), oy = r32(shooter.m, 0x20);
+      if (ox == -1 || oy == -1) {
+        const int w = r16(s->s, spr::kShownW), h = r16(s->s, spr::kShownH);
+        const int left = r16(s->s, spr::kX) - w / 2, top = r16(s->s, spr::kY) - h;
+        x = left + w / 2;
+        y = top + h / 2;
+      } else {
+        x = ox + r32(shooter.m, script::obj::kWorldX);
+        y = oy + r32(shooter.m, script::obj::kWorldY);
+      }
+      fire = 6;
+    }
+  };
+  int mx = 0, my = 0, fire = 0;
+  muzzle(mx, my, fire);
+  if (crew)  // until the phaser is up
+    for (int guard = 0; guard < 2000 && !runner.auto_answer; ++guard) {
+      s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
+      if (!s || r32(s->s, spr::kFrameCount) > fire || (s->s[spr::kFlags] & spr::kStopped)) break;
+      runner.wait_frame();
+    }
+  s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
+  if (!s) return;
+  const std::uint32_t sound = r_.room.sounds ? r_.room.sounds->play_file(crew ? "hphaser.rac" : "c_phaser.mac", 0, 0x7fff) : 0;
+  muzzle(mx, my, fire);
+  if (blast_.empty())
+    if (auto f = find_game_file(r_.folders, "phaser.anm")) blast_ = load_raw_pictures(*f);
+  phaser = make_phaser_beam(tx, ty, mx, my);
+  phaser.depth = (ta ? ta->depth : s->depth) - 10;
+  r_.room.overlay_depth = phaser.depth;
+  r_.room.overlay = [this](sprite::Canvas& c) { draw_phaser_beam(c, phaser, blast_); };
+  if (crew) s->s[spr::kFlags] |= spr::kStopped;
+  // a stage every 6 ticks (16 stages); the window goes when the last has been drawn
+  const std::int32_t start = r_.room.clock;
+  for (int k = 0; k < 16; ++k) {
+    wait_clock(start + 6 * (k + 1) - r_.room.clock);
+    phaser.stage = k;
+    runner.wait_frame();
+  }
+  phaser.on = false;
+  r_.room.overlay = nullptr;
+  wait_sound(sound);
+  if (crew)
+    if (Actor* a = actor(std::uint32_t(r32(shooter.m, kSpriteField)))) a->s[spr::kFlags] &= std::uint8_t(~0x24);
+}
+
+void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int kind) {
+  // 0x62be4 (bridge/energize.cpp): the transporter effect. A sparkle sprite (teffect.spr, or
+  // chodbeam.spr for kind 1) stands on each person; its animation 0 runs, then animation 1 while
+  // the people dissolve in (or out) over 7 steps of 0x3c ticks, re-randomised every tick.
+  const char* file_name = kind ? "CHODBEAM.SPR" : "TEFFECT.SPR";
+  const char* sound_name = kind ? "acid.rac" : out ? "beamout.rac" : "beamin.rac";
+  const int file = r_.bank->load(file_name);
+  beam_rand_.seed(std::uint32_t(sprites.size()));
+  struct One { std::uint32_t person = 0; std::size_t fx = SIZE_MAX; std::int32_t list = -1; std::vector<std::uint8_t> picture; int w = 0, h = 0; };
+  std::vector<One> people;
+  if (!out)
+    for (std::uint32_t h : sprites)
+      if (Actor* a = actor(h)) a->s[spr::kFlags] |= spr::kVisible;
+  for (std::uint32_t h : sprites) {
+    One one;
+    Actor* a = actor(h);
+    if (!a || !(a->s[spr::kFlags] & spr::kVisible) || file < 0) {
+      people.push_back(one);
+      continue;
+    }
+    one.person = h;
+    one.list = r32(a->s, spr::kListIndex);
+    a->s[spr::kFlags] |= spr::kStopped;
+    a->path.reset();
+    Actor fx = make_actor(*r_.bank, file, r_.room.clock);
+    start_animation(*r_.bank, fx, 0);
+    move_to(fx, r16(a->s, spr::kX), r16(a->s, spr::kY));
+    fx.depth = a->depth - 1;
+    std::int32_t size = r32(a->s, spr::kScale);
+    if (r16(a->s, spr::kShownH) < r16(a->s, spr::kShownW)) {
+      std::int32_t c4 = 0;
+      f3fa61(2, r16(a->s, spr::kX), r16(a->s, spr::kY), c4, size);
+    }
+    set_size(fx, size);
+    // 0x24809: the person's picture as it is on screen
+    one.w = r16(a->s, spr::kShownW);
+    one.h = r16(a->s, spr::kShownH);
+    sprite::Canvas cap;
+    std::fill(cap.pixels.begin(), cap.pixels.end(), std::uint8_t(0x0d));
+    const std::uint8_t keep = a->s[spr::kFlags];
+    a->s[spr::kFlags] |= spr::kVisible;
+    sprite::draw_sprite(cap, a->s, *r_.bank);
+    a->s[spr::kFlags] = keep;
+    const int x0 = r16(a->s, spr::kX) - one.w / 2, y0 = r16(a->s, spr::kY) - one.h;
+    one.picture.assign(std::size_t(std::max(0, one.w * one.h)), 0x0d);
+    for (int y = 0; y < one.h; ++y)
+      for (int x = 0; x < one.w; ++x)
+        if (x0 + x >= 0 && x0 + x < cap.width && y0 + y >= 0 && y0 + y < cap.height)
+          one.picture[std::size_t(y * one.w + x)] = cap.pixels[std::size_t((y0 + y) * cap.width + x0 + x)];
+    if (!out) hide(*a);
+    r_.room.actors.push_back(std::move(fx));  // (may move the actors: look them up again)
+    one.fx = r_.room.actors.size() - 1;
+    people.push_back(std::move(one));
+  }
+  const std::uint32_t sound = r_.room.sounds ? r_.room.sounds->play_file(sound_name, 0, 0x7fff) : 0;
+  // until every sparkle's animation 0 has stopped
+  for (int guard = 0; guard < 3000 && !runner.auto_answer; ++guard) {
+    bool running = false;
+    for (const One& p : people)
+      if (p.person && p.fx < r_.room.actors.size() && !(r_.room.actors[p.fx].s[spr::kFlags] & spr::kStopped)) running = true;
+    if (!running) break;
+    runner.wait_frame();
+  }
+  for (const One& p : people) {
+    if (!p.person) continue;
+    Actor& fx = r_.room.actors[p.fx];
+    start_animation(*r_.bank, fx, 1);
+    fx.s[spr::kFlags] = std::uint8_t((fx.s[spr::kFlags] & ~0x24) | spr::kVisible);
+    if (Actor* a = actor(p.person)) a->s[spr::kFlags] |= spr::kVisible;
+  }
+  int level = out ? 6 : 0;
+  const int step = out ? -1 : 1;
+  for (int n = 0; n < 7; ++n, level += step) {
+    const std::int32_t until = r_.room.clock + 0x3c;
+    do {
+      for (const One& p : people)
+        if (p.person)
+          if (Actor* a = actor(p.person)) {
+            dissolve(a->custom, p.picture, p.w, p.h, level, beam_rand_);
+            a->custom_w = p.w;
+            a->custom_h = p.h;
+          }
+      if (runner.auto_answer) break;
+      const std::int32_t before = r_.room.clock;
+      while (r_.room.clock == before) runner.wait_frame();  // one tick
+    } while (r_.room.clock - until < 0);
+  }
+  wait_sound(sound);
+  for (const One& p : people) {
+    if (!p.person) continue;
+    if (Actor* a = actor(p.person)) {
+      a->custom.clear();
+      a->s[spr::kFlags] |= spr::kVisible;
+      w32(a->s, spr::kListIndex, -1);
+      start_animation(*r_.bank, *a, p.list);
+      a->s[spr::kFlags] &= std::uint8_t(~0x24);
+    }
+    if (p.fx < r_.room.actors.size()) {
+      hide(r_.room.actors[p.fx]);
+      r_.room.actors[p.fx].object = -1;
+    }
+  }
 }
 
 void ScriptHost::select(std::int32_t who) {

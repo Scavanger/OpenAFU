@@ -440,7 +440,28 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
   std::vector<Actor*> order;
   for (Actor& a : room.actors) order.push_back(&a);
   std::stable_sort(order.begin(), order.end(), [](const Actor* x, const Actor* y) { return x->depth > y->depth; });
-  for (Actor* a : order) sprite::draw_sprite(canvas, a->s, bank);
+  bool overlay_done = !room.overlay;
+  for (Actor* a : order) {
+    if (!overlay_done && a->depth < room.overlay_depth) {
+      room.overlay(canvas);
+      overlay_done = true;
+    }
+    if (!a->custom.empty()) {
+      if (!(a->s[spr::kFlags] & spr::kVisible)) continue;
+      const int w = a->custom_w, h = a->custom_h;
+      const int x0 = r16(a->s, spr::kX) - w / 2, y0 = r16(a->s, spr::kY) - h;
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          const std::uint8_t v = a->custom[std::size_t(y) * std::size_t(w) + std::size_t(x)];
+          const int tx = x0 + x, ty = y0 + y;
+          if (v != 0x0d && tx >= 0 && tx < canvas.width && ty >= 0 && ty < canvas.height)
+            canvas.pixels[std::size_t(ty) * std::size_t(canvas.width) + std::size_t(tx)] = v;
+        }
+      continue;
+    }
+    sprite::draw_sprite(canvas, a->s, bank);
+  }
+  if (!overlay_done) room.overlay(canvas);
 }
 
 }  // namespace afu::away

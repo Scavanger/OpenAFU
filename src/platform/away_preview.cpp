@@ -367,8 +367,50 @@ int main(int argc, char** argv) {
   int shot_ms = -1;
   char shot_file[256] = {};
   if (const char* c = SDL_getenv("AFU_SHOT")) std::sscanf(c, "%d,%255s", &shot_ms, shot_file);
+  // for checking effects against the original: AFU_FX="ms,phaser,shooter,target" or
+  // "ms,beamin|beamout,id/id/..." runs the effect at ms; AFU_FXDUMP=prefix saves every changed
+  // picture for 3 s after it as prefix_<game clock since the start>.bmp
+  int fx_ms = -1;
+  char fx_kind[16] = {}, fx_args[128] = {};
+  if (const char* c = SDL_getenv("AFU_FX")) std::sscanf(c, "%d,%15[^,],%127s", &fx_ms, fx_kind, fx_args);
+  const char* fx_dump = SDL_getenv("AFU_FXDUMP");
+  std::int32_t fx_clock = -1;
+  std::vector<std::uint32_t> last_dump;
   while (running) {
     const int now_ms = int(SDL_GetTicks() - start);
+    if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
+      fx_ms = -1;
+      fx_clock = r.room.clock;
+      std::vector<std::int32_t> ids;
+      for (const char* p = fx_args; *p;) {
+        ids.push_back(std::int32_t(std::strtol(p, nullptr, 16)));
+        p = std::strpbrk(p, ",/");
+        if (!p) break;
+        ++p;
+      }
+      const std::string kind = fx_kind;
+      host.runner.post([&host, kind, ids] {
+        if (kind == "phaser" && ids.size() >= 2) {
+          auto* a = host.object_find(ids[0]);
+          auto* b = host.object_find(ids[1]);
+          if (a && b) host.fab55e(a, *b);
+        } else {
+          std::vector<std::uint32_t> sprites;
+          for (std::int32_t id : ids)
+            if (auto* o = host.object_find(id)) { std::uint32_t h; std::memcpy(&h, &o->m[0xe8], 4); sprites.push_back(h); }
+          host.f62be4(sprites, kind == "beamout", 0);
+        }
+      });
+    }
+    if (fx_dump && fx_clock >= 0) {
+      if (r.room.clock - fx_clock > 3 * 291) running = false;
+      else if (rgb != last_dump) {
+        last_dump = rgb;
+        SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
+        SDL_SaveBMP(surf, (std::string(fx_dump) + "_" + std::to_string(r.room.clock - fx_clock) + ".bmp").c_str());
+        SDL_DestroySurface(surf);
+      }
+    }
     for (auto& pl : planned)
       if (pl.ms >= 0 && now_ms >= pl.ms) { mouse_x = pl.x; mouse_y = pl.y; any_click(pl.x, pl.y); pl.ms = -1; }
     if (shot_ms >= 0 && now_ms >= shot_ms) {
@@ -504,17 +546,6 @@ int main(int argc, char** argv) {
       }
       draw(*panel, r, canvas);
       for (std::size_t k = 0; k < panel->items.size(); ++k) panel->items[k].s[afu::sprite::spr::kFlags] = keep[k];
-    }
-    if (host.beam.on) {  // the phaser beam (0xab55e)
-      const auto& b = host.beam;
-      const std::uint8_t core = nearest(r.palette, 255, 220, 120), edge = nearest(r.palette, 230, 90, 30);
-      const int ex = b.x0 + (b.x1 - b.x0) * b.length / 1024, ey = b.y0 + (b.y1 - b.y0) * b.length / 1024;
-      const int n = std::max(std::abs(ex - b.x0), std::abs(ey - b.y0));
-      for (int k = 0; k <= n; ++k) {
-        const int x = b.x0 + (n ? (ex - b.x0) * k / n : 0), y = b.y0 + (n ? (ey - b.y0) * k / n : 0);
-        for (int dy = -1; dy <= 1; ++dy)
-          if (x >= 0 && x < 640 && y + dy >= 0 && y + dy < 400) canvas.pixels[std::size_t(y + dy) * 640 + std::size_t(x)] = dy ? edge : core;
-      }
     }
     menu_boxes.clear();
     if (art) {

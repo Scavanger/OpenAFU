@@ -287,6 +287,75 @@ int main(int argc, char** argv) {
       last_a = ev.ms;
       sound_so_far.insert(sound_so_far.end(), part.begin(), part.end());
     }
+    else if (ev.kind == 'c') {  // "ms:c" with AFU_CALL="func:arg:...": the game calls func(args) (cdecl)
+      // Args: hex numbers, o<id> (object with that id that has a sprite), s<id> (its sprite),
+      // a<id>/<id>/... (an array of those sprites, written at 0x3100). Waits for the game's idle loop.
+      auto& c = m.cpu();
+      int want_x = -1, want_y = -1;  // o<id>@x;y: the one standing there (crew objects have no name)
+      auto find_object = [&](uint32_t id) -> uint32_t {
+        for (uint32_t a = 0x1000000; a + 0x100 < 0x4000000; a += 4) {
+          uint32_t v;
+          try { v = m.memory().read32(a); } catch (...) { a = (a | 0xfff); continue; }
+          if (v != id) continue;
+          uint32_t spr = 0;
+          try { spr = m.memory().read32(a + 0xe8); } catch (...) { continue; }
+          if (spr < 0x1000000 || spr >= 0x4000000) continue;
+          std::string name;
+          try { for (uint32_t k = 0; k < 24; ++k) { const uint8_t ch = m.memory().read8(a + 0x48 + k); if (!ch) break; name += char(ch); } } catch (...) {}
+          if (want_x >= 0) {
+            if (int(m.memory().read32(a + 0x10)) != want_x || int(m.memory().read32(a + 0x14)) != want_y) continue;
+          } else if (name.size() < 2) continue;
+          std::fprintf(stderr, "call: object %x at %x (%s), sprite %x\n", id, a, name.c_str(), spr);
+          return a;
+        }
+        std::fprintf(stderr, "call: object %x not found\n", id);
+        return 0;
+      };
+      std::vector<uint32_t> args;
+      std::string spec = std::getenv("AFU_CALL") ? std::getenv("AFU_CALL") : "";
+      uint32_t func = 0;
+      for (size_t p = 0, k = 0; p <= spec.size(); ++k) {
+        size_t q = spec.find(':', p);
+        std::string t = spec.substr(p, q == std::string::npos ? std::string::npos : q - p);
+        p = q == std::string::npos ? spec.size() + 1 : q + 1;
+        if (k == 0) { func = uint32_t(std::stoul(t, nullptr, 16)); continue; }
+        want_x = want_y = -1;
+        if (const size_t at = t.find('@'); at != std::string::npos && t[0] != 'a') {
+          std::sscanf(t.c_str() + at + 1, "%d;%d", &want_x, &want_y);
+          t = t.substr(0, at);
+        }
+        if (t[0] == 'o') args.push_back(find_object(uint32_t(std::stoul(t.substr(1), nullptr, 16))));
+        else if (t[0] == 's') { const uint32_t o = find_object(uint32_t(std::stoul(t.substr(1), nullptr, 16))); args.push_back(o ? m.memory().read32(o + 0xe8) : 0); }
+        else if (t[0] == 'a') {
+          uint32_t at = 0x3100, n = 0;
+          for (size_t r = 1; r < t.size();) {
+            size_t e = t.find('/', r);
+            std::string one = t.substr(r, e == std::string::npos ? std::string::npos : e - r);
+            want_x = want_y = -1;
+            if (const size_t at2 = one.find('@'); at2 != std::string::npos) {
+              std::sscanf(one.c_str() + at2 + 1, "%d;%d", &want_x, &want_y);
+              one = one.substr(0, at2);
+            }
+            const uint32_t o = find_object(uint32_t(std::stoul(one, nullptr, 16)));
+            m.memory().write32(at + 4 * n++, o ? m.memory().read32(o + 0xe8) : 0);
+            r = e == std::string::npos ? t.size() : e + 1;
+          }
+          args.push_back(at);
+        } else args.push_back(uint32_t(std::stoul(t, nullptr, 16)));
+      }
+      for (int guard = 0; guard < 3000 && !(c.watch_hits >= 8 && (c.eflags & afu::machine::IF)); ++guard) m.run(1, ipms);
+      const uint8_t stub[] = {0x83, 0xc4, uint8_t(4 * args.size()), 0x61, 0xcf};  // ADD ESP,n; POPAD; IRETD
+      m.memory().write(0x3020, stub, sizeof stub);
+      const uint32_t saved[11] = {c.r[afu::machine::EDI], c.r[afu::machine::ESI], c.r[afu::machine::EBP], c.r[afu::machine::ESP],
+                                  c.r[afu::machine::EBX], c.r[afu::machine::EDX], c.r[afu::machine::ECX], c.r[afu::machine::EAX],
+                                  c.eip, c.seg[afu::machine::CS].selector, c.eflags};
+      for (int i = 10; i >= 0; --i) c.push32(saved[i]);
+      for (size_t i = args.size(); i-- > 0;) c.push32(args[i]);
+      c.push32(0x3020);
+      c.eip = func + 0x7ff0000;
+      c.watch_hits = 0;
+      std::fprintf(stderr, "%9.0f call %x with %zu arguments\n", m.game_time_ms(), func, args.size());
+    }
     else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
       const uint32_t a = uint32_t(ev.a) + 0x7ff0000;
       std::fprintf(stderr, "%9.0f [%08x] = %u\n", ev.ms, uint32_t(ev.a), m.memory().read32(a));

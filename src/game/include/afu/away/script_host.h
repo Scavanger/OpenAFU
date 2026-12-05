@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/away/effects.h"
 #include "afu/away/load.h"
 #include "afu/away/savegame.h"
 #include "afu/conversation/store.h"
@@ -99,9 +100,8 @@ class ScriptHost : public script::EventHost {
   void change_screen(int screen, int flag);
   bool screen_changed = false;
   bool panel_changed = false;
-  // A phaser beam being drawn (0xab55e): from (x0,y0) to (x1,y1), `length` 0..1024 of the way.
-  struct Beam { bool on = false; int x0 = 0, y0 = 0, x1 = 0, y1 = 0, length = 0; };
-  Beam beam;
+  // The phaser beam being drawn (0xab55e); drawn by the room among the actors.
+  PhaserBeam phaser;
   // Sounds the engine plays itself (phaser, transporter): the front end plays and clears them.
   std::vector<std::string> sounds_to_play;
   std::int32_t selected_crew() const { std::int32_t v; std::memcpy(&v, &world_[8], 4); return v; }   // the carried items or the panel changed (the front end rebuilds it)
@@ -262,6 +262,9 @@ class ScriptHost : public script::EventHost {
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
   void fall(Actor& a, script::Object& o, int slot);  // 0xab260
+  void wait_sound(std::uint32_t h);  // until the sound has played, then frees it
+  std::vector<sprite::Picture> blast_;  // phaser.anm (0x41f14)
+  WatcomRand beam_rand_;
   bool advise(std::int32_t speaker, int level);   // TalkSay's '!' branch; false: nothing to say
   static const char* default_text(int event, std::int32_t who, std::uint32_t status);
   void log(const char* what, std::uint32_t sprite, std::int32_t a = 0, std::int32_t b = 0);

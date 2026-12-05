@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -82,6 +83,10 @@ struct Actor {
   int width = 0;             // object +0x3e: width on screen (kept by the sprite, used to walk around it)
   int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
   bool crew = false;         // in the away team (others walk around it)
+  // 0x24ab5: a picture of its own (w x h, 0x0d blank) shown in the sprite's box instead (the
+  // transporter dissolve); empty: the sprite's own picture
+  std::vector<std::uint8_t> custom;
+  int custom_w = 0, custom_h = 0;
 };
 
 // 0x23ce6: a new actor for sprite file `file` (its script prepared, nothing shown yet).
@@ -128,6 +133,9 @@ struct Room {
   std::int32_t clock = 0;  // game clock (ticks)
   std::uint32_t rand_state = 1;
   SoundPlayer* sounds = nullptr;  // none: the sprites are silent
+  // A window drawn by code (the phaser beam, 0x41d43): drawn at `overlay_depth` among the actors
+  std::function<void(sprite::Canvas&)> overlay;
+  std::int32_t overlay_depth = 0;
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.
