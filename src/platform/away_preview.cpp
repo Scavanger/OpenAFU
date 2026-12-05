@@ -23,6 +23,7 @@
 
 #include "afu/away/load.h"
 #include "afu/away/panel.h"
+#include "afu/audio.h"
 #include "afu/away/savegame.h"
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
@@ -73,6 +74,14 @@ int main(int argc, char** argv) {
   }
   auto loaded = load_room(folders, world, screen, crew, {}, false);
   if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
+  // voices: the game's .vac files, 22050 Hz mono 16-bit
+  SDL_AudioStream* voice = nullptr;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, 22050};
+    voice = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (voice) SDL_ResumeAudioStreamDevice(voice);
+  }
+  bool voice_playing = false;
   if (!loaded) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen",
                              "Could not find the game files. Put this program next to openafu.ini (with data= lines).", nullptr);
@@ -143,7 +152,13 @@ int main(int argc, char** argv) {
   bool running = true;
   // what a click in the picture does
   auto picture_click = [&](int x, int y) {
-    if (host.runner.line()) { host.runner.answer(0); line_shown_at = -1; return; }
+    if (host.runner.line()) {  // a click ends the line (and its voice)
+      host.runner.answer(0);
+      line_shown_at = -1;
+      if (voice) SDL_ClearAudioStream(voice);
+      voice_playing = false;
+      return;
+    }
     if (host.runner.menu()) {
       for (std::size_t k = 0; k < menu_boxes.size(); ++k)
         if (x >= menu_boxes[k][0] && x < menu_boxes[k][2] && y >= menu_boxes[k][1] && y < menu_boxes[k][3]) host.runner.answer(int(k));
@@ -281,8 +296,18 @@ int main(int argc, char** argv) {
         head = make_portrait(r, line->speaker, kSpeechHeadX, kSpeechHeadY);
         if (head) start_animation(*r.bank, *head, 2);  // 0x1e3d0: the head talks
         if (art) line_text = speech_lines(*art, line->text);
+        voice_playing = false;
+        if (voice) SDL_ClearAudioStream(voice);
+        if (voice && !line->voice_file.empty())
+          if (auto f = find_game_file(folders, line->voice_file))
+            if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
+              SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+              voice_playing = true;
+            }
       }
-      if (r.room.clock - line_shown_at >= speech_time(line->text)) { host.runner.answer(0); line_shown_at = -1; }
+      // the line goes when its voice has been spoken, or after its time when it has none (0x1e3d0)
+      const bool spoken = voice_playing ? SDL_GetAudioStreamQueued(voice) == 0 : r.room.clock - line_shown_at >= speech_time(line->text);
+      if (spoken) { host.runner.answer(0); line_shown_at = -1; voice_playing = false; }
     } else {
       line_shown_at = -1;
     }
@@ -337,6 +362,7 @@ int main(int argc, char** argv) {
     for (const auto& l : host.runner.said) std::fprintf(stderr, "said [%s] %s\n", host.object_name(l.speaker).c_str(), l.text.c_str());
     for (const auto& u : host.unhandled) std::fprintf(stderr, "not connected: %s\n", u.c_str());
   }
+  if (voice) SDL_DestroyAudioStream(voice);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);

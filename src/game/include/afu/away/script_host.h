@@ -26,7 +26,12 @@ struct Speech {
   std::int32_t speaker = -1;  // object id
   std::string text;
   std::int32_t voice[3] = {-1, -1, -1};
+  std::string voice_file;     // the .vac file spoken with it (VoiceFileName 0xb04fb), empty: none
 };
+
+// 0xb04fb: the voice file for a line. kind 0 (conversations), 'l' (descriptions), 't' (talk text),
+// 'h' (advice); empty when b or c is -1.
+std::string voice_file_name(int kind, std::int32_t who, std::int32_t a, std::int32_t b, std::int32_t c);
 
 // Scripts run the way the original runs them: straight through, stopping inside a speech box or a
 // choice until the player answers, while the screen keeps animating. Here a script runs on its own

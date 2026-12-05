@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
       std::printf("%s %06x %s -> %x\n", names[e + 1], unsigned(id), host.object_name(id).c_str(), res);
       for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
       host.unhandled.clear();
-      for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+      for (const auto& s : host.runner.said) std::printf("    [%s] %s  {%s}\n", host.object_name(s.speaker).c_str(), s.text.c_str(), s.voice_file.c_str());
       if (host.runner.said.empty() && (res & 4)) {
         for (int t = 0; t < 3000 && host.runner.said.empty(); ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
         for (const auto& s : host.runner.said) std::printf("    (after walk) [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());

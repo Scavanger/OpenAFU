@@ -42,6 +42,17 @@ std::vector<script::Entry> to_entries(const std::vector<ResultBlock>& blocks) {
 
 }  // namespace
 
+std::string voice_file_name(int kind, std::int32_t who, std::int32_t a, std::int32_t b, std::int32_t c) {
+  if (b == -1 || c == -1) return {};
+  const unsigned w = (std::uint32_t(who) <= 9) ? unsigned(who) : 0xffu;
+  char name[40];
+  if (a == 0xfe || kind == 0)
+    std::snprintf(name, sizeof name, "%02x%02x%02x%02x.vac", unsigned(a), w, unsigned(b), unsigned(c));
+  else
+    std::snprintf(name, sizeof name, "%02x%c%1x%02x%02x.vac", unsigned(a), char(kind), w, unsigned(b), unsigned(c));
+  return name;
+}
+
 // ---- ScriptRunner: two semaphores pass a single "turn" between the screen and the script thread.
 struct ScriptRunner::Impl {
   std::binary_semaphore to_script{0}, to_screen{0};
@@ -170,12 +181,18 @@ class ScriptHost::Conv : public ConversationHost {
   }
   void pump() override {}
   int menu_create(const std::vector<std::string>& texts) override { menu_ = texts; return kMenu; }
-  int voice(int, int a, int b, int c, bool) override { voice_[0] = a; voice_[1] = b; voice_[2] = c; return 0; }
+  int voice(int who, int a, int b, int c, bool defined) override {
+    voice_[0] = a; voice_[1] = b; voice_[2] = c;
+    voice_file_ = defined ? voice_file_name(0, who, a, b, c) : std::string();
+    return 0;
+  }
   int dialog_create(const std::string& text, int who, int, int, int) override {
     line_ = Speech{};
     line_.speaker = who;
     line_.text = text;
     for (int k = 0; k < 3; ++k) line_.voice[k] = voice_[k];
+    line_.voice_file = voice_file_;
+    voice_file_.clear();
     return kLine;
   }
   int random() override { return int(h_.rand_b1b57()); }
@@ -212,6 +229,7 @@ class ScriptHost::Conv : public ConversationHost {
   std::vector<std::string> menu_;
   Speech line_;
   int voice_[3] = {-1, -1, -1};
+  std::string voice_file_;
 };
 
 ScriptHost::~ScriptHost() = default;
@@ -730,10 +748,13 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   }
   Speech s;
   s.speaker = speaker;
+  bool description = false;
+  if (!t.empty() && t[0] == '|') { t.erase(0, 1); description = true; }  // a description (0xaaf8e)
   s.text = t;
   s.voice[0] = a;
   s.voice[1] = b;
   s.voice[2] = c;
+  s.voice_file = voice_file_name(description ? 'l' : 't', speaker, a, b, c);
   runner.say(std::move(s));
 }
 
@@ -784,6 +805,7 @@ bool ScriptHost::advise(std::int32_t speaker, int level) {
           Speech sp;
           sp.speaker = speaker;
           sp.text = said;
+          sp.voice_file = voice_file_name('h', speaker, r32(world_, 0x24), level, advice_);
           runner.say(std::move(sp));
         }
         return true;
@@ -835,7 +857,10 @@ void ScriptHost::faaf8e(std::int32_t who, Object& o) {
     bool match = false;
     for (int k = 0; k < 0xf; ++k) if (m[std::size_t(k)] == std::uint8_t(who)) match = true;
     if (!match || m[0xf] == 0) continue;
-    talk(id >> 16, o, who, reinterpret_cast<const char*>(&m[0xf]), -1, -1, -1);
+    const std::string text = std::string("|") + reinterpret_cast<const char*>(&m[0xf]);
+    std::int16_t b16;
+    std::memcpy(&b16, &m[0xb0], 2);
+    talk(r32(world_, 0x24), o, who, text.c_str(), r32(m, 0xac), b16, r32(m, 0xa8));
     return;
   }
   // no description for this character: the default line for looking (0xb0874(2, who, 0))
