@@ -2,6 +2,8 @@
 // Ports of the original's sprite drawing; see afu/sprite/render.h.
 #include "afu/sprite/render.h"
 
+#include <algorithm>
+
 #include <cstring>
 
 #include "afu/sprite/player.h"
@@ -121,14 +123,19 @@ bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, 
     const std::uint32_t data = std::uint32_t(r32(s, secondary ? spr::kMarkFrame : spr::kFrame));
     const Picture* p = pictures.picture(data);
     if (!(flags & spr::kScaled)) {
-      if (!p) return false;  // 0x337df (direct drawing), not ported
-      draw(c, *p, x, y);
+      if (p) draw(c, *p, x, y);
+      else draw_direct(c, pictures, x, y, w, h, data);
     } else if (r16(s, spr::kFrameH) * r16(s, spr::kFrameW) + 4 > 8) {
       if (p) draw_scaled(c, *p, x, y, r32(s, spr::kScale));
     }
   }
   if (secondary) {
-    if (!(flags & spr::kScaled)) return false;  // 0x337df, not ported
+    if (!(flags & spr::kScaled)) {
+      const int sw = r16(s, spr::kSecW), sh = r16(s, spr::kSecH);
+      draw_direct(c, pictures, r16(s, spr::kSecX) - sw / 2, r16(s, spr::kSecY) - sh, sw, sh, std::uint32_t(r32(s, spr::kFrame)));
+      flags &= 0x7f;
+      return true;
+    }
     const Picture* p = pictures.picture(std::uint32_t(r32(s, spr::kFrame)));
     const int scale = r32(s, spr::kScale);
     const int sx = (r16(s, spr::kSecW) * scale + 0x80) >> 8, sy = (r16(s, spr::kSecH) * scale + 0x80) >> 8;
@@ -136,6 +143,79 @@ bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, 
     flags &= 0x7f;
   }
   return true;
+}
+
+void draw_direct(Canvas& c, PictureSource& pictures, int x, int y, int w, int h, std::uint32_t data) {
+  auto u32 = [&](std::uint32_t p) {
+    return std::uint32_t(pictures.byte(p)) | std::uint32_t(pictures.byte(p + 1)) << 8 | std::uint32_t(pictures.byte(p + 2)) << 16 |
+           std::uint32_t(pictures.byte(p + 3)) << 24;
+  };
+  std::uint32_t head = u32(data);
+  if ((head >> 16) == 3) {
+    data -= u32(data + 4);
+    head = u32(data);
+  }
+  const std::uint32_t kind = head >> 16;
+  if (kind != 1 && kind != 2) return;
+  const std::uint8_t key = std::uint8_t(head);
+  int rows = std::min(y + h, c.height) - y;  // the original limits the rows by the screen height only
+  if (rows <= 0 || w <= 0) return;
+  std::uint32_t at = data + 4;
+  std::uint32_t bits = 0;
+  int have = 0;
+  int prev = -1;
+  int row = y, col = x, left = w;
+  auto put = [&](int n, int colour) {
+    if (colour == key) { col += n; return; }
+    for (int k = 0; k < n; ++k, ++col)
+      if (col >= 0 && col < c.width && row >= 0 && row < c.height) c.pixels[std::size_t(row) * std::size_t(c.width) + std::size_t(col)] = std::uint8_t(colour);
+  };
+  auto take = [&](int n) { bits <<= n; have -= n; };
+  for (;;) {
+    while (have <= 0x18) {
+      bits |= std::uint32_t(pictures.byte(at++)) << (0x18 - have);
+      have += 8;
+    }
+    int count = 0, colour = 0;
+    if (kind == 1) {
+      const std::uint32_t top = bits >> 26;
+      if (top == 63) { count = w; colour = key; take(7); }
+      else if (top == 62) { count = int((bits >> 10) & 0xff) + 1; colour = int((bits >> 18) & 0xff); take(22); }
+      else if (top >= 60) { count = int((bits >> 16) & 0xf) + 1; colour = int((bits >> 20) & 0x7f) + 0x80; take(16); }
+      else if (top >= 56) { count = int((bits >> 23) & 0x1f) + 1; colour = key; take(9); }
+      else if (top >= 48) { count = int((bits >> 21) & 1) + 1; colour = int((bits >> 22) & 0x7f) + 0x80; take(11); }
+      else if (top >= 32) {
+        count = int((bits >> 25) & 7) + 1;
+        const int d = int((bits >> 28) & 3);
+        colour = (d & 2) ? std::uint8_t((prev + 1) - d) : std::uint8_t(d + prev + 1);
+        take(7);
+      } else {
+        count = 1;
+        const int d = int((bits >> 28) & 7);
+        colour = (d & 4) ? std::uint8_t((prev - 1) - (d & 3)) : std::uint8_t(prev + 1 + d);
+        take(4);
+      }
+    } else {
+      switch (bits >> 30) {
+        case 0: count = int((bits >> 22) & 0xff) + 1; colour = key; take(10); break;
+        case 1: count = 1; colour = int((bits >> 22) & 0xff); take(10); break;
+        case 2: colour = int((bits >> 22) & 0xff); count = int((bits >> 19) & 7) + 1; take(13); break;
+        default: count = int((bits >> 14) & 0xff) + 1; colour = int((bits >> 22) & 0xff); take(18); break;
+      }
+    }
+    prev = colour & 0xff;
+    // a run can go on into the next rows
+    for (;;) {
+      if (count < left) { put(count, prev); left -= count; break; }
+      put(left, prev);
+      count -= left;
+      left = w;
+      if (--rows <= 0) return;
+      ++row;
+      col = x;
+      if (count == 0) break;
+    }
+  }
 }
 
 }  // namespace afu::sprite

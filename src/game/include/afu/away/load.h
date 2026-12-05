@@ -1,6 +1,7 @@
 // Building an away-team screen from the game files (newobj/screen.cpp, 0xa1c49 for the objects).
 #pragma once
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,7 +23,11 @@ struct LoadedRoom {
   std::vector<std::string> sprite_names;
   std::vector<std::string> log;     // what was placed (for tools)
   std::vector<std::filesystem::path> folders;  // where the game files are
+  std::map<std::int32_t, std::string> icons;  // icon.map: object id -> sprite file (heads, carried items)
 };
+
+// The sprite for an object's icon or talking head (0x1cb23: icon.map, else "deficon.spr").
+std::string icon_file(const LoadedRoom& r, std::int32_t id);
 
 // Finds a file by name in the folders (any letter case).
 std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name);

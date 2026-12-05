@@ -258,7 +258,107 @@ Object* ScriptHost::object_find(std::int32_t id) {
   }
   Object* raw = o.get();
   objects_[id] = std::move(o);
+  apply_diff(*raw);
   return raw;
+}
+
+namespace {
+// copies the saved object fields of a type-2 record (0xe4) into the object (0xacb8c / 0xaf53a)
+void apply_object_record(Object& o, const std::vector<std::uint8_t>& rec, std::int32_t clock) {
+  auto& m = o.m;
+  auto cp = [&](std::size_t to, std::size_t from, std::size_t n) { std::memcpy(&m[to], &rec[from], n); };
+  cp(0x04, 0x10, 4); cp(0x08, 0x14, 1); cp(0x0a, 0x16, 2); cp(0x0c, 0x18, 2); cp(0x0e, 0x1a, 2);
+  cp(0x10, 0x1c, 24);                       // world x y z, universe x y z
+  cp(0x28, 0x34, 4); cp(0x2c, 0x38, 4); cp(0x30, 0x3c, 3); cp(0x34, 0x40, 4); cp(0x38, 0x44, 4);
+  cp(0x3c, 0x48, 2); cp(0x3e, 0x4a, 2); cp(0x40, 0x4c, 2);
+  cp(0x48, 0x4e, 0x14); cp(0x5c, 0x62, 100);
+  cp(0xc0, 0xc6, 2); cp(0xc4, 0xc8, 4); cp(0xc8, 0xcc, 2); cp(0xcc, 0xd0, 4); cp(0xd0, 0xd4, 2); cp(0xd2, 0xd6, 2);
+  cp(0xf0, 0xdc, 2);
+  w32(m, 0x100, r32(rec, 0xe0) + clock);
+}
+}  // namespace
+
+void ScriptHost::apply_diff(Object& o) {
+  // 0xabe0c: a type-1 diff takes the object's state fields (0xacdde), else a type-2 diff all fields
+  // (0xacb8c); then the phaser diff (0xad042)
+  if (!save_) return;
+  const std::int32_t id = r32(o.m, script::obj::kId), sector = r32(world_, 0x24), clock = save_->clock;
+  const SaveDiff* d1 = find_diff(*save_, id, 1, sector);
+  const SaveDiff* d2 = find_diff(*save_, id, 2, sector);
+  if (d1 && d2) {
+    const auto& rec = d2->rec;
+    std::memcpy(&o.m[0x04], &rec[0x10], 4);
+    o.m[0x08] = rec[0x14];
+    std::memcpy(&o.m[0x0a], &rec[0x16], 6);
+    std::memcpy(&o.m[0x10], &rec[0x1c], 24);
+    std::memcpy(&o.m[0xd2], &rec[0xd6], 2);
+    w32(o.m, 0x100, r32(rec, 0xe0) + clock);
+  } else if (!d1 && d2) {
+    apply_object_record(o, d2->rec, clock);
+  }
+  if (o.phaser)
+    if (const SaveDiff* d4 = find_diff(*save_, id, 4, sector)) {
+      auto& p = *o.phaser;
+      const auto& rec = d4->rec;
+      std::memcpy(&p[4], &rec[0x10], 2);
+      std::memcpy(&p[6], &rec[0x12], 7);
+      w32(p, 0x20, r32(rec, 0x1c) + clock);
+      w32(p, 0x1c, r32(rec, 0x20) + clock);
+      w32(p, 0x24, 0);
+    }
+  w32(o.m, 0x104, 0);
+}
+
+void ScriptHost::load_save(const SaveGame& s) {
+  save_ = s;
+  r_.room.clock = s.clock;
+  world_[0] = s.world_flag;
+  w32(world_, 0x18, s.phaser_setting);
+  w32(world_, 0x04, s.world4);
+  w32(world_, 0x20, s.screen);
+  w32(world_, 0x24, s.sector);
+  w32(world_, 0x28, s.world28);
+  w32(world_, 0x2c, s.world2c);
+  w32(world_, 0x30, s.world30);
+  w32(world_, 0x34, s.world34);
+  w32(world_, 0x38, s.world38);
+  w32(world_, 0x08, s.current);
+  w32(world_, 0x10, s.current);
+  if (s.current >= 0) leader_ = s.current;
+  world_number_ = s.sector;
+  screen_ = s.screen;
+  // the away team, the room's objects, list 0xa4 (0xaf53a on each)
+  const std::size_t lists[3] = {0x7c, 0x78, 0xa4};
+  for (int k = 0; k < 3; ++k)
+    for (const auto& rec : s.objects[std::size_t(k)]) {
+      Object* o = object_find(r32(rec, 0));
+      if (!o) continue;
+      if (!list_contains(lists[k], *o)) list_append(lists[k], *o);
+      apply_object_record(*o, rec, s.clock);
+      if (o->phaser)
+        if (const SaveDiff* d4 = find_diff(s, r32(rec, 0), 4, s.sector)) {
+          auto& p = *o->phaser;
+          std::memcpy(&p[4], &d4->rec[0x10], 2);
+          std::memcpy(&p[6], &d4->rec[0x12], 7);
+        }
+    }
+  // the other lists by kind
+  for (auto [kind, id] : s.listed) {
+    Object* o = object_find(id);
+    if (!o) continue;
+    static const std::size_t kList[] = {0x74, 0, 0, 0x80, 0x84, 0x88, 0x8c, 0x90, 0x94, 0x98, 0x9c, 0xa0, 0, 0xa8, 0xac, 0xb0, 0xb4};
+    if (kind < 0 || kind > 16 || kList[kind] == 0) { note("save: unknown object list kind"); continue; }
+    if (list_contains(kList[kind], *o)) continue;
+    list_append(kList[kind], *o);
+    if (kind == 0) o->m[script::obj::kScreen] = 0xff;
+    if (kind == 3) {
+      o->m[script::obj::kFlags] |= 0x40;
+      w32(o->m, script::obj::kWorldX, -1);
+      w32(o->m, script::obj::kWorldY, -1);
+    }
+  }
+  // conversation states
+  if (!conversations_.load(s.blocks[4])) note("save: conversation block not read");
 }
 
 void ScriptHost::setup_screen() {
@@ -274,7 +374,7 @@ void ScriptHost::setup_screen() {
     o->m[script::obj::kFlags] |= script::obj::kActive;
     w32(o->m, kSpriteField, std::int32_t(kSpriteTag | i));
     w32(o->m, 0xec, 1);
-    list_append(0x7c, *o);
+    if (!list_contains(0x7c, *o)) list_append(0x7c, *o);
   }
   // the screen's objects
   char name[32];
@@ -284,19 +384,8 @@ void ScriptHost::setup_screen() {
   for (std::size_t at = 0; at + 0x128 <= list->size(); at += 0x128) {
     Object* o = object_find(r32(*list, at + 2));
     if (!o) continue;
-    list_append(0x78, *o);
+    if (!list_contains(0x78, *o)) list_append(0x78, *o);
     script::object_setup_impl(*this, *o);
-    // entering a screen the sprites are then set up by 0xa1c49 (newobj/screen.cpp): size from the
-    // region at the object, animation 0x4e (the depth stays as object setup set it: -priority (+0x0a) when set, else -y)
-    if (r32(o->m, 0xec) == 1)
-      if (Actor* a = actor(std::uint32_t(r32(o->m, kSpriteField)))) {
-        const int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
-        set_size(*a, size_at(r_.room.regions, x, y, 2).value_or(0));
-        if (x != -1 && y != -1) move_to(*a, x, y);
-        const int cur = r32(a->s, spr::kListIndex);
-        if (cur < 0x0c || cur > 0x46) start_animation(*r_.bank, *a, 0x4e);
-        if (!(o->m[script::obj::kFlags] & 0x20)) hide(*a);
-      }
   }
 }
 
@@ -314,7 +403,7 @@ std::int32_t ScriptHost::object_at(int x, int y) {
     if (x >= left && x < left + w && y >= top && y < top + h) consider(a.object, a.depth);
   }
   for (Object* o : lists_[0x90]) {
-    if ((o->m[script::obj::kFlags] & 0xa0) == 0) continue;
+    if ((o->m[script::obj::kFlags] & 0xa0) == 0 || (o->m[script::obj::kFlags] & 0x40)) continue;  // not shown / carried
     const int ox = r32(o->m, script::obj::kWorldX), oy = r32(o->m, script::obj::kWorldY);
     const int w = r16(o->m, 0x3e), h = r16(o->m, 0x40);
     if (x < ox - w / 2 || x > ox + w / 2 || y < oy - h || y > oy) continue;

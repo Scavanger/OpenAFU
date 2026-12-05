@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/away/savegame.h"
+
+#include <cstring>
+
+namespace afu::away {
+
+namespace {
+struct Reader {
+  std::span<const std::uint8_t> d;
+  std::size_t at = 0;
+  bool ok = true;
+  const std::uint8_t* take(std::size_t n) {
+    if (!ok || at + n > d.size()) { ok = false; return nullptr; }
+    const std::uint8_t* p = d.data() + at;
+    at += n;
+    return p;
+  }
+  std::uint32_t u32() { const auto* p = take(4); std::uint32_t v = 0; if (p) std::memcpy(&v, p, 4); return v; }
+  std::int32_t i32() { return std::int32_t(u32()); }
+};
+std::int32_t rd32(const std::vector<std::uint8_t>& v, std::size_t at) { std::int32_t x; std::memcpy(&x, &v[at], 4); return x; }
+}  // namespace
+
+std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file) {
+  if (file.size() < 11 || std::memcmp(file.data(), "STTNG_GAME", 11) != 0) return std::nullopt;
+  SaveGame s;
+  Reader f{file, 11};
+  for (auto& b : s.blocks) {
+    f.u32();
+    const std::uint32_t size = f.u32();
+    if (size < 4) return std::nullopt;
+    const auto* p = f.take(size - 4);
+    if (!p) return std::nullopt;
+    b.assign(p, p + size - 4);
+  }
+  // object diffs (0xae294 / 0xac08c)
+  Reader r{s.blocks[6]};
+  if (r.u32() != 0x1010101) return std::nullopt;
+  s.clock = r.i32();
+  for (;;) {
+    const std::uint32_t type = r.u32();
+    if (!r.ok) return std::nullopt;
+    if (type == 0xffffffff) break;
+    std::size_t n = 0;
+    switch (type) {
+      case 1: n = 0x34; break;
+      case 2: n = 0xe4; break;
+      case 4: n = 0x24; break;
+      case 8: n = 0x1c; break;
+      case 0x10: n = 0x38; break;
+      default: n = 0;  // the original reads nothing for other types
+    }
+    SaveDiff d;
+    d.type = type;
+    if (n) {
+      const auto* p = r.take(n);
+      if (!p) return std::nullopt;
+      d.rec.assign(p, p + n);
+      d.id = rd32(d.rec, 0);
+    }
+    s.diffs.push_back(std::move(d));
+  }
+  if (r.u32() != 0x10101010) return std::nullopt;
+  if (const auto* p = r.take(1)) s.world_flag = *p;
+  s.phaser_setting = r.i32();
+  s.current = r.i32();
+  s.world4 = r.i32();
+  s.screen = r.i32();
+  s.sector = r.i32();
+  s.world28 = r.i32();
+  s.world2c = r.i32();
+  s.world30 = r.i32();
+  s.world34 = r.i32();
+  s.world38 = r.i32();
+  for (auto [magic, q] : {std::pair{0x40404040u, &s.queue0}, std::pair{0x4040404u, &s.queue1}}) {
+    if (r.u32() != magic) return std::nullopt;
+    const std::uint32_t n = r.u32();
+    for (std::uint32_t k = 0; k < n && r.ok; ++k) {
+      std::array<std::uint8_t, 0x18> e{};
+      if (const auto* p = r.take(0x18)) std::memcpy(e.data(), p, 0x18);
+      q->push_back(e);
+    }
+  }
+  if (r.u32() != 0x2020202) return std::nullopt;
+  for (auto& list : s.objects) {
+    for (;;) {
+      const auto* p = r.take(0xe4);
+      if (!p) return std::nullopt;
+      std::vector<std::uint8_t> rec(p, p + 0xe4);
+      if (rd32(rec, 0) == -1) break;
+      list.push_back(std::move(rec));
+    }
+  }
+  if (r.u32() != 0x20202020) return std::nullopt;
+  for (;;) {
+    const std::int32_t kind = r.i32(), id = r.i32();
+    if (!r.ok) return std::nullopt;
+    if (kind == 0x11) break;
+    if (id != -1) s.listed.push_back({kind, id});
+  }
+  return s;
+}
+
+const SaveDiff* find_diff(const SaveGame& s, std::int32_t id, std::uint32_t type, std::int32_t sector) {
+  for (const SaveDiff& d : s.diffs) {
+    if (d.type != type || d.id != id || d.rec.empty()) continue;
+    if ((type == 8 || type == 0x10) && rd32(d.rec, 0x10) != sector) continue;
+    return &d;
+  }
+  return nullptr;
+}
+
+}  // namespace afu::away

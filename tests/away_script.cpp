@@ -10,6 +10,7 @@
 
 #include "afu/away/load.h"
 #include "afu/away/script_host.h"
+#include "afu/file_io.h"
 #include "afu/script/event.h"
 #include "afu/sprite/render.h"
 
@@ -17,25 +18,59 @@ using namespace afu;
 
 int main(int argc, char** argv) {
   if (argc < 4) { std::fprintf(stderr, "usage: %s GAMEDIR WORLD SCREEN [who]\n", argv[0]); return 2; }
-  const int world = std::atoi(argv[2]), screen = std::atoi(argv[3]);
+  int world = std::atoi(argv[2]), screen = std::atoi(argv[3]);
   const int who = argc > 4 ? std::atoi(argv[4]) : away::kRiker;
-  auto r = away::load_room({argv[1]}, world, screen,
-                           {{away::kRiker, 203, 265}, {away::kData, 553, 109}, {away::kTroi, 569, 109}, {away::kLaForge, 583, 107}},
-                           {}, false);
+  (void)who;
+  // AFU_SAVE=savegame.N: start from that save (world and screen from the save)
+  std::optional<away::SaveGame> save;
+  std::vector<away::CrewSpot> crew = {{away::kRiker, 203, 265}, {away::kData, 553, 109}, {away::kTroi, 569, 109}, {away::kLaForge, 583, 107}};
+  if (const char* sp = std::getenv("AFU_SAVE")) {
+    auto f = afu::read_file(sp);
+    if (f) save = away::parse_savegame(*f);
+    if (!save) { std::fprintf(stderr, "cannot read save %s\n", sp); return 1; }
+    world = save->sector;
+    screen = save->screen;
+    crew.clear();
+    for (const auto& rec : save->objects[0]) {
+      std::int32_t id, x, y;
+      std::memcpy(&id, &rec[0], 4); std::memcpy(&x, &rec[0x1c], 4); std::memcpy(&y, &rec[0x20], 4);
+      crew.push_back({id, x, y});
+    }
+    std::printf("save: sector %d screen %d, %zu diffs, current %d\n", world, screen, save->diffs.size(), save->current);
+  }
+  auto r = away::load_room({argv[1]}, world, screen, crew, {}, false);
   if (!r) { std::fprintf(stderr, "no screen\n"); return 1; }
   away::ScriptHost host(*r, world, screen);
+  if (save) host.load_save(*save);
   host.runner.auto_answer = true;
   host.tracing = std::getenv("AFU_TRACE") != nullptr;
   host.setup_screen();
+  for (auto* o : host.list_objects(0x80)) {
+    std::printf("  carried %06x %s frame %d bitmap %d flags %02x\n", unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48],
+                int(std::int16_t(o->m[0xc] | o->m[0xd] << 8)), int(std::int16_t(o->m[0xe] | o->m[0xf] << 8)), o->m[4]);
+  }
+  if (std::getenv("AFU_OBJECTS"))
+    for (auto* o : host.list_objects(0x78))
+      std::printf("  room secs %d %06x %-24s flags %02x screen %d xy %d,%d frame %d bitmap %d\n", int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48], o->m[4],
+                  int(std::int8_t(o->m[0x30])), int(o->m[0x10] | o->m[0x11] << 8), int(o->m[0x14] | o->m[0x15] << 8),
+                  int(std::int16_t(o->m[0xc] | o->m[0xd] << 8)), int(std::int16_t(o->m[0xe] | o->m[0xf] << 8)));
+  for (auto* o : host.list_objects(0xa8)) {
+    std::int32_t due; std::memcpy(&due, &o->m[0x100], 4);
+    std::printf("  timed %s secs %d due %d (now %d)\n", (const char*)&o->m[0x48], int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), due, r->room.clock);
+  }
   std::printf("actors %zu, click areas %zu\n", r->room.actors.size(), host.areas.size());
   for (const auto& a : r->room.actors)
-    std::printf("  actor object %06x depth %d at %d,%d flags %02x anim %d shown %dx%d %s\n", unsigned(a.object), a.depth, a.obj_x, a.obj_y, a.s[0x38], int(a.s[0x8c]), int(a.s[0x54] | a.s[0x55] << 8), int(a.s[0x56] | a.s[0x57] << 8), host.object_name(a.object).c_str());
+    std::printf("  actor object %06x frame %d depth %d at %d,%d flags %02x anim %d shown %dx%d %s\n", unsigned(a.object), host.object_find_loaded(a.object) ? int(std::int16_t(host.object_find_loaded(a.object)->m[0xc] | host.object_find_loaded(a.object)->m[0xd] << 8)) : -99, a.depth, a.obj_x, a.obj_y, a.s[0x38], int(a.s[0x8c]), int(a.s[0x54] | a.s[0x55] << 8), int(a.s[0x56] | a.s[0x57] << 8), host.object_name(a.object).c_str());
   for (const auto& c : host.areas)
     std::printf("  area object %06x (%d,%d)-(%d,%d) depth %d %s %s\n", unsigned(c.object), c.left, c.top, c.right, c.bottom, c.depth,
                 c.enabled ? "on" : "off", host.object_name(c.object).c_str());
   std::vector<std::int32_t> ids;
   for (const auto& a : r->room.actors) if (a.object >= 0 && !a.crew) ids.push_back(a.object);
-  for (auto* o : host.list_objects(0x90)) { std::int32_t id; std::memcpy(&id, &o->m[0], 4); if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id); }
+  for (auto* o : host.list_objects(0x90)) {
+    std::int32_t id; std::memcpy(&id, &o->m[0], 4);
+    if (!(o->m[4] & 0x40) && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+  }
+  if (const char* only = std::getenv("AFU_ONLY")) { ids.clear(); ids.push_back(std::int32_t(std::strtol(only, nullptr, 16))); }
   const char* names[] = {"walk", "look", "use", "talk"};
   const std::uint8_t events[] = {script::kLook, script::kUse, script::kTalk};
   if (std::getenv("AFU_NOCLICK")) ids.clear();
@@ -69,6 +104,12 @@ int main(int argc, char** argv) {
   for (const auto& a : r->room.actors) std::printf("  actor %06x %s flags %02x at %d,%d\n", unsigned(a.object), host.object_name(a.object).c_str(), a.s[0x38], a.obj_x, a.obj_y);
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
   host.unhandled.clear();
+  for (auto& a : r->room.actors) {
+    std::int32_t fr, mk, sc; std::memcpy(&fr, &a.s[0x58], 4); std::memcpy(&mk, &a.s[0x84], 4); std::memcpy(&sc, &a.s[0x98], 4);
+    sprite::Canvas cv;
+    const bool ok = sprite::draw_sprite(cv, a.s, *r->bank);
+    std::printf("  state %s flags %02x win2 %02x frame %x mark %x scale %d drawn %d\n", host.object_name(a.object).c_str(), a.s[0x38], a.s[0x15], unsigned(fr), unsigned(mk), sc, ok);
+  }
   {  // how many pixels each actor changes when drawn
     sprite::Canvas base, with;
     std::vector<std::uint8_t> keep;

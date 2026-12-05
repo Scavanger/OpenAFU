@@ -41,12 +41,18 @@ class PictureSource {
   virtual ~PictureSource() = default;
   // The picture whose data starts at `data` (a COMP/SCOM block + 0x10); nullptr if none.
   virtual const Picture* picture(std::uint32_t data) = 0;
+  // The byte at a data pointer (for pictures drawn straight from their packed data); 0 if unknown.
+  virtual std::uint8_t byte(std::uint32_t) { return 0; }
 };
+
+// 0x337df: draws a packed picture straight from its data (header u32: low byte = the colour left out,
+// bits 16.. = kind: 1 or 2 two bit codes, 3 = the picture at data - [data + 4]) with its top-left at
+// (x, y), w pixels a row, h rows (rows below the canvas are left out).
+void draw_direct(Canvas& c, PictureSource& pictures, int x, int y, int w, int h, std::uint32_t data);
 
 // 0x26358: draws one sprite (structure image `s`, see spr::) the way the original's draw handler does.
 // `box` is the window backing buffer's box (x, y, w, h), used for sprites with their own box (+0x15 bit 0).
-// Returns false where the original takes a path not ported yet (direct drawing of very large pictures,
-// flag 0x08); nothing is drawn then.
+// Returns false where the original takes a path not ported yet (flag 0x08); nothing is drawn then.
 bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, const std::int16_t* box = nullptr);
 
 }  // namespace afu::sprite

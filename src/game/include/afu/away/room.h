@@ -54,6 +54,7 @@ class SpriteBank : public sprite::PictureSource {
   std::uint8_t data8(std::uint32_t p) const;
   std::uint32_t data32(std::uint32_t p) const;
   const sprite::Picture* picture(std::uint32_t data) override;
+  std::uint8_t byte(std::uint32_t p) override { return data8(p); }
 
  private:
   std::vector<std::filesystem::path> folders_;

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "afu/away/load.h"
+#include "afu/away/savegame.h"
 #include "afu/conversation/store.h"
 #include "afu/script/event.h"
 
@@ -72,6 +73,10 @@ class ScriptHost : public script::EventHost {
  public:
   ScriptHost(LoadedRoom& room, int world, int screen);
   ~ScriptHost();
+  // Takes the game state from a save (0xae294): world fields, the diffs applied to every object as it
+  // is loaded, the away team, the room and the other object lists, the conversation states.
+  // Call before setup_screen. The room should have been built for s.sector / s.screen.
+  void load_save(const SaveGame& s);
   // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
   void setup_screen();
   // The object under (x, y): sprites and click areas from front to back; -1 none.
@@ -242,6 +247,8 @@ class ScriptHost : public script::EventHost {
   std::map<std::size_t, std::vector<script::Object*>> lists_;
   script::EventState events_;
   std::int32_t leader_ = 1;
+  std::optional<SaveGame> save_;
+  void apply_diff(script::Object& o);
   std::uint32_t rand_ = 1;
 };
 

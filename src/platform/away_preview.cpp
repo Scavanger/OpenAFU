@@ -3,7 +3,8 @@
 // is being built. The panel's action buttons select look, use, talk, walk; clicking in the picture
 // then walks there, or looks at / uses / talks to what is under the cursor, running the game's own
 // scripts (lines are shown in a box; click to go on; choices are picked by clicking one).
-// 1-4 select Riker, Data, Troi, La Forge.
+// 1-9 select a member of the away team.
+// away_save=<path to savegame.N> in openafu.ini (or AFU_SAVE) starts from that save of the original.
 // F11: borderless full screen. Esc: quit.
 //
 // Game files: the "data=" folders of openafu.ini next to this program, or the folders given on the
@@ -14,11 +15,13 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "afu/away/load.h"
 #include "afu/away/panel.h"
+#include "afu/away/savegame.h"
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
 
@@ -27,6 +30,7 @@ namespace fs = std::filesystem;
 int main(int argc, char** argv) {
   std::vector<fs::path> folders;
   int world = 5, screen = 9;
+  fs::path save_path;  // away_save= in openafu.ini, or AFU_SAVE: start from an original save
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (std::ifstream ini(base / "openafu.ini"); ini) {
@@ -34,13 +38,35 @@ int main(int argc, char** argv) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       if (line.rfind("data=", 0) == 0) folders.emplace_back(fs::u8path(line.substr(5)));
       if (line.rfind("away=", 0) == 0) std::sscanf(line.c_str() + 5, "%d,%d", &world, &screen);
+      if (line.rfind("away_save=", 0) == 0) save_path = fs::u8path(line.substr(10));
     }
   }
   for (int i = 1; i < argc; ++i) folders.emplace_back(fs::u8path(argv[i]));
 
   using namespace afu::away;
-  auto loaded = load_room(folders, world, screen,
-                          {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}}, {}, false);
+  if (const char* sp = SDL_getenv("AFU_SAVE")) save_path = fs::u8path(sp);
+  std::optional<SaveGame> save;
+  std::vector<CrewSpot> crew = {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}};
+  if (!save_path.empty()) {
+    std::ifstream in(save_path, std::ios::binary);
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    save = parse_savegame(bytes);
+    if (save && save->sector >= 0 && save->sector < 0x10) {
+      world = save->sector;
+      screen = save->screen;
+      crew.clear();
+      for (const auto& rec : save->objects[0]) {
+        std::int32_t id, x, y;
+        std::memcpy(&id, &rec[0], 4);
+        std::memcpy(&x, &rec[0x1c], 4);
+        std::memcpy(&y, &rec[0x20], 4);
+        crew.push_back({id, x, y});
+      }
+    } else {
+      save.reset();  // not an away mission save
+    }
+  }
+  auto loaded = load_room(folders, world, screen, crew, {}, false);
   if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
   if (!loaded) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen",
@@ -49,6 +75,7 @@ int main(int argc, char** argv) {
   }
   LoadedRoom& r = *loaded;
   ScriptHost host(r, world, screen);
+  if (save) host.load_save(*save);
   host.setup_screen();
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
@@ -56,22 +83,38 @@ int main(int argc, char** argv) {
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
   std::optional<Panel> panel = load_panel(r);
+  // the away team (1-9 select) and what they carry
+  std::vector<int> crew_ids;
+  for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
+  int selected = 0;
+  if (save)
+    for (std::size_t k = 0; k < crew_ids.size(); ++k)
+      if (crew_ids[k] == save->current) selected = int(k);
+  host.select(crew_ids[std::size_t(selected)]);
   if (panel) {
-    set_portrait(*panel, r, kRiker);
-    add_item(*panel, r, "TRICRDR.SPR");
-    add_item(*panel, r, "PHASER2.SPR");
-    add_item(*panel, r, "MEDKIT.SPR");
+    set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
+    if (save) {
+      for (afu::script::Object* o : host.list_objects(0x80)) {  // 0x3986f, not for the communicator
+        std::int32_t id;
+        std::memcpy(&id, &o->m[0], 4);
+        if (id != 0x7002) add_item(*panel, r, icon_file(r, id));
+      }
+    } else {
+      add_item(*panel, r, "TRICRDR.SPR");
+      add_item(*panel, r, "PHASER2.SPR");
+      add_item(*panel, r, "MEDKIT.SPR");
+    }
   }
+  auto title = [&] {
+    return "OpenAFU - native away-team screen (" + host.object_name(crew_ids[std::size_t(selected)]) + ")";
+  };
 
-  SDL_Window* window = SDL_CreateWindow("OpenAFU - native away-team screen (Riker)", 1280, 960, SDL_WINDOW_RESIZABLE);
+  SDL_Window* window = SDL_CreateWindow(title().c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
   SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
   SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
   SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
-  const int crew_ids[4] = {kRiker, kData, kTroi, kLaForge};
-  const char* crew_names[4] = {"Riker", "Data", "Troi", "La Forge"};
-  int selected = 0;
   afu::sprite::Canvas canvas;
   std::vector<std::uint32_t> rgb(640 * 480);
   const Uint64 start = SDL_GetTicks();
@@ -85,7 +128,7 @@ int main(int argc, char** argv) {
         if (x >= menu_boxes[k][0] && x < menu_boxes[k][2] && y >= menu_boxes[k][1] && y < menu_boxes[k][3]) host.runner.answer(int(k));
       return;
     }
-    const int who = crew_ids[selected];
+    const int who = crew_ids[std::size_t(selected)];
     const Mode mode = panel ? panel->mode : Mode::Walk;
     if (mode == Mode::Walk) { host.click(afu::script::kWalk, -1, who, x - 1, y - 1); return; }  // the cursor's hot spot
     const std::int32_t id = host.object_at(x, y);
@@ -128,12 +171,11 @@ int main(int argc, char** argv) {
         case SDL_EVENT_KEY_DOWN:
           if (e.key.key == SDLK_ESCAPE) running = false;
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-          if (e.key.key >= SDLK_1 && e.key.key <= SDLK_4 && !host.runner.busy()) {
+          if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy()) {
             selected = int(e.key.key - SDLK_1);
-            if (panel) set_portrait(*panel, r, crew_ids[selected]);
-            host.select(crew_ids[selected]);
-            std::string t = std::string("OpenAFU - native away-team screen (") + crew_names[selected] + ")";
-            SDL_SetWindowTitle(window, t.c_str());
+            if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
+            host.select(crew_ids[std::size_t(selected)]);
+            SDL_SetWindowTitle(window, title().c_str());
           }
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:

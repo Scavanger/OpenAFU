@@ -38,6 +38,11 @@ std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::f
   return std::nullopt;
 }
 
+std::string icon_file(const LoadedRoom& r, std::int32_t id) {
+  auto it = r.icons.find(id);
+  return it == r.icons.end() ? std::string("deficon.spr") : it->second;
+}
+
 void add_crew(LoadedRoom& r, int who, int x, int y) {
   if (who < 0 || who >= int(r.sprite_names.size())) return;
   const int file = r.bank->load(r.sprite_names[std::size_t(who)] + ".SPR");
@@ -89,6 +94,18 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
     }
   }
   r.bank = std::make_unique<SpriteBank>(folders);
+
+  // icon.map: lines "hexid file  # comment"
+  if (auto f = find_game_file(folders, "icon.map")) {
+    std::string text(f->begin(), f->end()), line;
+    for (std::size_t p = 0; p <= text.size(); ++p) {
+      if (p < text.size() && text[p] != '\n') { line += text[p]; continue; }
+      char file[64] = {};
+      unsigned id = 0;
+      if (std::sscanf(line.c_str(), "%x %63s", &id, file) == 2 && file[0] != '#') r.icons[std::int32_t(id)] = file;
+      line.clear();
+    }
+  }
 
   std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world, screen);
   if (auto list = objects ? find_game_file(folders, name) : std::nullopt) {

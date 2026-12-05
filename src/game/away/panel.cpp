@@ -31,6 +31,7 @@ const char* kPortraits[] = {"SMHDPCRD", "SMHDRIKR", "SMHDDATA", "SMHDTROI", "SMH
 }  // namespace
 
 std::optional<Actor> make_portrait(LoadedRoom& r, int who, int x, int y) {
+  if (!r.icons.empty()) return make_static(r, icon_file(r, who), x, y);
   if (who < 0 || who > 6) return std::nullopt;
   return make_static(r, std::string(kPortraits[who]) + ".SPR", x, y);
 }
