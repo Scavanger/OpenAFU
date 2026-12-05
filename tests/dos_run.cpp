@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
         try {
           const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
           std::fprintf(stderr, " stack");
-          for (uint32_t k = 0; k < 6; ++k) std::fprintf(stderr, " %x", c.mem.read32(sp + 4 * k));
+          for (uint32_t k = 0; k < 9; ++k) std::fprintf(stderr, " %x", c.mem.read32(sp + 4 * k));
         } catch (...) {}
         for (int k : {0, 2, 3, 1}) {
           try { std::fprintf(stderr, " [%d+14]=%x", k, c.mem.read32(c.r[k] + 0x14)); } catch (...) {}

@@ -1,0 +1,52 @@
+// Drawing sprites into a 640x480 indexed picture: ports of the original's sprite draw handler
+// (lib/sprite.cpp, 0x26358), its unscaled drawer (0x36113) and its scaled drawer (0x32c44, 0x32c81,
+// 0x32cfc, 0x32fb0, 0x32fcb, 0x32f3b).
+//
+// Pictures are drawn the way the original draws them: decoded into a buffer, then copied with colour
+// 0x0d (the blank index of the game's sprites) as transparent.
+#pragma once
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "afu/sprite.h"
+
+namespace afu::sprite {
+
+// An indexed picture (one palette index per pixel) with the clip box of the original screen code.
+struct Canvas {
+  int width = 640, height = 480;
+  std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(640 * 480);
+  // Clip box (globals 0x1041a8..0x1041ae): left, top, right (drawn), bottom (not drawn by the scaled drawer).
+  int clip_left = 0, clip_top = 0, clip_right = 639, clip_bottom = 479;
+};
+
+// A picture as the original's buffer holds it: one palette index per pixel, blank pixels as the blank index.
+struct Picture {
+  int width = 0, height = 0;
+  std::vector<std::uint8_t> pixels;
+};
+Picture make_picture(const SpriteImage& image);
+
+// 0x36113: copies the picture with its top-left at (x, y); colour 0x0d is transparent. Like the
+// original it does not clip: pixels outside the canvas are dropped here instead of corrupting memory.
+void draw(Canvas& c, const Picture& p, int x, int y);
+
+// 0x32c44: draws the picture scaled by scale/256 with its top-left at (x, y), clipped to the clip box.
+void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale);
+
+// The pictures a sprite shows, looked up by the data pointers in its structure (see player.h).
+class PictureSource {
+ public:
+  virtual ~PictureSource() = default;
+  // The picture whose data starts at `data` (a COMP/SCOM block + 0x10); nullptr if none.
+  virtual const Picture* picture(std::uint32_t data) = 0;
+};
+
+// 0x26358: draws one sprite (structure image `s`, see spr::) the way the original's draw handler does.
+// `box` is the window backing buffer's box (x, y, w, h), used for sprites with their own box (+0x15 bit 0).
+// Returns false where the original takes a path not ported yet (direct drawing of very large pictures,
+// flag 0x08); nothing is drawn then.
+bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, const std::int16_t* box = nullptr);
+
+}  // namespace afu::sprite
