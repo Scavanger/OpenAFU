@@ -235,6 +235,8 @@ uint64_t native_screen_flush(NativeCall& c) {
 // behind a covering window, refreshes save buffers, then asks each window that needs it to draw
 // (event 8) and marks its rows for the screen copy. Called on every pass of the window loop
 // (0x1be4d), hundreds of times a second on busy screens.
+int32_t window_dispatch(NativeCall& c, uint32_t w, uint8_t ev, uint32_t data, uint32_t flags, int depth);
+
 uint64_t native_window_manager(NativeCall& c) {
   Guest& m = c.mem;
   const uint32_t result = c.arg(0);
@@ -342,22 +344,46 @@ uint64_t native_window_manager(NativeCall& c) {
     }
   }
   if (c.replacing) {
-    // The draw requests run each window's own drawing code, which can take long, wait or loop:
-    // the original does them, continuing at the start of its last loop (0x1bd0c) with its stack
-    // frame as its prologue builds it (push ebx, esi, edi, ebp; mov ebp, esp; sub esp, 0x34).
-    // The two locals it may read uninitialised on its next call get their final values.
-    c.resume = [old_x, old_y, at = c.at(0x1bd0c)](machine::Cpu& cpu) {
-      using machine::EBX; using machine::ESI; using machine::EDI; using machine::EBP; using machine::ESP;
-      cpu.push32(cpu.r[EBX]);
-      cpu.push32(cpu.r[ESI]);
-      cpu.push32(cpu.r[EDI]);
-      cpu.push32(cpu.r[EBP]);
-      cpu.r[EBP] = cpu.r[ESP];
-      cpu.r[ESP] -= 0x34;
-      cpu.mem.write32(cpu.r[EBP] - 8, uint32_t(old_x));
-      cpu.mem.write32(cpu.r[EBP] - 4, uint32_t(old_y));
-      cpu.eip = at;
+    // The last loop (draw requests) natively as far as it goes without the windows' own drawing
+    // code: most passes only clear flags or dispatch to windows without a draw handler. When a
+    // handler would run, or the background must be redrawn (0x345ba), the original continues
+    // from that window, with its stack frame as its prologue builds it (push ebx, esi, edi, ebp;
+    // mov ebp, esp; sub esp, 0x34) and the loop variables set: [ebp-0xc] = index, [ebp-0x14] =
+    // window. The two locals it may read uninitialised on its next call get their final values.
+    auto hand_over = [&](uint32_t at, int32_t i, uint32_t w) {
+      c.resume = [old_x, old_y, at = c.at(at), i, w](machine::Cpu& cpu) {
+        using machine::EBX; using machine::ESI; using machine::EDI; using machine::EBP; using machine::ESP;
+        cpu.push32(cpu.r[EBX]);
+        cpu.push32(cpu.r[ESI]);
+        cpu.push32(cpu.r[EDI]);
+        cpu.push32(cpu.r[EBP]);
+        cpu.r[EBP] = cpu.r[ESP];
+        cpu.r[ESP] -= 0x34;
+        cpu.mem.write32(cpu.r[EBP] - 8, uint32_t(old_x));
+        cpu.mem.write32(cpu.r[EBP] - 4, uint32_t(old_y));
+        cpu.mem.write32(cpu.r[EBP] - 0xc, uint32_t(i));
+        cpu.mem.write32(cpu.r[EBP] - 0x14, w);
+        cpu.eip = at;
+      };
+      return 0;
     };
+    for (int32_t i = 0; i < count(); ++i) {
+      const uint32_t w = win(i);
+      if ((m.r8(w + 0x14) & 6) && !(m.r8(w + 0x15) & 2) && s16(w + 0x20) < s16(w + 0x24) && s16(w + 0x22) < s16(w + 0x26)) {
+        int32_t r = 0;
+        try {
+          r = window_dispatch(c, w, 8, 0, 0, 0);  // WindowDispatchEvent(w, draw)
+        } catch (const NotHandled&) {
+          return hand_over(0x1bd27, i, w);  // the original dispatches to this window itself
+        }
+        m.w32(result, uint32_t(r));
+        if (r >= 0) break;
+        if ((m.r8(w + 0x14) & 4) && r != -2) return hand_over(0x1bda7, i, w);  // background redraw
+      }
+      m.w8(w + 0x14, m.r8(w + 0x14) & 0xc1);
+    }
+    m.w32(c.esp - 24, uint32_t(old_x));
+    m.w32(c.esp - 20, uint32_t(old_y));
     return 0;
   }
   for (int32_t i = 0; i < count(); ++i) {
