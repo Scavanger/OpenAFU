@@ -1,3 +1,4 @@
+#include <functional>
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs the game's script system on the native away-team screen: sets the screen up through object
 // setup (0xa7eac), then looks at / talks to / uses every object and prints what happens.
@@ -57,6 +58,22 @@ int main(int argc, char** argv) {
   for (auto* o : host.list_objects(0xa8)) {
     std::int32_t due; std::memcpy(&due, &o->m[0x100], 4);
     std::printf("  timed %s secs %d due %d (now %d)\n", (const char*)&o->m[0x48], int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), due, r->room.clock);
+  }
+  if (std::getenv("AFU_SCANGEN")) {  // general results that play a movie (+0x14) or a sound animation (+0x16) or misc (+0x1a)
+    std::function<void(std::vector<Result>&, const char*)> scan = [&](std::vector<Result>& rs, const char* who) {
+      for (auto& x : rs) {
+        if (x.image.size() > 0x1b && std::int8_t(x.image[0xb]) == 5) {
+          auto i16 = [&](int at) { return int(std::int16_t(x.image[at] | x.image[at + 1] << 8)); };
+          std::printf("  GEN %s movie %d anim %d misc %d\n", who, i16(0x14), i16(0x16), i16(0x1a));
+        }
+        scan(x.choice_a, who); scan(x.choice_b, who);
+      }
+    };
+    for (auto* o : host.loaded_objects()) {
+      for (auto& l : o->lists) for (auto& e : l) scan(e.results, (const char*)&o->m[0x48]);
+      for (auto& l : o->phaser_lists) for (auto& e : l) scan(e.results, (const char*)&o->m[0x48]);
+    }
+    return 0;
   }
   std::printf("actors %zu, click areas %zu\n", r->room.actors.size(), host.areas.size());
   for (const auto& a : r->room.actors)

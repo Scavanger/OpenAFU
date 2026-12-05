@@ -258,6 +258,7 @@ ScriptHost::ScriptHost(LoadedRoom& room, int world, int screen)
   w32(world_, 0x20, screen);
   w32(world_, 0x24, world);
   w32(world_, 0x28, -1);
+  conversations_.replay_enabled = true;  // 0x1683c0 starts at 1
 }
 
 std::string ScriptHost::object_name(std::int32_t id) {
@@ -398,6 +399,10 @@ void ScriptHost::load_save(const SaveGame& s) {
   }
   // conversation states, walk region states
   if (!conversations_.load(s.blocks[4])) note("save: conversation block not read");
+  for (std::size_t k = 0; k < 3; ++k) {  // the last voices, saved with the conversations
+    const auto& b = conversations_.buffers14[k];
+    last_voices[k] = std::string(reinterpret_cast<const char*>(b.data()), strnlen(reinterpret_cast<const char*>(b.data()), b.size()));
+  }
   region_records_ = parse_region_records(s);
 }
 
@@ -449,28 +454,60 @@ void ScriptHost::setup_screen() {
   }
 }
 
-std::int32_t ScriptHost::object_at(int x, int y) {
-  // the away team by their pictures, the screen's objects by the box list 0x90 keeps (x ± width/2, y - height .. y)
-  std::int32_t best = -1, best_depth = 0;
-  bool found = false;
-  auto consider = [&](std::int32_t id, std::int32_t depth) {
-    if (!found || depth < best_depth) { best = id; best_depth = depth; found = true; }
+std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool holding) {
+  // 0x37778: the lists 0x90 (click areas), 0x7c (away team), 0x78 (room), 0x8c in turn (the team and
+  // the room not in use mode with nothing in hand); in each the front-most object under the point on
+  // this screen (0x37607, not the current person unless an item is in hand); a later list's object
+  // wins when it is in front and not less than a quarter the size of the one found so far
+  const std::int32_t current = r32(world_, 8), screen = r32(world_, 0x20);
+  struct Pick { Object* o = nullptr; std::int32_t depth = 0; int area = 0; };
+  auto in_list = [&](std::size_t list) {
+    Pick best;
+    for (Object* o : lists_[list]) {
+      if (o->m[0x30] != std::uint8_t(screen)) continue;
+      const std::int32_t id = r32(o->m, script::obj::kId);
+      if (id == current && !holding) continue;
+      Actor* a = nullptr;
+      if (r32(o->m, 0xec) == 1) a = actor(std::uint32_t(r32(o->m, kSpriteField)));
+      if (a && !(a->s[spr::kFlags] & spr::kVisible)) continue;
+      int x0, y0, x1, y1, w, h;
+      const std::int32_t rx = r32(o->m, 0x1c), ry = r32(o->m, 0x20);
+      if (rx != -1 && ry != -1) {
+        w = r16(o->m, 0x3e);
+        h = r16(o->m, 0x40);
+        x0 = rx; y0 = ry; x1 = rx + w - 1; y1 = ry + h - 1;
+      } else if (a) {
+        w = r16(a->s, spr::kShownW);
+        h = r16(a->s, spr::kShownH);
+        x0 = r16(a->s, spr::kX) - w / 2; y0 = r16(a->s, spr::kY) - h; x1 = x0 + w - 1; y1 = y0 + h - 1;
+      } else {  // a click area: its box (x +- width/2, y - height .. y)
+        if ((o->m[script::obj::kFlags] & 0xa0) == 0 || (o->m[script::obj::kFlags] & 0x40)) continue;
+        const int ox = r32(o->m, script::obj::kWorldX), oy = r32(o->m, script::obj::kWorldY);
+        w = r16(o->m, 0x3e);
+        h = r16(o->m, 0x40);
+        x0 = ox - w / 2; x1 = ox + w / 2; y0 = oy - h; y1 = oy;
+      }
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      std::int32_t depth;
+      if (a) depth = a->depth;
+      else {
+        const std::int16_t pri = r16(o->m, 0x0a);
+        depth = pri == -1 ? -r32(o->m, script::obj::kWorldY) : -pri;
+      }
+      if (best.o && best.depth <= depth) continue;
+      best = {o, depth, r16(o->m, 0x3e) * r16(o->m, 0x40)};
+      if (a) best.area = r16(a->s, spr::kShownW) * r16(a->s, spr::kShownH);
+    }
+    return best;
   };
-  for (const Actor& a : r_.room.actors) {
-    if (!a.crew || !(a.s[spr::kFlags] & spr::kVisible)) continue;
-    const int w = r16(a.s, spr::kShownW), h = r16(a.s, spr::kShownH);
-    const int left = r16(a.s, spr::kX) - w / 2, top = r16(a.s, spr::kY) - h;
-    if (x >= left && x < left + w && y >= top && y < top + h) consider(a.object, a.depth);
+  Pick best;
+  for (std::size_t list : {std::size_t(0x90), std::size_t(0x7c), std::size_t(0x78), std::size_t(0x8c)}) {
+    if (use_without_item && (list == 0x7c || list == 0x78)) continue;
+    const Pick p = in_list(list);
+    if (!p.o) continue;
+    if (!best.o || (best.area / 4 <= p.area && p.depth < best.depth)) best = p;
   }
-  for (Object* o : lists_[0x90]) {
-    if ((o->m[script::obj::kFlags] & 0xa0) == 0 || (o->m[script::obj::kFlags] & 0x40)) continue;  // not shown / carried
-    const int ox = r32(o->m, script::obj::kWorldX), oy = r32(o->m, script::obj::kWorldY);
-    const int w = r16(o->m, 0x3e), h = r16(o->m, 0x40);
-    if (x < ox - w / 2 || x > ox + w / 2 || y < oy - h || y > oy) continue;
-    const std::int16_t pri = r16(o->m, 0x0a);
-    consider(r32(o->m, script::obj::kId), pri == -1 ? -oy : -pri);
-  }
-  return best;
+  return best.o ? r32(best.o->m, script::obj::kId) : -1;
 }
 
 std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other) {
@@ -489,7 +526,56 @@ void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who
   runner.post([=, this] { click_event(event, object, who, x, y, other); });
 }
 
+void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other,
+                                 int line_event, std::int32_t item_in_hand, bool always) {
+  if (runner.busy()) return;
+  runner.post([=, this] {
+    std::uint32_t status = click_event(event, object, who, x, y, other);
+    if (line_event < 0 || (!always && status == 0)) return;  // 0x37f93 asks for a line only for a nonzero status
+    if (line_event == script::kUse) {
+      if (item_in_hand < 0) status &= ~2u;
+      else if (item_in_hand == 0x7001 && !(status & 0x8000)) {
+        status |= 0x100000;
+        tricorder_sound();
+      } else status |= 2;
+    }
+    const char* text = default_text(line_event, who, status);
+    if (!text || !*text) return;
+    Object* self = object >= 0 ? object_find(object) : nullptr;
+    if (!self) self = object_find(who);
+    if (!self) return;
+    const bool keep = conversations_.replay_enabled;
+    conversations_.replay_enabled = false;  // default lines are not recorded
+    try {
+      talk(r32(world_, 0x24), *self, who, text, -1, -1, -1);
+    } catch (const std::exception& e) {
+      unhandled.insert(std::string("stopped: ") + e.what());
+    }
+    conversations_.replay_enabled = keep || true;
+  });
+}
+
+void ScriptHost::f23940(int direction, int what) {
+  const bool in = direction == 1;
+  bool screen = (what & 2) != 0, music = (what & 1) != 0;
+  if (screen) screen_fade = in ? 0 : 17;
+  if (music) music_fade = in ? 0 : 17;
+  while (screen || music) {
+    if (screen) {
+      screen_fade += in ? 1 : -1;
+      if (screen_fade > 17 || screen_fade < 0) { screen_fade = std::clamp(screen_fade, 0, 17); screen = false; }
+    }
+    if (music) {
+      music_fade += in ? 1 : -1;
+      if (music_fade > 17 || music_fade < 0) { music_fade = std::clamp(music_fade, 0, 17); music = false; }
+    }
+    wait_clock(2);
+  }
+}
+
 void ScriptHost::change_screen(int screen, int flag) {
+  screen_fade = 17;  // the new screen's palette
+  music_fade = 17;
   // 0xa139a
   if (tracing) trace.push_back("screen change to " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x28)) + " flag " + std::to_string(flag));
   script::process_queue(*this, nullptr, 3);
@@ -696,6 +782,26 @@ void ScriptHost::fa52f8(Object& o, int flag) {
   if (!list_contains(0x7c, o)) list_append(0x7c, o);
   o.m[0x104] |= 2;
   panel_changed = true;
+}
+
+void ScriptHost::f23b58(std::int32_t id) {
+  static const char* const kSounds[60] = {
+      "futility.rac", "playsnth.rac", "wtchstep.rac", "pad1-in.mac", "pad2-in.mac", "pad3-in.mac", "pad4-in.mac",
+      "pad5-in.mac", "pad6-in.mac", "pad7-in.mac", "pad8-in.mac", "pad9-in.mac", "pad10-in.mac", "pad11-in.mac",
+      "pad12-in.mac", "pad13-in.mac", "pad14-in.mac", "pad15-in.mac", "pad16-in.mac", "pad17-in.mac", "pad18-in.mac",
+      "pad19-in.mac", "pad20-in.mac", "pad21-in.mac", "pad22-in.mac", "trns.mac", "selblip.mac", "errblip.mac",
+      "serrblip.mac", "acid.rac", "onrobot.mac", "offrobot.mac", "fileeraz.mac", "footstep.mac", "hphaser.rac",
+      "dethspin.mac", "dethcrwl.mac", "feff0501.vac", "feff0502.vac", "feff0503.vac", "metlblck.mac", "feff101f.vac",
+      "probeesc.mac", "lifefail.mac", "liferest.mac", "corejett.mac", "buttbeep.mac", "tooluse.mac", "klaxon.mac",
+      "hypospra.mac", "c_phaser.mac", "extract.mac", "rodprog.mac", "redalert.mac", "buttn.mac", "buttn2.mac",
+      "beep11.mac", "beep14.mac", "tactical.mac", "level21.mac"};
+  if (id < 500 || id >= 560 || !r_.room.sounds) return;
+  const std::uint32_t h = r_.room.sounds->play_file(kSounds[id - 500], 0, 0x7fff);
+  if (!h) return;
+  escape_pressed = false;
+  for (int guard = 0; guard < 40000 && !runner.auto_answer && r_.room.sounds->playing(h) && !escape_pressed; ++guard) runner.wait_frame();
+  escape_pressed = false;
+  r_.room.sounds->free(h);
 }
 
 void ScriptHost::wait_sound(std::uint32_t h) {
@@ -913,6 +1019,7 @@ void ScriptHost::select(std::int32_t who) {
 
 void ScriptHost::tick() {
   if (!runner.busy()) team_tick();
+  if (!runner.busy()) trigger_tick();
   // events waiting for the next opportunity (queue 1)
   if (!runner.busy() && !events_.queue1.empty())
     runner.post([this] {
@@ -947,8 +1054,33 @@ void ScriptHost::tick() {
     if (!o) continue;
     const bool walking = a.path.has_value();
     const bool was = (o->m[0xc8] & 0x80) != 0;  // our own mark: was walking at the last tick
+    const bool moved = r32(o->m, script::obj::kWorldX) != a.obj_x || r32(o->m, script::obj::kWorldY) != a.obj_y;
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
+    if (moved) w32(o->m, 0xc4, -1);  // 0x2678a: a step forgets the region
+    // 0x37263: a walker whose region is unknown finds it; an action square there is used at once
+    // (the walker held still meanwhile)
+    if (walking && r32(o->m, 0xc4) == -1 && !runner.busy()) {
+      std::int32_t region = -1;
+      if (f3fa61_r(2, a.obj_x, a.obj_y, region, nullptr) && region != -1) {
+        w32(o->m, 0xc4, region);
+        for (Object* q : lists_[0x88]) {
+          if (r32(q->m, 0xc4) != region) continue;
+          const std::int32_t id = r32(o->m, script::obj::kId);
+          a.s[spr::kFlags] |= spr::kStopped;
+          runner.post([this, q, o, id] {
+            w32(world_, 8, id);
+            try {
+              execute_event(q, script::kUse, id, -1, -1, -1);
+            } catch (const std::exception& e) {
+              unhandled.insert(std::string("stopped: ") + e.what());
+            }
+            if (Actor* w = actor(std::uint32_t(r32(o->m, kSpriteField)))) w->s[spr::kFlags] &= std::uint8_t(~0x24);
+          });
+          break;
+        }
+      }
+    }
     if (walking) o->m[0xc8] |= 0x80;
     else if (was) {
       o->m[0xc8] &= 0x7f;
@@ -1108,6 +1240,21 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   s.voice[1] = b;
   s.voice[2] = c;
   s.voice_file = voice_file_name(description ? 'l' : 't', speaker, a, b, c);
+  // 0x9cfb2: the line goes into the conversation record as "Name: text" (a record of its own when
+  // no conversation is being recorded)
+  if (conversations_.replay_enabled) {
+    Object* who_obj = object_find(speaker);
+    const std::string line = std::string(reinterpret_cast<const char*>(&(who_obj ? *who_obj : self).m[0x48])) + ": " + s.text;
+    const bool own = conversations_.replay() == nullptr;
+    if (own) conversations_.replay_begin();
+    if (auto* rb = conversations_.replay()) {
+      rb->push_back(0);
+      rb->push_back(0xff);
+      rb->insert(rb->end(), line.begin(), line.end());
+      rb->push_back(0);
+    }
+    if (own) conversations_.replay_close();
+  }
   runner.say(std::move(s));
 }
 
@@ -1324,6 +1471,105 @@ std::string ScriptHost::replay_text(int index) {
   return out;
 }
 
+void ScriptHost::load_triggers() {
+  // 0xa6972: TRIGGER.DAT records of 0x18 / 0x20 / 0x28 / 0x1c bytes by type (+8); +4 and +5 cleared
+  triggers_loaded_ = true;
+  triggers_.clear();
+  auto f = find_game_file(r_.folders, "TRIGGER.DAT");
+  if (!f) return;
+  for (std::size_t p = 0; p + 0x18 <= f->size();) {
+    std::int32_t type;
+    std::memcpy(&type, &(*f)[p + 8], 4);
+    const std::size_t n = type == 0 ? 0x18 : type == 1 ? 0x20 : type == 2 ? 0x28 : type == 3 ? 0x1c : 0;
+    if (!n || p + n > f->size()) break;
+    Trigger t;
+    std::copy_n(f->begin() + std::ptrdiff_t(p), std::min<std::size_t>(n, 0x20), t.d.begin());
+    t.d[4] = t.d[5] = 0;
+    triggers_.push_back(t);
+    p += n;
+  }
+  // 0xa6acf: the save's states, (id, enabled) pairs after 0x30303030 (the last one in the diff block)
+  if (save_) {
+    const auto& b = save_->blocks[6];
+    for (std::size_t p = b.size() >= 8 ? b.size() - 8 : 0; p > 0; --p) {
+      std::uint32_t m;
+      std::memcpy(&m, &b[p], 4);
+      if (m != 0x30303030) continue;
+      std::uint32_t n;
+      std::memcpy(&n, &b[p + 4], 4);
+      if (p + 8 + 8 * std::size_t(n) > b.size()) continue;
+      for (std::uint32_t k = 0; k < n; ++k) {
+        std::int32_t id, v;
+        std::memcpy(&id, &b[p + 8 + 8 * std::size_t(k)], 4);
+        std::memcpy(&v, &b[p + 12 + 8 * std::size_t(k)], 4);
+        if (auto* t = trigger_find(id)) {
+          (*t)[0x10] = std::uint8_t(v);
+          (*t)[5] = 1;
+        }
+      }
+      break;
+    }
+  }
+}
+
+std::array<std::uint8_t, 0x20>* ScriptHost::trigger_find(std::int32_t id) {
+  if (!triggers_loaded_) load_triggers();
+  for (Trigger& t : triggers_) {
+    std::int32_t v;
+    std::memcpy(&v, t.d.data(), 4);
+    if (v == id) return &t.d;
+  }
+  return nullptr;
+}
+
+void ScriptHost::trigger_tick() {
+  // 0xa64e4(1): the first enabled away trigger whose test passes runs its object's use list
+  // (type 0 always, 1 timer: every +0x14 seconds, 2 distance in space, 3 never)
+  if (!triggers_loaded_) load_triggers();
+  for (std::size_t k = 0; k < triggers_.size(); ++k) {
+    auto& d = triggers_[k].d;
+    if (!d[0x10] || d[6] != 1) continue;
+    std::int32_t type;
+    std::memcpy(&type, &d[8], 4);
+    bool fire = false;
+    if (type == 0) fire = true;
+    else if (type == 1) {  // 0xa68f1
+      std::int32_t secs, start, due;
+      std::memcpy(&secs, &d[0x14], 4);
+      std::memcpy(&start, &d[0x18], 4);
+      std::memcpy(&due, &d[0x1c], 4);
+      const std::int32_t now = r_.room.clock;
+      if (start == 0) {
+        start = now;
+        due = now + secs * 0x123;
+      } else if (now >= due) {
+        start = now;
+        due = start + secs * 0x123;
+        fire = true;
+      }
+      std::memcpy(&d[0x18], &start, 4);
+      std::memcpy(&d[0x1c], &due, 4);
+    }
+    if (!fire) continue;
+    if (d[4] == 0) {
+      std::int32_t id;
+      std::memcpy(&id, &d[0xc], 4);
+      runner.post([this, id] {
+        if (Object* o = object_find(id)) {
+          try {
+            execute_event(o, script::kUse, 0, -1, -1, -1);
+          } catch (const std::exception& e) {
+            unhandled.insert(std::string("stopped: ") + e.what());
+          }
+        }
+      });
+      return;
+    }
+    triggers_.erase(triggers_.begin() + std::ptrdiff_t(k));  // a one-off trigger goes
+    --k;
+  }
+}
+
 void ScriptHost::apply_screen_advice() {
   // 0xa139a ends with 0x3ccc4(screen entry +0x24, +0x26), the entry possibly changed by a saved
   // screen-info diff (type 0x10, 0xad6d4)
@@ -1395,6 +1641,8 @@ const char* ScriptHost::default_text(int event, std::int32_t who, std::uint32_t 
       {2, -2, -1, "@95,34,1"}, {5, -2, -1, "@95,34,2"}, {0, -2, -1, "@95,34,3"}, {0, -2, 2, "@95,34,4"},
       {0, -2, 0x80000, "@95,34,5"}, {0, -2, 0x100000, "@5,15,23"}};
   // the original lists these six for each character 0..8; any other character gets no +2
+  if (status & 0x8000) return "";          // handled: nothing to add
+  if (status & 0x80000) status = 0x80000;  // phaser unusable
   const char* best = nullptr;
   unsigned best_score = 0;
   for (const Entry& e : kTable) {

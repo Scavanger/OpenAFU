@@ -122,6 +122,13 @@ class SdlSounds : public afu::away::SoundPlayer {
     SDL_PutAudioStreamData(bed_stream_, bed_.samples.data(), int(bed_.samples.size() * 2));
   }
   bool bed_playing() const { return bed_stream_ && SDL_GetAudioStreamQueued(bed_stream_) > 0; }
+  // 0x237d8: the music's volume times level / 17
+  void bed_fade(int level) {
+    if (!bed_stream_ || level == bed_level_) return;
+    bed_level_ = level;
+    SDL_SetAudioStreamGain(bed_stream_, float(level) / 17.0f);
+  }
+  int bed_level_ = 17;
   const std::string& bed_name() const { return bed_name_; }
   void service() {  // keeps the repeating sounds and a looping bed going
     for (auto& [h, snd] : sounds_)
@@ -309,6 +316,24 @@ int main(int argc, char** argv) {
     afu::script::Object* o = host.object_find(id);
     return o && o->phaser && std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
   };
+  // 0x378c4: "Use X on Y" with the object's own verb and preposition when its text ends in
+  // "-verb-prep-" (byte 0xbe '-'); "Verb X" when there is no second object or no preposition
+  auto use_text = [&](std::int32_t first, std::int32_t second) {
+    std::string verb = "Use", prep = "on";
+    if (afu::script::Object* o = host.object_find(first); o && o->m[0xbe] == '-') {
+      int end = 0xbd;
+      while (end > 0x5c && o->m[std::size_t(end)] != '-') --end;
+      int start = end - 1;
+      while (start > 0x5c && o->m[std::size_t(start)] != '-') --start;
+      if (start >= 0x5c) {
+        verb.assign(reinterpret_cast<const char*>(&o->m[std::size_t(start + 1)]), std::size_t(end - start - 1));
+        prep.assign(reinterpret_cast<const char*>(&o->m[std::size_t(end + 1)]), std::size_t(0xbe - end - 1));
+      }
+    }
+    const std::string a = host.object_name(first);
+    if (second < 0 || prep.empty()) return verb + " " + a;
+    return verb + " " + a + " " + prep + " " + host.object_name(second);
+  };
   auto choose_crew = [&](int k) {
     selected = k;
     if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
@@ -359,6 +384,7 @@ int main(int argc, char** argv) {
       tric.device = std::move(scratch.actors[0]);
     }
   };
+  std::vector<std::string> voice_replay;  // 0x9d4bc: backspace plays the last three voices, oldest first
   int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   bool asking_ship = false;          // 0x38bf8: "Do you wish to contact the ship?"
   std::vector<std::array<int, 4>> ask_boxes;
@@ -384,23 +410,24 @@ int main(int argc, char** argv) {
     const int who = crew_ids[std::size_t(selected)];
     if (crew_down(who)) return;
     const Mode mode = panel ? panel->mode : Mode::Walk;
-    const std::int32_t id = host.object_at(x - 1, y - 1);  // at the cursor's hot spot
+    const std::int32_t id = host.object_at(x - 1, y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);  // at the cursor's hot spot
     const bool closeup = host.closeup();
     if (id < 0) {
-      if (mode == Mode::Walk && !closeup) host.click(afu::script::kWalk, -1, who, x - 1, y - 1);
+      if (mode == Mode::Walk && !closeup) host.click_with_line(afu::script::kWalk, -1, who, x - 1, y - 1, -1, afu::script::kWalk, -1);
       return;
     }
     afu::script::Object* target = host.object_find(id);
     const bool square = target && target->m[0xc9] == 2;  // a "TS" square
     switch (mode) {
       case Mode::Look:  // on a close-up a square is used, not looked at
-        host.click(closeup && square ? afu::script::kUse : afu::script::kLook, id, who, x, y);
+        if (closeup && square) host.click(afu::script::kUse, id, who, x, y);
+        else host.click_with_line(afu::script::kLook, id, who, x, y, -1, afu::script::kLook, -1);
         break;
       case Mode::Walk:
-        if (!closeup) host.click(afu::script::kWalk, id, who, x - 1, y - 1);
-        else if (square) host.click(afu::script::kUse, id, who, x, y, id);
+        if (!closeup) host.click_with_line(afu::script::kWalk, id, who, x - 1, y - 1, -1, afu::script::kWalk, -1);
+        else if (square) host.click_with_line(afu::script::kUse, id, who, x, y, id, afu::script::kUse, -1);
         break;
-      case Mode::Talk: host.click(afu::script::kTalk, id, who, x, y, held); break;
+      case Mode::Talk: host.click_with_line(afu::script::kTalk, id, who, x, y, held, afu::script::kTalk, -1); break;
       case Mode::Use:
         if (held < 0) {
           pressed_on = id;  // decided when the button comes up
@@ -408,8 +435,8 @@ int main(int argc, char** argv) {
           pressed_y = y;
           drag_icon.reset();
         } else {
-          status = "Use " + host.object_name(held) + " on " + host.object_name(id);
-          host.click(afu::script::kUse, id, who, x, y, held);
+          status = use_text(held, id);
+          host.click_with_line(afu::script::kUse, id, who, x, y, held, afu::script::kUse, held, true);
           using_item = held;
         }
         break;
@@ -432,14 +459,13 @@ int main(int argc, char** argv) {
       drag_icon.reset();
       if (host.runner.busy()) return;
       if (x > 0xf2 && x < 0x279 && y > 0x1ab && y < 0x1da) {  // dropped on the item slots: take it
-        host.click(afu::script::kGet, a, who, x, y);
+        host.click_with_line(afu::script::kGet, a, who, x, y, -1, afu::script::kGet, -1);
         return;
       }
       if (y >= 400) return;
-      const std::int32_t b = host.object_at(x - 1, y - 1);
+      const std::int32_t b = host.object_at(x - 1, y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);
       if (b < 0) return;
-      if (b == a) host.click(afu::script::kUse, a, who, x, y);
-      else host.click(afu::script::kUse, a, who, x, y, b);
+      host.click_with_line(afu::script::kUse, a, who, x, y, b == a ? -1 : b, afu::script::kUse, -1, true);
       return;
     }
     // the item picked up from this slot, button up on it: the item is used by itself
@@ -495,11 +521,11 @@ int main(int argc, char** argv) {
         held = item;
         panel->mode = Mode::Use;
       } else if (held >= 0 && panel->mode == Mode::Use) {                    // the item in hand on this one
-        status = "Use " + host.object_name(held) + " on " + host.object_name(item);
-        host.click(afu::script::kUse, item, who, -1, -1, held);
+        status = use_text(held, item);
+        host.click_with_line(afu::script::kUse, item, who, -1, -1, held, afu::script::kUse, held, true);
         using_item = held;
       } else {
-        host.click(afu::script::kLook, item, who, -1, -1);                   // look at it
+        host.click_with_line(afu::script::kLook, item, who, -1, -1, -1, afu::script::kLook, -1);                   // look at it
       }
       return;
     }
@@ -508,9 +534,13 @@ int main(int argc, char** argv) {
       host.set_phaser_slot(slot);
       return;
     }
-    if (panel->can_scroll && y >= 427 && y < 475 && x >= 413 && x < 463) {  // inventory arrows
-      item_offset = std::max(0, item_offset + (x < 438 ? -1 : 1));
-      fill_panel();
+    if (y >= 0x1ab && y <= 0x1db && x >= 0x19d && x <= 0x1ce) {  // the item arrows (0x395ce / 0x39613)
+      const bool left = x <= 0x1b5;
+      if (left ? panel->left_lit : panel->right_lit) {
+        if (sounds) sounds->play_file("softbop.mac", 0, 0x7fff);
+        item_offset = std::max(0, item_offset + (left ? -1 : 1));
+        fill_panel();
+      }
       return;
     }
     const Mode before = panel->mode;
@@ -589,7 +619,8 @@ int main(int argc, char** argv) {
       if (pl.ms >= 0 && now_ms >= pl.ms) {  // x+1000: only moves the mouse there
         mouse_x = pl.x % 1000;
         mouse_y = pl.y;
-        if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
+        if (pl.x >= 2000) right_click();  // x + 2000: a right click
+        else if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
         pl.ms = -1;
       }
     if (shot_ms >= 0 && now_ms >= shot_ms) {
@@ -603,12 +634,23 @@ int main(int argc, char** argv) {
       switch (e.type) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_KEY_DOWN:
-          if (e.key.key == SDLK_ESCAPE) running = false;
+          // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
+          // so it no longer closes the window (that lost unsaved progress)
+          if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           if (e.key.key >= SDLK_1 && e.key.key <= SDLK_9 && int(e.key.key - SDLK_1) < int(crew_ids.size()) && !host.runner.busy())
             choose_crew(int(e.key.key - SDLK_1));
           if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
+            if (e.key.key == SDLK_BACKSPACE && voice) {
+              voice_replay.clear();
+              for (int k = 2; k >= 0; --k)
+                if (!host.last_voices[std::size_t(k)].empty()) voice_replay.push_back(host.last_voices[std::size_t(k)]);
+              SDL_ClearAudioStream(voice);
+            } else if (!voice_replay.empty() && voice) {  // a key stops the replay
+              voice_replay.clear();
+              SDL_ClearAudioStream(voice);
+            }
             if (e.key.key == SDLK_L) set_mode(Mode::Look);
             if (e.key.key == SDLK_T) set_mode(Mode::Talk);
             if (e.key.key == SDLK_U) { held = -1; set_mode(Mode::Use); }  // 0x55 also drops the item in hand
@@ -701,6 +743,13 @@ int main(int argc, char** argv) {
       head.reset();
       line_shown_at = -1;
     }
+    if (!voice_replay.empty() && voice && !host.runner.line() && SDL_GetAudioStreamQueued(voice) == 0) {
+      const std::string name = voice_replay.front();
+      voice_replay.erase(voice_replay.begin());
+      if (auto f = find_game_file(folders, name))
+        if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty())
+          SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+    }
     if (const Speech* line = host.runner.line()) {
       if (line_shown_at < 0) {  // a new line
         line_shown_at = r.room.clock;
@@ -714,6 +763,9 @@ int main(int argc, char** argv) {
             if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
               SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
               voice_playing = true;
+              host.last_voices[2] = host.last_voices[1];  // 0xb04fb / 0x1e3d0: the last three voices
+              host.last_voices[1] = host.last_voices[0];
+              host.last_voices[0] = line->voice_file;
             }
       }
       // the line goes when its voice has been spoken, or after its time when it has none (0x1e3d0)
@@ -756,14 +808,18 @@ int main(int argc, char** argv) {
           const int ps = phaser_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
         } else if (mouse_y >= 0 && mouse_y < 400) {
-          const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1);
+          const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);
           afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
           std::string name = id >= 0 ? host.object_name(id) : std::string();
           if (!name.empty() && name[0] == '[') name.clear();
           if (!o || o->m[0xc9] == 2 || o->m[0xc9] == 3 || name.empty()) {
             status.clear();  // nothing (or a square) under the pointer
           } else if (held >= 0) {
-            status = "Use " + host.object_name(held) + " on " + name;
+            status = use_text(held, id);
+          } else if (pressed_on >= 0 && pressed_on != id && drag_icon) {
+            status = use_text(pressed_on, id);
+          } else if (panel->mode == Mode::Use) {
+            if (id > 0x10) status = use_text(id, -1);  // (the crew: the line stays)
           } else {
             const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Use ? "Use " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
             status = verb + name;
@@ -771,7 +827,7 @@ int main(int argc, char** argv) {
         } else if (const int slot = slot_at(mouse_x, mouse_y); slot >= 0 && item_ids[std::size_t(slot)] != held) {
           const std::string name = host.object_name(item_ids[std::size_t(slot)]);
           if (panel->mode == Mode::Look) status = "Look at " + name;
-          else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? "Use " + host.object_name(held) + " on " + name : status) : "Use " + name;
+          else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? use_text(held, item_ids[std::size_t(slot)]) : status) : "Use " + name;
         }
       }
       if (!status.empty()) draw_status(canvas, *art, status);
@@ -844,7 +900,7 @@ int main(int argc, char** argv) {
                                         {33, 22}, {33, 22}, {36, 22}, {36, 22}, {36, 22}, {36, 22}};
         const Mode mode = panel ? panel->mode : Mode::Walk;
         int index = mode == Mode::Look ? 0 : mode == Mode::Use ? 2 : mode == Mode::Talk ? 4 : 6;
-        const std::int32_t id = mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1) : -1;
+        const std::int32_t id = mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
         afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
         if (mouse_y >= 400) {
           // 0x37a0a: over an item, lit in look mode (and use mode with nothing in hand); elsewhere
@@ -867,9 +923,12 @@ int main(int argc, char** argv) {
             put(mouse_x - kHot[index][0] + x, mouse_y - kHot[index][1] + y, pic.pixels[std::size_t(y * pic.width + x)]);
       }
     }
+    if (sounds) sounds->bed_fade(std::clamp(host.music_fade, 0, 17));
+    const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
       const afu::Rgb& c = r.palette[canvas.pixels[i]];
-      rgb[i] = std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b;
+      if (fade == 17) rgb[i] = std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b;
+      else rgb[i] = std::uint32_t(c.r * fade / 17) << 16 | std::uint32_t(c.g * fade / 17) << 8 | std::uint32_t(c.b * fade / 17);
     }
     SDL_UpdateTexture(texture, nullptr, rgb.data(), 640 * 4);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

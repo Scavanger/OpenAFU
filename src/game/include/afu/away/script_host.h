@@ -90,9 +90,16 @@ class ScriptHost : public script::EventHost {
   // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
   void setup_screen();
   // The object under (x, y): sprites and click areas from front to back; -1 none.
-  std::int32_t object_at(int x, int y);
+  std::int32_t object_at(int x, int y, bool use_without_item = false, bool holding = false);
   // Runs an event the way a click does (Execute 0xa92ee), on the script runner.
   void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1);
+  // A click as the away screen makes it (0x37f93): the event, then (0x371f5) the default line for
+  // `line_event` if the object's lists said nothing. Use events adjust the status first: with an item
+  // in hand | 2 (the tricorder: | 0x100000 and its sound unless 0x8000), without & ~2.
+  void click_with_line(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other,
+                       int line_event, std::int32_t item_in_hand, bool always = false);
+  // the last three voices (0x1683b4..: newest first) for the backspace key (0x9d4bc)
+  std::array<std::string, 3> last_voices;
   // The same, run at once (tools); lines and choices go through `runner` with auto_answer.
   std::uint32_t click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1);
   // Screen change (0xa139a): the room is rebuilt for `screen` of the current world, the away team
@@ -197,7 +204,10 @@ class ScriptHost : public script::EventHost {
   void fad1a8(std::int32_t) override { note("fad1a8"); }
   void fad301(script::Object&, std::int32_t) override { note("fad301"); }
   void f62be4(const std::vector<std::uint32_t>& sprites, int out, int quick) override;
-  void f23940(int, int) override { note("f23940"); }
+  // 0x23940(1 in / 2 out, bits: 1 music, 2 screen): fades in 17 steps every 2 clock units (the
+  // screen's palette 0x2388c, the music's volume 0x237d8); a new screen's palette ends a fade out
+  void f23940(int direction, int what) override;
+  int screen_fade = 17, music_fade = 17;  // 0..17
   void f3f7b5(std::int32_t screen, std::int32_t entrance, std::int32_t index, std::int32_t& x, std::int32_t& y) override;
   void remove_from_away_team(script::Object& o) override { list_remove(0x7c, o); }
   void remove_from_room(script::Object& o) override { list_remove(0x78, o); }
@@ -223,17 +233,18 @@ class ScriptHost : public script::EventHost {
   void f3ff40(std::int32_t) override { note("f3ff40"); }
   void f3ff6e(std::int32_t) override { note("f3ff6e"); }
   void f24b72(std::uint32_t, std::uint32_t, std::span<std::uint8_t>) override { note("f24b72 (scripted path)"); }
-  std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t) override { note("trigger_find"); return nullptr; }
+  std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t id) override;  // 0xa6885
   void start_conversation(std::int32_t world, std::int32_t number, std::int32_t situation, std::int32_t response, std::int8_t value) override;
   std::int32_t global_i32(std::uint32_t address) override;
   void f19ec1(std::int32_t) override { note("f19ec1"); }
   void f148f8() override { note("f148f8"); }
   void f345ba(std::int32_t, std::int32_t, std::int32_t, std::int32_t) override {}
   void f14964() override { note("f14964"); }
-  void f23b58(std::int32_t) override { note("f23b58"); }
+  void f23b58(std::int32_t id) override;  // 0x23b58 PlayAnimationAndWait: a sound of table 0x102f88, Esc stops it
+  bool escape_pressed = false;            // set by the front end, cleared when read
   void set_flag_21066c() override { note("set_flag_21066c"); }
   void f505e4(std::int32_t) override { note("f505e4"); }
-  void f628e0(std::int32_t) override { note("f628e0"); }
+  void f628e0(std::int32_t n) override { wait_clock(n * 0x123); }  // 0x628e0 WaitTicksWithUi
   void f76c9() override { note("f76c9"); }
   void f6ed42(std::int32_t, std::int32_t, std::int32_t) override { note("f6ed42"); }
   void f70173() override { note("f70173"); }
@@ -285,6 +296,13 @@ class ScriptHost : public script::EventHost {
   void advice_timer(std::int32_t advice, std::int32_t time);  // 0x3ccc4
   int advice_time_from_file();                                // 0x3cfa9's time line, -1 none
   void team_tick();                                           // 0x37263 (states, stun recovery) and 0x3d1f6
+  // triggers (newobj/trigger.cpp): TRIGGER.DAT records (first 0x20 bytes kept), states from the save;
+  // the away screen checks those of context 1 every tick (0x3bc6a -> 0xa64e4(1))
+  struct Trigger { std::array<std::uint8_t, 0x20> d{}; };
+  std::vector<Trigger> triggers_;
+  bool triggers_loaded_ = false;
+  void load_triggers();
+  void trigger_tick();
   void apply_screen_advice();
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
@@ -307,6 +325,9 @@ class ScriptHost : public script::EventHost {
   std::vector<std::uint8_t> world_ = std::vector<std::uint8_t>(0x100);
   std::vector<std::uint8_t> comm_ = std::vector<std::uint8_t>(9);
   std::map<std::int32_t, std::unique_ptr<script::Object>> objects_;
+ public:
+  std::vector<script::Object*> loaded_objects() { std::vector<script::Object*> v; for (auto& [k, o] : objects_) v.push_back(o.get()); return v; }
+ private:
   std::map<std::int32_t, std::vector<Description>> descriptions_;
   std::map<std::size_t, std::vector<script::Object*>> lists_;
   script::EventState events_;
