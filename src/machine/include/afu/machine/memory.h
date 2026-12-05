@@ -75,12 +75,15 @@ class Memory {
   // Recording what changes (for checking native code against the original): while a journal is
   // set, the first write to each page keeps a copy of that page as it was before.
   using Journal = std::unordered_map<uint32_t, std::unique_ptr<uint8_t[]>>;  // page number -> old contents
-  void start_journal(Journal* j) { journal_ = j; any_journal_ = journal_ || journal2_; }
-  void stop_journal() { journal_ = nullptr; any_journal_ = journal2_ != nullptr; }
+  void start_journal(Journal* j) { journal_ = j; any_journal_ = true; }
+  void stop_journal() { journal_ = nullptr; any_journal_ = journal2_ || journal3_; }
   bool journaling() const { return journal_ != nullptr; }
   // A second, independent journal (used to find what an interrupt handler wrote during a call).
   void start_journal2(Journal* j) { journal2_ = j; any_journal_ = true; }
-  void stop_journal2() { journal2_ = nullptr; any_journal_ = journal_ != nullptr; }
+  void stop_journal2() { journal2_ = nullptr; any_journal_ = journal_ || journal3_; }
+  // A third one (what a guest function called during a compared call wrote).
+  void start_journal3(Journal* j) { journal3_ = j; any_journal_ = true; }
+  void stop_journal3() { journal3_ = nullptr; any_journal_ = journal_ || journal2_; }
 
   void write8(uint32_t a, uint8_t v) { *page(a, true) = v; }
   void write16(uint32_t a, uint16_t v) {
@@ -116,6 +119,7 @@ class Memory {
     if (write && any_journal_) {
       if (journal_) note(*journal_, a >> kPageBits, p);
       if (journal2_) note(*journal2_, a >> kPageBits, p);
+      if (journal3_) note(*journal3_, a >> kPageBits, p);
     }
     return p + (a & (kPageSize - 1));
   }
@@ -128,6 +132,7 @@ class Memory {
   }
   Journal* journal_ = nullptr;
   Journal* journal2_ = nullptr;
+  Journal* journal3_ = nullptr;
   bool any_journal_ = false;
   std::vector<uint8_t*> pages_;                    // page table: null = not mapped
   std::vector<std::unique_ptr<uint8_t[]>> owned_;  // the page storage

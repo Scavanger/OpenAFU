@@ -172,6 +172,208 @@ uint64_t native_adpcm_stereo(NativeCall& c) {
   return 0;
 }
 
+
+// ---------------------------------------------------------------- screen copy (lib/win.cpp, hand-written asm)
+
+// ScreenFlushDirtyRows (0x343ee): for each of [0x105344] rows with a dirty span (start
+// 0x151380[row], end 0x152380[row]) copies that part of the back-buffer row (row pointers
+// 0x150350) to the screen with the blit routine in [0x157422], then resets the span. Native here
+// for the usual case: the blit is BlitRowBanked (0x34ce2) and every row lies in the video bank
+// that is already selected. A bank switch (INT 10h 4F05), the mouse-pointer overlay
+// (FlushRowUnderCursor 0x34512) or the pointer-busy path leaves the whole call to the original.
+uint64_t native_screen_flush(NativeCall& c) {
+  Guest& m = c.mem;
+  if (m.r32(c.at(0x157422)) != c.at(0x34ce2)) throw NotHandled{"other blit routine"};
+  m.w32(c.at(0x15839c), 0);
+  m.w32(c.at(0x151358), 1);
+  if (m.r32(c.at(0x15135c)) == 0) {
+    const uint32_t rows = m.r32(c.at(0x105344));
+    const bool cursor = m.r32(c.at(0x151354)) != 0;
+    const int32_t cur_y = int32_t(m.r32(c.at(0x151368))), cur_h = int32_t(m.r32(c.at(0x151370)));
+    const int32_t cur_x = int32_t(m.r32(c.at(0x151364))), cur_w = int32_t(m.r32(c.at(0x15136c)));
+    const uint32_t bank = m.r32(c.at(0x157436));
+    for (uint32_t row = 0; row < rows; ++row) {
+      const int32_t lo = int32_t(m.r32(c.at(0x151380) + 4 * row)), hi = int32_t(m.r32(c.at(0x152380) + 4 * row));
+      int32_t len = hi - lo;
+      if (len <= 0) continue;  // (the pointer-busy flag 0x15839c is 0 here: set above)
+      // The original takes the pointer path when the row is in the pointer's band and the span
+      // reaches past the pointer's left edge.
+      if (cursor && int32_t(row) >= cur_y && int32_t(row) < cur_y + cur_h && hi - cur_x > 0 &&
+          !(lo > cur_x && lo - cur_x >= cur_w))
+        throw NotHandled{"row under the mouse pointer"};
+      uint32_t src = m.r32(c.at(0x150350) + 4 * row) + uint32_t(lo);
+      uint32_t dst = m.r32(c.at(0x157484) + 4 * row) + uint32_t(lo);
+      uint32_t want = m.r32(c.at(0x157c04) + 4 * row);
+      uint32_t n = uint32_t(len);
+      if (want & 0x8000) {  // the row crosses into the next bank
+        want &= 0x7fff;
+        if (dst >= 0xb0000) {  // this part lies wholly in the next bank
+          dst -= 0x10000;
+          want += m.r32(c.at(0x15743a));
+        } else if (int32_t(dst + n - 0xb0000) > 0) {
+          throw NotHandled{"bank switch"};  // the row is split: the second half needs the next bank
+        }
+      }
+      if (want != bank) throw NotHandled{"bank switch"};
+      for (uint32_t k = 0; k < (n >> 2); ++k) m.w32(dst + 4 * k, m.r32(src + 4 * k));  // rep movsd
+      m.w32(c.at(0x151380) + 4 * row, 0xffff);
+      m.w32(c.at(0x152380) + 4 * row, 0);
+    }
+  }
+  m.w32(c.at(0x151358), 0);
+  return 0;
+}
+
+
+// ---------------------------------------------------------------- window manager (lib/newwins.cpp)
+
+// WindowManagerUpdate(int* result) (0x1b787): windows in the list at 0x18a644 (count 0x18a640;
+// the root window 0x18aa44 has no parent). Window: +0 parent, +0x14 flags (dword), relative
+// rectangle +0x18..+0x1e, absolute rectangle +0x20 x0, +0x22 y0, +0x24 x1, +0x26 y1 (i16),
+// +0x34 save buffer (+0 size, +4 x, +6 y, +8 w, +0xa h, +0xc pixels). Recomputes the absolute
+// rectangles, sorts the list when 0x18aa59 & 0x40, clears the redraw bits of windows hidden
+// behind a covering window, refreshes save buffers, then asks each window that needs it to draw
+// (event 8) and marks its rows for the screen copy. Called on every pass of the window loop
+// (0x1be4d), hundreds of times a second on busy screens.
+uint64_t native_window_manager(NativeCall& c) {
+  Guest& m = c.mem;
+  const uint32_t result = c.arg(0);
+  const uint32_t list = c.at(0x18a644);
+  auto count = [&] { return int32_t(m.r32(c.at(0x18a640))); };
+  auto win = [&](int32_t i) { return m.r32(list + 4 * uint32_t(i)); };
+  auto s16 = [&](uint32_t a) { return int32_t(int16_t(m.r16(a))); };
+  // Two locals the original reads on one path without setting them (stack slots [ebp-8], [ebp-4]).
+  int32_t old_x = int32_t(m.r32(c.esp - 24)), old_y = int32_t(m.r32(c.esp - 20));
+
+  for (int32_t i = 0; i < count(); ++i) {
+    const uint32_t w = win(i);
+    if (w == c.at(0x18aa44)) continue;
+    const uint32_t p = m.r32(w);
+    m.w16(w + 0x20, uint16_t(m.r16(p + 0x20) + m.r16(w + 0x18)));
+    m.w16(w + 0x22, uint16_t(m.r16(p + 0x22) + m.r16(w + 0x1a)));
+    m.w16(w + 0x24, uint16_t(m.r16(p + 0x20) + m.r16(w + 0x1c)));
+    m.w16(w + 0x26, uint16_t(m.r16(p + 0x22) + m.r16(w + 0x1e)));
+  }
+  if (m.r8(c.at(0x18aa59)) & 0x40) {
+    c.call(0x1b5dd, {list, uint32_t(count()), 4, c.at(0x1b598)});  // sort, comparator 0x1b598
+    m.w8(c.at(0x18aa59), m.r8(c.at(0x18aa59)) & 0xbf);
+  }
+  // w covers o: o's rectangle lies inside w's.
+  auto covers = [&](uint32_t w, uint32_t o) {
+    return s16(w + 0x20) <= s16(o + 0x20) && s16(o + 0x24) <= s16(w + 0x24) && s16(w + 0x22) <= s16(o + 0x22) &&
+           s16(o + 0x26) <= s16(w + 0x26);
+  };
+  auto redraw = [&](uint32_t w) { c.call(0x1b2e2, {w, 10, w + 0x20, 0}); };
+  uint32_t last = 0;  // the last covering window seen (kept across windows, as in the original)
+  for (int32_t i = 0; i < count(); ++i) {
+    const uint32_t w = win(i);
+    if (m.r8(w + 0x15) & 2) continue;
+    if (!(m.r8(w + 0x14) & 0x10)) {
+      if (!(m.r8(w + 0x14) & 6)) continue;
+      if (m.r8(w + 0x15) & 0x20) {
+        for (int32_t k = i - 1;; --k) {
+          last = w;
+          if (k < 0) break;
+          if (covers(w, win(k))) {
+            const uint32_t mask = m.r32(w + 0x34) ? 0xe : 6;
+            const uint32_t o = win(k);
+            m.w32(o + 0x14, m.r32(o + 0x14) & ~mask);
+          }
+        }
+      }
+      if (last == 0) {
+        redraw(w);
+      } else if (s16(w + 0x20) < s16(last + 0x20) || s16(last + 0x24) < s16(w + 0x24) || s16(w + 0x22) < s16(last + 0x22) ||
+                 s16(last + 0x26) < s16(w + 0x26)) {
+        redraw(w);
+      }
+    } else {
+      redraw(w);
+      if (m.r8(w + 0x15) & 0x20) {
+        for (int32_t k = i - 1;; --k) {
+          last = w;
+          if (k < 0) break;
+          if (covers(w, win(k))) {
+            const uint32_t o = win(k);
+            m.w8(o + 0x14, m.r8(o + 0x14) & 0xf9);
+          }
+        }
+      }
+    }
+  }
+  for (int32_t i = 0; i < count(); ++i) {
+    const uint32_t w = win(i);
+    if ((m.r32(w + 0x14) & 0x108) == 0x108 && m.r32(w + 0x34)) c.call(0x1b6a1, {w, m.r32(w + 0x34) + 4});
+  }
+  for (int32_t i = 0; i < count(); ++i) {
+    const uint32_t w = win(i);
+    if ((m.r32(w + 0x14) & 0x310) != 0x110) continue;
+    const int32_t width = s16(w + 0x24) - s16(w + 0x20) + 1, height = s16(w + 0x26) - s16(w + 0x22) + 1;
+    if (width + height <= 2) continue;
+    int32_t size = int32_t(uint32_t(width) * uint32_t(height) + 0xf);
+    if (const uint32_t buf = m.r32(w + 0x34); buf != 0) {
+      old_x = -1;
+      old_y = -1;
+      if (int32_t(m.r32(buf)) < size) {
+        c.call(0x279d0, {buf});
+        const uint32_t nb = c.call(0x279e0, {uint32_t(size), c.at(0xf1150), 0x2e5});
+        m.w32(w + 0x34, nb);
+        m.w16(m.r32(w + 0x34) + 8, 0);
+      } else {
+        old_x = s16(buf + 4);
+        old_y = s16(buf + 6);
+        size = int32_t(m.r32(buf));
+      }
+    } else {
+      const uint32_t nb = c.call(0x279e0, {uint32_t(size), c.at(0xf1163), 0x2f1});
+      m.w32(w + 0x34, nb);
+      m.w16(m.r32(w + 0x34) + 8, 0);
+    }
+    uint32_t buf = m.r32(w + 0x34);
+    m.w16(buf + 4, m.r16(w + 0x20));
+    m.w16(buf + 6, m.r16(w + 0x22));
+    m.w32(buf, uint32_t(size));
+    if (s16(buf + 4) != old_x || s16(buf + 6) != old_y || s16(buf + 8) != width || s16(buf + 0xa) != height) {
+      c.call(0x330b6, {uint32_t(s16(buf + 4)), uint32_t(s16(buf + 6)), uint32_t(int32_t(int16_t(width))),
+                       uint32_t(int32_t(int16_t(height))), buf + 0xc, 0});
+      buf = m.r32(w + 0x34);
+      m.w16(buf + 8, uint16_t(width));
+      m.w16(buf + 0xa, uint16_t(height));
+    }
+  }
+  if (c.replacing) {
+    // The draw requests run each window's own drawing code, which can take long, wait or loop:
+    // the original does them, continuing at the start of its last loop (0x1bd0c) with its stack
+    // frame as its prologue builds it (push ebx, esi, edi, ebp; mov ebp, esp; sub esp, 0x34).
+    // The two locals it may read uninitialised on its next call get their final values.
+    c.resume = [old_x, old_y, at = c.at(0x1bd0c)](machine::Cpu& cpu) {
+      using machine::EBX; using machine::ESI; using machine::EDI; using machine::EBP; using machine::ESP;
+      cpu.push32(cpu.r[EBX]);
+      cpu.push32(cpu.r[ESI]);
+      cpu.push32(cpu.r[EDI]);
+      cpu.push32(cpu.r[EBP]);
+      cpu.r[EBP] = cpu.r[ESP];
+      cpu.r[ESP] -= 0x34;
+      cpu.mem.write32(cpu.r[EBP] - 8, uint32_t(old_x));
+      cpu.mem.write32(cpu.r[EBP] - 4, uint32_t(old_y));
+      cpu.eip = at;
+    };
+    return 0;
+  }
+  for (int32_t i = 0; i < count(); ++i) {
+    const uint32_t w = win(i);
+    if ((m.r8(w + 0x14) & 6) && !(m.r8(w + 0x15) & 2) && s16(w + 0x20) < s16(w + 0x24) && s16(w + 0x22) < s16(w + 0x26)) {
+      const int32_t r = int32_t(c.call(0x1aab0, {w, 8, 0, 0}));  // WindowDispatchEvent(w, draw)
+      m.w32(result, uint32_t(r));
+      if (r >= 0) return 0;
+      if ((m.r8(w + 0x14) & 4) && r != -2)
+        c.call(0x345ba, {uint32_t(s16(w + 0x20)), uint32_t(s16(w + 0x22)), uint32_t(s16(w + 0x24)), uint32_t(s16(w + 0x26))});
+    }
+    m.w8(w + 0x14, m.r8(w + 0x14) & 0xc1);
+  }
+  return 0;
+}
+
 struct Known {
   uint32_t address;
   const char* name;
@@ -183,6 +385,11 @@ const Known kNatives[] = {
     {0xb1b57, "rand", {0, Signature::Returns::Eax, false}, native_rand},
     {0x281dd, "Random", {1, Signature::Returns::Eax, false}, native_random},
     {0x15f90, "ZipFind", {2, Signature::Returns::Eax, false}, native_zip_find},
+    {0x1b787, "WindowManager",
+     {1, Signature::Returns::Nothing, false,
+      {{0x1b5dd, 4}, {0x1b2e2, 4}, {0x1b6a1, 2}, {0x279d0, 1}, {0x279e0, 3}, {0x330b6, 6}, {0x1aab0, 4}, {0x345ba, 4}}},
+     native_window_manager},
+    {0x343ee, "ScreenFlush", {0, Signature::Returns::Nothing, false}, native_screen_flush},
     {0x35b38, "AdpcmMono", {4, Signature::Returns::Nothing, false}, native_adpcm_mono},
     {0x35e15, "AdpcmStereo", {4, Signature::Returns::Nothing, false}, native_adpcm_stereo},
     {0xa5939, "EvaluateCondition", {2, Signature::Returns::Eax, false}, native_evaluate_condition},

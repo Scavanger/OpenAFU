@@ -31,10 +31,10 @@ class Guest {
   virtual ~Guest() = default;
   virtual uint8_t r8(uint32_t a) = 0;
   virtual void w8(uint32_t a, uint8_t v) = 0;
-  uint16_t r16(uint32_t a) { return uint16_t(r8(a) | r8(a + 1) << 8); }
-  uint32_t r32(uint32_t a) { return uint32_t(r16(a)) | uint32_t(r16(a + 2)) << 16; }
-  void w16(uint32_t a, uint16_t v) { w8(a, uint8_t(v)); w8(a + 1, uint8_t(v >> 8)); }
-  void w32(uint32_t a, uint32_t v) { w16(a, uint16_t(v)); w16(a + 2, uint16_t(v >> 16)); }
+  virtual uint16_t r16(uint32_t a) { return uint16_t(r8(a) | r8(a + 1) << 8); }
+  virtual uint32_t r32(uint32_t a) { return uint32_t(r16(a)) | uint32_t(r16(a + 2)) << 16; }
+  virtual void w16(uint32_t a, uint16_t v) { w8(a, uint8_t(v)); w8(a + 1, uint8_t(v >> 8)); }
+  virtual void w32(uint32_t a, uint32_t v) { w16(a, uint16_t(v)); w16(a + 2, uint16_t(v >> 16)); }
 };
 
 // Thrown by a native function for a case it does not handle (the original then decides).
@@ -50,6 +50,24 @@ struct NativeCall {
   uint32_t shift = 0;             // where the program is loaded: original address + shift = guest address
   uint32_t arg(int i) { return mem.r32(esp + 4 + 4 * uint32_t(i)); }  // stack argument i (cdecl)
   uint32_t at(uint32_t original) const { return original + shift; }    // guest address of a program address
+  // Calls an original function (program address `original`, cdecl) and returns its EAX. Only
+  // the functions listed in the native's Signature::callees may be called. In shadow mode the
+  // call the original made is played back and checked (same function, same arguments, same
+  // order). In replace mode original functions are not called from native code (they may run
+  // for a long time, wait for the clock or for input): call() throws NotHandled there, and the
+  // original does the whole call, or the native hands over with `resume`.
+  std::function<uint32_t(uint32_t, const std::vector<uint32_t>&)> guest_call;
+  uint32_t call(uint32_t original, const std::vector<uint32_t>& args) {
+    if (!guest_call) throw NotHandled{"no calls to original functions here"};
+    return guest_call(original, args);
+  }
+  // Replace mode only: true while the native's changes go into the game.
+  bool replacing = false;
+  // Replace mode: set by a native that did the first part of the work itself and lets the
+  // original continue from the middle of the function. Called after the native's writes reached
+  // the game, instead of returning to the caller; it must set up the original's stack frame and
+  // EIP exactly as the original would have them at that point.
+  std::function<void(machine::Cpu&)> resume;
 };
 
 // Returns EAX, and EDX in the upper half for functions that return EDX:EAX.
@@ -61,6 +79,9 @@ struct Signature {
   int stack_args = 0;            // dword arguments on the stack (the function may change these slots)
   Returns returns = Returns::Eax;
   bool callee_pops = false;      // the function removes its stack arguments (else the caller: cdecl)
+  // Original functions the native calls through NativeCall::call (address, stack arguments).
+  struct Callee { uint32_t address; int args; };
+  std::vector<Callee> callees = {};
 };
 
 class Shadow {
@@ -98,6 +119,8 @@ class Shadow {
   void on_entry(uint32_t original);
   void on_return(uint32_t original);
   void on_interrupt(bool entering);
+  void on_callee_entry(uint32_t address);
+  void on_callee_return();
 
   DosMachine& m_;
   std::function<void(const std::string&)> log_;
@@ -116,6 +139,19 @@ class Shadow {
   uint64_t irq_outside_start_ = 0, irq_outside_ = 0;
   machine::Memory::Journal irq_journal_;
   std::unordered_set<uint32_t> irq_written_;
+  int return_watch_ = 0;
+  // Calls the compared function made to its declared callees, for playing back to the native.
+  struct CalleeCall {
+    uint32_t address = 0, eax = 0;
+    std::vector<uint32_t> args;
+    std::vector<std::pair<uint32_t, uint8_t>> writes;  // bytes the callee changed
+  };
+  std::vector<CalleeCall> callee_calls_;
+  bool in_callee_ = false;
+  int callee_watch_ = 0;
+  uint64_t callee_outside_start_ = 0, callee_irq_outside_start_ = 0, callee_outside_ = 0;
+  machine::Memory::Journal callee_journal_;
+  std::unordered_set<uint32_t> callee_probes_;
 };
 
 // The native functions written so far (see natives.cpp), each in the mode chosen for it by name in

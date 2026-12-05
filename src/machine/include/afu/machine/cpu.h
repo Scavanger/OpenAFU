@@ -71,11 +71,13 @@ class Cpu {
   std::function<void(bool)> on_hardware_interrupt;
   void add_hook(uint32_t address, Hook fn);
   // Call `fn` just before the instruction at `address` runs, then run it normally (for tracing).
+  // Several probes at one address all run, in the order they were added.
   void add_probe(uint32_t address, Hook fn);
   // One-off: call fn when execution next reaches `address` with ESP == esp (a function's return
-  // to its caller). Replaces an earlier watch.
-  void watch_return(uint32_t address, uint32_t esp, Hook fn);
-  void clear_return_watch() { return_hook_ = nullptr; }
+  // to its caller). Several watches can be active; returns an id for clear_return_watch.
+  int watch_return(uint32_t address, uint32_t esp, Hook fn);
+  void clear_return_watch(int id);
+
 
   // Stack helpers, also for hooks and the host.
   void push32(uint32_t v) { r[ESP] -= 4; mem.write32(seg[SS].base + r[ESP], v); }
@@ -192,10 +194,11 @@ class Cpu {
   uint8_t lf_op_ = 0, lf_size_ = 4, lf_cin_ = 0;  // op: 0-7 as alu(), 8 INC, 9 DEC; cin: carry in / kept CF
   uint32_t lf_a_ = 0, lf_b_ = 0, lf_res_ = 0;
   std::unordered_map<uint32_t, Hook> hooks_;
-  std::unordered_map<uint32_t, Hook> probes_;
+  std::unordered_map<uint32_t, std::vector<Hook>> probes_;
   std::vector<uint32_t> irq_frames_;  // ESP just after each tracked interrupt frame was pushed
-  uint32_t return_eip_ = 0, return_esp_ = 0;
-  Hook return_hook_;
+  struct ReturnWatch { uint32_t eip, esp; Hook fn; int id; };
+  std::vector<ReturnWatch> return_watches_;
+  int next_watch_id_ = 1;
   std::vector<uint8_t> hook_pages_;  // one byte per 4 KB page: any hook on this page?
 };
 

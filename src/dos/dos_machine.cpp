@@ -286,6 +286,7 @@ void DosMachine::stop(const std::string& why) {
 
 // ---------------------------------------------------------------- main loop
 
+
 bool DosMachine::deliver(FarPtr handler) {
   if (!handler.offset) return true;  // nobody listens: the interrupt is simply lost
   if (!cpu_.external_interrupt(handler.offset, handler.selector)) return false;

@@ -39,16 +39,22 @@ void Cpu::add_hook(uint32_t address, Hook fn) {
 void Cpu::add_probe(uint32_t address, Hook fn) {
   if (hook_pages_.empty()) hook_pages_.assign(1u << 20, 0);
   hook_pages_[address >> 12] = 1;
-  probes_[address] = std::move(fn);
+  probes_[address].push_back(std::move(fn));
 }
 
-void Cpu::watch_return(uint32_t address, uint32_t esp_value, Hook fn) {
+int Cpu::watch_return(uint32_t address, uint32_t esp_value, Hook fn) {
   if (hook_pages_.empty()) hook_pages_.assign(1u << 20, 0);
   hook_pages_[address >> 12] = 1;
-  return_eip_ = address;
-  return_esp_ = esp_value;
-  return_hook_ = std::move(fn);
+  const int id = next_watch_id_++;
+  return_watches_.push_back({address, esp_value, std::move(fn), id});
+  return id;
 }
+
+void Cpu::clear_return_watch(int id) {
+  for (auto it = return_watches_.begin(); it != return_watches_.end(); ++it)
+    if (it->id == id) { return_watches_.erase(it); return; }
+}
+
 
 Stop Cpu::run(uint64_t count) {
   stop_requested_ = false;
@@ -58,12 +64,14 @@ Stop Cpu::run(uint64_t count) {
   try {
     while (done < count) {
       if (!hook_pages_.empty() && hook_pages_[eip >> 12]) {
-        if (return_hook_ && eip == return_eip_ && r[ESP] == return_esp_) {
-          Hook h = std::move(return_hook_);
-          return_hook_ = nullptr;
+        for (size_t w = 0; w < return_watches_.size(); ++w) {
+          if (return_watches_[w].eip != eip || return_watches_[w].esp != r[ESP]) continue;
+          Hook h = std::move(return_watches_[w].fn);
+          return_watches_.erase(return_watches_.begin() + ptrdiff_t(w));
           flags_now();
           code_end_ = code_;
           h(*this);
+          break;
         }
         auto it = hooks_.find(eip);
         if (it != hooks_.end()) {
@@ -76,7 +84,13 @@ Stop Cpu::run(uint64_t count) {
         if (auto p = probes_.find(eip); p != probes_.end()) {
           flags_now();
           code_end_ = code_;
-          p->second(*this);
+          const uint32_t at = eip;
+          for (size_t k = 0; k < p->second.size(); ++k) {
+            p->second[k](*this);
+            if (eip != at) break;  // a probe replaced the call (native code ran instead)
+            p = probes_.find(at);  // a probe may have added probes
+            if (p == probes_.end()) break;
+          }
         }
       }
       execute();
