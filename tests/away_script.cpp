@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
   }
   if (std::getenv("AFU_OBJECTS"))
     for (auto* o : host.list_objects(0x78))
-      std::printf("  room secs %d %06x %-24s flags %02x screen %d xy %d,%d frame %d bitmap %d\n", int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48], o->m[4],
+      std::printf("  room kind %d secs %d %06x %-24s flags %02x screen %d xy %d,%d frame %d bitmap %d\n", int(o->m[0xc9]), int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48], o->m[4],
                   int(std::int8_t(o->m[0x30])), int(o->m[0x10] | o->m[0x11] << 8), int(o->m[0x14] | o->m[0x15] << 8),
                   int(std::int16_t(o->m[0xc] | o->m[0xd] << 8)), int(std::int16_t(o->m[0xe] | o->m[0xf] << 8)));
   for (auto* o : host.list_objects(0xa8)) {
@@ -96,11 +96,20 @@ int main(int argc, char** argv) {
       }
     }
   }
+  if (const char* wk = std::getenv("AFU_WALKTO")) {  // walk the current character there and run 20 s
+    int x = 0, y = 0;
+    std::sscanf(wk, "%d,%d", &x, &y);
+    std::printf("squares:");
+    for (auto* o : host.list_objects(0x88)) { std::int32_t rg; std::memcpy(&rg, &o->m[0xc4], 4); std::printf(" %s(region %d)", (const char*)&o->m[0x48], rg); }
+    std::printf("\n");
+    host.click_event(script::kWalk, -1, host.leader_id(), x, y);
+  }
   // let the screen run 20 seconds (timers)
   host.runner.said.clear();
   for (int t = 0; t < 73 * 20; ++t) { r->room.clock += 4; away::update(r->room, *r->bank); host.tick(); host.runner.frame(); }
   std::printf("after 20 s:\n");
   for (const auto& s : host.runner.said) std::printf("    [%s] %s\n", host.object_name(s.speaker).c_str(), s.text.c_str());
+  for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
   for (const auto& a : r->room.actors) std::printf("  actor %06x %s flags %02x at %d,%d\n", unsigned(a.object), host.object_name(a.object).c_str(), a.s[0x38], a.obj_x, a.obj_y);
   for (const auto& u : host.unhandled) std::printf("    ! %s\n", u.c_str());
   host.unhandled.clear();

@@ -14,6 +14,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -95,7 +96,9 @@ int main(int argc, char** argv) {
     for (std::size_t k = 0; k < crew_ids.size(); ++k)
       if (crew_ids[k] == save->current) selected = int(k);
   host.select(crew_ids[std::size_t(selected)]);
-  if (panel) {
+  auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
+    if (!panel) return;
+    panel->items.clear();
     set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
     if (save) {
       for (afu::script::Object* o : host.list_objects(0x80)) {  // 0x3986f, not for the communicator
@@ -108,6 +111,12 @@ int main(int argc, char** argv) {
       add_item(*panel, r, "PHASER2.SPR");
       add_item(*panel, r, "MEDKIT.SPR");
     }
+  };
+  fill_panel();
+  if (const char* g = SDL_getenv("AFU_GOTO")) {  // tests: change to that screen of the world at the start
+    host.change_screen(std::atoi(g), 0);
+    host.screen_changed = false;
+    fill_panel();
   }
   auto title = [&] {
     return "OpenAFU - native away-team screen (" + host.object_name(crew_ids[std::size_t(selected)]) + ")";
@@ -217,6 +226,12 @@ int main(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     host.runner.frame();                       // the script goes on until it waits again
+    if (host.screen_changed) {
+      host.screen_changed = false;
+      fill_panel();
+      head.reset();
+      line_shown_at = -1;
+    }
     if (const Speech* line = host.runner.line()) {
       if (line_shown_at < 0) {  // a new line
         line_shown_at = r.room.clock;

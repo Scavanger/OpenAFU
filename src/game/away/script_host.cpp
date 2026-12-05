@@ -12,6 +12,7 @@
 #include "afu/conversation.h"
 #include "afu/records.h"
 #include "afu/script/layout.h"
+#include "afu/worldfiles.h"
 
 namespace afu::away {
 
@@ -429,12 +430,108 @@ void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who
   runner.post([=, this] { click_event(event, object, who, x, y); });
 }
 
+void ScriptHost::change_screen(int screen, int flag) {
+  // 0xa139a
+  script::process_queue(*this, nullptr, 3);
+  const int sector = r32(world_, 0x24);
+  auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
+  if (!fresh) { note("screen change: screen not found"); return; }
+  for (auto& [id, o] : objects_) {  // every picture belongs to the old room
+    w32(o->m, kSpriteField, 0);
+    w32(o->m, 0xec, -1);
+  }
+  for (std::size_t list : {std::size_t(0x78), std::size_t(0x88), std::size_t(0x90), std::size_t(0x9c), std::size_t(0xa0), std::size_t(0xa8)})
+    lists_[list].clear();
+  areas.clear();
+  const std::int32_t clock = r_.room.clock;
+  const std::uint32_t rand_state = r_.room.rand_state;
+  r_ = std::move(*fresh);
+  r_.room.clock = clock;
+  r_.room.rand_state = rand_state;
+  w32(world_, 0x20, screen);
+  screen_ = screen;
+  world_number_ = sector;
+  // the away team (0xa1c49): at the entrance's places (sl%03d.scr) when there is an entrance
+  const std::int32_t entrance = r32(world_, 0x28);
+  std::vector<std::uint8_t> table;
+  {
+    char name[32];
+    std::snprintf(name, sizeof name, "sl%03d.scr", sector);
+    if (auto f = find_game_file(r_.folders, name)) table = *f;
+  }
+  auto place = [&](int slot, int pos, int& x, int& y) {  // 0x3f7b5
+    if (table.size() < 2) return false;
+    const int count = r16(table, 0);
+    for (int k = 0; k < count && std::size_t(6 + 8 * k + 4) <= table.size(); ++k) {
+      if (r32(table, std::size_t(2 + 8 * k)) != screen) continue;
+      const std::size_t at = std::size_t(r32(table, std::size_t(6 + 8 * k)));
+      if (at + 0x1c >= table.size() || slot >= table[at + 0x1c] || pos >= 4) return false;
+      const std::size_t p = at + std::size_t(slot) * 0x12 + std::size_t(pos) * 4;
+      if (p + 0x23 > table.size()) return false;
+      x = r16(table, p + 0x1f);
+      y = r16(table, p + 0x21);
+      return true;
+    }
+    return false;
+  };
+  int start = 0;
+  {
+    const auto& team = lists_[0x7c];
+    Object* current = object_find_loaded(r32(world_, 0x10));
+    for (std::size_t k = 0; k < team.size(); ++k) if (team[k] == current) start = int(k);
+    start += int(lists_[0x8c].size());
+  }
+  int placed = 4 - start;
+  for (Object* o : lists_[0x7c]) {
+    int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
+    if (entrance != -1 && flag == 0) {
+      int px, py;
+      if (place(entrance & 0xf, ((placed % 4) + 4) % 4, px, py)) { x = px; y = py; }
+      w32(o->m, script::obj::kWorldX, x);
+      w32(o->m, script::obj::kWorldY, y);
+    }
+    o->m[script::obj::kScreen] = std::uint8_t(screen);
+    add_crew(r_, r32(o->m, script::obj::kId), x, y);
+    ++placed;
+  }
+  setup_screen();
+  // the screen's start-up event (w_XXstrt.bst)
+  if (flag == 0) {
+    auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
+    if (list)
+      for (const ScreenEntry& e : list->screens) {
+        if (e.id != screen || e.f0c == -1 || std::int16_t(e.f08) == -1) continue;
+        static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
+        if (Object* o = object_find(e.f0c); o && e.f10 < 6) {
+          script::ConditionContext ctx;
+          ctx.self = o;
+          ctx.event = kEvents[e.f10];
+          ctx.who = e.f18;
+          ctx.other = e.f14;
+          ctx.x = e.f1c;
+          ctx.y = e.f20;
+          script::delay_event(*this, ctx, 1);
+        }
+      }
+  }
+  screen_changed = true;
+}
+
 void ScriptHost::select(std::int32_t who) {
   w32(world_, 0x08, who);
   w32(world_, 0x10, who);
 }
 
 void ScriptHost::tick() {
+  // events waiting for the next opportunity (queue 1)
+  if (!runner.busy() && !events_.queue1.empty())
+    runner.post([this] {
+      try {
+        script::process_queue(*this, nullptr, 1);
+      } catch (const std::exception& e) {
+        unhandled.insert(std::string("stopped: ") + e.what());
+      }
+    });
   // timed results (0xa7be9): each object on list 0xa8 runs its timer list when its time comes
   if (!runner.busy()) {
     auto& timed = lists_[0xa8];
@@ -465,9 +562,21 @@ void ScriptHost::tick() {
     if (walking) o->m[0xc8] |= 0x80;
     else if (was) {
       o->m[0xc8] &= 0x7f;
-      runner.post([this, o] {  // arrived: run the events that waited for this walk
+      runner.post([this, o] {  // arrived (0xa9237)
         try {
+          for (Actor& w : r_.room.actors)
+            if (w.crew && w.object == r32(o->m, script::obj::kId)) start_animation(*r_.bank, w, 0x4e);
+          std::int32_t region = r32(o->m, 0xc4);
+          f3fa61_r(2, r32(o->m, script::obj::kWorldX), r32(o->m, script::obj::kWorldY), region, nullptr);
+          w32(o->m, 0xc4, region);
+          Object* square = nullptr;  // 0xa91db: an action square in that region
+          for (Object* q : lists_[0x88]) if (r32(q->m, 0xc4) == region) { square = q; break; }
+          if (square) {
+            script::process_queue(*this, o, 2);
+            execute_event(square, script::kUse, r32(o->m, script::obj::kId), -1, -1, -1);
+          }
           script::process_queue(*this, o, 0);
+          o->m[0x104] |= 2;
         } catch (const std::exception& e) {
           unhandled.insert(std::string("stopped: ") + e.what());
         }

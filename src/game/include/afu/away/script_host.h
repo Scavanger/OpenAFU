@@ -85,6 +85,11 @@ class ScriptHost : public script::EventHost {
   void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
   // The same, run at once (tools); lines and choices go through `runner` with auto_answer.
   std::uint32_t click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y);
+  // Screen change (0xa139a): the room is rebuilt for `screen` of the current world, the away team
+  // placed at the entrance (world +0x28) or where they are, the screen's objects set up, and the
+  // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
+  void change_screen(int screen, int flag);
+  bool screen_changed = false;
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
   // Call every tick after the room's update: walks that ended run the events waiting for them.
@@ -215,7 +220,7 @@ class ScriptHost : public script::EventHost {
   bool walk_start(script::Object& who, std::int16_t& x, std::int16_t& y) override;
   void faced6(script::Object&) override {}
   std::vector<script::Object*> list_objects(std::size_t list) override;
-  void fa139a(std::int32_t, int) override { note("fa139a (screen change)"); }
+  void fa139a(std::int32_t screen, int flag) override { change_screen(screen, flag); }
   void f3b13f() override { note("f3b13f"); }
   bool f3fa61_r(int kind, std::int32_t x, std::int32_t y, std::int32_t& out_field_c4, std::int32_t* out_value) override;
   std::uint32_t sprite_create(std::int16_t bitmap) override;
