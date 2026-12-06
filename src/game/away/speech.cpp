@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/away/speech.h"
 
+#include <cstring>
 #include <algorithm>
 
 #include "afu/away/panel.h"
@@ -108,8 +109,16 @@ void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std:
   const int text_top = n <= 2 ? top + 35 - 8 * (n - 1) : top + 26;
   draw_frame(c, art, left, top, width, height);
   for (int k = 0; k < int(lines.size()); ++k) draw_text(c, art.font, left + 37, text_top + 24 * k, lines[std::size_t(k)]);
-  blit(c, art.dialog[8], 158, 71);
-  if (portrait) sprite::draw_sprite(c, portrait->s, bank);
+  // the head's frame sits at half the box's height (0x1e3d0: window at -25, height / 2 - 19), the head
+  // 54 below the frame's top
+  const int frame_y = top + height / 2 - 27;
+  blit(c, art.dialog[8], 158, frame_y);
+  if (portrait) {
+    Actor a = *portrait;
+    const std::int16_t y = std::int16_t(frame_y + 54);
+    std::memcpy(&a.s[sprite::spr::kY], &y, 2);
+    sprite::draw_sprite(c, a.s, bank);
+  }
 }
 
 std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechArt& art, const std::string& text,

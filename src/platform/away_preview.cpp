@@ -228,11 +228,32 @@ int main(int argc, char** argv) {
   host.setup_screen();
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
+  bool line_spoken = false;                 // its voice (or time) is over
+  int status_mouse_x = -1, status_mouse_y = -1;  // where the pointer was when the status was worked out
+  std::int32_t status_object = -1;          // the object the status was made for (0x1597d0)
+  int status_slot = -1;                     // the item slot the pointer is in
+  const bool text_on = true;                // the pause menu's TEXT ON/OFF (0x102abc, on at the start)
   std::optional<Actor> head;                // the speaker's head in the speech box
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
   std::optional<Panel> panel = load_panel(r);
   // cursor.dat (0x3d483): 12 pictures of 37x23, each u16 width, u16 height, pixels (0x0d blank)
+  auto read_pointers = [&](const char* name, std::size_t count) {  // cursor.dat / waitcurs.dat: w, h, pixels
+    std::vector<afu::sprite::Picture> out;
+    if (auto f = find_game_file(folders, name))
+      for (std::size_t at = 0; at + 4 <= f->size() && out.size() < count;) {
+        afu::sprite::Picture p;
+        p.width = (*f)[at] | (*f)[at + 1] << 8;
+        p.height = (*f)[at + 2] | (*f)[at + 3] << 8;
+        const std::size_t n = std::size_t(p.width) * std::size_t(p.height);
+        if (at + 4 + n > f->size()) break;
+        p.pixels.assign(f->begin() + std::ptrdiff_t(at + 4), f->begin() + std::ptrdiff_t(at + 4 + n));
+        out.push_back(std::move(p));
+        at += 4 + n;
+      }
+    return out;
+  };
+  const std::vector<afu::sprite::Picture> wait_pointers = read_pointers("waitcurs.dat", 15);  // 0x3db6a: hot (16,16)
   std::vector<afu::sprite::Picture> cursors;
   if (auto f = find_game_file(folders, "cursor.dat"))
     for (std::size_t at = 0; at + 4 <= f->size() && cursors.size() < 12;) {
@@ -260,6 +281,7 @@ int main(int argc, char** argv) {
       if (found) break;
     }
   }
+  host.tracing = SDL_getenv("AFU_TRACE") != nullptr;
   host.select(crew_ids[std::size_t(selected)]);
   if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
@@ -401,14 +423,15 @@ int main(int argc, char** argv) {
   int pressed_x = 0, pressed_y = 0;  // where (0x20fd9c)
   std::optional<Actor> drag_icon;    // 0x37dc9: moved more than 15 pixels: the object's icon follows the pointer
   // a press in the picture (0x37f93, event 3)
+  // 0x1e26d / 0x1e0f6: with text on (the original's default, 0x102abc) a line stays until a left click
+  // anywhere or a key other than backspace; that click or key does nothing else. It stops the voice.
+  auto end_line = [&] {
+    host.runner.answer(0);
+    line_shown_at = -1;
+    if (voice) SDL_ClearAudioStream(voice);
+    voice_playing = false;
+  };
   auto picture_press = [&](int x, int y) {
-    if (host.runner.line()) {  // a click ends the line (and its voice)
-      host.runner.answer(0);
-      line_shown_at = -1;
-      if (voice) SDL_ClearAudioStream(voice);
-      voice_playing = false;
-      return;
-    }
     if (host.runner.menu()) {
       for (std::size_t k = 0; k < menu_boxes.size(); ++k)
         if (x >= menu_boxes[k][0] && x < menu_boxes[k][2] && y >= menu_boxes[k][1] && y < menu_boxes[k][3]) host.runner.answer(int(k));
@@ -428,7 +451,7 @@ int main(int argc, char** argv) {
     const bool square = target && target->m[0xc9] == 2;  // a "TS" square
     switch (mode) {
       case Mode::Look:  // on a close-up a square is used, not looked at
-        if (closeup && square) host.click(afu::script::kUse, id, who, x, y);
+        if (closeup && square) host.click(afu::script::kUse, id, who, x, y, -1, true);
         else host.click_with_line(afu::script::kLook, id, who, x, y, -1, afu::script::kLook, -1);
         break;
       case Mode::Walk:
@@ -481,6 +504,7 @@ int main(int argc, char** argv) {
       host.click(afu::script::kUse, held, who, -1, -1);
   };
   auto any_click = [&](int x, int y) {
+    if (host.runner.line()) { end_line(); return; }
     if (tric.open) {
       std::string sound;
       if (!tricorder_press(tric, host.computer, computer_db, x, y, sound)) host.tricorder_pending = false;
@@ -530,10 +554,10 @@ int main(int argc, char** argv) {
         panel->mode = Mode::Use;
       } else if (held >= 0 && panel->mode == Mode::Use) {                    // the item in hand on this one
         status = use_text(held, item);
-        host.click_with_line(afu::script::kUse, item, who, -1, -1, held, afu::script::kUse, held, true);
+        host.click_with_line(afu::script::kUse, item, who, -1, -1, held, afu::script::kUse, held, true, false);
         using_item = held;
       } else {
-        host.click_with_line(afu::script::kLook, item, who, -1, -1, -1, afu::script::kLook, -1);                   // look at it
+        host.click_with_line(afu::script::kLook, item, who, -1, -1, -1, afu::script::kLook, -1, false, false);                   // look at it
       }
       return;
     }
@@ -579,6 +603,20 @@ int main(int argc, char** argv) {
   int shot_ms = -1;
   char shot_file[256] = {};
   if (const char* c = SDL_getenv("AFU_SHOT")) std::sscanf(c, "%d,%255s", &shot_ms, shot_file);
+  // AFU_SHOTS="prefix:ms,ms,...": pictures prefix_<ms>.bmp at those times, quits after the last
+  std::vector<int> shots_at;
+  std::string shots_prefix;
+  if (const char* c = SDL_getenv("AFU_SHOTS")) {
+    std::string v = c;
+    const auto colon = v.find(':');
+    shots_prefix = v.substr(0, colon);
+    for (std::size_t p = colon + 1; p < v.size();) {
+      shots_at.push_back(std::atoi(v.c_str() + p));
+      const auto q = v.find(',', p);
+      if (q == std::string::npos) break;
+      p = q + 1;
+    }
+  }
   // for checking effects against the original: AFU_FX="ms,phaser,shooter,target" or
   // "ms,beamin|beamout,id/id/..." runs the effect at ms; AFU_FXDUMP=prefix saves every changed
   // picture for 3 s after it as prefix_<game clock since the start>.bmp
@@ -631,6 +669,13 @@ int main(int argc, char** argv) {
         else if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
         pl.ms = -1;
       }
+    while (!shots_at.empty() && now_ms >= shots_at.front()) {
+      SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
+      SDL_SaveBMP(surf, (shots_prefix + "_" + std::to_string(shots_at.front()) + ".bmp").c_str());
+      SDL_DestroySurface(surf);
+      shots_at.erase(shots_at.begin());
+      if (shots_at.empty()) running = false;
+    }
     if (shot_ms >= 0 && now_ms >= shot_ms) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, shot_file);
@@ -642,6 +687,16 @@ int main(int argc, char** argv) {
       switch (e.type) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_KEY_DOWN:
+          if (host.runner.line() && e.key.key != SDLK_F11) {  // 0x1e26d: backspace replays, other keys end the line
+            if (e.key.key == SDLK_BACKSPACE) {
+              if (voice && !voice_playing) {
+                voice_replay.clear();
+                for (int k = 2; k >= 0; --k)
+                  if (!host.last_voices[std::size_t(k)].empty()) voice_replay.push_back(host.last_voices[std::size_t(k)]);
+              }
+            } else end_line();
+            break;
+          }
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
@@ -700,18 +755,14 @@ int main(int argc, char** argv) {
       }
       if (!host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
         afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
-        if (!cur || !(cur->m[4] & 0x20) || crew_down(crew_ids[std::size_t(selected)])) next_crew();
+        if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(crew_ids[std::size_t(selected)])) next_crew();  // also another screen
       }
       update(r.room, *r.bank);
       host.tick();
       if (panel) update(*panel, r);
-      if (head) {  // the head animates like the panel's portrait
-        Room scratch;
-        scratch.clock = r.room.clock;
-        scratch.rand_state = r.room.rand_state;
-        scratch.actors.push_back(std::move(*head));
-        update(scratch, *r.bank);
-        head = std::move(scratch.actors[0]);
+      if (host.runner.busy()) {  // the sound service while a script runs (0x234a4 -> 0x3db6a(2))
+        if (host.runner.line() || host.runner.menu() || tric.open) host.wait_pointer_box();
+        else host.wait_pointer_service();
       }
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
@@ -749,7 +800,7 @@ int main(int argc, char** argv) {
       head.reset();
       line_shown_at = -1;
     }
-    if (!voice_replay.empty() && voice && !host.runner.line() && SDL_GetAudioStreamQueued(voice) == 0) {
+    if (!voice_replay.empty() && voice && (!host.runner.line() || line_spoken) && SDL_GetAudioStreamQueued(voice) == 0) {
       const std::string name = voice_replay.front();
       voice_replay.erase(voice_replay.begin());
       if (auto f = find_game_file(folders, name))
@@ -759,8 +810,17 @@ int main(int argc, char** argv) {
     if (const Speech* line = host.runner.line()) {
       if (line_shown_at < 0) {  // a new line
         line_shown_at = r.room.clock;
+        line_spoken = false;
         head = make_portrait(r, line->speaker, kSpeechHeadX, kSpeechHeadY);
-        if (head) start_animation(*r.bank, *head, 2);  // 0x1e3d0: the head talks
+        if (head) {  // 0x1e3d0: the head gets picture set 2 but its window is frozen (+0x15 |= 0x24):
+          start_animation(*r.bank, *head, 2);  // it keeps one picture of that set for the whole line
+          Room scratch;                         // (the set picks its mouth picture at random)
+          scratch.clock = r.room.clock;
+          scratch.rand_state = r.room.rand_state;
+          scratch.actors.push_back(std::move(*head));
+          update(scratch, *r.bank);
+          head = std::move(scratch.actors[0]);
+        }
         if (art) line_text = speech_lines(*art, line->text);
         voice_playing = false;
         if (voice) SDL_ClearAudioStream(voice);
@@ -775,8 +835,15 @@ int main(int argc, char** argv) {
             }
       }
       // the line goes when its voice has been spoken, or after its time when it has none (0x1e3d0)
+      // 0x1e310: when the voice has been spoken (or after its time without one) the voice is let go
+      // (0x1e0f6; the head's picture set 1 is not drawn: its window is frozen); with text on the line
+      // stays until dismissed
       const bool spoken = voice_playing ? SDL_GetAudioStreamQueued(voice) == 0 : r.room.clock - line_shown_at >= speech_time(line->text);
-      if (spoken) { host.runner.answer(0); line_shown_at = -1; voice_playing = false; }
+      if (spoken && !line_spoken) {
+        line_spoken = true;
+        voice_playing = false;
+        if (!text_on) end_line();
+      }
     } else {
       line_shown_at = -1;
     }
@@ -807,33 +874,51 @@ int main(int argc, char** argv) {
     menu_boxes.clear();
     if (art) {
       // the status line follows the cursor while nothing runs, and stays while a script runs
-      if (!host.runner.busy() && panel) {
+      // it is worked out again only when the pointer moves (mouse move events 0x37b64 / 0x37a0a /
+      // 0x38a00; a move while a line or script holds the screen is not seen)
+      const bool pointer_moved = mouse_x != status_mouse_x || mouse_y != status_mouse_y;
+      if (pointer_moved && host.runner.busy()) {  // the move is used up
+        status_mouse_x = mouse_x;
+        status_mouse_y = mouse_y;
+      }
+      if (pointer_moved && !host.runner.busy() && panel) {
+        status_mouse_x = mouse_x;
+        status_mouse_y = mouse_y;
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)
         if (tric.open || asking_ship) {
         } else if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
           const int ps = phaser_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
         } else if (mouse_y >= 0 && mouse_y < 400) {
+          status_slot = -1;
           const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);
           afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
           std::string name = id >= 0 ? host.object_name(id) : std::string();
           if (!name.empty() && name[0] == '[') name.clear();
-          if (!o || o->m[0xc9] == 2 || o->m[0xc9] == 3 || name.empty()) {
-            status.clear();  // nothing (or a square) under the pointer
-          } else if (held >= 0) {
-            status = use_text(held, id);
-          } else if (pressed_on >= 0 && pressed_on != id && drag_icon) {
-            status = use_text(pressed_on, id);
-          } else if (panel->mode == Mode::Use) {
-            if (id > 0x10) status = use_text(id, -1);  // (the crew: the line stays)
-          } else {
-            const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Use ? "Use " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
-            status = verb + name;
+          if (!o || o->m[0xc9] == 2 || o->m[0xc9] == 3) {
+            status.clear();  // 0x37b64: nothing (or a square) under the pointer
+            status_object = -1;
+          } else if (id != status_object) {  // only when the object under the pointer changes (0x1597d0)
+            status_object = id;
+            if (name.empty()) {
+            } else if (held >= 0) {
+              status = use_text(held, id);
+            } else if (pressed_on >= 0 && pressed_on != id && drag_icon) {
+              status = use_text(pressed_on, id);
+            } else if (panel->mode == Mode::Use) {
+              if (id > 0x10) status = use_text(id, -1);  // (the crew: the line stays)
+            } else {
+              const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
+              status = verb + name;
+            }
           }
-        } else if (const int slot = slot_at(mouse_x, mouse_y); slot >= 0 && item_ids[std::size_t(slot)] != held) {
-          const std::string name = host.object_name(item_ids[std::size_t(slot)]);
-          if (panel->mode == Mode::Look) status = "Look at " + name;
-          else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? use_text(held, item_ids[std::size_t(slot)]) : status) : "Use " + name;
+        } else if (const int slot = slot_at(mouse_x, mouse_y); slot != status_slot) {  // 0x37a0a: on entering a slot
+          status_slot = slot;
+          if (slot >= 0 && item_ids[std::size_t(slot)] != held) {
+            const std::string name = host.object_name(item_ids[std::size_t(slot)]);
+            if (panel->mode == Mode::Look) status = "Look at " + name;
+            else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? use_text(held, item_ids[std::size_t(slot)]) : status) : "Use " + name;
+          }
         }
       }
       if (!status.empty()) draw_status(canvas, *art, status);
@@ -861,6 +946,13 @@ int main(int argc, char** argv) {
       auto g16 = [](const std::vector<std::uint8_t>& v, std::size_t at) { std::int16_t x; std::memcpy(&x, &v[at], 2); return int(x); };
       auto s16 = [](std::vector<std::uint8_t>& v, std::size_t at, int x) { const std::int16_t y = std::int16_t(x); std::memcpy(&v[at], &y, 2); };
       bool drawn = false;
+      if (host.wait_shown && host.wait_due && host.runner.busy() && !host.runner.line() && !host.runner.menu() && !tric.open &&
+          host.wait_picture < int(wait_pointers.size())) {  // the wait pointer (0x3db6a)
+        const auto& p = wait_pointers[std::size_t(host.wait_picture)];
+        for (int y = 0; y < p.height; ++y)
+          for (int x = 0; x < p.width; ++x) put(mouse_x - 16 + x, mouse_y - 16 + y, p.pixels[std::size_t(y) * p.width + std::size_t(x)]);
+        drawn = true;
+      }
       // 0x37dc9: dragging an object (use mode) more than 15 pixels: its icon (not the default one)
       if (pressed_on >= 0 && !drag_icon && pressed_on > 0x10 &&
           (std::abs(mouse_x - pressed_x) > 15 || std::abs(mouse_y - pressed_y) > 15)) {
@@ -871,14 +963,14 @@ int main(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = asking_ship || tric.open || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = asking_ship || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
       else if (held >= 0 && panel && panel->mode == Mode::Use)
         for (std::size_t k = 0; k < item_ids.size() && k < panel->items.size(); ++k)
           if (item_ids[k] == held) hand = &panel->items[k];
-      if (!arrow && hand) {
+      if (!drawn && !arrow && hand) {
         {
             Actor a = *hand;
 
@@ -933,8 +1025,10 @@ int main(int argc, char** argv) {
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
       const afu::Rgb& c = r.palette[canvas.pixels[i]];
-      if (fade == 17) rgb[i] = std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b;
-      else rgb[i] = std::uint32_t(c.r * fade / 17) << 16 | std::uint32_t(c.g * fade / 17) << 8 | std::uint32_t(c.b * fade / 17);
+      // the VGA's 6-bit levels shown at full range (63 -> 255), as the DAC does: v * 4 + v / 16
+      auto full = [](int v) { return std::uint32_t(v | v >> 6); };
+      if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
+      else rgb[i] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
     }
     SDL_UpdateTexture(texture, nullptr, rgb.data(), 640 * 4);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -944,6 +1038,7 @@ int main(int argc, char** argv) {
     SDL_Delay(5);
   }
   if (SDL_getenv("AFU_TRACE")) {
+    for (const auto& t : host.trace) std::fprintf(stderr, "trace %s\n", t.c_str());
     for (const auto& l : host.runner.said) std::fprintf(stderr, "said [%s] %s\n", host.object_name(l.speaker).c_str(), l.text.c_str());
     for (const auto& u : host.unhandled) std::fprintf(stderr, "not connected: %s\n", u.c_str());
   }

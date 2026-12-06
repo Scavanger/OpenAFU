@@ -92,12 +92,14 @@ class ScriptHost : public script::EventHost {
   // The object under (x, y): sprites and click areas from front to back; -1 none.
   std::int32_t object_at(int x, int y, bool use_without_item = false, bool holding = false);
   // Runs an event the way a click does (Execute 0xa92ee), on the script runner.
-  void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1);
+  void click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other = -1, bool clear_queue = false);
   // A click as the away screen makes it (0x37f93): the event, then (0x371f5) the default line for
   // `line_event` if the object's lists said nothing. Use events adjust the status first: with an item
   // in hand | 2 (the tricorder: | 0x100000 and its sound unless 0x8000), without & ~2.
   void click_with_line(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other,
-                       int line_event, std::int32_t item_in_hand, bool always = false);
+                       int line_event, std::int32_t item_in_hand, bool always = false, bool clear_queue = true);
+  // 0x37f93: a click on the picture first drops what the current person still had queued
+  // (EventQueueService(person, 2)); the item slots (0x3928c) do not
   // the last three voices (0x1683b4..: newest first) for the backspace key (0x9d4bc)
   std::array<std::string, 3> last_voices;
   // The same, run at once (tools); lines and choices go through `runner` with auto_answer.
@@ -265,7 +267,15 @@ class ScriptHost : public script::EventHost {
   void queue_event(script::Object& o, int event) override { script::process_queue(*this, &o, event); }
   script::EventState& events() override { return events_; }
   void set_leader_id(std::int32_t id) override { leader_ = id; }
-  void f3db6a(int) override {}
+  // 0x3db6a (objects/awaycurs.cpp): an outermost Execute arms the wait pointer (1: due 100 clock units
+  // later, 0: off); while it runs, every sound service (2) after that time shows the next of the 15
+  // waitcurs.dat pictures, 100 units apart. A speech box or choice taken before it shows disarms it.
+  void f3db6a(int on) override;
+  void wait_pointer_service();       // 0x3db6a(2), from the screen's sound service while a script runs
+  void wait_pointer_box();           // 0x3d791(1) around a box: disarms unless already shown
+  std::int32_t wait_due = 0;
+  bool wait_shown = false;
+  int wait_picture = 0;              // 0x20fde4, kept from one use to the next
   std::uint32_t run_list(const script::ConditionContext& ctx, script::Object& owner, int list) override;
   void delay(script::ConditionContext& ctx, int queue) override { script::delay_event(*this, ctx, queue); }
   bool walk_start(script::Object& who, std::int16_t& x, std::int16_t& y) override;

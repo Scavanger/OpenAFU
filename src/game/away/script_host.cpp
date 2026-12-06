@@ -521,15 +521,21 @@ std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, s
   }
 }
 
-void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other) {
+void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other, bool clear_queue) {
   if (runner.busy()) return;  // the original ignores clicks while a script runs
-  runner.post([=, this] { click_event(event, object, who, x, y, other); });
+  runner.post([=, this] {
+    if (clear_queue)
+      if (Object* p = object_find(who)) script::process_queue(*this, p, 2);
+    click_event(event, object, who, x, y, other);
+  });
 }
 
 void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other,
-                                 int line_event, std::int32_t item_in_hand, bool always) {
+                                 int line_event, std::int32_t item_in_hand, bool always, bool clear_queue) {
   if (runner.busy()) return;
   runner.post([=, this] {
+    if (clear_queue)
+      if (Object* p = object_find(who)) script::process_queue(*this, p, 2);
     std::uint32_t status = click_event(event, object, who, x, y, other);
     if (line_event < 0 || (!always && status == 0)) return;  // 0x37f93 asks for a line only for a nonzero status
     if (line_event == script::kUse) {
@@ -553,6 +559,26 @@ void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::i
     }
     conversations_.replay_enabled = keep || true;
   });
+}
+
+void ScriptHost::f3db6a(int on) {
+  if (on == 0) {
+    wait_shown = false;
+    wait_due = 0;
+  } else if (wait_due == 0) {
+    wait_due = r_.room.clock + 100;
+  }
+}
+
+void ScriptHost::wait_pointer_service() {
+  if (wait_due == 0 || wait_due >= r_.room.clock) return;
+  wait_shown = true;
+  wait_due = r_.room.clock + 100;
+  wait_picture = (wait_picture + 1) % 15;
+}
+
+void ScriptHost::wait_pointer_box() {
+  if (!wait_shown) wait_due = 0;
 }
 
 void ScriptHost::f23940(int direction, int what) {
@@ -795,8 +821,10 @@ void ScriptHost::f23b58(std::int32_t id) {
       "probeesc.mac", "lifefail.mac", "liferest.mac", "corejett.mac", "buttbeep.mac", "tooluse.mac", "klaxon.mac",
       "hypospra.mac", "c_phaser.mac", "extract.mac", "rodprog.mac", "redalert.mac", "buttn.mac", "buttn2.mac",
       "beep11.mac", "beep14.mac", "tactical.mac", "level21.mac"};
+  if (tracing) trace.push_back("sound picture " + std::to_string(id) + (r_.room.sounds ? "" : " (no sound)"));
   if (id < 500 || id >= 560 || !r_.room.sounds) return;
   const std::uint32_t h = r_.room.sounds->play_file(kSounds[id - 500], 0, 0x7fff);
+  if (tracing) trace.push_back(std::string("  handle ") + std::to_string(h));
   if (!h) return;
   escape_pressed = false;
   for (int guard = 0; guard < 40000 && !runner.auto_answer && r_.room.sounds->playing(h) && !escape_pressed; ++guard) runner.wait_frame();
@@ -1067,6 +1095,7 @@ void ScriptHost::tick() {
         for (Object* q : lists_[0x88]) {
           if (r32(q->m, 0xc4) != region) continue;
           const std::int32_t id = r32(o->m, script::obj::kId);
+          if (tracing) trace.push_back("walking square " + object_name(r32(q->m, 0)) + " region " + std::to_string(region) + " at " + std::to_string(a.obj_x) + "," + std::to_string(a.obj_y));
           a.s[spr::kFlags] |= spr::kStopped;
           runner.post([this, q, o, id] {
             w32(world_, 8, id);
@@ -1093,6 +1122,11 @@ void ScriptHost::tick() {
           w32(o->m, 0xc4, region);
           Object* square = nullptr;  // 0xa91db: an action square in that region
           for (Object* q : lists_[0x88]) if (r32(q->m, 0xc4) == region) { square = q; break; }
+          if (tracing) {
+            std::string t = "arrived at " + std::to_string(r32(o->m, script::obj::kWorldX)) + "," + std::to_string(r32(o->m, script::obj::kWorldY)) + " region " + std::to_string(region) + "; squares:";
+            for (Object* q : lists_[0x88]) t += " " + object_name(r32(q->m, 0)) + "(" + std::to_string(r32(q->m, 0xc4)) + ")";
+            trace.push_back(t);
+          }
           if (square) {
             script::process_queue(*this, o, 2);
             execute_event(square, script::kUse, r32(o->m, script::obj::kId), -1, -1, -1);

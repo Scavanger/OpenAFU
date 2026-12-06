@@ -59,6 +59,10 @@ int main(int argc, char** argv) {
     std::int32_t due; std::memcpy(&due, &o->m[0x100], 4);
     std::printf("  timed %s secs %d due %d (now %d)\n", (const char*)&o->m[0x48], int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), due, r->room.clock);
   }
+  if (std::getenv("AFU_CREW"))
+    for (int id = 0; id < 9; ++id)
+      if (auto* o = host.object_find(id))
+        std::printf("  crew %d flags %02x screen %d region %d health %d stun %d\n", id, o->m[4], int(std::int8_t(o->m[0x30])), int(std::int8_t(o->m[0xc4])), o->phaser ? int(std::int8_t((*o->phaser)[7])) : -99, o->phaser ? int(std::int8_t((*o->phaser)[9])) : -99);
   if (std::getenv("AFU_SCANGEN")) {  // general results that play a movie (+0x14) or a sound animation (+0x16) or misc (+0x1a)
     std::function<void(std::vector<Result>&, const char*)> scan = [&](std::vector<Result>& rs, const char* who) {
       for (auto& x : rs) {
