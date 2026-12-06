@@ -21,7 +21,9 @@ uint64_t native_rotation_matrix(NativeCall& c);    // RotationMatrix 0xb82c0
 uint64_t native_inverse_rotation_matrix(NativeCall& c);  // InverseRotationMatrix 0xb83b8
 uint64_t native_transform(NativeCall& c);          // Transform 0xb84b8
 uint64_t native_multiply(NativeCall& c);           // Multiply 0xb8510
-uint64_t native_box_in_view(NativeCall& c);        // BoxInView 0xc86c0        // SpriteStep 0x25029 (natives_sprite.cpp)
+uint64_t native_box_in_view(NativeCall& c);        // BoxInView 0xc86c0
+uint64_t native_transform_vertices(NativeCall& c); // TransformVertices 0xbb74c
+uint64_t native_face_visibility(NativeCall& c);    // FaceVisibility 0xbb938        // SpriteStep 0x25029 (natives_sprite.cpp)
 uint64_t native_exec_path(NativeCall& c);          // ExecPath 0xa45f0
 uint64_t native_exec_encounter(NativeCall& c);      // ExecEncounter 0xa50a6 (takes no arguments)
 
