@@ -15,6 +15,7 @@
 #include "afu/space/ai.h"
 #include "afu/space/weapons.h"
 #include "afu/space/sensors.h"
+#include "afu/space/panels.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -693,6 +694,19 @@ uint64_t native_sensor_display(NativeCall& c) {  // 0x895f9
 uint64_t native_sensor_torpedoes(NativeCall& c) {  // 0x8b3cc
   GuestMem m(c);
   space::sensor_torpedoes(m);
+  return 0;
+}
+
+uint64_t native_weapon_readouts(NativeCall& c) {  // 0x86fac (shown)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::weapon_readouts(m, fallback, int32_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_system_gauges(NativeCall& c) {  // 0x88919 (reset)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::system_gauges(m, fallback, c.arg(0) != 0);
   return 0;
 }
 
