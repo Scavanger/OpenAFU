@@ -71,5 +71,14 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
 // cheats. Released turns ease off over 0xfc3b0.. ticks; a change on a scripted ship's helm
 // updates the bridge display. All clamped to ±100. `esp`: the original's entry esp.
 void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t esp);
+// 0x82e27: the space screen's input for a frame: the mouse (27bff into 0x210dc4), the flight keys
+// (8c86c), then the panel buttons (list: count, 0x54-byte records: +0 shown, +4..+0x10 box,
+// +0x1c kind, +0x20 data, +0x24 sound, +0x28 next time, +0x34 hover, +0x38/+0x3c/+0x40 click
+// handlers, +0x44 highlight, +0x48/+0x4c hover handler). A click on a button plays its sound and
+// runs its handlers (kind 1 again after 0x48 ticks, 0x24 on the engineering panel); a click
+// elsewhere picks a ship on the screen (84f9c, 95059). Then the two command buttons (kind 1:
+// 0 leaves, 1 engages the warp / leaves, 6abeb or 6ad1a deciding) and button 0x22 (kind 7).
+// Returns 1 when space ends this frame. `esp`: the original's entry esp.
+std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t esp);
 
 }  // namespace afu::space

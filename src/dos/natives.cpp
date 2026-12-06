@@ -628,6 +628,19 @@ uint64_t native_window_dispatch(NativeCall& c) {
   return uint32_t(window_dispatch(c, c.arg(0), uint8_t(c.arg(1)), c.arg(2), c.arg(3), 0));
 }
 
+// SpaceInput's button handlers (function pointers in its list) for this call.
+std::vector<Signature::Callee> space_input_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t esp) {
+  std::vector<Signature::Callee> out;
+  const uint32_t list = r32(esp + 4);
+  const uint32_t n = r32(list), buttons = r32(list + 4);
+  for (uint32_t i = 0; i < n && i < 256; ++i)
+    for (uint32_t o : {0x34u, 0x38u, 0x3cu, 0x40u, 0x4cu}) {
+      const uint32_t p = r32(buttons + i * 0x54 + o);
+      if (p > DosMachine::kProgramShift) out.push_back({p - DosMachine::kProgramShift, 1});
+    }
+  return out;
+}
+
 struct Known {
   uint32_t address;
   const char* name;
@@ -805,6 +818,7 @@ const Known kNatives[] = {
     {0x76c68, "ClearScriptRequest", {0, Signature::Returns::Nothing, false}, native_clear_script_request},
     {0x76ca6, "ScriptEffects", {0, Signature::Returns::Al, false, {{0x63278, 2}, {0x77265, 0}, {0x75090, 2}, {0x23940, 2}, {0x14964, 1}}}, native_script_effects, {"AlertOff", "AlertOn"}},
     {0x7bd96, "WreckFrame", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}, {0x9518c, 1}, {0x95500, 2}, {0xba96c, 1}, {0x27714, 3}, {0x951c1, 1}, {0x75090, 2}, {0x76fb9, 1}, {0x945f9, 1}, {0x23940, 2}, {0x2b76f, 2}, {0x333ad, 4}, {0x27eac, 4}}}, native_wreck_frame, {"ObjectChain", "FreeAnimTexture"}},
+    {0x82e27, "SpaceInput", {1, Signature::Returns::Al, false, {{0x27bff, 1}, {0x84f9c, 1}, {0x95059, 1}, {0x13b74, 0}, {0x74bb4, 5}, {0x2abf8, 1}, {0x288ff, 1}, {0x27b5e, 1}, {0x28c01, 1}, {0x6aa01, 0}, {0x14964, 1}, {0x1499c, 2}, {0x345ba, 4}, {0x6ad1a, 0}, {0x6abeb, 0}, {0x292cc, 1}, {0x6b9c3, 1}}, space_input_handlers}, native_space_input, {"FlightKeys"}},
     {0x8c86c, "FlightKeys", {1, Signature::Returns::Nothing, false, {{0x28429, 0}, {0x285a7, 1}, {0x97f95, 1}, {0x978e4, 0}, {0x97e30, 0}, {0x75090, 2}, {0x79bf4, 1}, {0x951c1, 1}, {0x8a7d2, 0}, {0x8a5df, 0}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x27eac, 2}, {0x8e8c1, 1}, {0x7c554, 1}, {0x33db1, 0}, {0x97545, 1}, {0x6b9c3, 1}, {0x6b8c6, 1}}}, native_flight_keys, {"FirePhasers", "FireTorpedoes", "DestroyShip", "CycleCamera", "TurnCamera"}},
     {0x6d830, "ShieldDamage", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 5}, {0x13b74, 0}, {0x74bb4, 5}, {0x2b5fd, 2}}}, native_shield_damage, {"StartExplosion", "SwapTexture", "LogMessage", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
     {0x6def7, "TorpedoDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 4}, {0x13b74, 0}, {0x74bb4, 5}}}, native_torpedo_damage, {"SwapTexture", "LogMessage", "DestroyShip", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},

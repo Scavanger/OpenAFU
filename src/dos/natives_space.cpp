@@ -850,6 +850,12 @@ uint64_t native_wreck_frame(NativeCall& c) {  // 0x7bd96
   return 0;
 }
 
+uint64_t native_space_input(NativeCall& c) {  // 0x82e27 (button list)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::space_input(m, fallback, c.arg(0), c.esp);
+}
+
 uint64_t native_flight_keys(NativeCall& c) {  // 0x8c86c (steering record)
   GuestMem m(c);
   GuestFallback fallback(c);

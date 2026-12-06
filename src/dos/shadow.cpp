@@ -231,6 +231,8 @@ void Shadow::on_callee_entry(uint32_t address) {
   for (size_t i = frames_.size(); i-- > 0 && !owner;) {
     for (const auto& c : entries_[frames_[i]->fn].sig.callees)
       if (c.address == address) { owner = frames_[i].get(); args = c.args; }
+    for (const auto& c : frames_[i]->extra_callees)
+      if (!owner && c.address == address) { owner = frames_[i].get(); args = c.args; }
   }
   if (!owner) return;
   // Already recording a callee: this call is part of it (its effects are in that recording).
@@ -343,6 +345,19 @@ void Shadow::on_entry(uint32_t original) {
   f->regs[4] = c.r[machine::ESI];
   f->regs[5] = c.r[machine::EDI];
   f->regs[6] = c.r[machine::EBP];
+  if (e.sig.dynamic_callees) {
+    Memory& mem = m_.memory();
+    try {
+      f->extra_callees = e.sig.dynamic_callees([&mem](uint32_t a) { return mem.read32(a); }, f->entry_esp);
+    } catch (const machine::PageFault&) {
+      f->extra_callees.clear();
+    }
+    for (const auto& callee : f->extra_callees) {
+      if (!callee_probes_.insert(callee.address).second) continue;
+      const uint32_t address = callee.address;
+      m_.cpu().add_probe(address + DosMachine::kProgramShift, [this, address](Cpu&) { on_callee_entry(address); });
+    }
+  }
   f->entry_outside = m_.outside_events();
   f->entry_ms = m_.game_time_ms();
   m_.memory().start_journal(&f->journal);

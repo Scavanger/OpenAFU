@@ -90,6 +90,10 @@ struct Signature {
   // Original functions the native calls through NativeCall::call (address, stack arguments).
   struct Callee { uint32_t address; int args; };
   std::vector<Callee> callees = {};
+  // Callees known only at the call (function pointers in the game's data): given a reader of the
+  // game's memory (guest addresses) and the entry ESP, the program addresses to treat as declared
+  // callees for this call.
+  std::function<std::vector<Callee>(const std::function<uint32_t(uint32_t)>&, uint32_t)> dynamic_callees = {};
 };
 
 class Shadow {
@@ -162,6 +166,7 @@ class Shadow {
     std::unordered_set<uint32_t> irq_written;
     int return_watch = 0;
     std::vector<CalleeCall> callee_calls;
+    std::vector<Signature::Callee> extra_callees;  // Signature::dynamic_callees for this call
     uint64_t callee_outside = 0;
     double callee_ms = 0;  // game time spent in recorded callees (not counted toward the 2 s limit)
     bool spoiled = false;  // something made this call impossible to compare (counted as outside world)

@@ -697,4 +697,112 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   m.w32(state + 0x1c, key);
 }
 
+std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t esp) {
+  const std::uint32_t mouse = m.g(0x210dc4);
+  const std::uint32_t clicked = m.g(0x210dc6), released = m.g(0x210dc7), down = m.g(0x210dc5);
+  std::uint8_t done = 0;
+  auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  fallback.call(0x27bff, {mouse});
+  std::uint32_t hit = 0;
+  flight_keys(m, fallback, m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x15c, esp - 0x3c);  // 0x8c86c
+  const std::uint32_t buttons = m.r32(list + 4);
+  for (std::uint32_t i = 0; i < m.r32(list); ++i) {
+    const std::uint32_t b = buttons + i * 0x54;
+    const std::int32_t mx = std::int32_t(m.r32(m.g(0x210dd0))), my = std::int32_t(m.r32(m.g(0x210dd4)));
+    if (!(std::int32_t(m.r32(b + 4)) < mx && std::int32_t(m.r32(b + 8)) < my && mx < std::int32_t(m.r32(b + 0xc)) &&
+          my < std::int32_t(m.r32(b + 0x10)) && m.r8(b) != 0))
+      continue;
+    hit = b;
+    if (m.r8(b + 0x48) != 0) fallback.call(m.r32(b + 0x4c) - m.shift, {m.r32(b + 0x20)});
+    if (m.r32(hit + 0x34) != 0) fallback.call(m.r32(hit + 0x34) - m.shift, {hit});
+    if (m.r32(hit + 0x1c) == 1) break;
+  }
+  if (m.r8(clicked) != 0 || m.r8(down) != 0) {
+    if (hit == 0) {
+      if (m.r8(m.r32(m.g(0x1896a4)) + 0x74) != 0) {
+        const std::uint32_t ship = fallback.call(0x84f9c, {mouse});
+        if (ship != 0xffffffffu) fallback.call(0x95059, {ship});
+      }
+      if (m.r8(released) != 0 || m.r8(down) != 0) {
+        m.w8(clicked, 0);
+        m.w8(released, 0);
+        m.w32(m.g(0x210dcc), 0);
+      }
+    } else if (clock() > std::int32_t(m.r32(hit + 0x28))) {
+      if (m.r32(hit + 0x24) != 0) {
+        const std::uint32_t v = fallback.call(0x13b74, {});
+        fallback.call(0x74bb4, {m.r32(hit + 0x24), 1, 8, 0, v});
+      }
+      if (m.r32(hit + 0x38) != 0) fallback.call(m.r32(hit + 0x38) - m.shift, {m.r32(hit + 0x20)});
+      if (m.r32(hit + 0x44) != 0) fallback.call(0x2abf8, {hit});
+      if (m.r32(hit + 0x3c) != 0) fallback.call(m.r32(hit + 0x3c) - m.shift, {m.r32(hit + 0x20)});
+      if (m.r32(hit + 0x40) != 0) fallback.call(m.r32(hit + 0x40) - m.shift, {m.r32(hit + 0x20)});
+      if (m.r32(hit + 0x1c) == 5) {
+        m.w32(m.g(0x210e18), fallback.call(0x288ff, {m.r32(hit + 0x20)}));
+        done = 1;
+      }
+      if (m.r32(hit + 0x1c) == 1) m.w32(hit + 0x28, std::uint32_t(clock() + 0x48));
+      if (m.r32(m.g(0x210e18)) == 4 && m.r32(hit + 0x1c) == 1) m.w32(hit + 0x28, std::uint32_t(clock() + 0x24));
+      m.w8(clicked, 0);
+      m.w8(released, 0);
+      m.w32(m.g(0x210dcc), 0);
+    } else {
+      fallback.call(0x27b5e, {mouse});
+    }
+  }
+  const std::uint32_t flags = m.g(0x210df4), leave = m.g(0x210df8), why = m.g(0x210ae8);
+  for (std::uint32_t i = 0; i < m.r32(list); ++i) {
+    const std::uint32_t b = m.r32(list + 4) + i * 0x54;
+    if (m.r32(b + 0x1c) == 1 && std::uint8_t(fallback.call(0x28c01, {m.r32(b + 0x20)})) != 0) {
+      if (i == 0) {
+        if ((m.r8(flags) & 1) && !(m.r8(flags) & 2)) fallback.call(0x6aa01, {});
+        m.w32(leave, 1);
+        m.w32(why, 0);
+        done = 1;
+      } else if (i == 1) {
+        const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
+        if (player == 0 || m.r32(player + 0x24) != 0) {
+          m.w32(why, 0x1fe);
+          m.w32(leave, 1);
+          done = 1;
+        } else if (m.r8(flags) & 2) {
+          m.w32(leave, 1);
+          m.w32(why, 9);
+          done = 1;
+        } else {
+          m.w8(flags, m.r8(flags) | 8);
+          std::uint32_t r;
+          if (m.r8(flags) & 1) {
+            fallback.call(0x14964, {0});
+            fallback.call(0x1499c, {m.g(0xfb7ae), 0x61});
+            fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+            r = fallback.call(0x6ad1a, {});
+          } else {
+            r = fallback.call(0x6abeb, {});
+          }
+          if (r == 0) {
+            m.w32(leave, 1);
+            m.w32(why, 0);
+            done = 1;
+          } else if ((r & 0xfe) == 0xfe) {
+            m.w32(why, r);
+            m.w32(leave, 1);
+            done = 1;
+          } else {
+            fallback.call(0x14964, {0});
+            fallback.call(0x1499c, {m.g(0xfb7b9), 0x61});  // "spc00a.pic"
+            fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+            const std::uint32_t v = fallback.call(0x13b74, {});
+            fallback.call(0x74bb4, {m.g(0xfb7c4), 0, 8, 1, v});  // "ENTERPRI.RAC"
+            m.w8(m.g(0x210e04), 1);
+          }
+        }
+      }
+    }
+    if (m.r32(b + 0x1c) == 7 && std::uint8_t(fallback.call(0x292cc, {m.r32(b + 0x20)})) != 0 && i == 0x22)
+      fallback.call(0x6b9c3, {m.r32(m.r32(m.g(0x1896a4)) + 0x90)});
+  }
+  return done;
+}
+
 }  // namespace afu::space
