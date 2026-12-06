@@ -356,7 +356,7 @@ address	size	module	name	callees	status
 09ab20	33	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
 09ab41	33	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
 09ab62	41	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
-0b9bb0	120	lib/univbe (SciTech video, approx range)		0	to do
+0b9bb0	120	lib/univbe (SciTech video, approx range)	GrowScreenBox	0	done (shadow 41024/41024)
 0b9dc8	484	lib/3d-engine (approx range)		13	to do
 0ba070	37	lib/3d-engine (approx range)		1	to do
 0ba098	392	lib/3d-engine (approx range)		3	to do
@@ -374,21 +374,21 @@ address	size	module	name	callees	status
 0bb48c	10	lib/3d-engine (approx range)		0	to do
 0bb498	50	lib/3d-engine (approx range)		0	to do
 0bb4cc	54	lib/3d-engine (approx range)		0	to do
-0bb504	308	lib/3d-engine (approx range)		7	to do
+0bb504	308	lib/3d-engine (approx range)	RenderObject	7	done (shadow 401/401; ObjectChain 1210/1210 all native)
 0bb638	29	lib/3d-engine (approx range)		0	to do
 0bb658	29	lib/3d-engine (approx range)		0	to do
 0bb69c	44	lib/3d-engine (approx range)		0	to do
 0bb74c	159	lib/3d-engine (approx range)	TransformVertices	3	done (shadow: 2392/2392 same)
-0bb7ec	332	lib/3d-engine (approx range)		7	to do
+0bb7ec	332	lib/3d-engine (approx range)	RenderSubmeshes	7	done (shadow 246/246)
 0bb938	667	lib/3d-engine (approx range)	FaceVisibility	0	done (shadow: 2392/2392 same)
-0bbbe8	3307	lib/3d-engine (approx range)		9	to do
+0bbbe8	3307	lib/3d-engine (approx range)	EmitPolygons	9	done (shadow 2391/2391)
 0bcbdc	139	lib/3d-engine (approx range)		6	to do
 0bcc68	142	lib/3d-engine (approx range)	Alloc3DDepthBuffer	2	to do
 0bccf8	58	lib/3d-engine (approx range)		2	to do
-0bcd34	50	lib/3d-engine (approx range)	Reset3DDepthRows	0	to do
+0bcd34	50	lib/3d-engine (approx range)	BeginFrame	0	done (shadow 224/224)
 0bcd68	5	lib/3d-engine (approx range)		0	to do
-0bcd70	325	lib/3d-engine (approx range)	Draw3DPolygon(verts,material,flags,count,shade)	4	to do
-0bceb8	269	lib/3d-engine (approx range)		3	to do
+0bcd70	325	lib/3d-engine (approx range)	DrawPolygon	4	done (shadow 82848/82848, with bcfc8 bd12c bd1d8 bd2a4 bd394 bd488 bd58c bd7e8)
+0bceb8	269	lib/3d-engine (approx range)	DrawPolygon2	3	ported, not called in combat
 0bcfc8	309	lib/3d-engine (approx range)		0	to do
 0bd12c	171	lib/3d-engine (approx range)		4	to do
 0bd1d8	204	lib/3d-engine (approx range)		0	to do
@@ -401,11 +401,11 @@ address	size	module	name	callees	status
 0bd8f0	10	lib/3d-engine (approx range)		0	to do
 0bd8fc	107	lib/3d-engine (approx range)		1	to do
 0bd9bc	22	lib/3d-engine (approx range)		0	to do
-0bd9d4	129	lib/3d-engine (approx range)		2	to do
-0bdac4	266	lib/3d-engine (approx range)		1	to do
+0bd9d4	129	lib/3d-engine (approx range)	LightsForObject	2	done (shadow 247/247)
+0bdac4	266	lib/3d-engine (approx range)	ShadeColour	1	ported, not called in combat
 0bdbd0	141	lib/3d-engine (approx range)	LightLevel	1	done (shadow: 122457/122457 same)
 0bdc60	401	lib/3d-engine (approx range)		0	to do
-0bde24	599	lib/3d-engine (approx range)	Draw3DSpans(rows)	0	to do
+0bde24	599	lib/3d-engine (approx range)	FillTriangle	0	done (shadow 60354/60354; fillers d5b0c d5c34 d63b8 d64c8 d3c10 d2134 d22c8 d14e8, edge walkers be43c be504 be5c8..be9ec)
 0be0ac	599	lib/3d-engine (approx range)		0	to do
 0beb60	51	lib/3d-engine (approx range)		0	to do
 0beb94	606	lib/3d-engine (approx range)		6	to do
@@ -423,7 +423,7 @@ address	size	module	name	callees	status
 0bfca0	185	lib/3d-engine (approx range)		0	to do
 0bfff4	209	lib/3d-engine (approx range)		0	to do
 0c00c8	138	lib/3d-engine (approx range)		6	to do
-0c0154	160	lib/3d-engine (approx range)		0	to do
+0c0154	160	lib/3d-engine (approx range)	FogColour	0	ported, not called in combat
 0c01f4	397	lib/3d-engine (approx range)		0	to do
 0c0384	291	lib/3d-engine (approx range)		0	to do
 0c04b8	418	lib/3d-engine (approx range)		0	to do
@@ -498,7 +498,7 @@ address	size	module	name	callees	status
 0c8670	9	lib/hmi-sos-sound (approx range)		0	to do
 0c86c0	246	lib/hmi-sos-sound (approx range)	BoxInView	0	done (shadow: 402/402 same)
 0c87b8	354	lib/hmi-sos-sound (approx range)	Project3DPoint(rec)	1	done (shadow: 42848/42848 same, combat 165-175 s)
-0c8fb8	774	lib/hmi-sos-sound (approx range)		9	to do
+0c8fb8	774	lib/hmi-sos-sound (approx range)	ClipPolygon	9	done (shadow 196/196, with clippers c92ec c9698 c9b00 c9f68 ca3d4 ca840 cabe0 caf60 cb298 and projections c8a80..c8edc)
 0b8004	488	lib/3d-math	SinCos	0	done (shadow: 9610/9610 same, combat 165-175 s)
 0b81ec	212	lib/3d-math	Distance	0	done (shadow: 2204/2204 same, combat 165-175 s)
 0b82c0	246	lib/3d-math	RotationMatrix	1	done (shadow: 1398/1398 same, combat 165-175 s)
@@ -507,3 +507,4 @@ address	size	module	name	callees	status
 0b8510	234	lib/3d-math	Multiply	0	done (shadow: 894/894 same, combat 165-175 s)
 0b8228	37	lib/3d-math	Length	0	done (shadow: 1576/1576 same)
 0b8250	112	lib/3d-math	Normalize	0	ported, not called in the combat window yet
+0bb6c8		lib/3d	TransformAllVertices		ported, not called in combat
