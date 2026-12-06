@@ -90,6 +90,16 @@ std::int32_t fight_standing(Mem& m, std::uint32_t ship);
 // the condition (a5939) and results (a27a7) with an event record (event 2, the ship's script
 // object +0xcc) at frame - 0x28, then 76ca6. `esp`: the original's entry esp.
 void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t event, std::uint32_t esp);
+// 0x76c68: no script request pending (0x21157c..0x211584 all set, 0x167f8c = -1).
+void clear_script_request(Mem& m);
+// 0x76ca6: acts on what the scripts asked for. A pending room change (record [0x2115b8]: +0x20
+// 0xfe, +0x24 0 or 0x5f) ends combat: alert off, the exit code 0x210ae8 = room << 8 | 0xfe,
+// 0x210df8 set. The request byte 0x211584: 7 runs the bridge conversation (63278) until the
+// combat ends, then 77265 (and on to 13 if asked); 8 a voice (0x5a); 11 a camera choice
+// (0x167f8c) and 12 alert off, 15 alert on, 16 alert off with everyone's auto-defences staggered
+// by 0x5af, each then cleared; 13 leaves combat (screen 23940/14964); 14 nothing; others are
+// cleared. Returns whether the conversation ran.
+bool script_effects(Mem& m, Fallback& fallback);
 // 0x7703a: an object's "hurt" script entries (+4 object, its +0x44 script +0x10) run once
 // (RunEntries a26ec, fallback; object +4 bit 0x80, script +0xa set), then 76ca6.
 void hurt_entries(Mem& m, Fallback& fallback, std::uint32_t event);

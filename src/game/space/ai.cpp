@@ -580,7 +580,108 @@ void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t ev
   } else {
     fallback.call(0xa27a7, {record, m.r32(script + 4)});
   }
-  fallback.call(0x76ca6, {});
+  script_effects(m, fallback);
+}
+
+void clear_script_request(Mem& m) {
+  m.w16(m.g(0x211580), 0xffff);
+  m.w8(m.g(0x211584), 0xff);
+  m.w32(m.g(0x21157c), 0xffffffff);
+  m.w16(m.g(0x211582), 0xffff);
+  m.w32(m.g(0x167f8c), 0xffffffff);
+}
+
+bool script_effects(Mem& m, Fallback& fallback) {
+  auto room_change = [&] {
+    const std::uint32_t r = m.r32(m.g(0x2115b8));
+    return m.r32(r + 0x20) == 0xfe && (m.r32(r + 0x24) == 0 || m.r32(r + 0x24) == 0x5f);
+  };
+  auto exit_code = [&] { return (m.r32(m.r32(m.g(0x2115b8)) + 0x28) << 8) | 0xfe; };
+  auto quiet_alert_off = [&] {
+    m.w8(m.g(0x210d54), 0);
+    alert_off(m, fallback);
+    m.w8(m.g(0x210d54), 1);
+  };
+  auto request = [&] { return std::int32_t(m.r32(m.g(0x211581))) >> 24; };
+  bool talked = false;
+  if (room_change()) {
+    quiet_alert_off();
+    m.w32(m.g(0x210ae8), exit_code());
+    m.w32(m.g(0x210df8), 1);
+  }
+  if (request() == -1) return false;
+  const std::uint8_t r = std::uint8_t(m.r8(m.g(0x211584)) - 7);
+  auto leave = [&] {
+    m.w8(m.g(0x210d54), 0);
+    alert_off(m, fallback);
+    m.w16(m.g(0x211580), 0xffff);
+    m.w8(m.g(0x211584), 0xff);
+    m.w16(m.g(0x211582), 0xffff);
+    m.w32(m.g(0x21157c), 0xffffffff);
+    m.w32(m.g(0x210df8), 1);
+    m.w32(m.g(0x210ae8), 0);
+    fallback.call(0x23940, {2, 2});
+    fallback.call(0x14964, {0});
+    m.w8(m.g(0x210d54), 1);
+  };
+  switch (r) {
+    case 0:  // 7
+      if (m.r8(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x28) & 0x80) return false;
+      do {
+        fallback.call(0x63278, {1, m.r32(m.g(0x21157c))});
+        if (room_change()) {
+          m.w8(m.g(0x210d54), 0);
+          alert_off(m, fallback);
+          m.w32(m.g(0x210ae8), exit_code());
+          m.w8(m.g(0x210d54), 1);
+          m.w32(m.g(0x210df8), 1);
+        }
+      } while (request() == 7 && m.r32(m.g(0x210df8)) == 0);
+      fallback.call(0x77265, {});
+      talked = true;
+      if (request() == 0xd) leave();
+      break;
+    case 1:  // 8
+      fallback.call(0x75090, {0x5a, 1});
+      break;
+    case 3:  // 10
+      clear_script_request(m);
+      break;
+    case 4:  // 11
+      quiet_alert_off();
+      m.w32(m.g(0x167f8c), std::uint32_t(std::int32_t(m.r32(m.g(0x21157e))) >> 16));
+      clear_script_request(m);
+      break;
+    case 5:  // 12
+      quiet_alert_off();
+      clear_script_request(m);
+      break;
+    case 6:  // 13
+      leave();
+      break;
+    case 7:  // 14
+      break;
+    case 8:  // 15
+      m.w8(m.g(0x210d54), 0);
+      alert_on(m, fallback);
+      m.w8(m.g(0x210d54), 1);
+      m.w32(m.g(0x210dc0), 1);
+      clear_script_request(m);
+      break;
+    case 9:  // 16
+      quiet_alert_off();
+      clear_script_request(m);
+      for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
+        const std::uint32_t o = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
+        if (m.r32(o + 0x7c4) == 0)
+          m.w32(m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i) + 0x7c4, m.r32(m.g(0x159554)) + (3 - i) * 0x5af);
+      }
+      break;
+    default:
+      clear_script_request(m);
+      break;
+  }
+  return talked;
 }
 
 void hurt_entries(Mem& m, Fallback& fallback, std::uint32_t event) {
@@ -589,7 +690,7 @@ void hurt_entries(Mem& m, Fallback& fallback, std::uint32_t event) {
   fallback.call(0xa26ec, {event, m.r32(m.r32(m.r32(event + 4) + 0x44) + 0x10)});  // RunEntries
   m.w8(m.r32(event + 4) + 4, m.r8(m.r32(event + 4) + 4) | 0x80);
   m.w8(m.r32(m.r32(event + 4) + 0x44) + 0xa, 1);
-  fallback.call(0x76ca6, {});
+  script_effects(m, fallback);
 }
 
 void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
@@ -601,7 +702,7 @@ void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t e
     hurt_entries(m, fallback, frame - 0x18);
   const std::int32_t standing = fight_standing(m, ship);
   ship_event(m, fallback, ship, std::uint32_t(standing), frame - 0x18 - 8 - 4);  // locals, 2 arguments, return
-  fallback.call(0x76ca6, {});
+  script_effects(m, fallback);
 }
 
 }  // namespace afu::space

@@ -349,7 +349,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
         fallback.call(0xa27a7, {event, m.r32(script + 4)});
       }
       if (std::int32_t(m.r32(m.g(0x211581))) >> 24 == 7) waits = true;
-      fallback.call(0x76ca6, {});
+      script_effects(m, fallback);
       const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
       if (!(m.r8(m.r32(player + 0xcc) + 4) & 0x20) && !(m.r8(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x28) & 0x80) &&
           m.r32(ship + 0x7a8) == 0) {

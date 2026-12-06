@@ -832,6 +832,17 @@ uint64_t native_core_damage(NativeCall& c) {  // 0x6e650 (record, chance)
   return 0;
 }
 
+uint64_t native_clear_script_request(NativeCall& c) {  // 0x76c68
+  GuestMem m(c);
+  space::clear_script_request(m);
+  return 0;
+}
+uint64_t native_script_effects(NativeCall& c) {  // 0x76ca6
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::script_effects(m, fallback) ? 1 : 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);
