@@ -15,8 +15,8 @@ address	size	module	name	callees	status
 06d13c	120	engineer/mech.cpp or engineer/damage.cpp		0	to do
 06d1b4	120	engineer/mech.cpp or engineer/damage.cpp		0	to do
 06d22c	1396	engineer/mech.cpp or engineer/damage.cpp		10	to do
-06d830	1735	engineer/mech.cpp or engineer/damage.cpp		18	to do
-06def7	1659	engineer/mech.cpp or engineer/damage.cpp		15	to do
+06d830	1735	engineer/mech.cpp or engineer/damage.cpp		18	done (shadow, combat states with firing)
+06def7	1659	engineer/mech.cpp or engineer/damage.cpp		15	done (shadow, combat states with firing)
 06e572	222	engineer/mech.cpp or engineer/damage.cpp		4	to do
 06e650	1617	engineer/mech.cpp or engineer/damage.cpp		8	to do
 06eca1	161	engineer/mech.cpp or engineer/damage.cpp		1	to do

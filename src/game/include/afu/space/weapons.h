@@ -23,7 +23,8 @@ std::uint32_t retarget_torpedo(Mem& m, Fallback& fallback, std::uint32_t torpedo
 // flash, 6def7 damage) and ends it; out of time (+0x20) or target gone it ends; otherwise it
 // animates and draws, and a homing torpedo (+0) speeds up and turns towards its target, finding a
 // new one (87185) when it has overshot. Not native yet (fallback): the steps named, sounds 75090.
-void torpedoes(Mem& m, Fallback& fallback);
+// `esp`: the original's stack pointer at entry (where its callees' locals are).
+void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp);
 
 // 0x87b0c: a ship's phaser beams (+0x590 of 0x3c bytes at +0x59c, +0x594 live; beam: +4 the
 // target's shield, +8 its drawing (8941b frees it), +0xc, +0x1c timed, +0x2c shield to restore,

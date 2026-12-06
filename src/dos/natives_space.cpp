@@ -14,6 +14,7 @@
 #include "afu/space/fx.h"
 #include "afu/space/ai.h"
 #include "afu/space/weapons.h"
+#include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -645,6 +646,20 @@ uint64_t native_destroy_ship(NativeCall& c) {  // 0x7b1c7 (ship)
   return 0;
 }
 
+uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::shield_damage(m, fallback, c.arg(0), std::int32_t(c.arg(1)), std::int32_t(c.arg(2)), c.esp - 0x10);
+  return 0;
+}
+
+uint64_t native_torpedo_damage(NativeCall& c) {  // 0x6def7 (record, which)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::torpedo_damage(m, fallback, c.arg(0), std::int32_t(c.arg(1)), c.esp - 0x10);
+  return 0;
+}
+
 uint64_t native_detonation_countdown(NativeCall& c) {  // 0x7ca4d (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
@@ -683,7 +698,7 @@ uint64_t native_fade_effect(NativeCall& c) {  // 0x7c614 (object)
 uint64_t native_torpedoes(NativeCall& c) {  // 0x868ee
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::torpedoes(m, fallback);
+  space::torpedoes(m, fallback, c.esp);
   return 0;
 }
 uint64_t native_homing_step(NativeCall& c) {  // 0x86e55 (difference)

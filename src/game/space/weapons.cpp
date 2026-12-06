@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/damage.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/math3d.h"
@@ -79,7 +80,7 @@ std::uint32_t retarget_torpedo(Mem& m, Fallback& fallback, std::uint32_t t) {
   return 0;
 }
 
-void torpedoes(Mem& m, Fallback& fallback) {
+void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp) {
   auto clock = [&] { return ri(m, m.g(0x159554)); };
   std::uint32_t seen = 0;
   for (std::uint32_t k = 0; k < 100; ++k) {
@@ -108,12 +109,16 @@ void torpedoes(Mem& m, Fallback& fallback) {
         if (m.r8(target + 0x708) == 0) start_explosion(m, fallback, target);
         if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) fallback.call(0x75090, {0x21, 0});
         std::uint32_t where = hit_side(m, m.r32(t + 0x4c), m.r32(t + 0x50) + 0x12c);
+        // hit_side's last local (-0x88 of its frame, esp - 0x100 here): the y difference. 6def7
+        // reads the same stack slot uninitialised for some hits, so it is left as the original's.
+        m.wf(esp - 0x100, float(double(m.rf(m.r32(t + 0x4c) + 0x130)) - double(m.rf(m.r32(t + 0x50) + 0x12c + 4))));
         if (ri(m, m.r32(t + 0x50) + 0x1c) != 2) {
           if (where == 6) where = 5;
           else if (where == 7) where = 1;
         }
         if (m.r8(m.r32(t + 0x50) + 0x710) == 0) shield_hit(m, fallback, m.r32(t + 0x50), t + 0x24, std::int32_t(where));
-        fallback.call(0x6def7, {m.r32(m.r32(t + 0x50) + 0x564), where, 1});
+        // 6def7's frame: below 4 registers, 0x4c of locals, 3 arguments, the return address, 4 registers.
+        torpedo_damage(m, fallback, m.r32(m.r32(t + 0x50) + 0x564), std::int32_t(where), esp - 0x10 - 0x4c - 0xc - 4 - 0x10);
         m.w8(t + 1, 0);
         wi(m, m.g(0x210e90), ri(m, m.g(0x210e90)) - 1);
         continue;

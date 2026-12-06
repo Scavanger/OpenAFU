@@ -262,10 +262,18 @@ void Shadow::on_callee_return() {
   f->callee_ms += m_.game_time_ms() - callee_start_ms_;
   CalleeCall& call = f->callee_calls.back();
   call.eax = m_.cpu().r[machine::EAX];
+  // Changed bytes, and in the compared function's own stack (below its entry, not compared) all
+  // bytes of the pages the callee touched: the native's stack there need not hold what the
+  // original's own code had left (its locals, the frames of its inlined callees), and a byte
+  // the callee wrote unchanged would be missed (a message written over a like one).
+  const uint32_t stack_low = f->entry_esp >= 0x10000 ? f->entry_esp - 0x10000 : 0;
   for (const auto& [page, before] : callee_journal_) {
     const uint32_t base = page << Memory::kPageBits;
-    for (uint32_t k = 0; k < Memory::kPageSize; ++k)
-      if (const uint8_t now = mem.read8(base + k); now != before[k]) call.writes.emplace_back(base + k, now);
+    for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
+      const uint32_t a = base + k;
+      const uint8_t now = mem.read8(a);
+      if (now != before[k] || (a >= stack_low && a < f->entry_esp)) call.writes.emplace_back(a, now);
+    }
   }
   callee_journal_.clear();
 }
@@ -411,6 +419,7 @@ void Shadow::compare(Frame& f) {
     struct CallMismatch { std::string what; };
     size_t next_call = 0;
     const auto& callee_calls = f.callee_calls;
+    const uint32_t stack_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
     call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
       char b[200];
       std::snprintf(b, sizeof b, " %x@%u", fn, g.clock_reads);
@@ -431,8 +440,9 @@ void Shadow::compare(Frame& f) {
       }
       // Not the interrupt handlers' writes during the callee (the timer's tick of the game clock):
       // those are the outside world's, which the native's reads see by the clock replay.
+      // (Not on the stack, where the handlers' frames are written over by the callee's own.)
       for (const auto& [a, v] : rec.writes)
-        if (!f.irq_written.count(a)) g.w8(a, v);
+        if (!f.irq_written.count(a) || (a >= stack_low && a < f.entry_esp)) g.w8(a, v);
       return rec.eax;
     };
     std::string call_problem;
@@ -536,7 +546,9 @@ void Shadow::compare(Frame& f) {
         std::snprintf(t, sizeof t, " %x@%x", f.clock_reads[i], i < f.clock_eips.size() ? f.clock_eips[i] : 0);
         line += t;
       }
-      log_(line + " | native calls:" + call_trace + " | " + (diffs.empty() ? problem : diffs[0]));
+      std::string what = problem;
+      for (size_t i = 0; i < diffs.size() && i < 12; ++i) what += (i ? "; " : "") + diffs[i];
+      log_(line + " | native calls:" + call_trace + " | " + what);
     }
     diffs = first_diffs;
     problem = first_problem;
@@ -551,7 +563,7 @@ void Shadow::compare(Frame& f) {
   }
   if (outcome == Outcome::Calls) {
     ++e.stats.different;
-    if (log_ && e.logged < 5) { ++e.logged; log_("native " + e.name + " differs from the original: " + problem); }
+    if (log_ && e.logged < 5) { ++e.logged; { char t[24]; std::snprintf(t, sizeof t, " [esp %x]", f.entry_esp); log_("native " + e.name + " differs from the original: " + problem + t); } }
     return;
   }
   char b[160];
