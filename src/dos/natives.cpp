@@ -719,6 +719,7 @@ const Known kNatives[] = {
     {0x74703, "GaugeWanted", {2, Signature::Returns::Nothing, false}, native_gauge_wanted},
     {0x74653, "GaugeWorking", {2, Signature::Returns::Nothing, false}, native_gauge_working},
     {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75adc, 1}, {0x75d5e, 2}, {0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x7435b, 3}}}, native_engineering_update},
+    {0x77324, "ShipTactics", {1, Signature::Returns::Nothing, false, {{0x7d458, 1}, {0x78440, 1}, {0x91368, 1}, {0x8743d, 1}, {0x85e1a, 3}, {0x315c7, 1}, {0xb0b03, 3}, {0x27eac, 2}, {0x318a5, 1}, {0x7865d, 0}, {0x785e7, 0}, {0x77eaf, 1}, {0x7831d, 1}, {0x78137, 1}, {0x7d55e, 1}, {0x77ee9, 2}}}, native_ship_tactics},
     {0x7adc9, "ObjectEffectsOn", {1, Signature::Returns::Nothing, false, {{0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}}}, native_object_effects_on},
     {0x7acea, "ObjectEffectsOff", {1, Signature::Returns::Nothing, false}, native_object_effects_off},
     {0x7c78b, "EffectTimer", {1, Signature::Returns::Nothing, false, {{0x75090, 2}}}, native_effect_timer},

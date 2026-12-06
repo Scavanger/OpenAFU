@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/dos/shadow.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -413,7 +414,9 @@ void Shadow::compare(Frame& f) {
         throw CallMismatch{b};
       }
       const CalleeCall& rec = callee_calls[next_call++];
-      if (rec.address != fn || rec.args != args) {
+      // Variadic callees (MonoPrint, sprintf) are declared with their most arguments: the native
+      // passes the ones it pushes, the recorded rest are whatever was on the stack.
+      if (rec.address != fn || args.size() > rec.args.size() || !std::equal(args.begin(), args.end(), rec.args.begin())) {
         std::string got, want;
         for (uint32_t a : args) { std::snprintf(b, sizeof b, " %x", a); got += b; }
         for (uint32_t a : rec.args) { std::snprintf(b, sizeof b, " %x", a); want += b; }

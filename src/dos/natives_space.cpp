@@ -12,6 +12,7 @@
 #include "afu/space/flight.h"
 #include "afu/space/engineering.h"
 #include "afu/space/fx.h"
+#include "afu/space/ai.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -601,6 +602,13 @@ uint64_t native_effect_timer(NativeCall& c) {  // 0x7c78b (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::effect_timer(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_ship_tactics(NativeCall& c) {  // 0x77324 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_tactics(m, fallback, c.arg(0));
   return 0;
 }
 
