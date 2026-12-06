@@ -517,6 +517,71 @@ void blit(sprite::Canvas& c, const Astro& a, int pic, int x, int y) {  // 0x32b9
   if (pic >= 0 && std::size_t(pic) < a.pics.size()) away::blit(c, a.pics[std::size_t(pic)], x, y);
 }
 
+// 0x5432e: the outer box's faces that face away (front = false) or towards the viewer, colour 0xad / 0x84
+void draw_box_faces(sprite::Canvas& c, const Projection& p, bool front) {
+  const std::uint8_t col = front ? 0x84 : 0xad;
+  std::array<std::array<int, 2>, 8> v = {p.point(0, 0, 0), p.point(0, 0xa0, 0), p.point(0xa0, 0xa0, 0), p.point(0xa0, 0, 0),
+                                         p.point(0, 0, 0xa0), p.point(0, 0xa0, 0xa0), p.point(0xa0, 0xa0, 0xa0), p.point(0xa0, 0, 0xa0)};
+  static constexpr int kFaces[6][4] = {{0, 1, 2, 3}, {7, 6, 5, 4}, {1, 5, 6, 2}, {0, 3, 7, 4}, {4, 5, 1, 0}, {3, 2, 6, 7}};
+  for (const auto& f : kFaces) {
+    for (auto& q : v) { q[0] = std::int16_t(q[0]); q[1] = std::int16_t(q[1]); }
+    const long double x0 = float(v[std::size_t(f[0])][0]), y0 = float(v[std::size_t(f[0])][1]);
+    const long double x1 = float(v[std::size_t(f[1])][0]), y1 = float(v[std::size_t(f[1])][1]);
+    const long double x2 = float(v[std::size_t(f[2])][0]), y2 = float(v[std::size_t(f[2])][1]);
+    bool side;
+    if (x1 < x2) side = y0 < (y2 - y1) * ((x0 - x1) / (x2 - x1)) + y1;
+    else if (x2 < x1) side = (y1 - y2) * ((x0 - x2) / (x1 - x2)) + y2 < y0;
+    else side = x0 > x1;
+    if (side != front) continue;
+    for (int k = 0; k < 4; ++k) {
+      const auto& a0 = v[std::size_t(f[k])];
+      const auto& a1 = v[std::size_t(f[(k + 1) % 4])];
+      draw_line(c, a0[0], a0[1], a1[0], a1[1], col);
+    }
+  }
+}
+
+// 0x52fcc DRAWSELGRIDS (8 x 8 x 8 sectors of 20): grid lines 0x82 through the middle of the selected
+// sector in its three planes, the back of the outer box, then each plane's edge ticks (0x52dfd: the
+// first and last lines whole, the others 6 long at both ends) in 0xc4 (z), 0xa4 (y) and 0xd5 (x)
+void draw_sel_grids(sprite::Canvas& c, const Projection& p, int sx, int sy, int sz) {
+  const int X = sx * 20 + 10, Y = sy * 20 + 10, Z = sz * 20 + 10;
+  auto L = [&](int x0, int y0, int z0, int x1, int y1, int z1, std::uint8_t col) {
+    const auto p0 = p.point(x0, y0, z0), p1 = p.point(x1, y1, z1);
+    draw_line(c, p0[0], p0[1], p1[0], p1[1], col);
+  };
+  for (int j = 0; j <= 8; ++j) L(X, j * 20, 0, X, j * 20, 0xa0, 0x82);
+  for (int j = 0; j <= 8; ++j) L(X, 0, j * 20, X, 0xa0, j * 20, 0x82);
+  for (int j = 0; j <= 8; ++j) L(0, j * 20, Z, 0xa0, j * 20, Z, 0x82);
+  for (int j = 0; j <= 8; ++j) L(j * 20, 0, Z, j * 20, 0xa0, Z, 0x82);
+  for (int j = 0; j <= 8; ++j) L(0, Y, j * 20, 0xa0, Y, j * 20, 0x82);
+  for (int j = 0; j <= 8; ++j) L(j * 20, Y, 0, j * 20, Y, 0xa0, 0x82);
+  draw_box_faces(c, p, false);
+  // a tick set: point(k, t) is the k-th line's point at t (0, 6, 0x9a, 0xa0 along it)
+  auto ticks = [&](auto pt, std::uint8_t col) {
+    std::array<std::array<std::array<int, 2>, 4>, 9> s;
+    static constexpr int kT[4] = {0, 6, 0x9a, 0xa0};
+    for (int k = 0; k < 9; ++k)
+      for (int t = 0; t < 4; ++t) {
+        const auto q = pt(k * 20, kT[t]);
+        s[std::size_t(k)][std::size_t(t)] = p.point(q[0], q[1], q[2]);
+      }
+    for (std::size_t k = 1; k < 8; ++k) {
+      draw_line(c, s[k][0][0], s[k][0][1], s[k][1][0], s[k][1][1], col);
+      draw_line(c, s[k][2][0], s[k][2][1], s[k][3][0], s[k][3][1], col);
+    }
+    draw_line(c, s[0][0][0], s[0][0][1], s[0][3][0], s[0][3][1], col);
+    draw_line(c, s[8][0][0], s[8][0][1], s[8][3][0], s[8][3][1], col);
+  };
+  using V = std::array<int, 3>;
+  ticks([&](int k, int t) { return V{t, k, Z}; }, 0xc4);
+  ticks([&](int k, int t) { return V{k, t, Z}; }, 0xc4);
+  ticks([&](int k, int t) { return V{t, Y, k}; }, 0xa4);
+  ticks([&](int k, int t) { return V{k, Y, t}; }, 0xa4);
+  ticks([&](int k, int t) { return V{X, t, k}; }, 0xd5);
+  ticks([&](int k, int t) { return V{X, k, t}; }, 0xd5);
+}
+
 // 0x4a388: the selected sector's cube and its coordinates
 void draw_selected_cube(sprite::Canvas& c, const Astro& a, const Projection& p, const AstroFonts& f) {
   const int X = std::int16_t(a.sx * 20), Y = std::int16_t(a.sy * 20), Z = std::int16_t(a.sz * 20);
@@ -556,23 +621,9 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   Projection p;
   p.set(a.angle_a, a.angle_b, 80, 80, 80, 0xc2, 0xb8, 0x780);
   if (!(a.display & 2)) {
-    // 0x4cecc: no stars: grids through the selected sector (0x52fcc, DRAWSELGRIDS; the planes' colours
-    // are taken from the selection marker's, not yet checked against the original), its cube and the
-    // line from the ship
-    const int cx = a.sx * 20 + 10, cy = a.sy * 20 + 10, cz = a.sz * 20 + 10;
-    for (int k = 0; k <= 8; ++k) {
-      const int v = k * 20;
-      auto L = [&](int x0, int y0, int z0, int x1, int y1, int z1, std::uint8_t col) {
-        const auto p0 = p.point(x0, y0, z0), p1 = p.point(x1, y1, z1);
-        draw_line(c, p0[0], p0[1], p1[0], p1[1], col);
-      };
-      L(0, v, cz, 160, v, cz, 0xae);
-      L(v, 0, cz, v, 160, cz, 0xae);
-      L(cx, v, 0, cx, v, 160, 0xa6);
-      L(cx, 0, v, cx, 160, v, 0xa6);
-      L(v, cy, 0, v, cy, 160, 0xc6);
-      L(0, cy, v, 160, cy, v, 0xc6);
-    }
+    // 0x4cecc: no stars: the grids through the selected sector (0x52fcc, DRAWSELGRIDS), its cube and
+    // the line from the ship
+    draw_sel_grids(c, p, a.sx, a.sy, a.sz);
     draw_selected_cube(c, a, p, f);
     if (a.state) {
       const auto ship = p.point(r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c));
@@ -1285,7 +1336,10 @@ void draw_line(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t c
   if (y1 < y0) { std::swap(x0, x1); std::swap(y0, y1); }
   auto plot = [&](int x, int y) { c.pixels[std::size_t(y) * 640 + std::size_t(x)] = colour; };
   if (y1 == y0) {
-    for (int x = std::min(x0, x1); x <= std::max(x0, x1); ++x) plot(x, y0);
+    // 0x35007: a run of more than four pixels stops one short of its right end (the original's
+    // byte / dword / byte fill counts its tail as x1 & 3)
+    const int l = std::min(x0, x1), r = std::max(x0, x1);
+    for (int x = l; x <= (l + 3 < r ? r - 1 : r); ++x) plot(x, y0);
     return;
   }
   if (x0 == x1) {
