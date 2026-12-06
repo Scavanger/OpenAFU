@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <semaphore>
 #include <stdexcept>
@@ -130,6 +131,8 @@ void ScriptRunner::say(Speech s) {
   answered_ = false;
 }
 
+static bool SDL_getenv_trace() { return std::getenv("AFU_TRACE") != nullptr; }
+
 int ScriptRunner::choose(std::vector<std::string> options) {
   if (auto_answer) {
     Speech s;
@@ -137,6 +140,11 @@ int ScriptRunner::choose(std::vector<std::string> options) {
     for (std::size_t k = 0; k < options.size(); ++k) s.text += (k ? " | " : "") + options[k];
     said.push_back(s);
     return 0;
+  }
+  if (SDL_getenv_trace()) {
+    std::string t = "choice:";
+    for (const auto& o : options) t += " | " + o;
+    std::fprintf(stderr, "%s\n", t.c_str());
   }
   menu_ = std::move(options);
   answered_ = false;

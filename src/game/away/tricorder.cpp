@@ -52,7 +52,7 @@ void show_conversation(Tricorder& t) {
       std::size_t q = all.find('\n', p);
       if (q == std::string::npos) q = all.size();
       const std::string line = all.substr(p, q - p);
-      if (t.font) for (auto& l : wrap(*t.font, line, (kText.x1 - kText.x0) - 16)) t.lines.push_back(l);
+      if (t.font) for (auto& l : wrap_words(*t.font, line, (kText.x1 - kText.x0) - 16)) t.lines.push_back(l);
       else t.lines.push_back(line);
       if (q < all.size()) t.lines.push_back(std::string());  // a line end leaves an empty line (0x5efac)
       p = q + 1;

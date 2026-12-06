@@ -342,6 +342,7 @@ static int session(int argc, char** argv) {
   }
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
+  bool view_speaking = false;               // the one on the viewscreen is saying the line (set 2 on their sprite)
   bool line_spoken = false;                 // its voice (or time) is over
   int status_mouse_x = -1, status_mouse_y = -1;  // where the pointer was when the status was worked out
   std::int32_t status_object = -1;          // the object the status was made for (0x1597d0)
@@ -407,6 +408,11 @@ static int session(int argc, char** argv) {
   // where the speech box was last left (the original lets the player drag it; loader id 1)
   const int speech_left = save && save->speech_x != -1 ? save->speech_x : 181;
   const int speech_top = save && save->speech_y != -1 ? save->speech_y : 54;
+  const int choice_left = save && save->choice_x != -1 ? save->choice_x : 400;  // 0x102f14 (default 400,300)
+  const int choice_top = save && save->choice_y != -1 ? save->choice_y : 300;
+  std::optional<afu::away::ChoiceBox> cbox;  // the conversation's choice list while it waits (0x1f472)
+  std::optional<afu::away::ChoiceBox> replay_box;  // the bridge's replay of a conversation (0x60d19)
+  std::vector<std::string> cbox_for;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
@@ -981,6 +987,12 @@ static int session(int argc, char** argv) {
     host.click(afu::script::kTalkArrived, object, kPicard, -1, -1);
   };
   auto bridge_press = [&](int x, int y) {
+    if (replay_box) {  // only the replay answers: its arrows scroll, a click on the text closes it
+      const int pick = afu::away::choice_box_press(*replay_box, x, y);
+      if (pick == -2) play_sound("softbop.mac");
+      else if (pick >= 0) replay_box.reset();
+      return;
+    }
     if (bmenu) {  // a row, or anywhere else to close it (-3)
       int pick = -1;
       for (std::size_t k = 0; k < bmenu_boxes.size(); ++k)
@@ -996,6 +1008,9 @@ static int session(int argc, char** argv) {
         else if (v == 10) show_notice("The holodeck");
       } else if (m.kind == 2) {  // comms: the chosen one on the viewscreen (0x63278 -> 0x6372c)
         view_talk(v, "");
+      } else if (m.kind == 4) {  // replay: its text (0x9d5f6) in a choice list of one (0x1f472)
+        const std::string text = host.replay_text(v);
+        if (!text.empty() && art) replay_box = afu::away::layout_choices(*art, {text}, choice_left, choice_top);
       } else if (m.kind == 3) {  // the conference lounge: talk to the one chosen
         bridge_talk(v);
       }
@@ -1064,10 +1079,21 @@ static int session(int argc, char** argv) {
         door_closing = bridge.lift_door;
         bmenu = BridgeMenu{1, 0x1bf, 0x55, {"Transporter", "Engineering", "Holodeck"}, {1, 9, 10}};
         break;
-      case 0x32:  // replay a conversation (0x60d19)
+      case 0x32: {  // replay a conversation (0x60d19): the last nine, newest first
         play_sound("advice.mac");
-        say("No records", -1, -1, -1);
+        const int n = host.replay_count();
+        if (n == 0) {
+          say("No records", -1, -1, -1);
+          break;
+        }
+        BridgeMenu m{4, 10, 10, {"Previous conversation"}, {0}};
+        for (int k = 1; k < n; ++k) {
+          m.items.push_back("Conversation " + std::to_string(k));
+          m.values.push_back(k);
+        }
+        bmenu = m;
         break;
+      }
       default:  // talk to a crew member
         if (spot.object) bridge_talk(spot.object);
         break;
@@ -1106,6 +1132,17 @@ static int session(int argc, char** argv) {
   };
   auto any_click = [&](int x, int y) {
     if (host.runner.line()) { end_line(); return; }
+    if (host.runner.menu()) {  // only the choice list answers
+      if (cbox) {
+        const int pick = afu::away::choice_box_press(*cbox, x, y);
+        if (pick == -2) play_sound("softbop.mac");
+        else if (pick >= 0) {
+          host.runner.answer(pick);
+          cbox.reset();
+        }
+      }
+      return;
+    }
     if (host.runner.asked()) {  // only its buttons answer
       for (std::size_t k = 0; k < req_boxes.size(); ++k)
         if (x >= req_boxes[k][0] && x < req_boxes[k][2] && y >= req_boxes[k][1] && y < req_boxes[k][3]) {
@@ -1538,12 +1575,30 @@ static int session(int argc, char** argv) {
         if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty())
           SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
     }
+    auto stop_view_speaking = [&] {  // 0x1e0f6: their mouth closes (set 1) once the line is spoken or gone
+      if (!view_speaking) return;
+      view_speaking = false;
+      if (bridge.talk.on && bridge.talk.target >= 0) start_animation(*r.bank, r.room.actors[std::size_t(bridge.talk.target)], 1);
+    };
     if (const Speech* line = host.runner.line()) {
       if (line_shown_at < 0) {  // a new line
         line_shown_at = r.room.clock;
         line_spoken = false;
         head = make_portrait(r, line->speaker, kSpeechHeadX, kSpeechHeadY);
-        if (head) {  // 0x1e3d0: the head gets picture set 2 but its window is frozen (+0x15 |= 0x24):
+        if (ship && bridge.talk.on && line->speaker != -1 && line->speaker == bridge.talk.object) {
+          // 0x1e3d0: the one on the viewscreen talks there (set 2 on their sprite, 0x102f64); the box's
+          // head (their icon) gets no picture set: it keeps its first picture
+          if (bridge.talk.target >= 0) start_animation(*r.bank, r.room.actors[std::size_t(bridge.talk.target)], 2);
+          view_speaking = true;
+        }
+        if (head && view_speaking) {  // its first picture, as the communicator's icon gets
+          Room scratch;
+          scratch.clock = r.room.clock;
+          scratch.actors.push_back(std::move(*head));
+          update(scratch, *r.bank);
+          head = std::move(scratch.actors[0]);
+        }
+        if (head && !view_speaking) {  // 0x1e3d0: the head gets picture set 2 but its window is frozen (+0x15 |= 0x24):
           start_animation(*r.bank, *head, 2);  // it keeps one picture of that set for the whole line
           Room scratch;                         // (the set picks its mouth picture at random)
           scratch.clock = r.room.clock;
@@ -1572,11 +1627,13 @@ static int session(int argc, char** argv) {
       const bool spoken = voice_playing ? SDL_GetAudioStreamQueued(voice) == 0 : r.room.clock - line_shown_at >= speech_time(line->text);
       if (spoken && !line_spoken) {
         line_spoken = true;
+        stop_view_speaking();
         voice_playing = false;
         if (!text_on) end_line();
       }
     } else {
       line_shown_at = -1;
+      stop_view_speaking();
     }
     draw(r.room, *r.bank, canvas);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
@@ -1669,6 +1726,7 @@ static int session(int argc, char** argv) {
         bmenu_boxes = afu::bridge::draw_menu(canvas, *art, bridge.lit ? &*bridge.lit : nullptr, bmenu->x, bmenu->y,
                                              bmenu->items, lit);
       }
+      if (ship && replay_box) draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *replay_box, mouse_x, mouse_y);
       if (ship && !notice.empty() && r.room.clock < notice_until) {
         const int w = text_width(art->font, notice) + 48;
         draw_frame(canvas, *art, 320 - w / 2, 170, w, 56);
@@ -1687,7 +1745,16 @@ static int session(int argc, char** argv) {
           draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank, speech_left, speech_top,
                       ship ? 480 : 211);
       } else if (const auto* menu = host.runner.menu()) {
-        menu_boxes = draw_choices(canvas, *art, *menu);
+        if (!cbox || cbox_for != *menu) {
+          cbox_for = *menu;
+          if (ship && bridge.talk.on)
+            cbox = afu::away::layout_choices(*art, *menu, 0, 0, afu::away::kViewscreenArea);
+          else
+            cbox = afu::away::layout_choices(*art, *menu, choice_left, choice_top);
+        }
+        draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *cbox, mouse_x, mouse_y);
+      } else {
+        cbox.reset();
       }
       if (host.tricorder_pending && !tric.open) {
         open_tricorder(host.tricorder_request);

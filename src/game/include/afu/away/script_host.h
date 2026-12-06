@@ -125,7 +125,7 @@ class ScriptHost : public script::EventHost {
   // 0x9d595f6: the record of conversation `index` (newest first) as text ("Name: line" per line);
   // empty when there is none
   std::string replay_text(int index);
-  int replay_count() const { return int(conversations_.replay_list().size()); }
+  int replay_count() const { return int(conversations_.replay_list().size()); }  // 0x2b6da on 0x2114f0
   int tricorder_request = 0;
   bool tricorder_pending = false;
   bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
