@@ -32,6 +32,23 @@ void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp);
 // faded out: all beams dropped. Either ship cloaked (+0x28 bit 0x80): dropped, shields restored.
 // Otherwise each beam drains its shield by (now - start) · 0xfbd3e (at least 1), the shield's
 // display following; a drained shield or a timed beam's end drops it; the rest are drawn (87ec7).
-void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship);
+// `esp`: the original's stack pointer at entry.
+void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
+
+// 0x88250: where a beam leaves the ship: the beam's mount (+0x10) turned by the ship's angles.
+void emitter_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t beam);
+// 0x88af2: whether a phaser hits at this range and target speed: a roll of 100 under
+// (1 - range/0xfbf4c)(1 - speed/0xfbf54)·0xfbf5c.
+bool hit_chance(Mem& m, std::int32_t range, std::int32_t speed);
+// 0x88b7d: weapon damage at a range: 0 beyond 0x2bf2, else ((0x2bf2 - range)/0x2ca + 0xfbf64)²
+// · power / 0xfa (integer steps).
+std::int32_t range_damage(Mem& m, std::int32_t range, std::int32_t power);
+// 0x87ec7: a ship's live phaser beams this frame: each is placed at its mount and stretched to
+// the target (+0x1c: with a wobble +0x20..+0x28), animated (89302); from the fourth frame on an
+// untimed beam that hits (88af2) does power × time since last (0xfbd4e, at most the weapon's
+// working level) damage by range (88b7d) on the shield facing it (a flash at the fourth frame),
+// the beam now ending at the flash. Kind-6 ships also burn shields 0, 3 and 5 by 0x2ee. Drawn in
+// tactical view; each beam's last time (+0x34) is now. `esp`: the original's entry esp.
+void draw_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
 }  // namespace afu::space

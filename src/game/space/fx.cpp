@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "afu/space/camera.h"
 #include "afu/space/damage.h"
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
@@ -312,7 +313,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   bool waits = false;  // event 7
   float scale = 0.0f;
   if (ship == 0 || (m.r8(ship + 0x28) & 0x80) || m.r32(ship + 0x24) != 0) return;
-  fallback.call(0x8f3d6, {ship, 0xc});
+  request_camera(m, ship, 0xc);
   if (m.r32(ship + 0x110) != 0) {
     std::uint32_t mat = m.r32(m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8) + 0xc);
     for (std::int32_t i = 0; i < std::int32_t(m.r32(ship + 0x118)); ++i) {
@@ -351,12 +352,12 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
       if (!(m.r8(m.r32(player + 0xcc) + 4) & 0x20) && !(m.r8(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x28) & 0x80) &&
           m.r32(ship + 0x7a8) == 0) {
-        fallback.call(0x8f3d6, {ship, 0xc});
+        request_camera(m, ship, 0xc);
         m.w32(ship + 0x7a8, clock() + 0xb5e);
         return;
       }
       if (waits && m.r32(ship + 0x7c4) == 0) {
-        fallback.call(0x8f3d6, {ship, 0xc});
+        request_camera(m, ship, 0xc);
         m.w32(ship + 0x7c4, clock() + 0x5af);
         return;
       }
@@ -466,7 +467,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     const float d = distance(a, b);
     const std::int32_t half = truncate_to_int(double(d)) >> 1;
     const std::uint32_t strength = fallback.call(0x6ff5f, {m.r32(ship + 0x564)});
-    const std::uint32_t amount = fallback.call(0x88b7d, {std::uint32_t(half), strength << 6});
+    const std::uint32_t amount = std::uint32_t(range_damage(m, half, std::int32_t(strength << 6)));
     // 6d830's frame: below 0xac of locals, 3 arguments, the return address and 4 registers.
     for (int k = 0; k < 3; ++k) shield_damage(m, fallback, target, std::int32_t(side), std::int32_t(amount), frame - 0xac - 0x10 - 0x10);
   }

@@ -314,7 +314,8 @@ void power_plant(Mem& m, Fallback& fallback, std::uint32_t record) {
   }
 }
 
-void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record) {
+void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32_t esp) {
+  const std::uint32_t below = esp - 0x10 - 0x28;  // 4 registers, 0x28 of locals
   auto clock = [&] { return ri(m, m.g(0x159554)); };
   const std::uint32_t blink_at = m.g(0x210d48), blink = m.g(0x210d44);
   // |a - clock| as the original computes it: the clock is read once for the sign, once more for
@@ -357,10 +358,10 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record) {
   if (ri(m, record + 0x54) < clock()) {
     const bool players = record == m.r32(m.g(0x1896a8));
     if (!players || m.r8(m.r32(m.g(0x1896a0)) + 0xac) != 0) {
-      if (m.r32(record + 0x4c) != 0) computer_engineer(m, fallback, record);
-      else engineer_decides(m, fallback, record, false);
+      if (m.r32(record + 0x4c) != 0) computer_engineer(m, fallback, record, below - 4 - 4);
+      else engineer_decides(m, fallback, record, false, below - 8 - 4);
     } else if (players) {
-      engineer_decides(m, fallback, record, false);
+      engineer_decides(m, fallback, record, false, below - 8 - 4);
     }
     wi(m, record + 0x54, clock() + 0x5af);
   } else if (gap(record + 0x54) > 0x110d) {

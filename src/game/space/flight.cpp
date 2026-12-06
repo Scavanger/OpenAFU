@@ -6,6 +6,7 @@
 
 #include "afu/space/ai.h"
 #include "afu/space/engineering.h"
+#include "afu/space/damage.h"
 #include "afu/space/fx.h"
 #include "afu/space/weapons.h"
 #include "afu/space/math3d.h"
@@ -299,7 +300,10 @@ bool heavy_impact(Mem& m, std::uint32_t ship) {
   return (m.r8(ship + 0x29) & 0x20) != 0;
 }
 
-void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  // Below `esp`: 4 registers and 0x48 of locals, then the callee's arguments, return address and
+  // registers: the frame of a callee with n arguments.
+  auto callee_frame = [&](std::uint32_t n) { return esp - 0x10 - 0x48 - 4 * n - 4 - 0x10; };
   const bool players = std::int32_t(m.r32(ship + 0x15)) >> 24 == 2;
   const bool computer = !players || m.r8(ship + 0x554) != 0 || m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0;
   if (computer) {
@@ -349,14 +353,14 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
             amount = random_below(m, 200) + 200;
           }
           system = random_below(m, 5);
-          fallback.call(0x6d830, {m.r32(s + 0x564), system, amount});
+          shield_damage(m, fallback, m.r32(s + 0x564), std::int32_t(system), std::int32_t(amount), callee_frame(3));
         }
         if (!(double(touch) > double(d) * m.rd(m.g(0xfc247)))) {
           start_explosion(m, fallback, ship);
           start_explosion(m, fallback, other);
         } else {
           for (const std::uint32_t s : {ship, other})
-            if (random_below(m, 5) == 2) fallback.call(0x7b1c7, {s});
+            if (random_below(m, 5) == 2) destroy_ship(m, fallback, s, callee_frame(1));
             else start_explosion(m, fallback, s);
         }
       }
@@ -376,7 +380,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
   auto kind = [&] { return std::int32_t(m.r32(ship + 0x15)) >> 24; };
   if (m.r32(ship + 0x24) != 0) return;
   if (kind() == 6) fallback.call(0x9677d, {ship});
-  if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564));
+  if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564), callee_esp);
   if (m.r32(ship + 0x7a8) != 0) detonation_countdown(m, fallback, ship, callee_esp);
   if (m.r32(ship + 0x7c4) != 0 && std::int32_t(m.r32(ship + 0x7c4)) < std::int32_t(m.r32(m.g(0x159554))))
     destroy_ship(m, fallback, ship, callee_esp - 0x10);
@@ -393,7 +397,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
     if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) fallback.call(0x7cb69, {ship, 0});
     ship_tactics(m, fallback, ship);
   }
-  ship_motion(m, fallback, ship);
+  ship_motion(m, fallback, ship, callee_esp);
   if (m.r32(ship + 0x114) != 0) fade_effect(m, fallback, ship);
   if (m.r32(ship + 0x110) != 0x4000 && std::int32_t(m.r32(m.g(0x167744))) == 7) {
     object_effects_on(m, fallback, ship);
@@ -424,7 +428,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
   }
   if (m.r8(ship + 0x708) != 0) explosion_effect(m, fallback, ship);
   if (m.r8(ship + 0x710) != 0) fallback.call(0x93831, {ship});
-  if (m.r32(ship + 0x594) != 0) phaser_beams(m, fallback, ship);
+  if (m.r32(ship + 0x594) != 0) phaser_beams(m, fallback, ship, callee_esp);
 }
 
 }  // namespace afu::space

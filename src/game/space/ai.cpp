@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "afu/space/flight.h"
+#include "afu/space/fx.h"
 #include "afu/space/math3d.h"
 #include "afu/space/scanner.h"
 #include "afu/space/stars.h"
@@ -268,7 +269,7 @@ void power_strategy(Mem& m, std::uint32_t systems, std::int32_t k) {
   }
 }
 
-std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, bool decide) {
+std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, bool decide, std::uint32_t esp) {
   const std::uint32_t systems = m.r32(record + 0x20), e = record + 0x58, t = record + 0xc0;
   const std::uint32_t ship = m.r32(record + 0x4c);
   auto pct = [&](std::uint32_t a, std::uint32_t b) {
@@ -306,7 +307,7 @@ std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, 
     if (core < 5 && ri(m, t + 0x30) < 5) {
       if (m.r32(ship + 0x7d4) != 0 && ri(m, ship + 0x7d4) < ri(m, m.g(0x159554))) {
         if (ship != 0) {
-          fallback.call(0x7b1c7, {ship});
+          destroy_ship(m, fallback, ship, esp - 0x10 - 0x54 - 4 - 4 - 0x10);  // 4 registers, 0x54 of locals, argument, return, 4 registers
         } else {
           wi(m, m.g(0x210ae8), 0x1fe);
           wi(m, m.g(0x210df8), 1);
@@ -361,7 +362,7 @@ std::int32_t enemy_condition(Mem& m, Fallback& fallback, std::uint32_t record) {
   return sum >> 3;
 }
 
-void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record) {
+void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32_t esp) {
   if (record == 0) return;
   const bool players = record == m.r32(m.g(0x1896a8));
   const std::uint32_t ship = m.r32(record + 0x4c);
@@ -373,7 +374,7 @@ void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record) {
   }
   std::int32_t condition;
   if (players) {
-    condition = engineer_decides(m, fallback, record, true);
+    condition = engineer_decides(m, fallback, record, true, esp - 0x10 - 0x10 - 8 - 4);  // 4 registers, 0x10 of locals, 2 arguments, return
   } else {
     condition = enemy_condition(m, fallback, record);
     if ((m.r32(ship + 0x1a8) & 0x7fffffff) == 0 && condition < 0x14 && m.r32(ship + 0x7a8) == 0 && m.r32(ship + 0x7c4) == 0) {

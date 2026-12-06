@@ -544,7 +544,7 @@ uint64_t native_steer_towards(NativeCall& c) {  // 0x8c55b (ship, target, out)
 uint64_t native_ship_motion(NativeCall& c) {  // 0x8b634 (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::ship_motion(m, fallback, c.arg(0));
+  space::ship_motion(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -588,7 +588,7 @@ uint64_t native_power_plant(NativeCall& c) {  // 0x72df2 (record)
 uint64_t native_engineering_update(NativeCall& c) {  // 0x727c6 (record)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::engineering_update(m, fallback, c.arg(0));
+  space::engineering_update(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -635,7 +635,7 @@ uint64_t native_shield_effect(NativeCall& c) {  // 0x93831 (ship)
 uint64_t native_phaser_beams(NativeCall& c) {  // 0x87b0c (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::phaser_beams(m, fallback, c.arg(0));
+  space::phaser_beams(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -657,6 +657,13 @@ uint64_t native_torpedo_damage(NativeCall& c) {  // 0x6def7 (record, which)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::torpedo_damage(m, fallback, c.arg(0), std::int32_t(c.arg(1)), c.esp - 0x10);
+  return 0;
+}
+
+uint64_t native_draw_phasers(NativeCall& c) {  // 0x87ec7 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::draw_phasers(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -804,13 +811,13 @@ uint64_t native_swap_texture(NativeCall& c) {  // 0x7b030 (object, k)
 uint64_t native_computer_engineer(NativeCall& c) {  // 0x75adc (record)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::computer_engineer(m, fallback, c.arg(0));
+  space::computer_engineer(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_engineer_decides(NativeCall& c) {  // 0x75d5e (record, decide)
   GuestMem m(c);
   GuestFallback fallback(c);
-  return uint32_t(space::engineer_decides(m, fallback, c.arg(0), uint8_t(c.arg(1)) != 0));
+  return uint32_t(space::engineer_decides(m, fallback, c.arg(0), uint8_t(c.arg(1)) != 0, c.esp));
 }
 uint64_t native_enemy_condition(NativeCall& c) {  // 0x75c38 (record)
   GuestMem m(c);

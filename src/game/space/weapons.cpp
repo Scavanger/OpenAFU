@@ -10,6 +10,7 @@
 #include "afu/space/fx.h"
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
+#include "afu/space/stars.h"
 
 namespace afu::space {
 
@@ -185,7 +186,7 @@ void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp) {
   }
 }
 
-void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
   auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
   auto si = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
   auto drop = [&](std::uint32_t beam) {
@@ -252,7 +253,96 @@ void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship) {
       drop(beam);
     }
   }
-  if (m.r32(ship + 0x594) != 0) fallback.call(0x87ec7, {ship});
+  if (m.r32(ship + 0x594) != 0) draw_phasers(m, fallback, ship, esp - 0x10 - 0x20 - 8);  // 4 registers, 0x20 of locals, argument, return
+}
+
+void emitter_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t beam) {
+  float turn[12];
+  rotation_matrix(std::int32_t(m.r32(ship + 0x150)), std::int32_t(m.r32(ship + 0x154)), std::int32_t(m.r32(ship + 0x158)), turn);
+  float mount[3];
+  m.rfv(beam + 0x10, mount, 3);
+  transform(out, mount, turn);
+}
+
+bool hit_chance(Mem& m, std::int32_t range, std::int32_t speed) {
+  const double c1 = m.rd(m.g(0xfbf4c)), c2 = m.rd(m.g(0xfbf54));
+  const float a = float((c1 - double(range)) / c1);
+  const double b = (c2 - double(speed)) / c2;
+  const float ab = float(b * double(a));
+  const float p = float(double(ab) * m.rd(m.g(0xfbf5c)));
+  const std::int32_t roll = std::int32_t(random_below(m, 100));
+  return roll < chop(p);
+}
+
+std::int32_t range_damage(Mem& m, std::int32_t range, std::int32_t power) {
+  if (range > 0x2bf2) return 0;
+  const std::int32_t q = (0x2bf2 - range) / 0x2ca;
+  std::int32_t v = chop(double(q) + m.rd(m.g(0xfbf64)));
+  v = v * v;
+  v = v * power;
+  return v / 0xfa;
+}
+
+void draw_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  auto clock = [&] { return ri(m, m.g(0x159554)); };
+  const std::uint32_t frame = esp - 0x10;
+  float a[3], b[3];
+  m.rfv(ship + 0x12c, a, 3);
+  m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+  const std::int32_t range = chop(double(distance(a, b)));
+  for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+    const std::uint32_t beam = ship + 0x59c + i * 0x3c;
+    if (m.r32(beam + 0x38) != 0) {
+      float o[3];
+      emitter_offset(m, ship, o, beam);
+      // The beam's start, as the original keeps it in its frame (-0x38): (x + o.x, y + o.z, z - o.y).
+      const float from[3] = {float(double(m.rf(ship + 0x12c)) + double(o[0])), float(double(m.rf(ship + 0x130)) + double(o[2])),
+                             float(double(m.rf(ship + 0x134)) - double(o[1]))};
+      for (std::uint32_t k = 0; k < 3; ++k) m.wf(frame - 0x38 + 4 * k, from[k]);
+      place_object(m, m.r32(beam), frame - 0x38);
+      const std::uint32_t vertex = m.r32(m.r32(m.r32(m.r32(m.r32(beam) + 0x18) + 8) + 8) + 0xc);
+      auto stretch_to = [&](std::uint32_t to) {
+        m.wf(vertex, float(double(m.rf(to)) - double(from[0])));
+        m.wf(vertex + 4, float(double(from[2]) - double(m.rf(to + 8))));
+        m.wf(vertex + 8, float(double(m.rf(to + 4)) - double(from[1])));
+      };
+      stretch_to(m.r32(ship + 0x548) + 0x12c);
+      if (m.r8(beam + 0x1c) != 0) {
+        for (std::uint32_t k = 0; k < 3; ++k)
+          m.wf(vertex + 4 * k, float(double(m.rf(beam + 0x20 + 4 * k)) + double(m.rf(vertex + 4 * k))));
+      }
+      const std::uint32_t anim = m.r32(beam + 8);
+      if (ri(m, anim + 0x14) >= ri(m, m.r32(anim) + 0xc)) m.w32(anim + 0x14, 0);
+      const std::int32_t step = animate_texture(m, fallback, m.r32(beam + 8));
+      if (step >= 4 && m.r8(beam + 0x1c) == 0) {
+        const std::int32_t speed = chop(double(m.rf(m.r32(ship + 0x548) + 0x194)));
+        if (hit_chance(m, range, speed)) {
+          const float t = float(double(clock() - ri(m, beam + 0x34)) * m.rd(m.g(0xfbd4e)));
+          float power = float(double(ri(m, m.r32(beam + 0xc) + 0x44)) * double(t));
+          if (!(double(ri(m, m.r32(beam + 0xc) + 0x30)) >= double(power))) power = float(ri(m, m.r32(beam + 0xc) + 0x30));
+          const std::int32_t amount = range_damage(m, range, chop(double(power)));
+          std::uint32_t side = hit_side(m, ship, m.r32(ship + 0x548) + 0x12c);
+          if (ri(m, m.r32(ship + 0x548) + 0x1c) != 2) {
+            if (side == 6) side = 5;
+            else if (side == 7) side = 1;
+          }
+          if (step == 4) shield_hit(m, fallback, m.r32(ship + 0x548), ship + 0x12c, std::int32_t(side));
+          stretch_to(m.r32(m.r32(ship + 0x548) + 0x70c) + 4);
+          // 6d830's frame: below 0x44 of locals, 3 arguments, the return address and 4 registers.
+          shield_damage(m, fallback, m.r32(m.r32(ship + 0x548) + 0x564), std::int32_t(side), amount, frame - 0x44 - 0x20);
+        }
+      }
+      if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 6) {
+        for (const std::int32_t s : {0, 3, 5})
+          shield_damage(m, fallback, m.r32(m.r32(ship + 0x548) + 0x564), s, 0x2ee, frame - 0x44 - 0x20);
+      }
+      if (m.r32(m.g(0x167744)) == 7) {
+        NativePipeline pipeline(m, fallback);
+        render_object(m, pipeline, m.r32(beam));
+      }
+    }
+    m.w32(beam + 0x34, std::uint32_t(clock()));
+  }
 }
 
 }  // namespace afu::space

@@ -34,12 +34,14 @@ void power_strategy(Mem& m, std::uint32_t systems, std::int32_t k);
 // state from the totals, the ship's condition flags (+0x2a/+0x2b), a strategy, emergency cuts,
 // the end when the ship is lost (7b1c7, fallback), the warp core's two systems; returns the
 // ship's condition 0..100.
-std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, bool decide);
+// `esp`: the original's stack pointer at entry.
+std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, bool decide, std::uint32_t esp);
 // 0x75c38: an enemy's condition (flags as above), 0..100.
 std::int32_t enemy_condition(Mem& m, Fallback& fallback, std::uint32_t record);
 // 0x75adc: a computer engineer's turn (every 0x5af ticks): the condition into the ship (+0x44)
 // and the record (+0xf4); an enemy dead in space under 20 starts its self-destruct (7515c
 // countdown voice, fallback).
-void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record);
+// `esp`: the original's stack pointer at entry.
+void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32_t esp);
 
 }  // namespace afu::space

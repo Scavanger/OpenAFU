@@ -50,6 +50,7 @@ void power_plant(Mem& m, Fallback& fallback, std::uint32_t record);
 // others: repair) and its power, with the totals at +0xdc..+0xe8; for the player's ship the hull
 // warnings (75090/75383 voice) and, at no hull left, the end ([0x210ae8] = 0x1fe). With
 // engineering paused in mode 9 ([0x210ae4]): the blinking panel and 7205a instead.
-void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record);
+// `esp`: the original's stack pointer at entry.
+void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32_t esp);
 
 }  // namespace afu::space

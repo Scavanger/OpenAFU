@@ -50,7 +50,8 @@ bool heavy_impact(Mem& m, std::uint32_t ship);
 // damage, perhaps explode, when they touch), else towards the course point +0x1b8 when +0x1c4
 // is set and +0x7d0 has passed; the turn is smoothed (8e045). Then the ship moves (8bc67).
 // Not native yet (fallback): 27eac MonoPrint, 92bc8 message, 6d830 damage, 7a6e0, 7b1c7.
-void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship);
+// `esp`: the original's stack pointer at entry (its callees' frames are placed as the original's).
+void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
 // 0x94c83: one ship's frame (every ship in the list, every frame): engineering (727c6), timers
 // (7ca4d, 7b1c7), engine speed, tactics (77324, or for the player's ship its script), motion
