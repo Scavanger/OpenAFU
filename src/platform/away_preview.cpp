@@ -12,6 +12,7 @@
 // command line. Screen: "away=<world>,<screen>" in openafu.ini (default 5,9: the Gatekeeper).
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <functional>
 
 #include <algorithm>
 #include <cstdio>
@@ -1302,6 +1303,14 @@ static int session(int argc, char** argv) {
       astro.travellers.push_back(o);
     }
   };
+  // 0x4828f takes a while before the charts can be used: "ACCESSING ASTROGATION CHARTS" (font 4 at
+  // (0x50, 0x8c)) while astro.db is read and the view built, then the chart and a script's autowarp.
+  // Times measured on the original in the emulator at 30,000 instructions per ms (openafu.exe's speed,
+  // a 486 DX2-66): the message 0.62 s; from the autowarp's course to its ENGAGE (the poll 0x437d3 after
+  // 16 passes of the window loop) 0.37 s.
+  std::uint64_t astro_loading_until = 0;
+  std::uint64_t astro_engage_not_before = 0;
+  constexpr std::uint64_t kAstroLoadingMs = 620, kAutowarpEngageMs = 366;
   auto open_astro = [&](const afu::astro::Selection* target = nullptr) {
     if (const char* t = SDL_getenv("AFU_TRAVEL"); t && host.travels.empty()) {  // tests: "id,x,y,z,tx,ty,tz,ticks"
       long v[8] = {};
@@ -1344,15 +1353,10 @@ static int session(int argc, char** argv) {
       astro.angle_a = std::atoi(t);
     }
     host.ship_hold = true;
-    host.in_astro = true;
-    if (host.autowarp_pending != 0) {  // 0x4828f: a script's autowarp
-      host.autowarp_pending = 0;
-      afu::astro::start_autowarp(astro, host.autowarp_speed);
-      host.autowarp_speed = 0;
-    }
+    host.in_astro = false;  // (until the charts are ready: no polls meanwhile)
+    astro_loading_until = SDL_GetTicks() + kAstroLoadingMs;
     bridge.hover = -1;
     bridge.status.clear();
-    if (sounds) sounds->set_bed("astro.rac", 0x5fff, true);
   };
   auto close_astro = [&] {
     afu::astro::close_astro(astro);
@@ -1626,14 +1630,28 @@ static int session(int argc, char** argv) {
   };
   // astrogation left with a code: BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not
   // native yet; ENGAGE (4)
+  // ENGAGE (0x46566) waits on astrogation for Picard's "Engage" (0x43197(0x159e48, 1): the voice
+  // to its end, or Esc) before the warp film; the screen stays as it is meanwhile
+  bool engage_wait = false;
+  std::string engage_film;
+  std::function<void(int, std::string)> astro_finish;
   auto astro_leave = [&](int code) {
+    bool spoke = false;
     for (const std::string& name : astro.sounds) {
-      if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") play_voice(name, true);
+      if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") { play_voice(name, true); spoke = true; }
       else play_sound(name.c_str());
     }
     astro.sounds.clear();
     std::string film = astro.film;
     astro.film.clear();
+    if (code == 4 && spoke && voice && SDL_GetAudioStreamQueued(voice) > 0) {
+      engage_wait = true;
+      engage_film = film;
+      return;
+    }
+    astro_finish(code, film);
+  };
+  astro_finish = [&](int code, std::string film) {
     if (film == "warpout1.fvf") {  // 0x46566: one of those shown so far, or (0x21066c) the next one
       int& count = host.warp_films;
       if (host.warp_film_new && count == 5) host.warp_film_new = false;
@@ -1665,6 +1683,7 @@ static int session(int argc, char** argv) {
   auto bridge_press = [&](int x, int y) {
     if (ending) return;
     if (astro.open) {
+      if (engage_wait || astro_loading_until) return;  // (0x43197 waits: nothing answers)
       const int code = afu::astro::astro_press(astro, x, y, r.room.clock);
       if (code == 0) astro_held = true;
       if (code != 0) astro_leave(code);
@@ -2280,7 +2299,7 @@ static int session(int argc, char** argv) {
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
-          if (e.key.key == SDLK_ESCAPE && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54
+          if (e.key.key == SDLK_ESCAPE && !engage_wait && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54
             open_menu();
             menu_sync();
             break;
@@ -2405,9 +2424,28 @@ static int session(int argc, char** argv) {
           end_game(res >> 8);
         }
       }
-      if (ship && astro.open && host.astro_poll) {  // 0x437d3's poll
+      if (ship && astro.open && astro_loading_until && SDL_GetTicks() >= astro_loading_until) {  // the charts are ready
+        astro_loading_until = 0;
+        host.in_astro = true;
+        if (sounds) sounds->set_bed("astro.rac", 0x5fff, true);  // (0x48b17, once ready)
+        if (host.autowarp_pending != 0) {  // 0x4828f: a script's autowarp
+          host.autowarp_pending = 0;
+          afu::astro::start_autowarp(astro, host.autowarp_speed);
+          host.autowarp_speed = 0;
+          astro_engage_not_before = SDL_GetTicks() + kAutowarpEngageMs;
+        }
+      }
+      if (engage_wait && (!voice || SDL_GetAudioStreamQueued(voice) == 0 || host.escape_pressed)) {
+        if (host.escape_pressed && voice) SDL_ClearAudioStream(voice);
+        host.escape_pressed = false;
+        engage_wait = false;
+        astro_finish(4, engage_film);
+      }
+      if (ship && astro.open && host.astro_poll && !engage_wait) {  // 0x437d3's poll
         host.astro_poll = false;
-        if (astro.autowarp) {  // the autowarp engages
+        if (astro.autowarp && SDL_GetTicks() < astro_engage_not_before) {
+          // (not yet: the original's 16 passes take longer than ours)
+        } else if (astro.autowarp) {  // the autowarp engages
           astro.autowarp = false;
           if (afu::astro::astro_engage(astro, r.room.clock)) astro_leave(4);
         } else if (host.autowarp_pending != 0) {  // 0x43295: aimed again
@@ -2582,7 +2620,7 @@ static int session(int argc, char** argv) {
         std::int16_t cconv;
         std::memcpy(&cconv, &cg[4], 2);
         const int ck = cg[8];
-        if (cconv != -1 && (ck == 4 || ck == 5 || ck == 7 || ck == 9 || ck == 10 || ck == 0x10)) astro_leave(1);
+        if (!engage_wait && cconv != -1 && (ck == 4 || ck == 5 || ck == 7 || ck == 9 || ck == 10 || ck == 0x10)) astro_leave(1);
       }
       if (ship && !astro.open && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open) bridge_events();
       else if (ship && astro.open && !host.runner.busy() && !menu_open) {
@@ -2856,7 +2894,9 @@ static int session(int argc, char** argv) {
       }
     }
     if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on && !end_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
-    if (ship && astro.open && art) afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
+    if (ship && astro.open && astro_loading_until) {
+      if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, "ACCESSING ASTROGATION CHARTS");
+    } else if (ship && astro.open && art) afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
     tp_drag_drawn = false;
     if (ship && tp.open && art && number_font) {
       if (mouse_x != tp_mouse_x || mouse_y != tp_mouse_y) {  // event 1: the pointer moved

@@ -1240,6 +1240,7 @@ bool may_go(Astro& a) {
 // 0x46566: ENGAGE. Returns true when the ship set off (back to the bridge).
 bool engage(Astro& a, int clock) {
   a.sounds.push_back(a.travel == 0 ? "beep1.mac" : "softbop.mac");
+  if (a.info_tab == 1) a.engage_lit = true;  // 0x4661d: picture 70 at the button (0x210259: the COURSE tab)
   // 0x46566: the planet picture's colours (0x21035c + 0x184) go into the ship's block (+0xbc), pressed or not
   std::copy(a.planet.palette.begin(), a.planet.palette.end(), a.state->begin() + 0xbc);
   if (!may_go(a)) return false;
@@ -1276,7 +1277,7 @@ void draw_course(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   if (a.draw_engine) a.draw_engine(c);
   blit(c, a, a.mode == 0 ? 71 : 73, 0x1de, 0x5d);
   blit(c, a, 75, 0x1de, 0x79);
-  blit(c, a, 84, 0x188, 0xa1);
+  blit(c, a, a.engage_lit ? 70 : 84, 0x188, 0xa1);
   blit(c, a, 85, 0x188, 0xbd);
   char buf[32];
   int x;
@@ -1594,6 +1595,7 @@ void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts) {
 int astro_press(Astro& a, int x, int y, int clock) {
   if (!a.open) return 0;
   a.chart_redrawn = true;
+  a.engage_lit = false;
   auto in = [&](int x0, int y0, int x1, int y1) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; };
   // the view buttons (0x43a75)
   for (int k = 0; k < 3; ++k)
@@ -1784,6 +1786,7 @@ void astro_hold(Astro& a, int x, int y, int clock) {
 }
 
 void close_astro(Astro& a) {
+  a.engage_lit = false;
   if (!a.open || !a.state) return;
   std::vector<std::uint8_t>& s = *a.state;
   s[at(0x2102d4)] = 0;

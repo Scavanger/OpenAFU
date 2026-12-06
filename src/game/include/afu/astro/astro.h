@@ -110,6 +110,8 @@ struct Astro {
   Selection record_skip;                 // 0x210310: the autowarp's destination, already recorded (engaging
                                          // the same place then adds no second record)
   int sector_now = 0;                    // 0x2102d8: the sector the views are about
+  bool engage_lit = false;               // 0x46566 drew the lit ENGAGE (picture 70) on the COURSE tab: it stays
+                                         // until the next press redraws the tab
   int last_arrow = -100000;              // 0x210234: when an arrow was last pressed
   std::vector<std::string> sounds;       // sounds and voices to play (the caller empties it)
   sprite::Canvas screen;                 // what the original leaves on the screen between redraws
