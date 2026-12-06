@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "afu/away/load.h"
@@ -109,6 +110,9 @@ class SdlSounds : public afu::away::SoundPlayer {
     SDL_ClearAudioStream(s.stream);
     SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f * effects_gain);
     SDL_PutAudioStreamData(s.stream, s.clip.samples.data(), int(s.clip.samples.size() * 2));
+    // the converter keeps the last samples back for its filter until told the data has ended: without
+    // this the stream never empties (a 22050 Hz sound on a 48000 Hz device) and the sound never ends
+    if (!s.loop) SDL_FlushAudioStream(s.stream);
     s.started = true;
   }
   bool playing(std::uint32_t h) override {
@@ -607,7 +611,17 @@ static int session(int argc, char** argv) {
     if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "trace %s\n", host.trace.back().c_str());
   };
   host.movies_on = g.movies_on;
-  host.on_film = [&](std::int32_t id) {  // 0x19ec1: the movie.map entry with that id
+  // 0x19ec1: the movie.map entry with that id. Scripts run on their own thread, and a window's events and
+  // drawing belong to the thread that made it (on Windows a film played from the script thread sees no
+  // keys: Esc could not skip it), so the script asks and waits while the screen side plays it.
+  const std::thread::id screen_thread = std::this_thread::get_id();
+  std::int32_t film_asked = -1;
+  host.on_film = [&](std::int32_t id) {
+    if (std::this_thread::get_id() != screen_thread) {
+      film_asked = id;
+      while (film_asked >= 0) host.runner.wait_frame();
+      return;
+    }
     for (const auto& m : movies)
       if (m.id == id) { film_by_name(m.file); return; }
   };
@@ -1141,6 +1155,7 @@ static int session(int argc, char** argv) {
       if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
         if (!after) SDL_ClearAudioStream(voice);
         SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+        SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
       }
   };
   // 0x6f508: the worst of three of the ship's systems (engineer/damage.cpp, not native yet: the ship is
@@ -2556,6 +2571,11 @@ static int session(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     if (!menu_open) host.runner.frame();       // the script goes on until it waits again
+    if (film_asked >= 0) {                     // a script's film (see host.on_film)
+      for (const auto& m : movies)
+        if (m.id == film_asked) { film_by_name(m.file); break; }
+      film_asked = -1;
+    }
     if (sounds) {  // the sound bed: the mission music, then the screen's ambient (0x3bc19 / 0x3b486)
       sounds->service();
       if (music_pending) {
@@ -2595,6 +2615,7 @@ static int session(int argc, char** argv) {
       if (auto f = find_game_file(folders, name))
         if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty())
           SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+        SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
     }
     auto stop_view_speaking = [&] {  // 0x1e0f6: their mouth closes (set 1) once the line is spoken or gone
       if (!view_speaking) return;
@@ -2635,6 +2656,7 @@ static int session(int argc, char** argv) {
           if (auto f = find_game_file(folders, line->voice_file))
             if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
               SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+        SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
               voice_playing = true;
               host.last_voices[2] = host.last_voices[1];  // 0xb04fb / 0x1e3d0: the last three voices
               host.last_voices[1] = host.last_voices[0];

@@ -59,6 +59,7 @@ FilmResult play_film(SDL_Window* window, SDL_Renderer* renderer, SDL_AudioDevice
   }
   // let the last sound play out unless skipped
   if (sound && !result.skipped && !result.quit) {
+    SDL_FlushAudioStream(sound);
     const Uint64 until = SDL_GetTicks() + Uint64(SDL_GetAudioStreamQueued(sound)) * 1000 / 22050 + 200;
     while (SDL_GetAudioStreamQueued(sound) > 0 && SDL_GetTicks() < until) {
       SDL_Event e;
