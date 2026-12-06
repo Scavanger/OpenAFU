@@ -53,6 +53,11 @@ class SpriteBank : public sprite::PictureSource {
   int load(const std::string& name);
   std::span<const std::uint8_t> file(int n) const { return files_[std::size_t(n)]; }
   std::uint8_t data8(std::uint32_t p) const;
+  // The file a data pointer is in ("?" if none): for the log.
+  std::string name_of(std::uint32_t p) const {
+    const std::size_t n = p >> 24;
+    return n < names_.size() ? names_[n] : std::string("?");
+  }
   std::uint32_t data32(std::uint32_t p) const;
   const sprite::Picture* picture(std::uint32_t data) override;
   std::uint8_t byte(std::uint32_t p) override { return data8(p); }

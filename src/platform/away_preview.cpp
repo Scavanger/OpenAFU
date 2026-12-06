@@ -360,7 +360,9 @@ static int session(int argc, char** argv) {
   std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
   host.ship_side = world == 0x5f;
-  r.room.on_palette = [&r](std::uint32_t data) {  // RGBP in a sprite (0x14874(data, 0x100, 0, 0)): all 256, 6-bit
+  std::string palette_cause;  // what last set colours, for the log (a colour change is logged with it)
+  r.room.on_palette = [&r, &palette_cause](std::uint32_t data) {  // RGBP in a sprite (0x14874(data, 0x100, 0, 0)): all 256, 6-bit
+    palette_cause = "colours from " + r.bank->name_of(data);
     for (std::uint32_t i = 0; i < 256; ++i)
       r.palette[i] = {std::uint8_t(r.bank->data8(data + 3 * i) << 2), std::uint8_t(r.bank->data8(data + 3 * i + 1) << 2),
                       std::uint8_t(r.bank->data8(data + 3 * i + 2) << 2)};
@@ -2741,6 +2743,59 @@ static int session(int argc, char** argv) {
         bg.pixels = std::move(r.room.background);
         afu::sprite::draw_sprite(bg, r.room.actors[std::size_t(keep)].s, *r.bank);
         r.room.background = std::move(bg.pixels);
+      }
+    }
+    // the log: what is on the screen whenever that changes, and every change of colours with what
+    // caused it (so a wrong-colour report can be traced from openafu-away.log)
+    if (g.log) {
+      auto sprite_name = [&](int a) -> std::string {
+        if (a < 0 || a >= int(r.room.actors.size())) return "-";
+        const auto& s = r.room.actors[std::size_t(a)].s;
+        std::uint32_t f = 0;
+        std::memcpy(&f, &s[afu::sprite::spr::kFrame], 4);
+        std::string n = f ? r.bank->name_of(f) : std::string("(no picture)");
+        if (!(s[afu::sprite::spr::kFlags] & afu::sprite::spr::kVisible)) n += " (hidden)";
+        return n;
+      };
+      std::string state = ship ? "ship" : "away";
+      if (ship) {
+        if (bridge.talk.on) state += ", on the viewscreen: " + sprite_name(bridge.talk.target);
+        else if (bridge.viewscreen) state += ", viewscreen: " + sprite_name(bridge.view_space);
+        if (astro.open) state += ", astrogation";
+        if (tp.open) state += ", transporter";
+        if (holo.phase) state += ", holodeck " + std::to_string(holo.phase);
+        if (eng.open) state += ", engineering";
+      }
+      if (menu_open) state += ", menu";
+      static std::string last_state;
+      static afu::FullPalette last_palette{};
+      static bool have_palette = false;
+      if (state != last_state) {
+        log_line("screen: " + state);
+        last_state = state;
+      }
+      if (!have_palette || std::memcmp(&last_palette, &r.palette, sizeof last_palette) != 0) {
+        int lo = 0, hi = 0;
+        for (int k = 0; k < 256; ++k)
+          if (!have_palette || std::memcmp(&last_palette[std::size_t(k)], &r.palette[std::size_t(k)], sizeof r.palette[0]) != 0)
+            ++(k < 128 ? lo : hi);
+        unsigned sum = 0;
+        for (int k = 0; k < 256; ++k)
+          sum = sum * 31 + r.palette[std::size_t(k)].r * 7 + r.palette[std::size_t(k)].g * 3 + r.palette[std::size_t(k)].b;
+        // colours that cycle (engineering's lights, fades) change every frame: after three such
+        // changes in the same screen with nothing new causing them, one line says so and the rest are quiet
+        static int quiet_run = 0;
+        static std::string quiet_state;
+        if (palette_cause.empty() && state == quiet_state) ++quiet_run;
+        else quiet_run = 0;
+        quiet_state = state;
+        char t[96];
+        std::snprintf(t, sizeof t, "colours: %d low, %d high changed (set %08x)", lo, hi, sum);
+        if (quiet_run < 3) log_line(std::string(t) + (palette_cause.empty() ? "" : ", " + palette_cause) + "; " + state);
+        else if (quiet_run == 3) log_line("colours keep changing (cycling or fading); " + state);
+        last_palette = r.palette;
+        have_palette = true;
+        palette_cause.clear();
       }
     }
     draw(r.room, *r.bank, canvas);

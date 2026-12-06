@@ -107,6 +107,8 @@ struct Astro {
   int engine_start = 0;                  // counts restarts of engine.spr's pictures (set 0 warp, 2 impulse; 0x45952)
   struct Record { std::string title, text; std::array<std::int16_t, 5> place{}; int kind = 0; };
   std::vector<Record> records;           // new sensor records (0x652ec) for the bridge's list
+  Selection record_skip;                 // 0x210310: the autowarp's destination, already recorded (engaging
+                                         // the same place then adds no second record)
   int sector_now = 0;                    // 0x2102d8: the sector the views are about
   int last_arrow = -100000;              // 0x210234: when an arrow was last pressed
   std::vector<std::string> sounds;       // sounds and voices to play (the caller empties it)

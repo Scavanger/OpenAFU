@@ -1140,6 +1140,23 @@ Target target_of(const Astro& a) {
 }
 
 // 0x44776: a destination into the sensor records
+Astro::Record record_of(const Astro& a, const Target& t);
+
+namespace {
+// 0x44776: the destination into the sensor records, unless it is the one 0x210310 remembers (then
+// that is forgotten instead)
+void record_destination(Astro& a, const Target& t) {
+  Selection& k = a.record_skip;
+  const Selection& s = a.sel;
+  if (k.sector == s.sector && k.system == s.system && k.planet == s.planet && k.moon == s.moon &&
+      k.special == s.special && k.thing == s.thing) {
+    k = Selection{};
+    return;
+  }
+  a.records.push_back(record_of(a, t));
+}
+}  // namespace
+
 Astro::Record record_of(const Astro& a, const Target& t) {
   Astro::Record rec;
   rec.title = t.name;
@@ -1184,7 +1201,7 @@ void set_course(Astro& a, int clock) {
   w32(st8, 8, 0);
   for (std::size_t o : {0x5e, 0x60, 0x62, 0x64, 0x66, 0x6a}) w16(st8, o, -1);
   st8[0x23e] = std::uint8_t(a.mode);
-  a.records.push_back(record_of(a, dest));  // 0x44776: the destination goes into the sensor records
+  record_destination(a, dest);  // 0x44776: the destination goes into the sensor records
   std::int16_t id = -1;
   if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) id = st->id;
   w16(st8, 0x68, id);
@@ -1529,7 +1546,9 @@ void start_autowarp(Astro& a, int speed) {
   a.info_tab = 1;
   ++a.engine_start;
   measure(a);
-  a.records.push_back(record_of(a, target_of(a)));  // 0x44776
+  record_destination(a, target_of(a));  // 0x44776, then 0x51f8c(0x210310, 0x2102f0): remembered
+  a.record_skip = a.sel;
+  a.record_skip.object = -1;
 }
 
 void aim_astro(Astro& a, const Selection& place, int speed) {
