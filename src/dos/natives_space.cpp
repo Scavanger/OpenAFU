@@ -527,4 +527,17 @@ uint64_t native_smooth_steering(NativeCall& c) {  // 0x8e045 (state, p0, p1, p2,
   return 0;
 }
 
+uint64_t native_steer_towards(NativeCall& c) {  // 0x8c55b (ship, target, out)
+  GuestMem m(c);
+  space::steer_towards(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+
+uint64_t native_ship_motion(NativeCall& c) {  // 0x8b634 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_motion(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

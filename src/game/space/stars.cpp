@@ -9,12 +9,16 @@ namespace afu::space {
 
 namespace {
 std::int32_t gi(Mem& m, std::uint32_t original) { return std::int32_t(m.r32(m.g(original))); }
+}  // namespace
+
 std::uint32_t game_rand(Mem& m) {  // 0xb1b57
   const std::uint32_t state = m.r32(m.g(0x1687f4)) * 0x41c64e6du + 0x3039u;
   m.w32(m.g(0x1687f4), state);
   return (state >> 16) & 0x7fff;
 }
-}  // namespace
+std::uint32_t random_below(Mem& m, std::uint32_t n) {  // 0x281dd
+  return ((game_rand(m) & 0xff) * n + 0x80) >> 8;
+}
 
 void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour) {
   const std::int16_t sx = std::int16_t(x), sy = std::int16_t(y);

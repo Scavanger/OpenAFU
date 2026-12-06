@@ -246,4 +246,119 @@ void smooth_steering(Mem& m, std::uint32_t state, const std::uint32_t p[4]) {
   for (int k = 0; k < 4; ++k) m.wf(p[k], r[k]);
 }
 
+void steer_towards(Mem& m, std::uint32_t ship, std::uint32_t target, std::uint32_t out) {
+  const std::uint32_t pos = ship + 0x12c;
+  float a[3], b[3], c[3], d[3], mat[9];
+  a[0] = m.rf(target) - m.rf(pos);
+  a[1] = m.rf(pos + 8) - m.rf(target + 8);
+  a[2] = m.rf(target + 4) - m.rf(pos + 4);
+  b[0] = a[2];
+  b[1] = 0.0f;
+  b[2] = -a[0];
+  inverse_rotation_matrix(std::int32_t(m.r32(pos + 0x24)), std::int32_t(m.r32(pos + 0x28)),
+                          std::int32_t(m.r32(pos + 0x2c)), mat);
+  transform(c, a, mat);
+  transform(d, b, mat);
+  a[0] = c[0];
+  a[2] = c[2];
+  a[1] = 0.0f;
+  auto f = [&](std::uint32_t k) { return m.rf(m.g(0xfc2ab + 4 * k)); };
+  // Wrap to ±0x2000 and limit; the original rereads each stored value.
+  auto clamp = [&](std::uint32_t o, std::uint32_t k, float lim) {
+    if (m.rf(o) > f(k)) m.wf(o, m.rf(o) + f(k + 1));
+    if (m.rf(o) > f(k + 2)) m.wf(o, lim);
+    else if (!(m.rf(o) >= f(k + 3))) m.wf(o, -lim);
+  };
+  const std::int32_t yaw = angle_of(c[0], c[2]);
+  m.wf(out, float(yaw));
+  clamp(out, 0, 128.0f);
+  const std::int32_t pitch = angle_of(-c[1], length(a));
+  m.wf(out + 4, float(pitch));
+  clamp(out + 4, 4, 128.0f);
+  inverse_rotation_matrix(yaw, pitch, 0, mat);
+  transform(b, d, mat);
+  m.wf(out + 8, float(angle_of(b[1], b[0])));
+  clamp(out + 8, 8, 64.0f);
+  for (std::uint32_t k = 0; k < 3; ++k) {
+    const float v = m.rf(out + 4 * k);
+    const float mag = 0.0f >= v ? -v : v;
+    if (!(mag >= f(12 + k))) m.wf(out + 4 * k, 0.0f);
+  }
+}
+
+bool heavy_impact(Mem& m, std::uint32_t ship) {
+  if (m.r32(ship + 0x110) != 0x4000) return false;
+  if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2) return false;
+  return (m.r8(ship + 0x29) & 0x20) != 0;
+}
+
+void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  const bool players = std::int32_t(m.r32(ship + 0x15)) >> 24 == 2;
+  const bool computer = !players || m.r8(ship + 0x554) != 0 || m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0;
+  if (computer) {
+    const std::uint32_t turn = ship + 0x160;
+    const std::uint32_t other = m.r32(ship + 0x548);
+    auto clock = [&] { return m.r32(m.g(0x159554)); };
+    if (other != 0 && may_collide(m, ship, other)) {
+      fallback.call(0x27eac, {m.g(0xfc1f0)});  // MonoPrint "Collision Imminent\n" (nothing without a mono screen)
+      m.w32(ship + 0x7bc, clock() + 0x5af);
+      m.w32(ship + 0x7cc, clock() + 0x5af);
+      m.w32(ship + 0x7b4, clock() + 0x5af);
+      m.w32(ship + 0x7d0, clock() + 0x5af);
+      steer_towards(m, ship, other + 0x12c, turn);
+      for (std::uint32_t k = 0; k < 3; ++k)
+        if ((m.r32(turn + 4 * k) & 0x7fffffff) == 0) m.w32(turn + 4 * k, 0x3f800000);
+      for (std::uint32_t k = 0; k < 3; ++k) {
+        const float v = m.rf(turn + 4 * k);
+        const std::int32_t sign = 0.0f >= v ? (0.0f <= v ? 0 : -1) : 1;
+        m.wf(turn + 4 * k, float(-sign * 100));
+      }
+      m.wf(ship + 0x16c, 100.0f);
+      const double dt = m.rf(m.g(0x210e00));
+      const float speed = m.rf(ship + 0x194);
+      if (!(double(speed) >= m.rd(m.g(0xfc204)))) {
+        m.wf(ship + 0x194, float(dt * m.rd(m.g(0xfc20c)) + double(m.rf(ship + 0x194))));
+        m.wf(ship + 0x190, float(dt * m.rd(m.g(0xfc214)) + double(m.rf(ship + 0x190))));
+      } else {
+        if (double(m.rf(ship + 0x194)) > m.rd(m.g(0xfc21c))) {
+          m.wf(ship + 0x194, float(double(m.rf(ship + 0x194)) - dt * m.rd(m.g(0xfc224))));
+          m.wf(ship + 0x190, float(double(m.rf(ship + 0x190)) - dt * m.rd(m.g(0xfc22c))));
+        }
+        m.wf(ship + 0x16c, 0.0f);
+      }
+      const float own = m.rf(ship + 0x2c), theirs = m.rf(other + 0x2c);
+      const float touch = own >= theirs ? theirs : own;
+      float pa[3], pb[3];
+      m.rfv(ship + 0x12c, pa, 3);
+      m.rfv(other + 0x12c, pb, 3);
+      const float d = distance(pa, pb);
+      if (touch > d) {
+        fallback.call(0x92bc8, {m.r32(ship + 0x1c), m.g(0xfc234)});  // "Collision Imminent"
+        for (const std::uint32_t s : {ship, other}) {
+          std::uint32_t amount, system;
+          if (heavy_impact(m, s)) {
+            amount = random_below(m, 2000) + 2000;
+          } else {
+            amount = random_below(m, 200) + 200;
+          }
+          system = random_below(m, 5);
+          fallback.call(0x6d830, {m.r32(s + 0x564), system, amount});
+        }
+        if (!(double(touch) > double(d) * m.rd(m.g(0xfc247)))) {
+          fallback.call(0x7a6e0, {ship});
+          fallback.call(0x7a6e0, {other});
+        } else {
+          for (const std::uint32_t s : {ship, other})
+            fallback.call(random_below(m, 5) == 2 ? 0x7b1c7 : 0x7a6e0, {s});
+        }
+      }
+    } else if (m.r8(ship + 0x1c4) != 0 && std::int32_t(m.r32(ship + 0x7d0)) < std::int32_t(clock())) {
+      steer_towards(m, ship, ship + 0x1b8, turn);
+    }
+    const std::uint32_t p[4] = {turn, turn + 4, turn + 8, ship + 0x16c};
+    smooth_steering(m, ship + 0x4c8, p);
+  }
+  move_ship(m, ship, computer);
+}
+
 }  // namespace afu::space

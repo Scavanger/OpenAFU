@@ -2,6 +2,7 @@
 #include "afu/dos/shadow.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
@@ -102,9 +103,17 @@ class ScratchGuest : public Guest {
   ScratchGuest(Memory& m, const Memory::Journal& before) : m_(m), before_(before) {}
   uint8_t r8(uint32_t a) override {
     if (auto w = writes.find(a); w != writes.end()) return w->second;
+    if (fixed_set && a - fixed_at < 4) {
+      if (a == fixed_at) ++clock_reads;
+      return uint8_t((clock_reads <= split ? fixed_before : fixed_value) >> 8 * (a - fixed_at));
+    }
     return original(a);
   }
   void w8(uint32_t a, uint8_t v) override { writes[a] = v; }
+  // A dword (the game clock) read as fixed_before for the first `split` reads and as fixed_value
+  // (as the timer left it) after, unless written.
+  bool fixed_set = false;
+  uint32_t fixed_at = 0, fixed_value = 0, fixed_before = 0, split = 0, clock_reads = 0;
   uint8_t original(uint32_t a) const {
     if (auto p = before_.find(a >> Memory::kPageBits); p != before_.end()) return p->second[a & (Memory::kPageSize - 1)];
     return m_.read8(a);
@@ -285,7 +294,7 @@ void Shadow::on_entry(uint32_t original) {
     ++e.stats.replaced;
     return;
   }
-  if (compare_limit_ && e.stats.same + e.stats.different + e.stats.not_handled + e.stats.outside + e.stats.abandoned >= compare_limit_) {
+  if (compare_limit_ && e.stats.same + e.stats.timer + e.stats.different + e.stats.not_handled + e.stats.outside + e.stats.abandoned >= compare_limit_) {
     ++e.stats.enough;
     return;
   }
@@ -347,111 +356,180 @@ void Shadow::on_return(uint64_t frame_id) {
   drop_frame(index);
 }
 
+namespace {
+// The game clock as it was when the call began (from the page journal: the timer handler wrote it).
+uint32_t clock_before(const Memory& mem, const Memory::Journal& journal, uint32_t clock) {
+  uint32_t v = 0;
+  for (uint32_t k = 0; k < 4; ++k) {
+    const uint32_t a = clock + k;
+    uint8_t byte;
+    if (auto p = journal.find(a >> Memory::kPageBits); p != journal.end()) byte = p->second[a & (Memory::kPageSize - 1)];
+    else byte = const_cast<Memory&>(mem).read8(a);
+    v |= uint32_t(byte) << 8 * k;
+  }
+  return v;
+}
+}  // namespace
+
 void Shadow::compare(Frame& f) {
   Memory& mem = m_.memory();
   Entry& e = entries_[f.fn];
-  ScratchGuest g(mem, f.journal);
-  NativeCall call{g, f.entry_esp, f.regs[0], f.regs[1], f.regs[2], f.regs[3], DosMachine::kProgramShift};
-  call.live32 = [this](uint32_t a) { return m_.memory().read32(a); };
-  call.esi = f.regs[4];
-  call.edi = f.regs[5];
-  call.ebp = f.regs[6];
-  struct CallMismatch { std::string what; };
-  size_t next_call = 0;
-  const auto& callee_calls = f.callee_calls;
-  call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
-    char b[200];
-    if (next_call >= callee_calls.size()) {
-      std::snprintf(b, sizeof b, "native called %x, the original made no more calls", fn);
-      throw CallMismatch{b};
-    }
-    const CalleeCall& rec = callee_calls[next_call++];
-    if (rec.address != fn || rec.args != args) {
-      std::string got, want;
-      for (uint32_t a : args) { std::snprintf(b, sizeof b, " %x", a); got += b; }
-      for (uint32_t a : rec.args) { std::snprintf(b, sizeof b, " %x", a); want += b; }
-      std::snprintf(b, sizeof b, "call %zu: native called %x(", next_call, fn);
-      throw CallMismatch{b + got + std::string(" ), the original ") + [&] { char t[16]; std::snprintf(t, sizeof t, "%x(", rec.address); return std::string(t); }() + want + " )"};
-    }
-    for (const auto& [a, v] : rec.writes) g.w8(a, v);
-    return rec.eax;
-  };
+  enum class Outcome { Compared, NotHandled, PageFault, Calls };
+  std::vector<std::string> diffs;
+  std::string problem;
   uint64_t result = 0;
-  std::string call_problem;
-  try {
-    result = e.fn(call);
-    if (next_call < callee_calls.size())
-      call_problem = "the original made " + std::to_string(callee_calls.size() - next_call) + " more calls";
-  } catch (const NotHandled&) {
+  // clock: read the game clock as this value; early: no late re-reads (the timer ticked after the
+  // original's last read of the clock).
+  const auto run = [&](const uint32_t* clock, bool early = false, uint32_t split = 0, uint32_t before = 0) -> Outcome {
+    diffs.clear();
+    problem.clear();
+    ScratchGuest g(mem, f.journal);
+    if (clock) {
+      g.fixed_set = true;
+      g.fixed_at = clock_;
+      g.fixed_value = *clock;
+      g.fixed_before = before;
+      g.split = split;
+    }
+    NativeCall call{g, f.entry_esp, f.regs[0], f.regs[1], f.regs[2], f.regs[3], DosMachine::kProgramShift};
+    if (!early) call.live32 = [this](uint32_t a) { return m_.memory().read32(a); };
+    call.esi = f.regs[4];
+    call.edi = f.regs[5];
+    call.ebp = f.regs[6];
+    struct CallMismatch { std::string what; };
+    size_t next_call = 0;
+    const auto& callee_calls = f.callee_calls;
+    call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
+      char b[200];
+      if (next_call >= callee_calls.size()) {
+        std::snprintf(b, sizeof b, "native called %x, the original made no more calls", fn);
+        throw CallMismatch{b};
+      }
+      const CalleeCall& rec = callee_calls[next_call++];
+      if (rec.address != fn || rec.args != args) {
+        std::string got, want;
+        for (uint32_t a : args) { std::snprintf(b, sizeof b, " %x", a); got += b; }
+        for (uint32_t a : rec.args) { std::snprintf(b, sizeof b, " %x", a); want += b; }
+        std::snprintf(b, sizeof b, "call %zu: native called %x(", next_call, fn);
+        throw CallMismatch{b + got + std::string(" ), the original ") + [&] { char t[16]; std::snprintf(t, sizeof t, "%x(", rec.address); return std::string(t); }() + want + " )"};
+      }
+      for (const auto& [a, v] : rec.writes) g.w8(a, v);
+      return rec.eax;
+    };
+    std::string call_problem;
+    try {
+      result = e.fn(call);
+      if (next_call < callee_calls.size())
+        call_problem = "the original made " + std::to_string(callee_calls.size() - next_call) + " more calls";
+    } catch (const NotHandled&) {
+      return Outcome::NotHandled;
+    } catch (const machine::PageFault&) {
+      return Outcome::PageFault;  // the native code read memory that is not there
+    } catch (const CallMismatch& m) {
+      call_problem = m.what;
+    }
+    if (!call_problem.empty()) {
+      problem = call_problem;
+      return Outcome::Calls;
+    }
+    // Not compared: the function's own stack frame (below the return address) and its argument slots,
+    // which belong to it during the call.
+    const uint32_t frame_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
+    const uint32_t frame_high = f.entry_esp + 4 + 4 * uint32_t(e.sig.stack_args);
+    std::map<uint32_t, uint8_t> changed;
+    uint8_t now_page[Memory::kPageSize];
+    for (const auto& [page, before] : f.journal) {
+      const uint32_t base = page << Memory::kPageBits;
+      mem.read(base, now_page, Memory::kPageSize);
+      if (std::memcmp(now_page, before.get(), Memory::kPageSize) == 0) continue;  // written back as it was
+      for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
+        if (now_page[k] == before[k]) continue;
+        const uint32_t a = base + k;
+        if (a >= frame_low && a < frame_high) continue;
+        if (!f.irq_written.empty() && f.irq_written.count(a)) continue;  // written by an interrupt handler during the call
+        changed[a] = now_page[k];
+      }
+    }
+    char b[160];
+    const uint32_t eax = m_.cpu().r[machine::EAX], edx = m_.cpu().r[machine::EDX];
+    const uint32_t kept = e.sig.returns == Signature::Returns::Al ? 0xff : e.sig.returns == Signature::Returns::Ax ? 0xffff : ~0u;
+    if (e.sig.returns != Signature::Returns::Nothing && (uint32_t(result) & kept) != (eax & kept)) {
+      std::snprintf(b, sizeof b, "returned %x, the original %x", uint32_t(result), eax);
+      diffs.push_back(b);
+    }
+    if (e.sig.returns == Signature::Returns::EdxEax && uint32_t(result >> 32) != edx) {
+      std::snprintf(b, sizeof b, "returned edx %x, the original %x", uint32_t(result >> 32), edx);
+      diffs.push_back(b);
+    }
+    for (const auto& [a, v] : changed) {
+      auto w = g.writes.find(a);
+      if (w == g.writes.end()) {
+        std::snprintf(b, sizeof b, "%08x: original wrote %02x, native did not write", a - DosMachine::kProgramShift, v);
+        diffs.push_back(b);
+      } else if (w->second != v) {
+        std::snprintf(b, sizeof b, "%08x: original wrote %02x, native %02x", a - DosMachine::kProgramShift, v, w->second);
+        diffs.push_back(b);
+      }
+    }
+    for (const auto& [a, v] : g.writes) {
+      if (a >= frame_low && a < frame_high) continue;
+      if (changed.count(a) || f.irq_written.count(a)) continue;
+      uint8_t was = 0;
+      try {
+        was = g.original(a);
+      } catch (const machine::PageFault&) {  // the native code wrote where the game has no memory
+        std::snprintf(b, sizeof b, "%08x: native wrote %02x outside the game's memory", a - DosMachine::kProgramShift, v);
+        diffs.push_back(b);
+        continue;
+      }
+      if (v != was) {
+        std::snprintf(b, sizeof b, "%08x: native wrote %02x, original left %02x", a - DosMachine::kProgramShift, v, was);
+        diffs.push_back(b);
+      }
+    }
+    return Outcome::Compared;
+  };
+  Outcome outcome = run(nullptr);
+  // The timer ticked the game clock during the original's call: the original read it (some of
+  // the time) after the tick, the native reads it as it was at the call. Run the native again with
+  // the clock as the timer left it; a match there is counted apart (timer).
+  if ((outcome == Outcome::Calls || (outcome == Outcome::Compared && !diffs.empty())) && f.irq_written.count(clock_)) {
+    const std::vector<std::string> first_diffs = diffs;
+    const std::string first_problem = problem;
+    const uint32_t now = mem.read32(clock_);
+    if (run(&now) == Outcome::Compared && diffs.empty()) {
+      ++e.stats.timer;
+      return;
+    }
+    if (run(nullptr, true) == Outcome::Compared && diffs.empty()) {
+      ++e.stats.timer;
+      return;
+    }
+    // The tick fell between two of the original's reads: the first `split` reads saw the clock
+    // as it was, the later ones as the timer left it.
+    const uint32_t before = clock_before(mem, f.journal, clock_);
+    for (uint32_t split = 1; split <= 16; ++split)
+      if (run(&now, false, split, before) == Outcome::Compared && diffs.empty()) {
+        ++e.stats.timer;
+        return;
+      }
+    diffs = first_diffs;
+    problem = first_problem;
+  }
+  if (outcome == Outcome::NotHandled) {
     ++e.stats.not_handled;
     return;
-  } catch (const machine::PageFault&) {
-    ++e.stats.different;  // the native code read memory that is not there
-    return;
-  } catch (const CallMismatch& m) {
-    call_problem = m.what;
   }
-  if (!call_problem.empty()) {
+  if (outcome == Outcome::PageFault) {
     ++e.stats.different;
-    if (log_ && e.logged < 5) { ++e.logged; log_("native " + e.name + " differs from the original: " + call_problem); }
     return;
   }
-  // Not compared: the function's own stack frame (below the return address) and its argument slots,
-  // which belong to it during the call.
-  const uint32_t frame_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
-  const uint32_t frame_high = f.entry_esp + 4 + 4 * uint32_t(e.sig.stack_args);
-  std::map<uint32_t, uint8_t> changed;
-  uint8_t now_page[Memory::kPageSize];
-  for (const auto& [page, before] : f.journal) {
-    const uint32_t base = page << Memory::kPageBits;
-    mem.read(base, now_page, Memory::kPageSize);
-    if (std::memcmp(now_page, before.get(), Memory::kPageSize) == 0) continue;  // written back as it was
-    for (uint32_t k = 0; k < Memory::kPageSize; ++k) {
-      if (now_page[k] == before[k]) continue;
-      const uint32_t a = base + k;
-      if (a >= frame_low && a < frame_high) continue;
-      if (!f.irq_written.empty() && f.irq_written.count(a)) continue;  // written by an interrupt handler during the call
-      changed[a] = now_page[k];
-    }
+  if (outcome == Outcome::Calls) {
+    ++e.stats.different;
+    if (log_ && e.logged < 5) { ++e.logged; log_("native " + e.name + " differs from the original: " + problem); }
+    return;
   }
-  std::vector<std::string> diffs;
   char b[160];
-  const uint32_t eax = m_.cpu().r[machine::EAX], edx = m_.cpu().r[machine::EDX];
-  const uint32_t kept = e.sig.returns == Signature::Returns::Al ? 0xff : e.sig.returns == Signature::Returns::Ax ? 0xffff : ~0u;
-  if (e.sig.returns != Signature::Returns::Nothing && (uint32_t(result) & kept) != (eax & kept)) {
-    std::snprintf(b, sizeof b, "returned %x, the original %x", uint32_t(result), eax);
-    diffs.push_back(b);
-  }
-  if (e.sig.returns == Signature::Returns::EdxEax && uint32_t(result >> 32) != edx) {
-    std::snprintf(b, sizeof b, "returned edx %x, the original %x", uint32_t(result >> 32), edx);
-    diffs.push_back(b);
-  }
-  for (const auto& [a, v] : changed) {
-    auto w = g.writes.find(a);
-    if (w == g.writes.end()) {
-      std::snprintf(b, sizeof b, "%08x: original wrote %02x, native did not write", a - DosMachine::kProgramShift, v);
-      diffs.push_back(b);
-    } else if (w->second != v) {
-      std::snprintf(b, sizeof b, "%08x: original wrote %02x, native %02x", a - DosMachine::kProgramShift, v, w->second);
-      diffs.push_back(b);
-    }
-  }
-  for (const auto& [a, v] : g.writes) {
-    if (a >= frame_low && a < frame_high) continue;
-    if (changed.count(a) || f.irq_written.count(a)) continue;
-    uint8_t was = 0;
-    try {
-      was = g.original(a);
-    } catch (const machine::PageFault&) {  // the native code wrote where the game has no memory
-      std::snprintf(b, sizeof b, "%08x: native wrote %02x outside the game's memory", a - DosMachine::kProgramShift, v);
-      diffs.push_back(b);
-      continue;
-    }
-    if (v != was) {
-      std::snprintf(b, sizeof b, "%08x: native wrote %02x, original left %02x", a - DosMachine::kProgramShift, v, was);
-      diffs.push_back(b);
-    }
-  }
   if (diffs.empty()) {
     ++e.stats.same;
     return;
@@ -461,11 +539,12 @@ void Shadow::compare(Frame& f) {
     ++e.logged;
     std::string line = "native " + e.name + " differs from the original (args";
     for (int i = 0; i < 4; ++i) {
-      std::snprintf(b, sizeof b, " %x", call.arg(i));
+      std::snprintf(b, sizeof b, " %x", mem.read32(f.entry_esp + 4 + 4 * uint32_t(i)));
       line += b;
     }
     line += "): ";
-    for (size_t i = 0; i < diffs.size() && i < 6; ++i) line += (i ? "; " : "") + diffs[i];
+    if (std::getenv("AFU_SHADOW_ALL") && f.irq_written.count(clock_)) line += "[timer ticked] ";
+    for (size_t i = 0; i < diffs.size() && i < (std::getenv("AFU_SHADOW_ALL") ? 200 : 6); ++i) line += (i ? "; " : "") + diffs[i];
     if (diffs.size() > 6) line += "; ... (" + std::to_string(diffs.size()) + " differences)";
     log_(line);
   }
@@ -479,7 +558,7 @@ void Shadow::tick() {
     if (busy < 2000) { ++i; continue; }
     Entry& e = entries_[frames_[i]->fn];
     ++e.stats.abandoned;
-    if (log_ && e.logged < 5) {
+    if (log_ && e.logged < (std::getenv("AFU_SHADOW_ALL") ? 100u : 5u)) {
       ++e.logged;
       log_("native " + e.name + ": the original did not return within 2 s of game time; that call is not compared");
     }
@@ -501,11 +580,11 @@ std::string Shadow::report() const {
     if (!s.calls) continue;
     std::snprintf(b, sizeof b,
                   "native %s (%x, %s): %llu calls, %llu same, %llu different, %llu skipped (outside world %llu, "
-                  "nested %llu, not handled %llu, abandoned %llu), %llu replaced, %llu not compared (enough)\n",
+                  "nested %llu, not handled %llu, abandoned %llu), %llu replaced, %llu not compared (enough), %llu same once the timer's tick is counted\n",
                   e.name.c_str(), addr, mode_name(e.mode), (unsigned long long)s.calls, (unsigned long long)s.same,
                   (unsigned long long)s.different, (unsigned long long)(s.outside + s.nested + s.not_handled + s.abandoned),
                   (unsigned long long)s.outside, (unsigned long long)s.nested, (unsigned long long)s.not_handled,
-                  (unsigned long long)s.abandoned, (unsigned long long)s.replaced, (unsigned long long)s.enough);
+                  (unsigned long long)s.abandoned, (unsigned long long)s.replaced, (unsigned long long)s.enough, (unsigned long long)s.timer);
     out += b;
   }
   return out;

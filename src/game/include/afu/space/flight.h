@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
 
 namespace afu::space {
 
@@ -36,5 +37,19 @@ bool may_collide(Mem& m, std::uint32_t a, std::uint32_t b);
 // is quartered (p[0..2]); the new smoothed value = ((sum of the column's smoothed and raw
 // history + 2·value) / 10 + last smoothed) / 2, written to the history and back to p.
 void smooth_steering(Mem& m, std::uint32_t state, const std::uint32_t p[4]);
+
+// 0x8c55b: the turn towards a point (`target`, 3 floats) seen from the ship: out[0] yaw and
+// out[1] pitch in ±128, out[2] roll in ±64 (1/0x4000 turns, wrapped to ±0x2000), under 32 → 0.
+void steer_towards(Mem& m, std::uint32_t ship, std::uint32_t target, std::uint32_t out);
+
+// 0x8ac6f: the ship is in state 0x4000 (+0x110), not the player's, with +0x29 bit 0x20 (hits it
+// take the heavy damage).
+bool heavy_impact(Mem& m, std::uint32_t ship);
+// 0x8b634: the ship's motion step. Ships under the computer's helm (not the player's ship unless
+// +0x554 or [0x1896a4]+0x75) steer: away from their target when they may collide (both take
+// damage, perhaps explode, when they touch), else towards the course point +0x1b8 when +0x1c4
+// is set and +0x7d0 has passed; the turn is smoothed (8e045). Then the ship moves (8bc67).
+// Not native yet (fallback): 27eac MonoPrint, 92bc8 message, 6d830 damage, 7a6e0, 7b1c7.
+void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship);
 
 }  // namespace afu::space

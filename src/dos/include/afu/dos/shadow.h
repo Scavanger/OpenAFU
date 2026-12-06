@@ -98,6 +98,7 @@ class Shadow {
   struct Stats {
     uint64_t calls = 0, same = 0, different = 0, outside = 0, nested = 0, not_handled = 0, replaced = 0, abandoned = 0;
     uint64_t enough = 0;  // not compared: the function already had compare_limit comparisons
+    uint64_t timer = 0;   // same when run again with the game clock as the timer left it
   };
 
   explicit Shadow(DosMachine& machine);
@@ -167,6 +168,8 @@ class Shadow {
   };
   std::vector<std::unique_ptr<Frame>> frames_;
   uint64_t compare_limit_ = 0;
+  // The game clock (0x159554), which the timer interrupt ticks.
+  uint32_t clock_ = 0x159554 + DosMachine::kProgramShift;
   uint64_t next_frame_id_ = 1;
   Frame* find_frame(uint64_t id, size_t* index = nullptr);
   void compare(Frame& f);

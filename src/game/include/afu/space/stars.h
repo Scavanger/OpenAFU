@@ -11,6 +11,10 @@
 namespace afu::space {
 
 // 0x3508c: one pixel into the screen buffer (row table 0x150350), inside the clip rectangle.
+// 0xb1b57: the C library's rand (seed at 0x1687f4).
+std::uint32_t game_rand(Mem& m);
+// 0x281dd Random(n): ((rand() & 0xff) · n + 0x80) >> 8, 0..n.
+std::uint32_t random_below(Mem& m, std::uint32_t n);
 void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour);
 // 0x14a94 ClearRows(x0, y0, x1, y1, value): rows of the back buffer (0x10534c, pitch 0x105340) filled.
 void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value);

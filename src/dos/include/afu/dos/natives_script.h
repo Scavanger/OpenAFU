@@ -47,6 +47,8 @@ uint64_t native_vline(NativeCall& c);
 uint64_t native_engine_speed(NativeCall& c);
 uint64_t native_move_ship(NativeCall& c);
 uint64_t native_may_collide(NativeCall& c);
+uint64_t native_ship_motion(NativeCall& c);
+uint64_t native_steer_towards(NativeCall& c);
 uint64_t native_smooth_steering(NativeCall& c);
 uint64_t native_push_speed_sample(NativeCall& c);
 uint64_t native_engine_load(NativeCall& c);
