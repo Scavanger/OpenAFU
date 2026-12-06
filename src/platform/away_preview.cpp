@@ -33,6 +33,8 @@
 #include "afu/away/speech.h"
 #include "afu/away/tricorder.h"
 #include "afu/away/pause_menu.h"
+#include "afu/maps.h"
+#include "film_player.h"
 
 namespace fs = std::filesystem;
 
@@ -139,6 +141,26 @@ class SdlSounds : public afu::away::SoundPlayer {
   }
   int bed_level_ = 17;
   const std::string& bed_name() const { return bed_name_; }
+  // 0x22ce4(0) / (1): the pause menu and films stop the sound bed and start it again afterwards
+  void stop_bed() {
+    if (!bed_stream_ || bed_name_.empty()) return;
+    stopped_bed_ = bed_name_;
+    stopped_loop_ = bed_loop_;
+    stopped_volume_ = int(bed_volume_ * 32767.0f);
+    SDL_ClearAudioStream(bed_stream_);
+    bed_loop_ = false;
+    bed_.samples.clear();
+  }
+  void restart_bed() {
+    if (stopped_bed_.empty()) return;
+    const std::string name = stopped_bed_;
+    stopped_bed_.clear();
+    bed_name_.clear();
+    set_bed(name, stopped_volume_, stopped_loop_);
+  }
+  std::string stopped_bed_;
+  bool stopped_loop_ = false;
+  int stopped_volume_ = 0x7fff;
   void service() {  // keeps the repeating sounds and a looping bed going
     for (auto& [h, snd] : sounds_)
       if (snd.loop && snd.started && snd.stream && !snd.clip.samples.empty() && SDL_GetAudioStreamQueued(snd.stream) < int(snd.clip.samples.size()))
@@ -183,6 +205,8 @@ struct Shared {
   bool text_on = true;    // 0x102abc
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   int difficulty = 0;     // 0x18955c
+  bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
+  bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
 };
 Shared g;
@@ -192,6 +216,7 @@ static int session(int argc, char** argv) {
   std::vector<fs::path> folders;
   int world = 5, screen = 9;
   fs::path save_path;  // away_save= in openafu.ini, or AFU_SAVE: start from an original save
+  std::vector<std::string> start_films;  // play_film= in openafu.ini: films shown before the away screen
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (std::ifstream ini(base / "openafu.ini"); ini) {
@@ -200,6 +225,8 @@ static int session(int argc, char** argv) {
       if (line.rfind("data=", 0) == 0) folders.emplace_back(fs::u8path(line.substr(5)));
       if (line.rfind("away=", 0) == 0) std::sscanf(line.c_str() + 5, "%d,%d", &world, &screen);
       if (line.rfind("away_save=", 0) == 0) save_path = fs::u8path(line.substr(10));
+      if (line.rfind("play_film=", 0) == 0) start_films.push_back(line.substr(10));
+      if (line.rfind("movies=", 0) == 0) g.movies_on = line.substr(7) != "off" && line.substr(7) != "OFF";
     }
   }
   for (int i = 1; i < argc; ++i) folders.emplace_back(fs::u8path(argv[i]));
@@ -394,6 +421,51 @@ static int session(int argc, char** argv) {
   const Uint64 start = SDL_GetTicks();
   long ticks_done = 0;
   bool running = true;
+  // ---- films (lib/movie.cpp 0x1a1c6): the sound bed stops, the film plays, the bed starts again; the
+  // game clock goes on meanwhile (the timer interrupt keeps counting while the film plays)
+  std::vector<afu::MovieEntry> movies;
+  if (auto f = find_game_file(folders, "movie.map"))
+    if (auto m = afu::parse_movie_map(*f, false)) movies = std::move(*m);
+  auto film_by_name = [&](const std::string& name) {
+    auto f = find_game_file(folders, name);
+    if (!f || !g.movies_on) return;
+    if (sounds) sounds->stop_bed();
+    if (voice) SDL_ClearAudioStream(voice);
+    afu::FilmOptions opt;
+    opt.volume = float(g.effects_volume) / 32767.0f;
+    const char* shots = SDL_getenv("AFU_FILMSHOTS");  // tests: every 15th picture as prefix_<n>.bmp
+    int shown = 0;
+    if (shots) opt.each_frame = [&] {
+      if (shown++ % 15) return;
+      if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) {
+        SDL_SaveBMP(s, (std::string(shots) + "_" + std::to_string(shown - 1) + ".bmp").c_str());
+        SDL_DestroySurface(s);
+      }
+    };
+    int skip_at = -1;
+    if (const char* sk = SDL_getenv("AFU_FILMSKIP")) skip_at = std::atoi(sk);  // tests: Esc after n ms
+    const Uint64 film_start = SDL_GetTicks();
+    if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
+    const afu::FilmResult res = afu::play_film(window, renderer, sound_device, std::move(*f), opt);
+    const long ticks = long(double(res.ms) * 72.8 / 1000.0);
+    r.room.clock += std::int32_t(ticks * 4);
+    ticks_done += ticks;
+    if (res.quit) running = false;
+    if (sounds) sounds->restart_bed();
+    host.trace.push_back("film " + name + (res.skipped ? " (skipped)" : "") + " " + std::to_string(res.ms) + " ms");
+  };
+  host.movies_on = g.movies_on;
+  host.on_film = [&](std::int32_t id) {  // 0x19ec1: the movie.map entry with that id
+    for (const auto& m : movies)
+      if (m.id == id) { film_by_name(m.file); return; }
+  };
+  if (!g.started) {  // play_film= in openafu.ini (and AFU_FILM for tests): films before the screen
+    g.started = true;
+    if (const char* f = SDL_getenv("AFU_FILM")) start_films.push_back(f);
+    for (const std::string& f : start_films)
+      if (running) film_by_name(f);
+    if (const char* id = SDL_getenv("AFU_FILMID")) host.f19ec1(std::atoi(id));  // tests: by movie.map id
+  }
   bool reload = false;  // the pause menu loaded a save: this session ends and the next starts from it
   // ---- the pause menu (main/adminmnu.cpp): Esc or the computer button; the game stands still meanwhile
   PauseMenu menu;
@@ -415,10 +487,12 @@ static int session(int argc, char** argv) {
     if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, true, true, menu_clock)) return;
     menu_open = true;
     menu_mouse_down = false;
+    if (sounds) sounds->stop_bed();  // 0x22ce4(0)
     SDL_StartTextInput(window);
   };
   auto close_menu = [&] {
     menu_open = false;
+    if (sounds && running && !reload) sounds->restart_bed();  // 0x22ce4(1)
     SDL_StopTextInput(window);
   };
   auto menu_act = [&](MenuAction a) {

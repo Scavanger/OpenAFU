@@ -253,7 +253,13 @@ class ScriptHost : public script::EventHost {
   std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t id) override;  // 0xa6885
   void start_conversation(std::int32_t world, std::int32_t number, std::int32_t situation, std::int32_t response, std::int8_t value) override;
   std::int32_t global_i32(std::uint32_t address) override;
-  void f19ec1(std::int32_t) override { note("f19ec1"); }
+  // a film (general +0x14, 0x19ec1: movie.map id); the window plays it (blocking, as the original)
+  void f19ec1(std::int32_t id) override {
+    if (on_film) on_film(id);
+    else note("f19ec1");
+  }
+  std::function<void(std::int32_t)> on_film;
+  bool movies_on = true;  // 0x18955b (sttng.ini Movies=)
   void f148f8() override { note("f148f8"); }
   void f345ba(std::int32_t, std::int32_t, std::int32_t, std::int32_t) override {}
   void f14964() override { note("f14964"); }

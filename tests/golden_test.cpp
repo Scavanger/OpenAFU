@@ -15,6 +15,7 @@
 #include <string>
 
 #include "afu/audio.h"
+#include "afu/fvf.h"
 #include "afu/background.h"
 #include "afu/file_io.h"
 #include "afu/palette.h"
@@ -414,6 +415,33 @@ int main() {
       if (got != want) { if (bad < 20) std::printf("CONVERSATION MISMATCH %s\n", fname.c_str()); ++bad; }
     }
     std::printf("conversations: %d real files compared with original loader output, %d bad\n", n, bad);
+    failed += bad;
+  }
+  // ---- FVF film pictures: TEASER.FVF frames as the original shows them in its 15-bit mode (5 bits per
+  // colour), compared with screenshots of the original (harness, Video=LO15). AFU_FILMS_DIR: the folder
+  // with the .FVF files (skipped without it).
+  if (const char* films = std::getenv("AFU_FILMS_DIR")) {
+    const std::map<int, std::string> want = {
+        {18, "111ce592a21caa070f8fffb45bab9ecef230f48d05a0f6ca851af5defc0aaf3c"},
+        {20, "68b724055be6ad40e6177103459cd8d486b5b6100312275dfe1c1a9e8e349287"},
+        {22, "96bdffd2f0e5515476fe3249ea541a6646f9ef0bdfdc4aef32528300eeb12a9a"},
+        {104, "b635ff3492b18c353d3e74d9cf7dd56eca81bf029064e1ae49625c2ce3cd25a8"},
+        {254, "bac3b99e419a72cbdf7a97e2b31f411f58ce0e70f6fa1401f1fe092649766663"},
+        {404, "73b41e25a850370d3bf882c499a0b70def5e47759624fc881f990b47d6f3d425"}};
+    auto data = afu::read_file(fs::path(films) / "TEASER.FVF");
+    afu::FvfDecoder d;
+    int bad = 0, n = 0;
+    if (!data || !d.open(std::move(*data))) { std::puts("FILM: cannot open TEASER.FVF"); ++bad; }
+    else
+      while (d.next() && d.frame() <= 404) {
+        auto it = want.find(d.frame());
+        if (it == want.end()) continue;
+        std::vector<std::uint8_t> q;
+        for (std::uint32_t p : d.rgb()) { q.push_back(std::uint8_t(p >> 19 & 31)); q.push_back(std::uint8_t(p >> 11 & 31)); q.push_back(std::uint8_t(p >> 3 & 31)); }
+        ++n;
+        if (sha::sha256_hex(q.data(), q.size()) != it->second) { std::printf("FILM MISMATCH frame %d\n", d.frame()); ++bad; }
+      }
+    std::printf("film: %d TEASER.FVF frames compared with the original's pictures, %d bad\n", n, bad);
     failed += bad;
   }
   std::printf("checked %d, failed %d\n", checked, failed);

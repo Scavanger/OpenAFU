@@ -1769,6 +1769,7 @@ void ScriptHost::f3c405(Object& o, std::int16_t x, std::int16_t y) {
 std::int32_t ScriptHost::global_i32(std::uint32_t address) {
   if (address == 0x105340) return 640;
   if (address == 0x105344) return 480;
+  if (address == 0x18955b) return movies_on ? 1 : 0;  // movies on (execute_general films)
   note("global_i32");
   return 0;
 }
