@@ -2056,7 +2056,8 @@ static int session(int argc, char** argv) {
                 }
                 afu::script::Object* o5 = host.object_find(0x5f0605);
                 afu::script::Object* o6 = host.object_find(0x5f0606);
-                const int s5 = o5 ? o5->m[0x5c] : 0, s6 = o6 ? o6->m[0x5c] : 0;
+                // the two objects' states (+8), which the campaign's scripts change: no encounters until they are set
+                const int s5 = o5 ? std::int8_t(o5->m[afu::script::obj::kState]) : 0, s6 = o6 ? std::int8_t(o6->m[afu::script::obj::kState]) : 0;
                 int pick = 0;
                 switch (region) {
                   case 0: if (s5) pick = (std::array<int, 2>{0xd5, 0xd6})[host.rand_b1b57() % 2]; break;
