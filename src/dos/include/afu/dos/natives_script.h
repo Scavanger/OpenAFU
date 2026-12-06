@@ -35,6 +35,9 @@ uint64_t native_render_object(NativeCall& c);      // 0xbb504
 uint64_t native_shade_colour(NativeCall& c);       // 0xbdac4
 uint64_t native_grow_screen_box(NativeCall& c);    // 0xb9bb0
 uint64_t native_clip_polygon(NativeCall& c);       // 0xc8fb8
+uint64_t native_draw_polygon(NativeCall& c);       // 0xbcd70
+uint64_t native_draw_polygon_2(NativeCall& c);     // 0xbceb8
+uint64_t native_begin_frame(NativeCall& c);        // 0xbcd34
 uint64_t native_fog_colour(NativeCall& c);         // 0xc0154        // SpriteStep 0x25029 (natives_sprite.cpp)
 uint64_t native_exec_path(NativeCall& c);          // ExecPath 0xa45f0
 uint64_t native_exec_encounter(NativeCall& c);      // ExecEncounter 0xa50a6 (takes no arguments)

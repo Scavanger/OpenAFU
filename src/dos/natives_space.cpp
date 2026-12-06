@@ -7,6 +7,7 @@
 #include "afu/space/math3d.h"
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
+#include "afu/space/raster.h"
 #include "afu/space/render3d.h"
 #include "afu/space/view3d.h"
 #include <algorithm>
@@ -310,6 +311,31 @@ uint64_t native_clip_polygon(NativeCall& c) {  // 0xc8fb8 (style, &count): the c
   const uint32_t list = space::clip_polygon(m, c.arg(0), n);
   if (list) c.mem.w32(c.arg(1), uint32_t(n));
   return list;
+}
+
+namespace {
+class GuestRasterHost final : public space::RasterHost {
+ public:
+  explicit GuestRasterHost(NativeCall& c) : c_(c) {}
+  void spans(bool two_pass, int32_t rows) override { c_.call(two_pass ? 0xbe0ac : 0xbde24, {uint32_t(rows)}); }
+
+ private:
+  NativeCall& c_;
+};
+uint64_t draw_polygon(NativeCall& c, bool two_pass) {
+  GuestMem m(c);
+  GuestRasterHost host(c);
+  space::draw_polygon(m, host, two_pass, c.arg(0), c.arg(1), c.arg(2), int32_t(c.arg(3)), int32_t(c.arg(4)));
+  return 0;
+}
+}  // namespace
+
+uint64_t native_draw_polygon(NativeCall& c) { return draw_polygon(c, false); }    // 0xbcd70
+uint64_t native_draw_polygon_2(NativeCall& c) { return draw_polygon(c, true); }   // 0xbceb8
+uint64_t native_begin_frame(NativeCall& c) {                                      // 0xbcd34
+  GuestMem m(c);
+  space::begin_frame(m);
+  return 0;
 }
 
 }  // namespace afu::dos

@@ -694,6 +694,9 @@ const Known kNatives[] = {
     {0xc0154, "FogColour", {2, Signature::Returns::Eax, false}, native_fog_colour},
     {0xb9bb0, "GrowScreenBox", {2, Signature::Returns::Nothing, false}, native_grow_screen_box},
     {0xc8fb8, "ClipPolygon", {2, Signature::Returns::Eax, false}, native_clip_polygon},
+    {0xbcd70, "DrawPolygon", {5, Signature::Returns::Nothing, false, {{0xbde24, 1}}}, native_draw_polygon},
+    {0xbceb8, "DrawPolygon2", {5, Signature::Returns::Nothing, false, {{0xbe0ac, 1}}}, native_draw_polygon_2},
+    {0xbcd34, "BeginFrame", {0, Signature::Returns::Nothing, false}, native_begin_frame},
 };
 
 }  // namespace
