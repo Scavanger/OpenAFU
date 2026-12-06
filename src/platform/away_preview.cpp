@@ -89,6 +89,7 @@ class SdlSounds : public afu::away::SoundPlayer {
     const std::uint32_t h = add(name, std::move(clip));
     sounds_[h].percent = percent;
     sounds_[h].loop = mode != 0;  // 0x239d8: mode 6 (repeating) instead of 3
+    play(h, 0x7fff);  // 0x239d8 puts it on the playing list at once (state 1, SoundQueueService)
     return h;
   }
   void free(std::uint32_t h) override {
@@ -685,7 +686,9 @@ static int session(int argc, char** argv) {
         if (SDL_getenv("AFU_LEGALTRACE")) {
           auto g16 = [&](std::size_t at) { std::int16_t v; std::memcpy(&v, &show.actors[0].s[at], 2); return int(v); };
           std::int32_t sc; std::memcpy(&sc, &show.actors[0].s[afu::sprite::spr::kScale], 4);
-          std::fprintf(stderr, "legal %d: x %d y %d frame %dx%d shown %dx%d hot %d,%d flags %02x scale %d\n", int(ms), g16(0x50), g16(0x52), g16(0x4c), g16(0x4e), g16(0x54), g16(0x56), g16(0x70), g16(0x72), show.actors[0].s[0x38], int(sc));
+          std::uint32_t sh; std::memcpy(&sh, &show.actors[0].s[afu::sprite::spr::kSound], 4);
+          std::fprintf(stderr, "legal %d: x %d y %d frame %dx%d shown %dx%d hot %d,%d flags %02x scale %d sound %u playing %d\n", int(ms), g16(0x50), g16(0x52), g16(0x4c), g16(0x4e), g16(0x54), g16(0x56), g16(0x70), g16(0x72), show.actors[0].s[0x38], int(sc),
+                       sh, sounds && sh ? int(sounds->playing(sh)) : -1);
         }
         if (sounds) sounds->service();
         shown_now = keeping ? background : screen;
@@ -1478,7 +1481,7 @@ static int session(int argc, char** argv) {
     afu::script::Object* ship_object = host.object_find(0x5f0100);
     std::int16_t pic = -1, frame = -1;
     if (who) std::memcpy(&pic, &who->m[0x0e], 2);
-    if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+    if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
     if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "view talk %x picture %d\n", unsigned(v), int(pic));
     afu::bridge::open_view_talk(bridge, r, v, pic, frame);
     view_speech_x = 320;  // (0x63278 puts the player's own place back afterwards)
@@ -1515,7 +1518,7 @@ static int session(int argc, char** argv) {
         if (bridge.viewscreen != (kind == 5)) {
           afu::script::Object* ship_object = host.object_find(0x5f0100);
           std::int16_t frame = -1;
-          if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+          if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
           drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
         }
         clear();
@@ -1611,7 +1614,7 @@ static int session(int argc, char** argv) {
       if (!bridge.viewscreen) {
         afu::script::Object* ship_object = host.object_find(0x5f0100);
         std::int16_t frame = -1;
-        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
         drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       }
     }
@@ -1714,8 +1717,8 @@ static int session(int argc, char** argv) {
       } else if (p == 1) {  // VIEWSCREEN
         afu::script::Object* ship_object = host.object_find(0x5f0100);
         std::int16_t frame = -1;
-        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-        if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "trace viewscreen frame %d (object %s) clock %d\n", frame, ship_object ? "found" : "missing", int(r.room.clock));
+        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
+        if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "trace viewscreen picture %d clock %d\n", frame, int(r.room.clock));
         play_sound("beep7.mac");
         drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       } else if (p == 2 && bridge.list_offset > 0) {
@@ -2434,7 +2437,7 @@ static int session(int argc, char** argv) {
           if (bridge.viewscreen && !astro.open) {
             afu::script::Object* ship_object = host.object_find(0x5f0100);
             std::int16_t frame = -1;
-            if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+            if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
             drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
           }
         }
@@ -2528,7 +2531,7 @@ static int session(int argc, char** argv) {
         if (ship && bridge.viewscreen) {
           afu::script::Object* ship_object = host.object_find(0x5f0100);
           std::int16_t frame = -1;
-          if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+          if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
           drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
           drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
         }
