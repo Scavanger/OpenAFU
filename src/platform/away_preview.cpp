@@ -1654,6 +1654,8 @@ static int session(int argc, char** argv) {
     astro.film.clear();
     if (code == 4 && spoke && voice && SDL_GetAudioStreamQueued(voice) > 0) {
       engage_wait = true;
+      host.escape_pressed = false;  // (only an Esc pressed during the wait ends it: an older one, left from
+                                    // skipping a film or a line, had cut Picard's "Engage" off at once)
       engage_film = film;
       return;
     }
@@ -2461,6 +2463,7 @@ static int session(int argc, char** argv) {
         }
       }
       if (engage_wait && (!voice || SDL_GetAudioStreamQueued(voice) == 0 || host.escape_pressed)) {
+        log_line(host.escape_pressed ? "engage: Esc ended the wait" : "engage: the voice ended");
         if (host.escape_pressed && voice) SDL_ClearAudioStream(voice);
         host.escape_pressed = false;
         engage_wait = false;
