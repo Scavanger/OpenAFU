@@ -1193,10 +1193,14 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
     if (!p.person) continue;
     if (Actor* a = actor(p.person)) {
       a->custom.clear();
-      a->s[spr::kFlags] |= spr::kVisible;
+      // dissolved in: shown; dissolved out: gone (they do not stand there again for a picture before
+      // the next screen)
+      if (out) a->s[spr::kFlags] &= std::uint8_t(~spr::kVisible);
+      else a->s[spr::kFlags] |= spr::kVisible;
       w32(a->s, spr::kListIndex, -1);
       start_animation(*r_.bank, *a, p.list);
       a->s[spr::kFlags] &= std::uint8_t(~0x24);
+      if (out) hide(*a);
     }
     if (p.fx < r_.room.actors.size()) {
       hide(r_.room.actors[p.fx]);
@@ -1271,8 +1275,10 @@ void ScriptHost::tick() {
       }
     } else if (!ship_hold && ++bridge_ticks % 25 == 0 && !runner.busy()) {  // 0x61ae7
       if (autowarp_pending == 0) {
-        if (bridge_ticks == 0) trigger_tick(0);
+        // 0x61bcc: when the count is 0 the triggers run twice; the second pass after the first's
+        // script has run (the original runs them in turn), so a trigger it switched off stays off
         trigger_tick(0);
+        if (bridge_ticks == 0) runner.post([this] { trigger_tick(0); });
         if (r32(world_, 0x20) == 0xfe) ship_result = r32(world_, 0x28) << 8 | 0xfe;
       } else {
         ship_result = 0x104;

@@ -595,7 +595,15 @@ static int session(int argc, char** argv) {
   std::vector<afu::MovieEntry> movies;
   if (auto f = find_game_file(folders, "movie.map"))
     if (auto m = afu::parse_movie_map(*f, false)) movies = std::move(*m);
+  // arriving with the viewer on (0x625c7): 0x5f5b1 puts the bridge back and the pass count goes to -1,
+  // so the triggers run in that same pass (twice) before the screen is flushed: a film they start
+  // comes before the bridge is ever shown. The last picture stays until the film, a line or menu
+  // shows, or the triggers have run without either.
+  std::vector<std::uint8_t> arrival_frozen;
+  afu::FullPalette arrival_palette{};
+  std::uint64_t arrival_since = 0;
   auto film_by_name = [&](const std::string& name) {
+    arrival_frozen.clear();
     for (std::size_t k = 0; k < movies.size(); ++k)  // 0x19f1d: the film counts as seen (the holodeck lists it)
       if (k < host.movie_seen.size() && SDL_strcasecmp(movies[k].file.c_str(), name.c_str()) == 0) host.movie_seen[k] = 1;
     auto f = find_game_file(folders, name);
@@ -2283,6 +2291,23 @@ static int session(int argc, char** argv) {
         menu_sync();
         continue;
       }
+      if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F12) {  // a snapshot for a bug report (not in the original)
+        if (ship) host.sensor_block = afu::bridge::build_sensor_block(bridge.records);
+        const auto bytes = host.save_file();
+        std::error_code ec;
+        fs::create_directories(base / "save", ec);
+        char name[64];
+        std::snprintf(name, sizeof name, "f12-%llu", static_cast<unsigned long long>(SDL_GetTicks() / 1000));
+        const fs::path sav = base / "save" / (std::string(name) + ".sav");
+        if (std::ofstream out(sav, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+        SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
+        SDL_SaveBMP(surf, (base / "save" / (std::string(name) + ".bmp")).string().c_str());
+        SDL_DestroySurface(surf);
+        log_line("F12: snapshot " + sav.filename().string() + (host.runner.busy() ? " (a script was running)" : ""));
+        notice = "Snapshot saved for a bug report.";
+        notice_until = r.room.clock + 0x123;
+        continue;
+      }
       switch (e.type) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_KEY_DOWN:
@@ -2525,7 +2550,11 @@ static int session(int argc, char** argv) {
             afu::script::Object* ship_object = host.object_find(0x5f0100);
             std::int16_t frame = -1;
             if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
+            arrival_frozen = canvas.pixels;
+            arrival_palette = r.palette;
+            arrival_since = SDL_GetTicks();
             drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
+            host.bridge_ticks = -1;  // 0x628d0
           }
         }
         // entering another sector: its alignment's encounters (0x5036d) and Data names it (0x159e2c)
@@ -3088,6 +3117,13 @@ static int session(int argc, char** argv) {
       tp_last_frame = canvas.pixels;
       tp_last_palette = r.palette;
     }
+    if (!arrival_frozen.empty()) {
+      if (host.runner.line() || host.runner.menu() || (host.bridge_ticks >= 1 && !host.runner.busy()) ||
+          SDL_GetTicks() - arrival_since > 10000)
+        arrival_frozen.clear();
+      else
+        canvas.pixels = arrival_frozen;
+    }
     if (holo.phase == 1 && !holo.frozen.empty()) canvas.pixels = holo.frozen;
     else holo.frozen.clear();
     if (menu_open) pause_menu_draw(canvas, menu, r);
@@ -3193,7 +3229,7 @@ static int session(int argc, char** argv) {
     }
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
-      const afu::Rgb& c = (eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : r.palette)[canvas.pixels[i]];
+      const afu::Rgb& c = (eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette)[canvas.pixels[i]];
       // the VGA's 6-bit levels shown at full range (63 -> 255), as the DAC does: v * 4 + v / 16
       auto full = [](int v) { return std::uint32_t(v | v >> 6); };
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
