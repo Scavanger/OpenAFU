@@ -24,4 +24,17 @@ void apply_turn(Mem& m, std::uint32_t object);
 // velocity, the render object (+0xc4) and the track history (+0x1c8, 0x2d0 bytes) updated.
 void move_ship(Mem& m, std::uint32_t ship, bool steered);
 
+// 0x8f210: the two points are nearer than `limit` (true for NaN, as the original's compare).
+bool nearer_than(const float* a, const float* b, float limit);
+// 0x8e5a1: ship `a` may hit ship `b` this move: within 8000, not both slow and apart, and near
+// now, near after one velocity step, or near against their relative speed. `b` ignored when
+// +0x24 is set or +0x28 has 0x80.
+bool may_collide(Mem& m, std::uint32_t a, std::uint32_t b);
+
+// 0x8e045: four values (p[0..2] steering, p[3]) smoothed through a 4-row history at `state`
+// (8 floats per row: 4 smoothed, 4 raw): a value whose sign flipped against the last raw one
+// is quartered (p[0..2]); the new smoothed value = ((sum of the column's smoothed and raw
+// history + 2·value) / 10 + last smoothed) / 2, written to the history and back to p.
+void smooth_steering(Mem& m, std::uint32_t state, const std::uint32_t p[4]);
+
 }  // namespace afu::space

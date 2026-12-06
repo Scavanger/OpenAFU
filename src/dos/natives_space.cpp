@@ -515,4 +515,16 @@ uint64_t native_move_ship(NativeCall& c) {  // 0x8bc67 (ship, steered)
   return 0;
 }
 
+uint64_t native_may_collide(NativeCall& c) {  // 0x8e5a1 (ship, other): AL
+  GuestMem m(c);
+  return space::may_collide(m, c.arg(0), c.arg(1)) ? 1 : 0;
+}
+
+uint64_t native_smooth_steering(NativeCall& c) {  // 0x8e045 (state, p0, p1, p2, p3)
+  GuestMem m(c);
+  const uint32_t p[4] = {c.arg(1), c.arg(2), c.arg(3), c.arg(4)};
+  space::smooth_steering(m, c.arg(0), p);
+  return 0;
+}
+
 }  // namespace afu::dos

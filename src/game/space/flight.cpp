@@ -182,4 +182,68 @@ void move_ship(Mem& m, std::uint32_t ship, bool steered) {
   for (std::uint32_t o = 0; o < 0x18; o += 4) m.w32(ship + 0x1c8 + o, m.r32(ship + 0x12c + o + (o >= 0xc ? 0x18 : 0)));
 }
 
+bool nearer_than(const float* a, const float* b, float limit) {
+  return !(distance(a, b) >= limit);
+}
+
+bool may_collide(Mem& m, std::uint32_t a, std::uint32_t b) {
+  if (m.r32(b + 0x24) != 0 || (m.r8(b + 0x28) & 0x80)) return false;
+  float pa[3], pb[3];
+  m.rfv(a + 0x12c, pa, 3);
+  m.rfv(b + 0x12c, pb, 3);
+  const float d = distance(pa, pb);
+  if (double(d) > m.rd(m.g(0xfc46c))) return false;
+  auto magnitude = [&](std::uint32_t ship) {
+    const float v = m.rf(ship + 0x194);
+    return 0.0f >= v ? -v : v;
+  };
+  const double slow = m.rd(m.g(0xfc474));
+  if (!(double(magnitude(a)) >= slow) && !(double(magnitude(b)) >= slow)) {
+    if (!(double(m.rf(b + 0x2c)) + double(m.rf(a + 0x2c)) >= double(d))) return false;
+  }
+  float va[3], vb[3], na[3], nb[3];
+  m.rfv(a + 0x138, va, 3);
+  m.rfv(b + 0x138, vb, 3);
+  for (int k = 0; k < 3; ++k) {
+    na[k] = pa[k] + va[k];
+    nb[k] = pb[k] + vb[k];
+  }
+  const float lb = length(vb);
+  const float la = length(va);
+  const float fastest = la >= lb ? la : lb;
+  float limit = float(double(fastest) * m.rd(m.g(0xfc47c)));
+  const float sb = m.rf(b + 0x2c), sa = m.rf(a + 0x2c);
+  const float size = sb > sa ? sb : sa;
+  limit = float(double(limit) + double(size));
+  if (nearer_than(pa, pb, limit)) return true;
+  if (nearer_than(na, nb, limit)) return true;
+  float dv[3];
+  for (int k = 0; k < 3; ++k) dv[k] = va[k] - vb[k];
+  return nearer_than(pa, pb, float(double(length(dv)) * m.rd(m.g(0xfc484))));
+}
+
+void smooth_steering(Mem& m, std::uint32_t state, const std::uint32_t p[4]) {
+  auto sign = [](float x) { return 0.0f >= x ? (0.0f <= x ? 0 : -1) : 1; };
+  auto s = [&](int k) { return state + 4 * std::uint32_t(k); };
+  static const std::uint32_t kDamp[3] = {0xfc444, 0xfc44c, 0xfc454};
+  for (int k = 0; k < 3; ++k)
+    if (sign(m.rf(p[k])) != sign(m.rf(s(4 + k)))) m.wf(p[k], float(double(m.rf(p[k])) * m.rd(m.g(kDamp[k]))));
+  float raw[4], smooth[4];
+  for (int k = 0; k < 4; ++k) {
+    raw[k] = float((((double(m.rf(s(4 + k))) + m.rf(s(12 + k))) + m.rf(s(20 + k))) + m.rf(s(28 + k))) + m.rf(p[k]));
+    smooth[k] = float((((double(m.rf(s(k))) + m.rf(s(8 + k))) + m.rf(s(16 + k))) + m.rf(s(24 + k))) + m.rf(p[k]));
+  }
+  for (int a = 0x5c; a >= 0; a -= 4) m.w32(state + 0x20 + std::uint32_t(a), m.r32(state + std::uint32_t(a)));
+  float r[4];
+  for (int k = 0; k < 4; ++k) {
+    r[k] = float((double(smooth[k]) + double(raw[k])) / m.rd(m.g(0xfc45c)));
+    r[k] = float((double(r[k]) + double(m.rf(s(8 + k)))) * m.rd(m.g(0xfc464)));
+  }
+  for (int k = 0; k < 4; ++k) {
+    m.wf(s(4 + k), m.rf(p[k]));
+    m.wf(s(k), r[k]);
+  }
+  for (int k = 0; k < 4; ++k) m.wf(p[k], r[k]);
+}
+
 }  // namespace afu::space

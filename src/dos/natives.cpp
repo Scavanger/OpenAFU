@@ -708,6 +708,8 @@ const Known kNatives[] = {
     {0x90c97, "CameraBehind", {3, Signature::Returns::Nothing, false}, native_camera_behind},
     {0x8fef1, "CameraChase", {0, Signature::Returns::Al, false}, native_camera_chase},
     {0x90eaa, "CameraOverShoulder", {0, Signature::Returns::Al, false}, native_camera_over_shoulder},
+    {0x8e5a1, "MayCollide", {2, Signature::Returns::Al, false}, native_may_collide},
+    {0x8e045, "SmoothSteering", {5, Signature::Returns::Nothing, false}, native_smooth_steering},
     {0x8bc67, "MoveShip", {2, Signature::Returns::Nothing, false}, native_move_ship},
     {0x8dbbf, "PushSpeedSample", {3, Signature::Returns::Al, false}, native_push_speed_sample},
     {0x8dcb5, "EngineLoad", {1, Signature::Returns::Nothing, false}, native_engine_load},
