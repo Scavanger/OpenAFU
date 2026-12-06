@@ -668,4 +668,32 @@ uint64_t native_sensor_efficiency(NativeCall& c) {  // 0x6fe95 (record)
   return uint32_t(space::sensor_efficiency(m, c.arg(0)));
 }
 
+uint64_t native_sensor_positions(NativeCall& c) {  // 0x89c4b (ships, count)
+  GuestMem m(c);
+  space::sensor_positions(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_sensor_trail(NativeCall& c) {  // 0x8acd7 (ship, history, colour)
+  GuestMem m(c);
+  space::sensor_trail(m, c.arg(0), c.arg(1), uint8_t(c.arg(2)));
+  return 0;
+}
+uint64_t native_sensor_marks(NativeCall& c) {  // 0x89ef5 (ships, count)
+  GuestMem m(c);
+  space::sensor_marks(m, c.arg(0), c.arg(1));
+  return 0;
+}
+
+uint64_t native_sensor_display(NativeCall& c) {  // 0x895f9
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sensor_display(m, fallback);
+  return 0;
+}
+uint64_t native_sensor_torpedoes(NativeCall& c) {  // 0x8b3cc
+  GuestMem m(c);
+  space::sensor_torpedoes(m);
+  return 0;
+}
+
 }  // namespace afu::dos
