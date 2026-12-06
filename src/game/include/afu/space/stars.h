@@ -15,6 +15,11 @@ namespace afu::space {
 std::uint32_t game_rand(Mem& m);
 // 0x281dd Random(n): ((rand() & 0xff) · n + 0x80) >> 8, 0..n.
 std::uint32_t random_below(Mem& m, std::uint32_t n);
+// 0x34e62: a line (colour in the low byte) when both ends are inside the clip rectangle
+// (0x159518..; 16-bit compares). Leaves the dword colour at 0x159526 and, for a sloped line,
+// its steps at 0x15950c / 0x159510 and the counter word 0x159520 (0xffff at the end).
+// Horizontal lines go through the span fill 0x35007 (end exclusive when longer than 3 pixels).
+void draw_line(Mem& m, std::uint32_t x1, std::uint32_t y1, std::uint32_t x2, std::uint32_t y2, std::uint32_t colour);
 void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour);
 // 0x14a94 ClearRows(x0, y0, x1, y1, value): rows of the back buffer (0x10534c, pitch 0x105340) filled.
 void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value);

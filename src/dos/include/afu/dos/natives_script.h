@@ -63,6 +63,9 @@ uint64_t native_shield_effect(NativeCall& c);
 uint64_t native_explosion_effect(NativeCall& c);
 uint64_t native_fade_effect(NativeCall& c);
 uint64_t native_torpedoes(NativeCall& c);
+uint64_t native_sensor_grid(NativeCall& c);
+uint64_t native_draw_line(NativeCall& c);
+uint64_t native_sensor_efficiency(NativeCall& c);
 uint64_t native_homing_step(NativeCall& c);
 uint64_t native_engineering_update(NativeCall& c);
 

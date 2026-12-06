@@ -22,6 +22,10 @@ class Mem {
     w8(a + 2, std::uint8_t(v >> 16));
     w8(a + 3, std::uint8_t(v >> 24));
   }
+  void w16(std::uint32_t a, std::uint16_t v) {
+    w8(a, std::uint8_t(v));
+    w8(a + 1, std::uint8_t(v >> 8));
+  }
   float rf(std::uint32_t a) {
     const std::uint32_t v = r32(a);
     float f;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/stars.h"
 
+#include <utility>
+
 #include <initializer_list>
 
 #include "afu/space/math3d.h"
@@ -206,6 +208,107 @@ void update_stars(Mem& m) {
   camera_turn(m, m.g(0x210e1c));
   move_stars(m, m.r32(m.g(0x210e4c)));
   for (std::uint32_t k = 0; k < 0x2c; k += 4) m.w32(m.g(0x210e1c) + k, m.r32(c + k));
+}
+
+}  // namespace afu::space
+
+namespace afu::space {
+
+namespace {
+// 0x35007: bytes from row + x0, with the dword colour at 0x159526.
+void span_fill(Mem& m, std::uint32_t x0, std::uint32_t x1, std::uint32_t row) {
+  const std::uint32_t dword = m.r32(m.g(0x159526));
+  const std::uint8_t c = std::uint8_t(dword);
+  std::uint32_t p = row + x0;
+  if (std::int32_t(x0 + 3) < std::int32_t(x1)) {
+    const std::uint32_t lead = 4 - (x0 & 3), tail = x1 & 3;
+    std::uint32_t mid = (x1 >> 2) - (x0 >> 2);
+    for (std::uint32_t k = 0; k < lead; ++k) m.w8(p++, c);
+    if (--mid != 0)
+      for (std::uint32_t k = 0; k < mid; ++k, p += 4) m.w32(p, dword);
+    for (std::uint32_t k = 0; k < tail; ++k) m.w8(p++, c);
+  } else {
+    const std::uint32_t n = x1 - (x0 - 1);
+    for (std::uint32_t k = 0; k < n; ++k) m.w8(p++, c);
+  }
+}
+}  // namespace
+
+void draw_line(Mem& m, std::uint32_t x1, std::uint32_t y1, std::uint32_t x2, std::uint32_t y2, std::uint32_t colour) {
+  auto w = [&](std::uint32_t a) { return std::int16_t(m.r16(m.g(a))); };
+  auto inside_x = [&](std::uint32_t v) { return std::int16_t(v) >= w(0x159518) && std::int16_t(v) <= w(0x15951c); };
+  auto inside_y = [&](std::uint32_t v) { return std::int16_t(v) >= w(0x15951a) && std::int16_t(v) <= w(0x15951e); };
+  if (!inside_x(x1) || !inside_y(y1) || !inside_x(x2) || !inside_y(y2)) return;
+  const std::uint8_t c = std::uint8_t(colour);
+  m.w32(m.g(0x159526), std::uint32_t(c) * 0x01010101u);
+  auto row = [&](std::uint32_t y) { return m.r32(m.g(0x150350) + y * 4); };
+  std::uint32_t xa = x1, ya = y1, xb = x2, yb = y2;  // eax ecx ebp ebx
+  if (std::int32_t(yb) == std::int32_t(ya)) {
+    std::uint32_t lo = x1, hi = x2;
+    if (std::int32_t(lo) > std::int32_t(hi)) std::swap(lo, hi);
+    span_fill(m, lo, hi, row(y1));
+    return;
+  }
+  if (std::int32_t(yb) < std::int32_t(ya)) {
+    std::swap(yb, ya);
+    std::swap(xa, xb);
+  }
+  const std::uint32_t pitch = m.r32(m.g(0x105340));
+  if (xa == xb) {
+    std::uint32_t n = yb - ya + 1;
+    std::uint32_t p = row(ya) + xa;
+    do {
+      m.w8(p++, c);
+      p += pitch - 1;
+    } while (--n != 0);
+    return;
+  }
+  std::int32_t step_x = 1, step_y = std::int32_t(pitch);
+  std::int32_t dx = std::int32_t(xb - xa), dy = std::int32_t(yb - ya);
+  if (!(dx > 0)) {
+    dx = -dx;
+    step_x = -1;
+  }
+  if (!(dy > 0)) {
+    dy = -dy;
+    step_y = -step_y;
+  }
+  const bool x_major = !(dx < dy);
+  m.w32(m.g(0x15950c), std::uint32_t(step_x));
+  m.w32(m.g(0x159510), std::uint32_t(step_y));
+  std::uint32_t r = row(ya), x = xa;
+  std::int16_t count;
+  std::int32_t e;
+  if (x_major) {
+    count = std::int16_t(dx);
+    const std::int32_t two_dy = dy * 2, two_dx = dx * 2;
+    e = two_dy - dx;
+    do {
+      m.w8(r + x, c);
+      if (!(e < 0)) {
+        r += std::uint32_t(step_y);
+        e -= two_dx;
+      }
+      x += std::uint32_t(step_x);
+      e += two_dy;
+      --count;
+    } while (count >= 0);
+  } else {
+    count = std::int16_t(dy);
+    const std::int32_t two_dx = dx * 2, two_dy = dy * 2;
+    e = two_dx - dy;
+    do {
+      m.w8(r + x, c);
+      if (!(e < 0)) {
+        x += std::uint32_t(step_x);
+        e -= two_dy;
+      }
+      r += std::uint32_t(step_y);
+      e += two_dx;
+      --count;
+    } while (count >= 0);
+  }
+  m.w16(m.g(0x159520), std::uint16_t(count));
 }
 
 }  // namespace afu::space

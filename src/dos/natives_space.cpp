@@ -14,6 +14,7 @@
 #include "afu/space/fx.h"
 #include "afu/space/ai.h"
 #include "afu/space/weapons.h"
+#include "afu/space/sensors.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -650,6 +651,21 @@ uint64_t native_torpedoes(NativeCall& c) {  // 0x868ee
 }
 uint64_t native_homing_step(NativeCall& c) {  // 0x86e55 (difference)
   return uint32_t(space::homing_step(int32_t(c.arg(0))));
+}
+
+uint64_t native_sensor_grid(NativeCall& c) {  // 0x897a2 (ships, count)
+  GuestMem m(c);
+  space::sensor_grid(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_draw_line(NativeCall& c) {  // 0x34e62 (x1, y1, x2, y2, colour)
+  GuestMem m(c);
+  space::draw_line(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4));
+  return 0;
+}
+uint64_t native_sensor_efficiency(NativeCall& c) {  // 0x6fe95 (record)
+  GuestMem m(c);
+  return uint32_t(space::sensor_efficiency(m, c.arg(0)));
 }
 
 }  // namespace afu::dos
