@@ -36,6 +36,7 @@
 #include "afu/maps.h"
 #include "film_player.h"
 #include "afu/bridge/bridge.h"
+#include "afu/bridge/computer.h"
 #include "afu/worldfiles.h"
 
 namespace fs = std::filesystem;
@@ -406,12 +407,53 @@ static int session(int argc, char** argv) {
   std::string status;                  // the status line (bottom left)
   int phaser_slot = save ? save->phaser_slot : 0;
   // where the speech box was last left (the original lets the player drag it; loader id 1)
-  const int speech_left = save && save->speech_x != -1 ? save->speech_x : 181;
-  const int speech_top = save && save->speech_y != -1 ? save->speech_y : 54;
-  const int choice_left = save && save->choice_x != -1 ? save->choice_x : 400;  // 0x102f14 (default 400,300)
-  const int choice_top = save && save->choice_y != -1 ? save->choice_y : 300;
+  // (defaults: the game's data, 0x102f14 / 0x102f18)
+  int speech_left = save && save->speech_x != -1 ? save->speech_x : 100;
+  int speech_top = save && save->speech_y != -1 ? save->speech_y : 300;
+  int choice_left = save && save->choice_x != -1 ? save->choice_x : 400;
+  int choice_top = save && save->choice_y != -1 ? save->choice_y : 300;
+  auto keep_positions = [&] {  // written into the save's loader block
+    host.speech_pos[0] = std::int16_t(speech_left);
+    host.speech_pos[1] = std::int16_t(speech_top);
+    host.choice_pos[0] = std::int16_t(choice_left);
+    host.choice_pos[1] = std::int16_t(choice_top);
+  };
+  keep_positions();
+  // Dragging a box by its frame (lib/newwins.cpp: 0x1d5cb puts a window on each side of the frame;
+  // a press there (0x1d481) follows the pointer with an inverted outline (0x1d15b, 0x34050) kept on
+  // the screen, and the release (0x1d339) moves the box). The speech box and the choice list keep
+  // where they were left (0x1ebda, 0x1fd66) for the next ones and the save.
+  enum class Win { Speech, ViewSpeech, Choice, Replay, Request, Ask, Menu, Holo };
+  struct Frame { Win kind; std::array<int, 4> r; int left, right, top, bottom; };
+  std::vector<Frame> frames;  // the boxes drawn this frame, back to front
+  struct Drag { Win kind; std::array<int, 4> r; int sx, sy; };
+  std::optional<Drag> drag;
+  int view_speech_x = 320, view_speech_y = 440;  // 0x63278 puts the box at (320,440) for the viewscreen
+  int req_dx = 0, req_dy = 0, ask_dx = 0, ask_dy = 0;
+  auto drag_delta = [&](const Drag& d, int x, int y) {  // 0x1d15b: the box stays on the screen
+    int dx = x - d.sx, dy = y - d.sy;
+    if (d.r[2] + dx < 640) { if (d.r[0] + dx < 0) dx = -d.r[0]; }
+    else dx = 640 - d.r[2] - 1;
+    if (d.r[3] + dy < 480) { if (d.r[1] + dy < 0) dy = -d.r[1]; }
+    else dy = 480 - d.r[3] - 1;
+    return std::pair{dx, dy};
+  };
   std::optional<afu::away::ChoiceBox> cbox;  // the conversation's choice list while it waits (0x1f472)
   std::optional<afu::away::ChoiceBox> replay_box;  // the bridge's replay of a conversation (0x60d19)
+  // the holodeck (bridge/holodeck.cpp 0x64d14): the films seen so far, to play again
+  struct Holodeck {
+    int phase = 0;              // 0 off, 1 the door opening (holodoor.mac), 2 the list, 3 the door closing
+    std::uint32_t door = 0;     // the door sound
+    afu::bridge::ShipRoom room;
+    std::optional<afu::away::ChoiceBox> box;
+    std::vector<std::int32_t> ids;  // the films' movie.map ids, as listed
+    bool pressed = false;       // the BRIDGE button held
+    std::int32_t film = -1;     // chosen (phases 4 acknowledged, 5 the holodeck coming on)
+  } holo;
+  // the library computer (astro/computer.cpp 0x55723)
+  afu::bridge::Computer comp;
+  afu::bridge::ShipRoom comp_room;
+  std::int32_t comp_second_voice = -1;  // when the second greeting starts (0x5785a: 0x3c ticks after the first)
   std::vector<std::string> cbox_for;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
@@ -476,6 +518,8 @@ static int session(int argc, char** argv) {
   if (auto f = find_game_file(folders, "movie.map"))
     if (auto m = afu::parse_movie_map(*f, false)) movies = std::move(*m);
   auto film_by_name = [&](const std::string& name) {
+    for (std::size_t k = 0; k < movies.size(); ++k)  // 0x19f1d: the film counts as seen (the holodeck lists it)
+      if (k < host.movie_seen.size() && SDL_strcasecmp(movies[k].file.c_str(), name.c_str()) == 0) host.movie_seen[k] = 1;
     auto f = find_game_file(folders, name);
     if (!f || !g.movies_on) return;
     if (sounds) sounds->stop_bed();
@@ -882,6 +926,17 @@ static int session(int argc, char** argv) {
   auto play_sound = [&](const char* name) {
     if (sounds) if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
   };
+  auto play_voice = [&](const std::string& name, bool after = false) {  // 0x43197(name, 1): a voice file
+    if (!voice) return;
+    if (auto f = find_game_file(folders, name))
+      if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
+        if (!after) SDL_ClearAudioStream(voice);
+        SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+      }
+  };
+  // 0x6f508: the worst of three of the ship's systems (engineer/damage.cpp, not native yet: the ship is
+  // taken as undamaged)
+  auto ship_systems = [&] { return 100; };
   auto say = [&](const char* text, int a, int b, int c) {  // 0x65d6d / 0xafd5f(0x5f, none, 4 (Worf), text, voice)
     std::string t = text;
     host.runner.post([&host, t, a, b, c] {
@@ -918,6 +973,8 @@ static int session(int argc, char** argv) {
     if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
     if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "view talk %x picture %d\n", unsigned(v), int(pic));
     afu::bridge::open_view_talk(bridge, r, v, pic, frame);
+    view_speech_x = 320;  // (0x63278 puts the player's own place back afterwards)
+    view_speech_y = 440;
     bmenu_boxes.clear();
     host.runner.post([&host, v, text] {
       afu::script::Object* o = host.object_find(v);
@@ -987,6 +1044,41 @@ static int session(int argc, char** argv) {
     host.click(afu::script::kTalkArrived, object, kPicard, -1, -1);
   };
   auto bridge_press = [&](int x, int y) {
+    if (comp.open) {
+      std::string sound;
+      const int code = afu::bridge::computer_press(comp, x, y, r.room.clock, sound);
+      if (!sound.empty()) play_sound(sound.c_str());
+      if (code != 0) {  // back to the bridge (1); astrogation (2) and tactical (3) are not native yet
+        comp.open = false;
+        comp_second_voice = -1;
+        afu::bridge::end_ship_room(comp_room, r);
+        host.ship_hold = false;
+        if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+        if (code == 2) show_notice("Astrogation");
+        if (code == 3) show_notice("Tactical");
+      }
+      return;
+    }
+    if (holo.phase != 0) {  // the holodeck: its list and the BRIDGE button (0x64c7d) answer
+      if (holo.phase != 2) return;
+      if (x >= 0x1e4 && x <= 0x25c && y >= 0x1aa && y <= 0x1d3) {  // back to the bridge (0x7fff)
+        holo.pressed = true;
+        holo.box.reset();
+        holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
+        holo.phase = 3;
+        return;
+      }
+      if (holo.box) {
+        const int pick = afu::away::choice_box_press(*holo.box, x, y);
+        if (pick == -2) play_sound("softbop.mac");
+        else if (pick >= 0 && pick < int(holo.ids.size())) {  // baknwlgd.mac, then holoon.mac and the film
+          holo.film = holo.ids[std::size_t(pick)];
+          holo.door = sounds ? sounds->play_file("baknwlgd.mac", 0, 0x7fff) : 0;
+          holo.phase = 4;
+        }
+      }
+      return;
+    }
     if (replay_box) {  // only the replay answers: its arrows scroll, a click on the text closes it
       const int pick = afu::away::choice_box_press(*replay_box, x, y);
       if (pick == -2) play_sound("softbop.mac");
@@ -1005,7 +1097,15 @@ static int session(int argc, char** argv) {
       if (m.kind == 1) {  // turbolift: Transporter 1, Engineering 9, Holodeck 10, None
         if (v == 1) show_notice("The transporter room");
         else if (v == 9) show_notice("Engineering");
-        else if (v == 10) show_notice("The holodeck");
+        else if (v == 10) {  // 0x64d14: below 80 (0x6f508, the ship's worst system) the computer says no
+          if (ship_systems() < 0x50) play_voice("fe090098.vac");
+          else {
+            holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
+            holo.phase = 1;
+            bridge.hover = -1;
+            bridge.status.clear();
+          }
+        }
       } else if (m.kind == 2) {  // comms: the chosen one on the viewscreen (0x63278 -> 0x6372c)
         view_talk(v, "");
       } else if (m.kind == 4) {  // replay: its text (0x9d5f6) in a choice list of one (0x1f472)
@@ -1057,7 +1157,18 @@ static int session(int argc, char** argv) {
         break;
       }
       case 4: play_sound("beep7.mac"); show_notice("Astrogation"); break;
-      case 5: play_sound("beep7.mac"); show_notice("The computer"); break;
+      case 5:  // the library computer (0x55723 on compupnl.ast)
+        play_sound("beep7.mac");
+        if (afu::bridge::begin_ship_room(comp_room, r, "compupnl.ast")) {
+          if (afu::bridge::open_computer(comp, r, computer_db, host.computer)) {
+            host.ship_hold = true;
+            bridge.hover = -1;
+            bridge.status.clear();
+          } else {
+            afu::bridge::end_ship_room(comp_room, r);
+          }
+        }
+        break;
       case 7: play_sound("tactical.mac"); show_notice("Tactical"); break;
       case 0x30: {  // the conference lounge (0x5fe31 screen 4)
         play_sound("dooropen.rac");
@@ -1285,6 +1396,46 @@ static int session(int argc, char** argv) {
     std::erase_if(planned, [&](const Planned& pl) { return pl.ms < elapsed; });
     std::erase_if(shots_at, [&](int ms) { return ms < elapsed; });
   }
+  // presses and releases go through the box dragging first
+  auto press = [&](int x, int y) {
+    if (!menu_open)
+      for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
+        const auto& b = f->r;
+        if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
+        const bool inner = x >= b[0] + f->left && x <= b[2] - f->right && y >= b[1] + f->top && y <= b[3] - f->bottom;
+        if (!inner) {  // on the frame: the box follows the pointer until the button comes up
+          drag = Drag{f->kind, b, x, y};
+          return;
+        }
+        break;
+      }
+    any_click(x, y);
+  };
+  auto release = [&](int x, int y) {
+    if (!drag) { any_release(x, y); return; }
+    const auto [dx, dy] = drag_delta(*drag, x, y);
+    const int nx = drag->r[0] + dx, ny = drag->r[1] + dy;
+    switch (drag->kind) {
+      case Win::Speech: speech_left = nx; speech_top = ny; break;
+      case Win::ViewSpeech: view_speech_x = nx; view_speech_y = ny; break;
+      case Win::Choice:
+        if (cbox) { cbox->x = nx; cbox->y = ny; }
+        choice_left = nx;
+        choice_top = ny;
+        break;
+      case Win::Replay:
+        if (replay_box) { replay_box->x = nx; replay_box->y = ny; }
+        choice_left = nx;
+        choice_top = ny;
+        break;
+      case Win::Request: req_dx += dx; req_dy += dy; break;
+      case Win::Ask: ask_dx += dx; ask_dy += dy; break;
+      case Win::Menu: if (bmenu) { bmenu->x = nx; bmenu->y = ny; } break;
+      case Win::Holo: if (holo.box) { holo.box->x = nx; holo.box->y = ny; } break;  // (0x102f14 is put back after)
+    }
+    keep_positions();
+    drag.reset();
+  };
   // for checking effects against the original: AFU_FX="ms,phaser,shooter,target" or
   // "ms,beamin|beamout,id/id/..." runs the effect at ms; AFU_FXDUMP=prefix saves every changed
   // picture for 3 s after it as prefix_<game clock since the start>.bmp
@@ -1335,7 +1486,12 @@ static int session(int argc, char** argv) {
           mouse_x = pl.x % 1000;
           mouse_y = pl.y;
         }
-        if (pl.x >= 3000) {  // x + 3000: a key (ASCII: 27 Esc, 8 backspace, 13 Enter, letters)
+        if (pl.x >= 4000) {  // tests: x + 4000 presses the button there, x + 5000 lets it go there
+          mouse_x = pl.x % 1000;
+          mouse_y = pl.y;
+          if (pl.x < 5000) press(mouse_x, mouse_y);
+          else release(mouse_x, mouse_y);
+        } else if (pl.x >= 3000) {  // x + 3000: a key (ASCII: 27 Esc, 8 backspace, 13 Enter, letters)
           const int ch = pl.x - 3000;
           if (menu_open) menu_act(pause_menu_key(menu, ch));
           else if (ch == 27 && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
@@ -1347,7 +1503,7 @@ static int session(int argc, char** argv) {
           menu_act(pause_menu_release(menu, pl.x, pl.y));
           menu_sync();
         } else if (pl.x >= 2000) right_click();  // x + 2000: a right click
-        else if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
+        else if (pl.x < 1000) { press(pl.x, pl.y); release(pl.x, pl.y); }
         pl.ms = -1;
       }
     if (save_at_ms >= 0 && now_ms >= save_at_ms && !host.runner.busy()) {  // tests: AFU_SAVEAT="ms,file"
@@ -1454,8 +1610,8 @@ static int session(int argc, char** argv) {
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
-            if (down) any_click(int(x), int(y));
-            else any_release(int(x), int(y));
+            if (down) press(int(x), int(y));
+            else release(int(x), int(y));
           }
           break;
         }
@@ -1637,7 +1793,55 @@ static int session(int argc, char** argv) {
     }
     draw(r.room, *r.bank, canvas);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
-    if (ship && !bridge.talk.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
+    if (ship && holo.phase != 0) {  // the holodeck's steps, each waiting for its sound
+      const bool sound_done = !sounds || !holo.door || !sounds->playing(holo.door);
+      host.ship_hold = true;
+      if (holo.phase == 1 && sound_done) {  // the door is open: holoon.mac, holodeck.rm, the list at (50,50)
+        play_sound("holoon.mac");
+        afu::bridge::begin_ship_room(holo.room, r, "holodeck.rm");
+        std::vector<std::string> titles;
+        holo.ids.clear();
+        for (std::size_t k = 0; k < movies.size() && titles.size() < 0x28; ++k)  // 0x19e34: seen ones, at most 40
+          if (k < host.movie_seen.size() && host.movie_seen[k]) {
+            titles.push_back(movies[k].comment);
+            holo.ids.push_back(movies[k].id);
+          }
+        if (art) {
+          holo.box = afu::away::layout_choices(*art, titles, 0x32, 0x32);  // ram 0x102f14 = (0x32, 0x32)
+          holo.box->line_gap = 0;  // +0x74 = 0 after the layout
+        }
+        holo.phase = 2;
+      } else if (holo.phase == 3 && sound_done) {  // the door has closed: the bridge again
+        afu::bridge::end_ship_room(holo.room, r);
+        holo.phase = 0;
+        holo.pressed = false;
+        host.ship_hold = false;
+      } else if (holo.phase == 4 && sound_done) {
+        holo.door = sounds ? sounds->play_file("holoon.mac", 0, 0x7fff) : 0;
+        holo.phase = 5;
+      } else if (holo.phase == 5 && sound_done) {
+        for (const auto& m : movies)
+          if (m.id == holo.film) { film_by_name(m.file); break; }
+        play_sound("holooff.mac");
+        holo.phase = 2;
+      }
+    }
+    if (ship && comp.open) {  // 0x556ba -> 0x5785a: the greeting, once, then the computer's hum
+      if (!comp.spoke) {
+        comp.spoke = true;
+        if (ship_systems() != 0) play_voice("fe090081.vac");
+        comp_second_voice = r.room.clock + 0x3c * 4;
+      } else if (comp_second_voice >= 0 && r.room.clock >= comp_second_voice) {
+        comp_second_voice = -1;
+        const int sys = ship_systems();
+        play_voice(sys == 100 ? "fe090082.vac" : sys == 0 ? "fe090098.vac" : "fe0900aa.vac", true);
+        if (sounds) sounds->set_bed("compute.rac", 0x3fff, true);
+      }
+    }
+    if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
+    if (ship && comp.open && art && number_font) afu::bridge::draw_computer(canvas, comp, art->font, *number_font, r.room.clock);
+    if (ship && holo.room.on && bridge.sensor.size() > 1)  // the BRIDGE button: sensor.mrg 1, 0 while held
+      afu::away::blit(canvas, bridge.sensor[holo.pressed ? 0 : 1], 0x1e4, 0x1aa);
     if (!host.runner.busy()) using_item = -1;
     if (panel) {  // health of the selected crew member, phaser marker (blinks every 0x32 ticks)
       panel->show_health = false;
@@ -1662,6 +1866,7 @@ static int session(int argc, char** argv) {
       for (std::size_t k = 0; k < panel->items.size(); ++k) panel->items[k].s[afu::sprite::spr::kFlags] = keep[k];
     }
     menu_boxes.clear();
+    frames.clear();
     if (art) {
       // the status line follows the cursor while nothing runs, and stays while a script runs
       // it is worked out again only when the pointer moves (mouse move events 0x37b64 / 0x37a0a /
@@ -1711,7 +1916,7 @@ static int session(int argc, char** argv) {
           }
         }
       }
-      if (ship && pointer_moved && !host.runner.busy() && !bmenu) {  // 0x5f459: the place's name; 7: cleared
+      if (ship && pointer_moved && !host.runner.busy() && !bmenu && holo.phase == 0 && !comp.open) {  // 0x5f459: the place's name; 7: cleared
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
         bridge.hover = afu::bridge::hotspot_at(bridge, mouse_x, mouse_y);
@@ -1723,10 +1928,21 @@ static int session(int argc, char** argv) {
           if (mouse_x >= bmenu_boxes[k][0] && mouse_x <= bmenu_boxes[k][2] && mouse_y >= bmenu_boxes[k][1] &&
               mouse_y <= bmenu_boxes[k][3])
             lit = int(k);
+        std::array<int, 4> f{};
         bmenu_boxes = afu::bridge::draw_menu(canvas, *art, bridge.lit ? &*bridge.lit : nullptr, bmenu->x, bmenu->y,
-                                             bmenu->items, lit);
+                                             bmenu->items, lit, &f);
+        frames.push_back({Win::Menu, f, 40, 16, 16, 16});  // style 0x102f34's insets
       }
-      if (ship && replay_box) draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *replay_box, mouse_x, mouse_y);
+      if (ship && holo.phase == 2 && holo.box) {
+        draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *holo.box, mouse_x, mouse_y);
+        frames.push_back({Win::Holo, {holo.box->x, holo.box->y, holo.box->x + holo.box->width - 1,
+                                        holo.box->y + holo.box->height - 1}, 8, 8, 8, 8});
+      }
+      if (ship && replay_box) {
+        draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *replay_box, mouse_x, mouse_y);
+        frames.push_back({Win::Replay, {replay_box->x, replay_box->y, replay_box->x + replay_box->width - 1,
+                                        replay_box->y + replay_box->height - 1}, 8, 8, 8, 8});
+      }
       if (ship && !notice.empty() && r.room.clock < notice_until) {
         const int w = text_width(art->font, notice) + 48;
         draw_frame(canvas, *art, 320 - w / 2, 170, w, 56);
@@ -1740,10 +1956,11 @@ static int session(int argc, char** argv) {
       if (!ship && !status.empty()) draw_status(canvas, *art, status);
       if (host.runner.line()) {
         if (ship && bridge.talk.on)  // 0x63278 puts the box at (320, 440) while the viewscreen talks
-          draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank, 320, 440, 480);
+          frames.push_back({Win::ViewSpeech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
+                                                         view_speech_x, view_speech_y), 8, 8, 8, 8});
         else
-          draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank, speech_left, speech_top,
-                      ship ? 480 : 211);
+          frames.push_back({Win::Speech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
+                                                     speech_left, speech_top), 8, 8, 8, 8});
       } else if (const auto* menu = host.runner.menu()) {
         if (!cbox || cbox_for != *menu) {
           cbox_for = *menu;
@@ -1753,6 +1970,8 @@ static int session(int argc, char** argv) {
             cbox = afu::away::layout_choices(*art, *menu, choice_left, choice_top);
         }
         draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *cbox, mouse_x, mouse_y);
+        if (!cbox->area)  // in the viewscreen's text area there is no frame to hold
+          frames.push_back({Win::Choice, {cbox->x, cbox->y, cbox->x + cbox->width - 1, cbox->y + cbox->height - 1}, 8, 8, 8, 8});
       } else {
         cbox.reset();
       }
@@ -1772,12 +1991,30 @@ static int session(int argc, char** argv) {
             req_icon = std::move(scratch.actors[0]);
           }
         }
+        std::array<int, 4> f{};
         req_boxes = draw_requester(canvas, *art, q->text, q->buttons, req_icon ? &*req_icon : nullptr, *r.bank,
-                                   nearest(r.palette, 32, 142, 227), q->x, q->y);
+                                   nearest(r.palette, 32, 142, 227), q->x + req_dx, q->y + req_dy,
+                                   number_font ? &*number_font : nullptr, mouse_x, mouse_y, &f);
+        frames.push_back({Win::Request, f, 8, 8, 8, 8});
+      } else {
+        req_dx = req_dy = 0;
       }
+      std::array<int, 4> ask_frame{};
       if (asking_ship)
         ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
-                                   *r.bank, nearest(r.palette, 32, 142, 227));
+                                   *r.bank, nearest(r.palette, 32, 142, 227), 320 + ask_dx, 200 + ask_dy,
+                                   number_font ? &*number_font : nullptr, mouse_x, mouse_y, &ask_frame);
+      if (asking_ship) frames.push_back({Win::Ask, ask_frame, 8, 8, 8, 8});
+      else ask_dx = ask_dy = 0;
+      if (drag) {  // the outline follows the pointer (0x34050: the pixels inverted)
+        const auto [dx, dy] = drag_delta(*drag, mouse_x, mouse_y);
+        const int x0 = drag->r[0] + dx, y0 = drag->r[1] + dy, x1 = drag->r[2] + dx, y1 = drag->r[3] + dy;
+        auto inv = [&](int x, int y) {
+          if (x >= 0 && x < 640 && y >= 0 && y < 480) canvas.pixels[std::size_t(y * 640 + x)] ^= 0xff;
+        };
+        for (int x = x0; x <= x1; ++x) { inv(x, y0); if (y1 != y0) inv(x, y1); }
+        for (int y = y0 + 1; y < y1; ++y) { inv(x0, y); if (x1 != x0) inv(x1, y); }
+      }
     }
     if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
@@ -1807,7 +2044,7 @@ static int session(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;

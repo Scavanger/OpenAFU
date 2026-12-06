@@ -99,8 +99,18 @@ void toggle_viewscreen(BridgeScreen& b, away::LoadedRoom& r, std::int32_t ship_f
 // i16 +0xe) or, for none (-1 / -2), the space picture (0x634ee)
 bool open_view_talk(BridgeScreen& b, away::LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame);
 void close_view_talk(BridgeScreen& b, away::LoadedRoom& r);
+// Another room of the ship over the bridge (holodeck.rm, transp.rm): its 128 colours and picture
+// (0x1499c), the bridge's sprites put away; end_ship_room brings the bridge back.
+struct ShipRoom {
+  bool on = false;
+  FullPalette palette;
+  std::vector<std::uint8_t> background;
+  std::vector<int> hidden;
+};
+bool begin_ship_room(ShipRoom& s, away::LoadedRoom& r, const std::string& rm);
+void end_ship_room(ShipRoom& s, away::LoadedRoom& r);
 // A menu (0x1da38: a framed list at (x, y)); returns the rows' boxes.
 std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechArt& art, const Font* lit, int x, int y,
-                                          const std::vector<std::string>& items, int hover);
+                                          const std::vector<std::string>& items, int hover, std::array<int, 4>* frame = nullptr);
 
 }  // namespace afu::bridge

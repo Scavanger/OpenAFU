@@ -372,6 +372,7 @@ void ScriptHost::apply_diff(Object& o) {
 }
 
 void ScriptHost::load_save(const SaveGame& s) {
+  movie_seen = s.blocks[2];
   save_ = s;
   computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
@@ -1128,7 +1129,7 @@ void ScriptHost::tick() {
   if (!runner.busy()) unloaded_.clear();
   if (!runner.busy()) team_tick();
   if (ship_side) {
-    if (++bridge_ticks % 25 == 0 && !runner.busy()) {
+    if (!ship_hold && ++bridge_ticks % 25 == 0 && !runner.busy()) {
       if (bridge_ticks == 0) trigger_tick(0);
       trigger_tick(0);
     }
@@ -2165,6 +2166,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
     if (o && r32(o->m, 0x104) != 0) flush_object(*o);
   std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
   if (sensor_block) blocks[5] = *sensor_block;
+  if (!movie_seen.empty() && movie_seen.size() == blocks[2].size()) blocks[2] = movie_seen;
   // block 6 (0xad94e)
   std::vector<std::uint8_t> b;
   put32(b, 0x01010101);  // 0xabf14: the diff list
@@ -2288,6 +2290,14 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
       if (id == -1) break;
       const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
       if (id == 5 && at + 8 <= l.size()) std::memcpy(&l[at + 4], &phaser_bar_slot, 4);
+      if (id == 0 && at + 8 <= l.size()) {  // where the player left the choice list (0x102f14)
+        std::memcpy(&l[at + 4], &choice_pos[0], 2);
+        std::memcpy(&l[at + 6], &choice_pos[1], 2);
+      }
+      if (id == 1 && at + 8 <= l.size()) {  // and the speech box (0x102f18)
+        std::memcpy(&l[at + 4], &speech_pos[0], 2);
+        std::memcpy(&l[at + 6], &speech_pos[1], 2);
+      }
       at += 4 + n;
     }
   }

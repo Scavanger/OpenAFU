@@ -39,8 +39,9 @@ void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string
 void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int width, int height);
 // The speech box with these lines; `portrait`: the speaker's head (already placed at the anchor above).
 // `left`, `top`: where the box was last left (loader id 1); `bottom`: the lowest its bottom may reach.
-void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
-                 SpriteBank& bank, int left = 181, int top = 54, int bottom = 211);
+// Returns the box (left, top, right, bottom).
+std::array<int, 4> draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
+                               SpriteBank& bank, int left = 181, int top = 54, int bottom = 480);
 inline std::vector<std::string> speech_lines(const SpeechArt& art, const std::string& text) { return wrap(art.font, text, 320); }  // 0x1e3d0: 0x5efac(text, font, 0x140)
 inline constexpr int kSpeechHeadX = 186, kSpeechHeadY = 125;
 void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text);
@@ -48,7 +49,8 @@ void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& tex
 inline constexpr int kRequesterTextDown = 34, kRequesterIconDown = 33, kRequesterLabelDown = 1;
 std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechArt& art, const std::string& text,
                                                const std::vector<std::string>& buttons, Actor* icon, SpriteBank& bank,
-                                               std::uint8_t square, int left = 320, int top = 200);
+                                               std::uint8_t square, int left = 320, int top = 200, const Font* lit = nullptr,
+                                               int mouse_x = -1, int mouse_y = -1, std::array<int, 4>* frame = nullptr);
 // The choice list (lib/newwins.cpp 0x1f472): the choices wrapped, one under the other, in a framed box
 // with the up/down button (dialog.mrg 0xb..0x10) on its right edge, scrolled a line at a time. The box
 // sits where the player last left it (loader id 0, 0x102f14; default (400,300)). With a text area set
@@ -63,6 +65,7 @@ struct ChoiceBox {
   int inner_w = 0, inner_h = 0;                 // the text window inside the frame
   int first_choice = 0, first_line = 0;         // the scroll position (+0x8c, +0x90)
   int pressed = -1;                             // button held: 0 up, 1 down
+  int line_gap = 5;                             // between lines when drawn (+0x74; the holodeck sets 0 after the layout)
   // filled by draw_choice_box
   std::vector<std::array<int, 5>> regions;      // (left, top, right, bottom, choice) of each shown choice
   std::array<int, 4> up{}, down{};              // the buttons

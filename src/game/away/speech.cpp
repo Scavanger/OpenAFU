@@ -126,12 +126,13 @@ void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int 
   }
   blit(c, art.dialog[0], left, top);
   blit(c, art.dialog[1], right, top);
-  blit(c, art.dialog[2], left, bottom);
-  blit(c, art.dialog[3], right, bottom);
+  // (0x1cd1d centres the corners on y1 - 4: the bottom ones sit a row above the bottom edge)
+  blit(c, art.dialog[2], left, bottom - 1);
+  blit(c, art.dialog[3], right, bottom - 1);
 }
 
-void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
-                 SpriteBank& bank, int left, int top_at, int bottom) {
+std::array<int, 4> draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
+                               SpriteBank& bank, int left, int top_at, int bottom) {
   int w = 0;
   for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
   const int n = std::max<int>(1, int(lines.size()));
@@ -157,26 +158,60 @@ void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std:
     std::memcpy(&a.s[sprite::spr::kY], &y, 2);
     sprite::draw_sprite(c, a.s, bank);
   }
+  return {left, top, left + width - 1, top + height - 1};
 }
 
 std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechArt& art, const std::string& text,
                                                const std::vector<std::string>& buttons, Actor* icon, SpriteBank& bank,
-                                               std::uint8_t square, int left, int top) {
-  // 0x1ffb2 (lib/newwins.cpp), measured on "Do you wish to contact the ship?" / Hail / Ignore:
-  // the speech frame, the text 37 in, the buttons (a 14x12 square, the label 22 further) 90 down
-  const int width = (text_width(art.font, text) + 53 + 7) / 8 * 8, height = 120;
+                                               std::uint8_t, int left, int top, const Font* lit, int mouse_x, int mouse_y,
+                                               std::array<int, 4>* frame) {
+  // 0x1ffb2 (lib/newwins.cpp): the text wrapped at 320 (0x5efac), rows 16 + 8 between, padding 29
+  // left / 8 right / 16 top and bottom (top raised while under 78), 20 more below for the buttons; the
+  // buttons share the width equally (each at least its label + 37); the inside rounded up to 8 (0x1d5cb)
+  // and framed (style 0x102f1c), kept on the screen
+  const auto lines = wrap(art.font, text, 320);
+  int w = 0;
+  for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
+  int h = 24 * int(lines.size()) - 8, pad_top = 16;
+  if (const int all = 16 + h + 16; all < 0x4e) {
+    pad_top += (0x4e - all) / 3;
+    h = 16 + (all - pad_top);
+  }
+  h += 0x14;
+  int widest = 0;
+  for (const auto& b : buttons) widest = std::max(widest, text_width(art.font, b));
+  const int n = std::max<int>(1, int(buttons.size()));
+  int slot = widest + 0x21 + 4;
+  if (slot * n - w == 0 || slot * n < w) slot = w / n;
+  else w = slot * n;
+  const int inner_w = (w + 8 + 29 + 7) / 8 * 8, inner_h = (h + pad_top + 16 + 7) / 8 * 8;
+  const int width = inner_w + 16, height = inner_h + 16;
+  if (left + width >= 640) left = 640 - width;
+  if (top + height >= 480) top = 480 - height;
   draw_frame(c, art, left, top, width, height);
-  draw_text(c, art.font, left + 37, top + kRequesterTextDown, text);
-  blit(c, art.dialog[8], left - 23, top + kRequesterIconDown);
-  if (icon) sprite::draw_sprite(c, icon->s, bank);
+  if (frame) *frame = {left, top, left + width - 1, top + height - 1};
+  for (std::size_t k = 0; k < lines.size(); ++k) draw_text(c, art.font, left + 8 + 29, top + 8 + pad_top + 24 * int(k), lines[k]);
+  // the head's frame: a window at (-25, inner height / 2 - 19); the icon 54 below its top
+  const int frame_y = top + inner_h / 2 - 19;
+  blit(c, art.dialog[8], left - 23, frame_y);
+  if (icon) {
+    const std::int16_t x = std::int16_t(left + 5), y = std::int16_t(frame_y + 54);
+    std::memcpy(&icon->s[sprite::spr::kX], &x, 2);
+    std::memcpy(&icon->s[sprite::spr::kY], &y, 2);
+    sprite::draw_sprite(c, icon->s, bank);
+  }
+  // each button a strip (29 + k * slot, inner height - 21) wide `slot` (0x1fe10): the picture (dialog.mrg
+  // 10, 9 under the pointer) centred on (x + 11, y + 5) and the label 26 in, both centred in the strip
   std::vector<std::array<int, 4>> boxes;
-  static const int kButtonX[2] = {71, 183};
-  for (std::size_t k = 0; k < buttons.size() && k < 2; ++k) {
-    const int x = left + kButtonX[k], y = top + 90;
-    for (int yy = 0; yy < 12; ++yy)
-      for (int xx = 0; xx < 14; ++xx) c.pixels[std::size_t(y + yy) * 640 + std::size_t(x + xx)] = square;
-    draw_text(c, art.font, x + 22, y + kRequesterLabelDown, buttons[k]);
-    boxes.push_back({x, y - 2, x + 22 + text_width(art.font, buttons[k]), y + 18});
+  for (int k = 0; k < int(buttons.size()); ++k) {
+    const int x0 = left + 8 + 29 + k * slot, x1 = x0 + slot, y0 = top + 8 + inner_h - 0x15, y1 = top + 8 + inner_h;
+    const bool on = mouse_x >= x0 && mouse_x <= x1 && mouse_y >= y0 && mouse_y <= y1;
+    const int item = text_width(art.font, buttons[std::size_t(k)]) + 0x21 + 4;
+    const int bx = x0 + std::max(0, (x1 - x0 - item) / 2);
+    const IndexedBitmap& pic = art.dialog[on ? 9 : 10];
+    blit(c, pic, bx + 0xb - pic.width / 2, y0 + 5 - pic.height / 2);
+    draw_text(c, (on && lit) ? *lit : art.font, bx + 4 + 0x16, y0, buttons[std::size_t(k)]);
+    boxes.push_back({x0, y0, x1, y1});
   }
   return boxes;
 }
@@ -258,7 +293,7 @@ void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, C
     }
     if (shown.empty() || shown.back().first != k) shown.push_back({k, {}});
     shown.back().second.push_back({y, b.lines[std::size_t(k)][std::size_t(l)]});
-    y += 16 + 5;
+    y += 16 + b.line_gap;
     ++l;
   }
   int hover = -1;

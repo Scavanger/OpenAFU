@@ -320,6 +320,33 @@ void close_view_talk(BridgeScreen& b, LoadedRoom& r) {
   t.object = -1;
 }
 
+bool begin_ship_room(ShipRoom& s, LoadedRoom& r, const std::string& rm) {
+  auto file = away::find_game_file(r.folders, rm);
+  if (!file || file->size() < 384 + 640 * 480) return false;
+  auto local = parse_half_palette(std::span<const std::uint8_t>(file->data(), 384));
+  if (!local) return false;
+  s.on = true;
+  s.palette = r.palette;
+  s.background = r.room.background;
+  for (int k = 0; k < 128; ++k) r.palette[std::size_t(k)] = (*local)[std::size_t(k)];
+  r.room.background.assign(file->begin() + 384, file->begin() + 384 + 640 * 480);
+  s.hidden.clear();
+  for (int a = 0; a < int(r.room.actors.size()); ++a)
+    if (r.room.actors[std::size_t(a)].s[sprite::spr::kFlags] & sprite::spr::kVisible) {
+      show(r, a, false);
+      s.hidden.push_back(a);
+    }
+  return true;
+}
+
+void end_ship_room(ShipRoom& s, LoadedRoom& r) {
+  if (!s.on) return;
+  for (int a : s.hidden) show(r, a, true);
+  r.palette = s.palette;
+  r.room.background = s.background;
+  s.on = false;
+}
+
 void draw_style_frame(sprite::Canvas& c, const away::SpeechArt& art, int x0, int y0, int x1, int y1) {
   // 0x1cd1d with the style at 0x102f34: dialog.mrg 17..20 corners (TL 44x19, TR 20x19, BL, BR), 21/22 the
   // top and bottom edges every 8 pixels, 23/24 the left and right edges every 6; insets 40 left, 16 right,
@@ -348,7 +375,7 @@ void draw_style_frame(sprite::Canvas& c, const away::SpeechArt& art, int x0, int
 }
 
 std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechArt& art, const Font* lit, int x,
-                                          int y, const std::vector<std::string>& items, int hover) {
+                                          int y, const std::vector<std::string>& items, int hover, std::array<int, 4>* frame) {
   // 0x1da38: rows 16 high with 4 between, the inside rounded up to 8 wide and 6 high (0x1d5cb, 2 pixels
   // of room at each side and 4 above and below), the frame around it; kept on the screen
   int w = 0;
@@ -359,6 +386,7 @@ std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechA
   if (x + width >= 640) x = 640 - width;
   if (y + height >= 480) y = 480 - height;
   draw_style_frame(c, art, x, y, x + width - 1, y + height - 1);
+  if (frame) *frame = {x, y, x + width - 1, y + height - 1};
   std::vector<std::array<int, 4>> boxes;
   for (int k = 0; k < n; ++k) {
     const int bx = x + 40, by = y + 18 + 20 * k;

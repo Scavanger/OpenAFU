@@ -141,11 +141,14 @@ class ScriptHost : public script::EventHost {
   void select(std::int32_t who);
   // The phaser bar's setting (0x38a00): world +0x18 = 0 stun (slots 0-3), 1 low, 2 medium, 3 high.
   void set_phaser_slot(int slot) { phaser_bar_slot = slot; w32_world(world_, 0x18, slot < 4 ? 0 : slot < 8 ? 1 : slot < 12 ? 2 : 3); }
-  int phaser_bar_slot = 0;  // 0x20fdc8, saved in block 8
+  int phaser_bar_slot = 0;
+  std::vector<std::uint8_t> movie_seen;  // save block 2 (0x19d0a): a byte per movie.map entry, 1 once played
+  std::int16_t choice_pos[2] = {400, 300}, speech_pos[2] = {100, 300};  // loader ids 0 and 1, written on save  // 0x20fdc8, saved in block 8
   // Call every tick after the room's update: walks that ended run the events waiting for them.
   void tick();
   // On the ship (the bridge 0x61ae7) the ship side's triggers run every 25 ticks, the away side's never.
   bool ship_side = false;
+  bool ship_hold = false;  // another room of the ship is up (holodeck, transporter): the bridge's ticks stop
   int bridge_ticks = 0;  // 0x160a8c
 
   ScriptRunner runner;
