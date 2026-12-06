@@ -11,6 +11,7 @@
 #include "afu/space/emit.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
+#include "afu/space/stars.h"
 #include "afu/space/render3d.h"
 #include "afu/space/view3d.h"
 #include <algorithm>
@@ -437,6 +438,30 @@ uint64_t native_camera_chase(NativeCall& c) {  // 0x8fef1
 uint64_t native_camera_over_shoulder(NativeCall& c) {  // 0x90eaa
   GuestMem m(c);
   return space::camera_over_shoulder(m);
+}
+
+uint64_t native_update_stars(NativeCall& c) {  // 0x85356
+  GuestMem m(c);
+  space::update_stars(m);
+  return 0;
+}
+uint64_t native_move_stars(NativeCall& c) {  // 0x853ab (stars)
+  GuestMem m(c);
+  space::move_stars(m, c.arg(0));
+  return 0;
+}
+uint64_t native_camera_turn(NativeCall& c) {  // 0x858a6 (previous camera)
+  GuestMem m(c);
+  space::camera_turn(m, c.arg(0));
+  return 0;
+}
+uint64_t native_angle_of(NativeCall& c) {  // 0xb80bc (a, b)
+  return uint32_t(space::angle_of(rd_float(c, c.esp + 4), rd_float(c, c.esp + 8)));
+}
+uint64_t native_put_pixel(NativeCall& c) {  // 0x3508c (x, y, colour)
+  GuestMem m(c);
+  space::put_pixel(m, int32_t(c.arg(0)), int32_t(c.arg(1)), uint8_t(c.arg(2)));
+  return 0;
 }
 
 }  // namespace afu::dos

@@ -136,6 +136,32 @@ std::int32_t light_level(const float* normal, const Light* lights, std::int32_t 
   return v > 0x20000 ? 0x20000 : v;
 }
 
+std::int32_t angle_first_octants(float a, float b) {
+  if (!(a >= b)) {
+    const std::int32_t t = truncate_to_int(double(a) * 16384.0 / double(b));  // 0x101ca8
+    const std::int32_t q = std::int32_t(std::int64_t(std::int32_t(std::uint32_t(0x4000 - t) * std::uint32_t(t))) / 0xb400);
+    return std::int32_t(std::uint32_t(t) + std::uint32_t(q)) >> 3;
+  }
+  const std::int32_t t = truncate_to_int(double(b) * 16384.0 / double(a));
+  const std::int32_t q = std::int32_t(std::int64_t(std::int32_t(std::uint32_t(0x4000 - t) * std::uint32_t(t))) / 0xb400);
+  return 0x1000 - (std::int32_t(std::uint32_t(t) + std::uint32_t(q)) >> 3);
+}
+
+std::int32_t angle_of(float a, float b) {
+  std::uint32_t ba, bb;
+  std::memcpy(&ba, &a, 4);
+  std::memcpy(&bb, &b, 4);
+  if ((ba & 0x7fffffff) == 0) return 0.0 > double(b) ? 0x2000 : 0;
+  if ((bb & 0x7fffffff) == 0) return 0.0 > double(a) ? 0x3000 : 0x1000;
+  const bool na = 0.0 > double(a), nb = 0.0 > double(b);
+  if (na) a = -a;
+  if (nb) b = -b;
+  const std::int32_t r = angle_first_octants(a, b);
+  if (r == 0) return nb ? 0x2000 : 0;
+  if (na) return nb ? r + 0x2000 : 0x4000 - r;
+  return nb ? 0x2000 - r : r;
+}
+
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom) {
   const double z = d(c[2]) + std::fabs(d(h[2]));
   if (1.0 > z) return 0;

@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The star field behind combat (space/stars.cpp, 0x85356..0x85a71): 1500 stars (3 dwords: kind,
+// x, y) at [0x210e4c] slide and turn with the camera; the camera of the previous frame is kept at
+// 0x210e1c (0x2c bytes). The 3D view rectangle: 0x16838c left, 0x168390 top, 0x168394 right,
+// 0x168398 bottom, 0x16839c width, 0x1683a0 height.
+#pragma once
+#include <cstdint>
+
+#include "afu/space/mem.h"
+
+namespace afu::space {
+
+// 0x3508c: one pixel into the screen buffer (row table 0x150350), inside the clip rectangle.
+void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour);
+// 0x8561c: one star of a kind (0 twinkles with rand()).
+void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind);
+// 0x853ab: the stars moved by the camera's turn and drawn.
+void move_stars(Mem& m, std::uint32_t stars);
+// 0x85952 / 0x858a6: the camera's turn since the previous frame, as three angles.
+void turn_angles(Mem& m, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t matrix);
+void camera_turn(Mem& m, std::uint32_t previous);
+// 0x85356: the star field for this frame.
+void update_stars(Mem& m);
+
+}  // namespace afu::space

@@ -31,6 +31,10 @@ struct Light {
 std::int32_t light_level(const float* normal, const Light* lights, std::int32_t count, float ambient);
 // The x87 conversion with truncation (0xb6dca then fistp): out of range gives 0x80000000.
 std::int32_t truncate_to_int(double x);
+// 0xb7f60: the angle (1/0x4000 turns) whose tangent is a/b, for a, b >= 0, by the original's
+// table-free approximation; 0xb80bc: the full-circle angle of (a, b).
+std::int32_t angle_first_octants(float a, float b);
+std::int32_t angle_of(float a, float b);
 // 0xc86c0: a sphere-ish box (centre c, half sizes h) touches the view (the four slopes); 1 or 0.
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom);
 
