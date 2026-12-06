@@ -40,6 +40,12 @@ uint64_t native_draw_polygon_2(NativeCall& c);     // 0xbceb8
 uint64_t native_begin_frame(NativeCall& c);        // 0xbcd34
 uint64_t native_fill_triangle(NativeCall& c);      // 0xbde24
 uint64_t native_render_object_chain(NativeCall& c);  // 0xbb504, all native
+uint64_t native_look_along(NativeCall& c);
+uint64_t native_angles_of(NativeCall& c);
+uint64_t native_basis_from(NativeCall& c);
+uint64_t native_camera_angles(NativeCall& c);
+uint64_t native_camera_angles_matrix(NativeCall& c);
+uint64_t native_camera_position(NativeCall& c);
 uint64_t native_fog_colour(NativeCall& c);         // 0xc0154        // SpriteStep 0x25029 (natives_sprite.cpp)
 uint64_t native_exec_path(NativeCall& c);          // ExecPath 0xa45f0
 uint64_t native_exec_encounter(NativeCall& c);      // ExecEncounter 0xa50a6 (takes no arguments)

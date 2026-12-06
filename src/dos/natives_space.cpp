@@ -5,6 +5,7 @@
 
 #include "afu/dos/natives_script.h"
 #include "afu/space/math3d.h"
+#include "afu/space/camera3d.h"
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
 #include "afu/space/pipeline.h"
@@ -364,6 +365,37 @@ uint64_t native_render_object_chain(NativeCall& c) {
   GuestFallback fallback(c);
   space::NativePipeline pipeline(m, fallback);
   space::render_object(m, pipeline, c.arg(0));
+  return 0;
+}
+
+uint64_t native_look_along(NativeCall& c) {  // 0xb77d0 (vector, matrix)
+  GuestMem m(c);
+  space::look_along(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_angles_of(NativeCall& c) {  // 0xb79a8 (matrix, &a, &b, &c)
+  GuestMem m(c);
+  space::angles_of(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_basis_from(NativeCall& c) {  // 0xb7bf0 (direction, up, matrix)
+  GuestMem m(c);
+  space::basis_from(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_camera_angles(NativeCall& c) {  // 0xb94d8 (a0, a1, a2)
+  GuestMem m(c);
+  space::set_camera_angles(m, c.arg(0), c.arg(1), c.arg(2), false);
+  return 0;
+}
+uint64_t native_camera_angles_matrix(NativeCall& c) {  // 0xb96f8 (a0, a1, a2)
+  GuestMem m(c);
+  space::set_camera_angles(m, c.arg(0), c.arg(1), c.arg(2), true);
+  return 0;
+}
+uint64_t native_camera_position(NativeCall& c) {  // 0xb96b0 (point)
+  GuestMem m(c);
+  space::set_camera_position(m, c.arg(0));
   return 0;
 }
 
