@@ -111,6 +111,10 @@ struct ShipRoom {
   std::vector<int> hidden;
 };
 bool begin_ship_room(ShipRoom& s, away::LoadedRoom& r, const std::string& rm);
+// main/shiploop.cpp 0x1319a: brdgtitl.spr (depth -100) over the bridge at the start of a game; it goes when the
+// bridge is left or the viewer turned on (0x61d75, 0x5f5b1). Returns its actor (-1 none).
+int add_title(away::LoadedRoom& r);
+void remove_title(away::LoadedRoom& r, int& actor);
 void end_ship_room(ShipRoom& s, away::LoadedRoom& r);
 // A menu (0x1da38: a framed list at (x, y)); returns the rows' boxes.
 std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechArt& art, const Font* lit, int x, int y,

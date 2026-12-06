@@ -111,6 +111,9 @@ struct Room;
 std::vector<PathPoint> find_path(Room& room, const Actor& a, int who, int sx, int sy, int dx, int dy);
 // 0x3c405 + 0x24b72: sends the actor walking to (x, y). false if there is nowhere to go.
 bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y);
+// 0x24b72(sprite, count, points, 0): a path given as count records of 0x10 bytes (i32 x, i32 y, i16
+// direction, i16 region, i16 -, i16 size); the first point becomes where the sprite is
+void set_path(SpriteBank& bank, Actor& a, std::span<const std::uint8_t> points, int count);
 
 // ---------------------------------------------------------------- the screen
 // Sounds the sprite programs play (SNDF, DIGI, PLAY, SILE, SNDW; lib/sounds.cpp 0x22708 and

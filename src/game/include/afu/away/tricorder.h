@@ -35,8 +35,15 @@ const TricorderReading* find_reading(std::int32_t id);
 struct ComputerState {
   std::array<std::uint8_t, 0x100> bits{};
   std::vector<std::int32_t> readings;  // ids, newest first
+  std::vector<std::uint8_t> raw;       // the block as loaded and kept up to date (the pairs' first words)
 };
 ComputerState parse_computer_block(const std::vector<std::uint8_t>& block);
+// 0x5760f: the computer learns reading `id` (newest first; its two "new" bits cleared), once
+void computer_learn(ComputerState& c, std::int32_t id);
+// 0x57279: library entry n's "new" bit
+void computer_set_bit(ComputerState& c, int n, bool on);
+// 0x574ee: save block 0 (0x21c bytes)
+std::vector<std::uint8_t> computer_block(const ComputerState& c);
 
 // 0x56d4e: the heading's lines, then the text's, cut at `chars` characters (8 pixels each) at a space;
 // "\r" ends a line, "\r\r" leaves an empty one.

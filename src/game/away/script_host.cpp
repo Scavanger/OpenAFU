@@ -380,6 +380,7 @@ void ScriptHost::load_save(const SaveGame& s) {
   computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
   autowarp_pending = s.autowarp;
+  warp_films = s.warp_films;
   world_[0] = s.world_flag;
   w32(world_, 0x18, s.phaser_setting);
   w32(world_, 0x04, s.world4);
@@ -466,6 +467,20 @@ void ScriptHost::apply_region_states() {
   rec.screen = screen;
   for (const Region& g : r_.room.regions) rec.states.push_back(std::uint8_t(g.state));
   region_records_.insert(region_records_.begin(), std::move(rec));
+}
+
+void ScriptHost::set_region_state(std::int32_t id, std::uint8_t on) {
+  int index = -1;
+  for (std::size_t k = 0; k < r_.room.regions.size(); ++k)
+    if (r_.room.regions[k].id == id) { index = int(k); break; }
+  if (index < 0) return;  // "Couldn't find region"
+  const std::int32_t sector = r32(world_, 0x24), screen = r32(world_, 0x20);
+  for (RegionRecord& rec : region_records_)
+    if (rec.sector == sector && rec.screen == screen) {
+      if (std::size_t(index) < rec.states.size()) rec.states[std::size_t(index)] = on;
+      r_.room.regions[std::size_t(index)].state = on;
+      return;
+    }
 }
 
 void ScriptHost::setup_screen() {
@@ -1196,6 +1211,39 @@ void ScriptHost::set_time(std::int32_t code) {
       return;
     }
 }
+
+void ScriptHost::f505e4(std::int32_t idx) {
+  static constexpr std::int32_t kSystems[5] = {1326, 2577, 3914, 3858, 3906};  // 0x15a178
+  std::vector<std::uint8_t>* b = astro_block();
+  if (!b || idx < 0 || idx >= 5) return;
+  const std::size_t at = 0x6e2 + 2 * std::size_t(kSystems[idx]);
+  if (at < b->size()) (*b)[at] |= 0x10;
+}
+
+void ScriptHost::f76c9() {
+  if (!triggers_loaded_) load_triggers();
+  for (Trigger& t : triggers_) {
+    std::int32_t kind;
+    std::memcpy(&kind, &t.d[8], 4);
+    if (t.d[0x10] != 0 && kind == 1) std::memset(&t.d[0x18], 0, 4);
+  }
+}
+
+namespace {
+constexpr std::int16_t kLibraryEntries[] = {339, 340, 341, 342, 343, 344, 345, 257, 272, 273, 274, 259, 258, 269, 270,
+                                           271, 260, 275, 261, 276, 262, 277, 263, 278, 264, 279, 280, 265, 281, 266};  // 0x15a1f8
+int library_entry_of(std::int32_t idx) {
+  return idx >= 0 && idx < std::int32_t(std::size(kLibraryEntries)) ? kLibraryEntries[idx] : -1;
+}
+}  // namespace
+
+void ScriptHost::f5732a(std::int32_t, std::int32_t idx) {
+  const int entry = library_entry_of(idx);
+  for (const auto& r : tricorder_readings())  // 0x54c82: the reading with that entry
+    if (r.entry == entry) { computer_learn(computer, r.id); return; }
+}
+void ScriptHost::f572f8(std::int32_t, std::int32_t idx) { computer_set_bit(computer, library_entry_of(idx), true); }
+void ScriptHost::f572c9(std::int32_t, std::int32_t idx) { computer_set_bit(computer, library_entry_of(idx), false); }
 
 void ScriptHost::tick() {
   if (!runner.busy()) unloaded_.clear();
@@ -1995,6 +2043,7 @@ std::int32_t ScriptHost::global_i32(std::uint32_t address) {
   if (address == 0x105340) return 640;
   if (address == 0x105344) return 480;
   if (address == 0x18955b) return movies_on ? 1 : 0;  // movies on (execute_general films)
+  if (address == 0x2107d8) return 0;  // the computer (its state is ScriptHost::computer)
   note("global_i32");
   return 0;
 }
@@ -2226,6 +2275,35 @@ void ScriptHost::fad435(std::span<std::uint8_t> info) {
   if (std::int8_t(info[0x22]) != -1) rec[0x36] = info[0x22];
 }
 
+std::array<std::uint8_t, 36>* ScriptHost::screen_info(std::int32_t id) {
+  const std::int32_t sector = r32(world_, 0x24);
+  if (sector != screen_infos_sector_) {
+    screen_infos_.clear();
+    screen_infos_sector_ = sector;
+    if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
+      for (const ScreenEntry& e : list->screens) {
+        std::array<std::uint8_t, 36> m{};
+        const std::int16_t sid = std::int16_t(e.f08);
+        std::memcpy(&m[0], &sid, 2);
+        std::memcpy(&m[4], &e.f0c, 4);
+        m[8] = std::uint8_t(e.f10);
+        std::memcpy(&m[0xc], &e.f14, 4);
+        std::memcpy(&m[0x10], &e.f18, 4);
+        std::memcpy(&m[0x14], &e.f1c, 4);
+        std::memcpy(&m[0x18], &e.f20, 4);
+        std::memcpy(&m[0x1c], &e.f24, 2);
+        std::memcpy(&m[0x1e], &e.f26, 2);
+        m[0x20] = std::uint8_t(e.f28);
+        m[0x21] = std::uint8_t(e.f29);
+        m[0x22] = std::uint8_t(e.f2a);
+        fad6d4(m);  // the kept changes
+        screen_infos_[sid] = m;
+      }
+  }
+  auto it = screen_infos_.find(id);
+  return it == screen_infos_.end() ? nullptr : &it->second;
+}
+
 void ScriptHost::fad6d4(std::span<std::uint8_t> info) {
   const SaveDiff* d = diff_find(std::int16_t(info[0] | info[1] << 8), 0x10);
   if (!d) return;
@@ -2248,6 +2326,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
     if (o && r32(o->m, 0x104) != 0) flush_object(*o);
   std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
   if (sensor_block) blocks[5] = *sensor_block;
+  if (!computer.raw.empty()) blocks[0] = computer_block(computer);  // 0x574ee
   {  // the loader block (0x9e025): id 3 is the autowarp asked for (0x210350)
     std::vector<std::uint8_t>& l = blocks[8];
     for (std::size_t at = 0; at + 4 <= l.size();) {
@@ -2256,6 +2335,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
       if (id == -1) break;
       const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
       if (id == 3 && at + 8 <= l.size()) std::memcpy(&l[at + 4], &autowarp_pending, 4);
+      if (id == 4 && at + 5 <= l.size()) l[at + 4] = std::uint8_t(warp_films);
       at += 4 + n;
     }
   }

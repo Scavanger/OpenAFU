@@ -270,6 +270,17 @@ static int session(int argc, char** argv) {
   // "away_save=2": save number 2 in the save\savegame folder next to this program
   if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
     save_path = base / "save" / "savegame" / ("savegame." + n);
+  // The start of a game (main/sttng.cpp 0x13c2e -> main/shiploop.cpp 0x1319a): with no save named, the
+  // first session is a new game: savegame.0 (the state the original writes when it first runs,
+  // SaveGame(-1)) on the bridge with its title, and the menu over it when there are saved games
+  bool title_start = false;
+  if (save_path.empty() && !g.started) {
+    std::error_code ec;
+    if (fs::exists(save_dir / "savegame.0", ec)) {
+      save_path = save_dir / "savegame.0";
+      title_start = true;
+    }
+  }
   std::optional<SaveGame> save;
   std::vector<CrewSpot> crew = {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}};
   if (!save_path.empty()) {
@@ -356,6 +367,8 @@ static int session(int argc, char** argv) {
     afu::bridge::open_bridge(bridge, r, state, save ? afu::bridge::parse_sensor_records(save->blocks[5]) : std::vector<afu::bridge::SensorRecord>{});
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   }
+  int title_actor = (ship && title_start) ? afu::bridge::add_title(r) : -1;
+  auto drop_title = [&] { afu::bridge::remove_title(r, title_actor); };
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
   bool view_speaking = false;               // the one on the viewscreen is saying the line (set 2 on their sprite)
@@ -708,6 +721,16 @@ static int session(int argc, char** argv) {
     for (const std::string& f : start_films)
       if (running) film_by_name(f);
     if (const char* id = SDL_getenv("AFU_FILMID")) host.f19ec1(std::atoi(id));  // tests: by movie.map id
+    if (title_start)  // 0x13c2e: shiptour.fvf counts as seen (the holodeck lists it) without being shown
+      for (std::size_t k = 0; k < movies.size(); ++k)
+        if (k < host.movie_seen.size() && SDL_strcasecmp(movies[k].file.c_str(), "shiptour.fvf") == 0) host.movie_seen[k] = 1;
+  }
+  // 0x61d75 with the title: when there are saved games (savegame.idx), the bridge is drawn twice and the
+  // menu opens over it
+  int title_menu_in = -1;
+  {
+    std::error_code ec;
+    if (title_actor >= 0 && fs::exists(save_dir / "savegame.idx", ec)) title_menu_in = 2;
   }
   // ---- the credits (main/sttng.cpp 0x142e8(text, music)): the screen cleared to 0x80 and faded out,
   // colours 0x78..0x7f from 0x102c8c, font 8; lines of the text (wrapped at 0x2c6): "NL" 0x15 down,
@@ -855,7 +878,8 @@ static int session(int argc, char** argv) {
     std::ifstream in(p, std::ios::binary);
     return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   };
-  auto open_menu = [&](bool pause = true, bool away_team = true) {
+  auto open_menu = [&](bool pause = true, bool away_team_menu = true) {
+    const bool away_team = away_team_menu && !ship;  // on the ship there is no away team: the difficulty can change
     const std::vector<std::uint8_t> idx = read_file(save_dir / "savegame.idx");
     menu.text_on = g.text_on;
     menu.effects_volume = g.effects_volume;
@@ -1178,7 +1202,7 @@ static int session(int argc, char** argv) {
       if (afu::script::Object* o = host.object_find(id)) { o->m[0x30] = 0xff; o->m[4] |= 0x40; }
       equipment.push_back(id);
     }
-    if (!afu::bridge::begin_ship_room(tp_room, r, "transp.rm")) return;
+    if (!(drop_title(), afu::bridge::begin_ship_room(tp_room, r, "transp.rm"))) return;
     if (!afu::bridge::open_transporter(tp, r, ids_of(0x74), equipment, mission, g.difficulty, tp_io)) {
       afu::bridge::end_ship_room(tp_room, r);
       return;
@@ -1250,7 +1274,7 @@ static int session(int argc, char** argv) {
       if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::parse_font(*f);
     }
     if (!universe) return;
-    if (!afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast")) return;
+    if (!(drop_title(), afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast"))) return;
     if (!afu::astro::open_astro(astro, *universe, *block, r.room.background, astro_pics, r.room.clock, target)) {
       afu::bridge::end_ship_room(astro_room, r);
       return;
@@ -1429,7 +1453,7 @@ static int session(int argc, char** argv) {
           afu::script::Object* ship_object = host.object_find(0x5f0100);
           std::int16_t frame = -1;
           if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-          afu::bridge::toggle_viewscreen(bridge, r, frame);
+          drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
         }
         clear();
         host.runner.post([&host, object, talk] {
@@ -1476,7 +1500,7 @@ static int session(int argc, char** argv) {
     }
     if (n == 4) n = 1;
     if (astro.open) close_astro();
-    if (!afu::bridge::begin_ship_room(end_room, r, "endgame.rm")) return;
+    if (!(drop_title(), afu::bridge::begin_ship_room(end_room, r, "endgame.rm"))) return;
     host.ship_hold = true;
     ending = true;
     bridge.hover = -1;
@@ -1499,8 +1523,19 @@ static int session(int argc, char** argv) {
       else play_sound(name.c_str());
     }
     astro.sounds.clear();
-    const std::string film = astro.film;
+    std::string film = astro.film;
     astro.film.clear();
+    if (film == "warpout1.fvf") {  // 0x46566: one of those shown so far, or (0x21066c) the next one
+      int& count = host.warp_films;
+      if (host.warp_film_new && count == 5) host.warp_film_new = false;
+      if (!host.warp_film_new && count != 0) {
+        film = "warpout" + std::to_string((int(host.rand_b1b57()) >> 3) % count + 1) + ".fvf";
+      } else {
+        host.warp_film_new = false;
+        ++count;
+        film = "warpout" + std::to_string(count) + ".fvf";
+      }
+    }
     close_astro();
     if (code == 3) show_notice("Engineering");
     if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
@@ -1514,7 +1549,7 @@ static int session(int argc, char** argv) {
         afu::script::Object* ship_object = host.object_find(0x5f0100);
         std::int16_t frame = -1;
         if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-        afu::bridge::toggle_viewscreen(bridge, r, frame);
+        drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       }
     }
   };
@@ -1618,7 +1653,7 @@ static int session(int argc, char** argv) {
         std::int16_t frame = -1;
         if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
         play_sound("beep7.mac");
-        afu::bridge::toggle_viewscreen(bridge, r, frame);
+        drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       } else if (p == 2 && bridge.list_offset > 0) {
         play_sound("softbop.mac");
         --bridge.list_offset;
@@ -1662,7 +1697,7 @@ static int session(int argc, char** argv) {
         break;
       case 5:  // the library computer (0x55723 on compupnl.ast)
         play_sound("beep7.mac");
-        if (afu::bridge::begin_ship_room(comp_room, r, "compupnl.ast")) {
+        if ((drop_title(), afu::bridge::begin_ship_room(comp_room, r, "compupnl.ast"))) {
           if (afu::bridge::open_computer(comp, r, computer_db, host.computer)) {
             host.ship_hold = true;
             bridge.hover = -1;
@@ -2213,6 +2248,7 @@ static int session(int argc, char** argv) {
         else t.special = w[4];
         return t;
       };
+      if (title_menu_in > 0 && --title_menu_in == 0 && !menu_open) open_menu();
       if (ship && ending && !host.runner.busy() && !menu_open) open_menu(false, false);  // 0x14620: 0x1200d(0) until it answers
       if (ship && host.ship_result != -1 && !host.runner.busy()) {  // what the bridge's polls ask for (0x1319a)
         const int res = host.ship_result;
@@ -2306,7 +2342,7 @@ static int session(int argc, char** argv) {
             afu::script::Object* ship_object = host.object_find(0x5f0100);
             std::int16_t frame = -1;
             if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-            afu::bridge::toggle_viewscreen(bridge, r, frame);
+            drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
           }
         }
         // entering another sector: its alignment's encounters (0x5036d) and Data names it (0x159e2c)
@@ -2400,8 +2436,8 @@ static int session(int argc, char** argv) {
           afu::script::Object* ship_object = host.object_find(0x5f0100);
           std::int16_t frame = -1;
           if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-          afu::bridge::toggle_viewscreen(bridge, r, frame);
-          afu::bridge::toggle_viewscreen(bridge, r, frame);
+          drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
+          drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
         }
       }
       if (ship && !host.new_records.empty()) {  // 0x652ec: new sensor records go to the top of the list
@@ -2529,7 +2565,7 @@ static int session(int argc, char** argv) {
       host.ship_hold = true;
       if (holo.phase == 1 && sound_done) {  // the door is open: holoon.mac, holodeck.rm, the list at (50,50)
         play_sound("holoon.mac");
-        afu::bridge::begin_ship_room(holo.room, r, "holodeck.rm");
+        (drop_title(), afu::bridge::begin_ship_room(holo.room, r, "holodeck.rm"));
         std::vector<std::string> titles;
         holo.ids.clear();
         for (std::size_t k = 0; k < movies.size() && titles.size() < 0x28; ++k)  // 0x19e34: seen ones, at most 40

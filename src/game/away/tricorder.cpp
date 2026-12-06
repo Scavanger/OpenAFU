@@ -83,11 +83,7 @@ void show(Tricorder& t, ComputerState& c, const std::vector<std::uint8_t>& db, s
   if (id == -1) want = t.index >= 0 && t.index < int(t.list.size()) ? t.list[std::size_t(t.index)] : -1;
   const TricorderReading* r = want == -1 ? nullptr : find_reading(want);
   if (id != -1 && r) {  // 0x5760f: the computer learns it (newest first)
-    if (std::find(c.readings.begin(), c.readings.end(), id) == c.readings.end()) {
-      c.bits[std::size_t(r->entry) >> 3] &= std::uint8_t(~(1u << (r->entry & 7)));
-      c.bits[std::size_t(r->seen) >> 3] &= std::uint8_t(~(1u << (r->seen & 7)));
-      c.readings.insert(c.readings.begin(), id);
-    }
+    computer_learn(c, id);
     t.list.clear();
     for (std::int32_t v : c.readings)
       if (v / 10000 == t.sector) t.list.push_back(v);
@@ -155,8 +151,41 @@ const TricorderReading* find_reading(std::int32_t id) {
   return nullptr;
 }
 
+void computer_set_bit(ComputerState& c, int n, bool on) {
+  if (n < 0 || n >= 0x800) return;
+  const std::uint8_t bit = std::uint8_t(1u << (n & 7));
+  if (on) c.bits[std::size_t(n) >> 3] |= bit;
+  else c.bits[std::size_t(n) >> 3] &= std::uint8_t(~bit);
+}
+
+void computer_learn(ComputerState& c, std::int32_t id) {
+  const TricorderReading* r = find_reading(id);
+  if (!r || std::find(c.readings.begin(), c.readings.end(), id) != c.readings.end()) return;
+  computer_set_bit(c, r->entry, false);
+  computer_set_bit(c, r->seen, false);
+  c.readings.insert(c.readings.begin(), id);
+  if (c.raw.size() < 0x21c) c.raw.resize(0x21c, 0);
+  // the pairs move down one (the first word of the new first pair stays as it was), the id goes in
+  const int n = int(u32(c.raw, 0x100)) + 1;
+  auto put = [&](std::size_t at, std::uint32_t v) { if (at + 4 <= c.raw.size()) std::memcpy(&c.raw[at], &v, 4); };
+  put(0x100, std::uint32_t(n));
+  for (int k = n - 2; k >= 0; --k) {
+    put(0x104 + 8 * std::size_t(k + 1), u32(c.raw, 0x104 + 8 * std::size_t(k)));
+    put(0x108 + 8 * std::size_t(k + 1), u32(c.raw, 0x108 + 8 * std::size_t(k)));
+  }
+  put(0x108, std::uint32_t(id));
+}
+
+std::vector<std::uint8_t> computer_block(const ComputerState& c) {
+  std::vector<std::uint8_t> b = c.raw;
+  b.resize(0x21c, 0);
+  std::copy(c.bits.begin(), c.bits.end(), b.begin());
+  return b;
+}
+
 ComputerState parse_computer_block(const std::vector<std::uint8_t>& b) {
   ComputerState c;
+  c.raw = b;
   if (b.size() < 0x104) return c;
   std::copy(b.begin(), b.begin() + 0x100, c.bits.begin());
   const std::uint32_t n = u32(b, 0x100);

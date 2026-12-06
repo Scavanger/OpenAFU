@@ -369,4 +369,35 @@ bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y) {
   return true;
 }
 
+void set_path(SpriteBank& bank, Actor& a, std::span<const std::uint8_t> points, int count) {
+  if (count < 1 || points.size() < std::size_t(count) * 0x10) return;
+  Path p;
+  std::span<std::uint8_t> s = a.s;
+  p.x = std::int16_t(r16(s, spr::kX) - shown(s, spr::kHotX));
+  p.y = std::int16_t(r16(s, spr::kY) - shown(s, spr::kHotY));
+  for (int k = 0; k < count; ++k) {
+    const std::size_t at = std::size_t(k) * 0x10;
+    PathPoint q;
+    std::int32_t x, y;
+    std::int16_t dir, region, size;
+    std::memcpy(&x, &points[at], 4);
+    std::memcpy(&y, &points[at + 4], 4);
+    std::memcpy(&dir, &points[at + 8], 2);
+    std::memcpy(&region, &points[at + 0xa], 2);
+    std::memcpy(&size, &points[at + 0xe], 2);
+    q.x = x;
+    q.y = y;
+    q.direction = dir;
+    q.region = region;
+    q.size = size;
+    p.points.push_back(q);
+  }
+  p.index = 1;
+  p.points[0].x = p.x;
+  p.points[0].y = p.y;
+  a.path = std::move(p);
+  // (the original's mode word here is left uninitialised by operator new; walking takes 0)
+  start_animation(bank, a, a.path->mode * 12 + (a.path->points.size() > 1 ? a.path->points[1].direction : a.path->points[0].direction));
+}
+
 }  // namespace afu::away

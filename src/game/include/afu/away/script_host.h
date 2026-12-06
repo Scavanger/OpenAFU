@@ -203,6 +203,10 @@ class ScriptHost : public script::EventHost {
   std::array<std::int16_t, 5> autowarp_target{};
   std::int32_t autowarp_pending = 0;
   std::int32_t autowarp_speed = 0;
+  // the warp-out films (0x46566): how many the game shows (0x159ebc, loader id 4) and 0x21066c, set by a
+  // script (general result 1000): the next warp shows a new one
+  int warp_films = 1;
+  bool warp_film_new = false;
   void set_time(std::int32_t code) override;
   void set_global_210350(std::int32_t v) override { autowarp_pending = v; }
   void set_global_210354(std::int32_t v) override { autowarp_speed = v; }
@@ -277,7 +281,11 @@ class ScriptHost : public script::EventHost {
   [[noreturn]] void fatal(const char* message) override;
   std::span<std::uint8_t> world_bytes() override { return world_; }
   std::int32_t leader_id() override { return leader_; }
-  std::array<std::uint8_t, 36>* screen_info(std::int32_t) override { note("screen_info"); return nullptr; }
+  // list 0x21154c: the world's screens' start-up records (36 bytes, as ScreenLoadWorld builds them from
+  // w_XXstrt.bst), changed in place by results
+  std::array<std::uint8_t, 36>* screen_info(std::int32_t id) override;
+  std::map<std::int32_t, std::array<std::uint8_t, 36>> screen_infos_;
+  std::int32_t screen_infos_sector_ = -999;
   void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
   void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks * 4); }
   void f24d94(std::uint32_t sprite) override;
@@ -305,9 +313,13 @@ class ScriptHost : public script::EventHost {
   void unload_object(script::Object& o);
   std::vector<std::unique_ptr<script::Object>> unloaded_;
   void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
-  void f3ff40(std::int32_t) override { note("f3ff40"); }
-  void f3ff6e(std::int32_t) override { note("f3ff6e"); }
-  void f24b72(std::uint32_t, std::uint32_t, std::span<std::uint8_t>) override { note("f24b72 (scripted path)"); }
+  // 0x3ff40 / 0x3ff6e: the walk region with that id (0x3fe32) on or off in this screen's record (0x3fe9e)
+  void f3ff40(std::int32_t id) override { set_region_state(id, 1); }
+  void f3ff6e(std::int32_t id) override { set_region_state(id, 0); }
+  void set_region_state(std::int32_t id, std::uint8_t on);
+  void f24b72(std::uint32_t sprite, std::uint32_t count, std::span<std::uint8_t> path) override {
+    if (Actor* a = actor(sprite)) set_path(*r_.bank, *a, path, int(count));
+  }
   std::array<std::uint8_t, 0x20>* trigger_find(std::int32_t id) override;  // 0xa6885
   void start_conversation(std::int32_t world, std::int32_t number, std::int32_t situation, std::int32_t response, std::int8_t value) override;
   std::int32_t global_i32(std::uint32_t address) override;
@@ -323,22 +335,47 @@ class ScriptHost : public script::EventHost {
   void f14964() override { note("f14964"); }
   void f23b58(std::int32_t id) override;  // 0x23b58 PlayAnimationAndWait: a sound of table 0x102f88, Esc stops it
   bool escape_pressed = false;            // set by the front end, cleared when read
-  void set_flag_21066c() override { note("set_flag_21066c"); }
-  void f505e4(std::int32_t) override { note("f505e4"); }
+  void set_flag_21066c() override { warp_film_new = true; }
+  void f505e4(std::int32_t idx) override;  // 0x505e4: a system of table 0x15a178 gets the story mark (charted |= 0x10)
   void f628e0(std::int32_t n) override { wait_clock(n * 0x123); }  // 0x628e0 WaitTicksWithUi
-  void f76c9() override { note("f76c9"); }
+  void f76c9() override;  // 0xa76c9: every running timer trigger (type 1) starts its count again
   void f6ed42(std::int32_t, std::int32_t, std::int32_t) override { note("f6ed42"); }
   void f70173() override { note("f70173"); }
-  void f5732a(std::int32_t, std::int32_t) override { note("f5732a"); }
-  void f572f8(std::int32_t, std::int32_t) override { note("f572f8"); }
-  void f572c9(std::int32_t, std::int32_t) override { note("f572c9"); }
+  // astro/computer.cpp with table 0x15a1f6: 0x5732a the computer learns the reading of that library entry,
+  // 0x572f8 / 0x572c9 the entry's "new" bit on / off
+  void f5732a(std::int32_t, std::int32_t idx) override;
+  void f572f8(std::int32_t, std::int32_t idx) override;
+  void f572c9(std::int32_t, std::int32_t idx) override;
   std::span<std::uint8_t> comm_globals() override { return comm_; }
-  void fb09df(const char*, std::int32_t& a, std::int32_t& b) override { note("fb09df"); a = b = -1; }
+  // 0xb09df: "@a,b" (an optional leading '1' skipped): a up to the comma, b up to a space or the end (atoi)
+  void fb09df(const char* s, std::int32_t& a, std::int32_t& b) override {
+    std::string first, second;
+    if (*s == '1') ++s;
+    if (*s == '@') {
+      ++s;
+      while (*s && *s != ',') first += *s++;
+      if (*s) ++s;
+      while (*s && *s != ' ') second += *s++;
+    }
+    a = std::atoi(first.c_str());
+    b = std::atoi(second.c_str());
+  }
   void f659b0() override;  // bridge/speeches.cpp: the hail box
   // sensor records added since the screen last looked (0x652ec: title, text, kind)
   struct NewRecord { std::string title, text; int kind = 1; };
   std::vector<NewRecord> new_records;
-  std::int16_t choice_dialog(std::int32_t, std::int32_t, const char*, const char*, const char*, std::int32_t) override { note("choice_dialog"); return 0; }
+  // ExecChoice 0xa4d91: the requester 0x1ffb2 at (x, y) with the title, the two buttons and the icon;
+  // the button picked (0 or 1)
+  std::int16_t choice_dialog(std::int32_t x, std::int32_t y, const char* title, const char* option0, const char* option1, std::int32_t icon) override {
+    ScriptRunner::Ask a;
+    a.text = title;
+    a.buttons = {option0};
+    if (option1 && *option1) a.buttons.push_back(option1);
+    a.x = x;
+    a.y = y;
+    a.icon = icon;
+    return std::int16_t(runner.request(a));
+  }
   void f1be4d_after_choice() override {}
   bool list_contains(std::size_t list, script::Object& o) override;
   void list_remove(std::size_t list, script::Object& o) override;

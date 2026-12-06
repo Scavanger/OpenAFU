@@ -344,6 +344,13 @@ bool begin_ship_room(ShipRoom& s, LoadedRoom& r, const std::string& rm) {
   return true;
 }
 
+int add_title(LoadedRoom& r) { return add_sprite(r, "brdgtitl.spr", 0, 0, -100, 0); }
+
+void remove_title(LoadedRoom& r, int& actor) {
+  if (actor >= 0) show(r, actor, false);
+  actor = -1;
+}
+
 void end_ship_room(ShipRoom& s, LoadedRoom& r) {
   if (!s.on) return;
   for (int a : s.hidden) show(r, a, true);

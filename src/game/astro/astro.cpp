@@ -1229,7 +1229,7 @@ bool engage(Astro& a, int clock) {
   const bool was_travelling = (*a.state)[0xc] != 0;
   set_course(a, clock);
   a.sounds.push_back("fe000287.vac");
-  if (!was_travelling && a.mode == 0) a.film = "warpout1.fvf";  // (the original picks among the warp-out films it has unlocked; one at first)
+  if (!was_travelling && a.mode == 0) a.film = "warpout1.fvf";  // (the caller picks among those shown so far)
   return true;
 }
 
