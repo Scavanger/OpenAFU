@@ -207,6 +207,77 @@ std::uint8_t camera_over_shoulder(Mem& m) {
   return 0;
 }
 
+std::uint8_t camera_turned_behind(Mem& m) {
+  const std::uint32_t obj = m.r32(m.r32(cam(m) + 0x28) + 4);
+  camera_behind(m, obj, m.r32(m.g(0x21133c)), m.rf(m.g(0x167ee4)) * m.rf(obj + 0x2c));
+  return 0;
+}
+
+std::uint8_t camera_saved_view(Mem& m) {
+  const std::uint32_t c = cam(m);
+  const std::uint32_t obj = m.r32(m.r32(c + 0x28) + 4);
+  float at[3];
+  m.rfv(obj + 0x498, at, 3);
+  float r1[9], r2[9], mat[9];
+  rotation_matrix(0, -0x170, 0, r1);
+  rotation_matrix(std::int32_t(m.r32(obj + 0x4a4) & 0x3fff), std::int32_t(m.r32(obj + 0x4a8) & 0x3fff),
+                  std::int32_t(m.r32(obj + 0x4ac) & 0x3fff), r2);
+  multiply(mat, r1, r2);
+  for (int k = 0; k < 9; ++k) m.wf(m.g(kCameraMatrix) + 4 * std::uint32_t(k), mat[k]);
+  float v[3] = {0.0f, 0.0f, float(-(double(m.rf(obj + 0x2c)) * m.rd(m.g(0xfc6e0))))}, o[3];
+  transform(o, v, mat);
+  m.wf(c + 0x1c, at[0] + o[0]);
+  m.wf(c + 0x20, at[1] + o[2]);
+  m.wf(c + 0x24, at[2] - o[1]);
+  set_camera_position(m, c + 0x1c);
+  float fwd[3] = {0.0f, 0.0f, 1.0f}, up[3] = {0.0f, 1.0f, 0.0f}, dir[3], upv[3];
+  transform(dir, fwd, mat);
+  transform(upv, up, mat);
+  Scratch s(m, kScratch);
+  for (int k = 0; k < 3; ++k) {
+    s.wf(kScratch + 4 * std::uint32_t(k), dir[k]);
+    s.wf(kScratch + 0xc + 4 * std::uint32_t(k), upv[k]);
+  }
+  basis_from(s, kScratch, kScratch + 0xc, m.g(kCameraMatrix));
+  angles_of(m, m.g(kCameraMatrix), c + 4, c + 8, c + 0xc);
+  mask_angles(m, c);
+  set_camera_angles(m, m.r32(c + 4), m.r32(c + 8), m.r32(c + 0xc), false);
+  return 0;
+}
+
+std::uint8_t camera_top_view(Mem& m, Fallback& fallback) {
+  const std::uint32_t c = cam(m);
+  const std::uint32_t flag = m.r32(c + 0x28) + 0x14;
+  fallback.call(0x91175, {});
+  set_camera_position(m, c + 0x1c);
+  m.w32(flag, 1);
+  Scratch s(m, kScratch);
+  const float fwd[3] = {0.0f, 1.0f, 0.0f}, up[3] = {0.0f, 0.0f, -1.0f};
+  for (int k = 0; k < 3; ++k) {
+    s.wf(kScratch + 4 * std::uint32_t(k), fwd[k]);
+    s.wf(kScratch + 0xc + 4 * std::uint32_t(k), up[k]);
+  }
+  basis_from(s, kScratch, kScratch + 0xc, m.g(kCameraMatrix));
+  angles_of(m, m.g(kCameraMatrix), c + 4, c + 8, c + 0xc);
+  set_camera_angles(m, m.r32(c + 4), m.r32(c + 8), m.r32(c + 0xc), false);
+  mask_angles(m, c);
+  return m.r32(flag) == 0 ? 1 : 0;
+}
+
+std::uint8_t camera_saved_view_request(Mem& m) {
+  const std::uint32_t obj = m.r32(m.r32(cam(m) + 0x28) + 4);
+  camera_saved_view(m);
+  const std::uint32_t table = m.r32(m.g(kRequests));
+  if (table != 0) m.w32(table, 0);  // 0x8f5ed
+  m.w32(table + 0x10, std::uint32_t(clock(m) + 0x16bc));
+  m.w32(table + 4, obj);
+  m.w32(table + 8, 0x10);
+  m.w32(table + 0xc, 0xffffff);
+  m.w32(table + 0x14, 0);
+  m.w32(table, m.r32(m.g(0x167ed8)));
+  return 0;
+}
+
 void update_camera(Mem& m, Fallback& fallback) {
   const std::uint32_t c = cam(m);
   const std::uint32_t req = m.r32(c + 0x28);
@@ -226,6 +297,10 @@ void update_camera(Mem& m, Fallback& fallback) {
     case 0x8fef1: camera_chase(m); break;
     case 0x90eaa: camera_over_shoulder(m); break;
     case 0x8fc4d: free_camera(m); break;
+    case 0x90c4b: camera_turned_behind(m); break;
+    case 0x9031e: camera_saved_view(m); break;
+    case 0x906a2: camera_top_view(m, fallback); break;
+    case 0x8fe75: camera_saved_view_request(m); break;
     default: fallback.call(mode - m.shift, {}); break;
   }
   if (locked) {

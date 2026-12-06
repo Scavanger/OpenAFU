@@ -857,6 +857,24 @@ uint64_t native_flight_keys(NativeCall& c) {  // 0x8c86c (steering record)
   return 0;
 }
 
+uint64_t native_camera_turned_behind(NativeCall& c) {  // 0x90c4b
+  GuestMem m(c);
+  return space::camera_turned_behind(m);
+}
+uint64_t native_camera_saved_view(NativeCall& c) {  // 0x9031e
+  GuestMem m(c);
+  return space::camera_saved_view(m);
+}
+uint64_t native_camera_top_view(NativeCall& c) {  // 0x906a2
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::camera_top_view(m, fallback);
+}
+uint64_t native_camera_saved_view_request(NativeCall& c) {  // 0x8fe75
+  GuestMem m(c);
+  return space::camera_saved_view_request(m);
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

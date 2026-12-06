@@ -36,5 +36,15 @@ void camera_behind(Mem& m, std::uint32_t object, std::uint32_t view, float dista
 // Return the original's AL (1: this mode cannot be used now).
 std::uint8_t camera_chase(Mem& m);
 std::uint8_t camera_over_shoulder(Mem& m);
+// 0x90c4b: behind the requested object turned by the camera's turn 0x21133c.
+std::uint8_t camera_turned_behind(Mem& m);
+// 0x9031e: from the requested ship's saved view (+0x498 position, +0x4a4 angles), backed off by
+// its size · 0xfc6e0 and tilted 0x170.
+std::uint8_t camera_saved_view(Mem& m);
+// 0x906a2: straight down from where the camera is (after 91175, fallback); the request's +0x14
+// set (returns whether it is clear: never).
+std::uint8_t camera_top_view(Mem& m, Fallback& fallback);
+// 0x8fe75: the saved view now, then a fresh request (shot 0x10) on the same object for 0x16bc ticks.
+std::uint8_t camera_saved_view_request(Mem& m);
 
 }  // namespace afu::space
