@@ -32,7 +32,7 @@ address	size	module	name	callees	status
 06fc4f	154	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06fce9	226	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06fdcb	202	engineer/damage.cpp or engineer/gl.cpp		1	to do
-06fe95	202	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fe95	202	engineer/damage.cpp or engineer/gl.cpp		1	done (shadow)
 06ff5f	156	engineer/damage.cpp or engineer/gl.cpp		1	to do
 070220	528	engineer/damage.cpp or engineer/gl.cpp		3	to do
 070430	227	engineer/damage.cpp or engineer/gl.cpp		2	to do
@@ -121,7 +121,7 @@ address	size	module	name	callees	status
 07a4f4	108	space/anim.cpp or space/fx.cpp		6	to do
 07a560	371	space/anim.cpp or space/fx.cpp		3	to do
 07a6e0	326	space/fx.cpp		6	to do
-07a826	283	space/fx.cpp		7	to do
+07a826	283	space/fx.cpp		7	done (shadow 22/22)
 07a941	146	space/fx.cpp		3	to do
 07a9d3	98	space/fx.cpp		2	to do
 07aa35	693	space/fx.cpp		11	to do
@@ -134,7 +134,7 @@ address	size	module	name	callees	status
 07c45d	247	space/fx.cpp		4	to do
 07c554	91	space/fx.cpp or space/tactics.cpp		1	to do
 07c5af	101	space/fx.cpp or space/tactics.cpp		1	done (inside EffectTimer)
-07c614	263	space/fx.cpp or space/tactics.cpp		2	to do
+07c614	263	space/fx.cpp or space/tactics.cpp		2	done (shadow 16/16)
 07c71b	112	space/fx.cpp or space/tactics.cpp		0	to do
 07c78b	169	space/fx.cpp or space/tactics.cpp		2	done (shadow 172/172)
 07c834	537	space/fx.cpp or space/tactics.cpp		6	to do
@@ -193,11 +193,11 @@ address	size	module	name	callees	status
 085b38	548	space/weapons.cpp		10	to do
 085d5c	190	space/weapons.cpp		5	to do
 085e1a	2772	space/weapons.cpp		15	to do
-0868ee	1383	space/weapons.cpp		16	to do
-086e55	138	space/weapons.cpp		0	to do
+0868ee	1383	space/weapons.cpp		16	done (shadow 164 + 59)
+086e55	138	space/weapons.cpp		0	done (inside Torpedoes)
 086edf	90	space/weapons.cpp		2	to do
 086f39	115	space/weapons.cpp		1	to do
-086fac	473	space/weapons.cpp		5	to do
+086fac	473	space/weapons.cpp		5	done (shadow 223/223)
 087185	267	space/weapons.cpp		2	to do
 087290	88	space/weapons.cpp		1	to do
 0872ea	138	space/weapons.cpp		0	to do
@@ -209,7 +209,7 @@ address	size	module	name	callees	status
 0882a1	1233	space/weapons.cpp		9	to do
 08879a	280	space/weapons.cpp		5	to do
 0888b2	103	space/weapons.cpp or space/texture.cpp		1	to do
-088919	473	space/weapons.cpp or space/texture.cpp		4	to do
+088919	473	space/weapons.cpp or space/texture.cpp		4	done (shadow 223/223)
 088af2	139	space/weapons.cpp or space/texture.cpp		2	to do
 088b7d	125	space/weapons.cpp or space/texture.cpp		1	to do
 088bfa	407	space/weapons.cpp or space/texture.cpp		2	to do
@@ -218,26 +218,26 @@ address	size	module	name	callees	status
 088fa4	100	space/texture.cpp		1	to do
 0890c0	444	space/texture.cpp		3	to do
 08927c	134	space/texture.cpp		1	to do
-089302	281	space/texture.cpp		2	to do
+089302	281	space/texture.cpp		2	done (inside ShieldEffect/Torpedoes)
 08941b	140	space/texture.cpp		2	to do
 0894b4	167	space/texture.cpp or space/flight.cpp		3	to do
 08955b	158	space/texture.cpp or space/flight.cpp		1	to do
-0895f9	425	space/texture.cpp or space/flight.cpp		7	to do
-0897a2	1193	space/texture.cpp or space/flight.cpp		9	to do
-089c4b	682	space/texture.cpp or space/flight.cpp		2	to do
-089ef5	1455	space/texture.cpp or space/flight.cpp		6	to do
-08a4a4	315	space/texture.cpp or space/flight.cpp		2	to do
+0895f9	425	space/texture.cpp or space/flight.cpp		7	done (shadow 163 + 60)
+0897a2	1193	space/texture.cpp or space/flight.cpp		9	done (shadow 223/223)
+089c4b	682	space/texture.cpp or space/flight.cpp		2	done (shadow 223/223)
+089ef5	1455	space/texture.cpp or space/flight.cpp		6	done (shadow 223/223)
+08a4a4	315	space/texture.cpp or space/flight.cpp		2	done (inside SensorGrid)
 08a5df	499	space/texture.cpp or space/flight.cpp		6	to do
 08a7d2	499	space/texture.cpp or space/flight.cpp		6	to do
 08a9c5	252	space/texture.cpp or space/flight.cpp		3	to do
 08aac1	430	space/texture.cpp or space/flight.cpp		3	to do
 08ac6f	104	space/texture.cpp or space/flight.cpp		0	done (native, inside ShipMotion)
-08acd7	1781	space/texture.cpp or space/flight.cpp		4	to do
-08b3cc	603	space/texture.cpp or space/flight.cpp		2	to do
+08acd7	1781	space/texture.cpp or space/flight.cpp		4	done (inside SensorMarks)
+08b3cc	603	space/texture.cpp or space/flight.cpp		2	done (inside SensorDisplay)
 08b634	1587	space/texture.cpp or space/flight.cpp		13	done (shadow 402 + 46 with clock replay)
 08bc67	1950	space/texture.cpp or space/flight.cpp		8	done (shadow 442 + 6 with clock replay)
-08c45b	86	space/texture.cpp or space/flight.cpp		1	to do
-08c4b1	170	space/texture.cpp or space/flight.cpp		2	to do
+08c45b	86	space/texture.cpp or space/flight.cpp		1	done (inside ExplosionEffect)
+08c4b1	170	space/texture.cpp or space/flight.cpp		2	done (inside ShieldEffect)
 08c55b	785	space/texture.cpp or space/flight.cpp		4	done (shadow 289/289)
 08c86c	4798	space/texture.cpp or space/flight.cpp		31	to do
 08dbbf	246	space/texture.cpp or space/flight.cpp		1	done (shadow, inside MoveShip)
@@ -282,7 +282,7 @@ address	size	module	name	callees	status
 0933cd	351	space/scanner.cpp or space/shields.cpp		4	to do
 093538	150	space/scanner.cpp or space/shields.cpp		1	to do
 093642	495	space/shields.cpp		8	to do
-093831	476	space/shields.cpp or space/geoload.cpp		7	to do
+093831	476	space/shields.cpp or space/geoload.cpp		7	done (shadow 25/25; roll from the original's uninitialised local)
 093a0d	122	space/shields.cpp or space/geoload.cpp		2	to do
 093a87	52	space/shields.cpp or space/geoload.cpp		1	to do
 093ac8	2865	space/geoload.cpp		21	to do
@@ -376,8 +376,8 @@ address	size	module	name	callees	status
 0bb4cc	54	lib/3d-engine (approx range)		0	to do
 0bb504	308	lib/3d-engine (approx range)	RenderObject	7	done (shadow 401/401; ObjectChain 1210/1210 all native)
 0bb638	29	lib/3d-engine (approx range)		0	to do
-0bb658	29	lib/3d-engine (approx range)		0	to do
-0bb69c	44	lib/3d-engine (approx range)		0	to do
+0bb658	29	lib/3d-engine (approx range)		0	done
+0bb69c	44	lib/3d-engine (approx range)		0	done
 0bb74c	159	lib/3d-engine (approx range)	TransformVertices	3	done (shadow: 2392/2392 same)
 0bb7ec	332	lib/3d-engine (approx range)	RenderSubmeshes	7	done (shadow 246/246)
 0bb938	667	lib/3d-engine (approx range)	FaceVisibility	0	done (shadow: 2392/2392 same)
