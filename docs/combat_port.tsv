@@ -84,15 +84,15 @@ address	size	module	name	callees	status
 076705	143	engineer/ai.cpp		1	to do
 076794	147	engineer/ai.cpp		1	to do
 076827	144	engineer/ai.cpp		1	to do
-0768b7	183	engineer/ai.cpp		0	to do
+0768b7	183	engineer/ai.cpp		0	done (shadow, combat states with firing)
 07696e	63	engineer/ai.cpp		2	to do
 076aea	171	engineer/ai.cpp		0	to do
-076b95	211	engineer/ai.cpp		4	to do
+076b95	211	engineer/ai.cpp		4	done (shadow, combat states with firing)
 076c68	62	engineer/ai.cpp		0	to do
 076ca6	746	engineer/ai.cpp		8	to do
 076fb9	129	engineer/ai.cpp		2	to do
 07703a	120	engineer/ai.cpp		2	to do
-0770b2	244	engineer/ai.cpp		3	to do
+0770b2	244	engineer/ai.cpp		3	done (shadow, combat states with firing)
 0771a6	191	engineer/ai.cpp		3	to do
 077265	191	engineer/ai.cpp or space/anim.cpp		5	to do
 077324	2955	engineer/ai.cpp or space/anim.cpp		25	done (shadow 445/445 compared)

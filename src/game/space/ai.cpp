@@ -536,4 +536,63 @@ void acquire_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
   if (m.r32(ship + 0x548) != 0) choose_target(m, fallback, m.r32(m.r32(ship + 0x548) + 0x1c));
 }
 
+std::int32_t fight_standing(Mem& m, std::uint32_t ship) {
+  std::int32_t mine, theirs;
+  if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2) {
+    mine = ri(m, ship + 0x44);
+    theirs = ri(m, m.r32(ship + 0x548) + 0x44);
+  } else {
+    mine = ri(m, m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x44);
+    theirs = ri(m, ship + 0x44);
+  }
+  const std::int32_t d = mine - theirs;
+  const std::int32_t size = d > 0 ? d : -d;
+  if (size < 0x1d) return 5;
+  if (d > 0) return d <= 0x31 ? 7 : 10;
+  return d >= -0x31 ? 6 : 9;
+}
+
+namespace {
+// The event record the script interpreter reads (event, self, other, who, x, y).
+void event_record(Mem& m, std::uint32_t at, std::uint8_t event, std::uint32_t self) {
+  m.w8(at, event);
+  m.w32(at + 4, self);
+  m.w32(at + 8, 0xffffffff);
+  m.w32(at + 0xc, 0);
+  m.w32(at + 0x10, 0xffffffff);
+  m.w32(at + 0x14, 0xffffffff);
+}
+}  // namespace
+
+void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t event, std::uint32_t esp) {
+  const std::uint32_t record = esp - 0x10 - 0x28;
+  std::uint32_t result = 0;
+  if (m.r32(event * 4 + ship + 0xd0) == 0) return;
+  const std::uint32_t flags = m.r32(ship + 0x564) + 0xc0;
+  const std::uint32_t bit = 1u << (event & 0x1f);
+  if (bit & m.r32(flags + 8)) return;
+  m.w32(flags + 8, m.r32(flags + 8) | bit);
+  event_record(m, record, 2, m.r32(ship + 0xcc));
+  const std::uint32_t script = m.r32(event * 4 + ship + 0xd0);
+  if (m.r32(script) != 0) {
+    result |= fallback.call(0xa5939, {record, m.r32(script)});  // EvaluateCondition
+    if ((result & 0xffff5fff) == 0) fallback.call(0xa27a7, {record, m.r32(script + 4)});  // RunResults
+  } else {
+    fallback.call(0xa27a7, {record, m.r32(script + 4)});
+  }
+  fallback.call(0x76ca6, {});
+}
+
+void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  const std::uint32_t frame = esp - 0x10;
+  if (ship == 0 || m.r32(ship + 0xcc) == 0 || m.r32(m.r32(ship + 0xcc) + 0x44) == 0 || m.r32(ship + 0x564) == 0) return;
+  event_record(m, frame - 0x18, 6, m.r32(ship + 0xcc));
+  if (m.r32(ship + 0x24) == 0 && ri(m, ship + 0x44) > 0 && ri(m, ship + 0x44) < ri(m, ship + 0x40) &&
+      m.r8(m.r32(m.r32(ship + 0xcc) + 0x44) + 0xa) == 0)
+    fallback.call(0x7703a, {frame - 0x18});
+  const std::int32_t standing = fight_standing(m, ship);
+  ship_event(m, fallback, ship, std::uint32_t(standing), frame - 0x18 - 8 - 4);  // locals, 2 arguments, return
+  fallback.call(0x76ca6, {});
+}
+
 }  // namespace afu::space

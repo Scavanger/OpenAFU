@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/ai.h"
 #include "afu/space/fx.h"
 #include "afu/space/scanner.h"
 #include "afu/space/stars.h"
@@ -161,7 +162,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
     } else if (players) {
       fallback.call(0x75090, {0x31, 0});
     }
-    fallback.call(0x76b95, {ship});
+    ship_status(m, fallback, ship, frame - 0x8c - 8);
     return;
   }
   start_explosion(m, fallback, ship);
@@ -224,7 +225,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
     if (amount <= 0 || k >= 4) break;
   }
   if (amount > 0) fallback.call(0x6e650, {record, 1});
-  fallback.call(0x76b95, {ship});
+  ship_status(m, fallback, ship, frame - 0x8c - 8);
 }
 
 void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_t which, std::uint32_t frame) {
@@ -258,7 +259,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
       m.w32(said_at(), std::uint32_t(clock() + 0x246));
     }
     if (players) fallback.call(0x75090, {(clock() & 1) ? 0x31u : 0x7eu, 0});
-    fallback.call(0x76b95, {ship});
+    ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
   if (si(m, said_at()) < clock()) {
@@ -286,7 +287,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
       if (roll < 0x32) {
         fallback.call(0x8f45c, {ship, 2, m.r32(ship + 0xc8) | 0x40000});
         destroy_ship(m, fallback, ship, frame - 0x84 - 8 - 0x10);  // below the locals: argument, return, 4 registers
-        fallback.call(0x76b95, {ship});
+        ship_status(m, fallback, ship, frame - 0x84 - 8);
         return;
       }
     }
@@ -315,18 +316,18 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   }
   const std::uint32_t list = parts(deck);
   if (list == 0) {
-    fallback.call(0x76b95, {ship});
+    ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
   const std::uint32_t unit = pick_part(m, fallback, list);
   if (unit == 0) {
-    fallback.call(0x76b95, {ship});
+    ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
   roll = std::int32_t(random_below(m, 100));
   if (roll < 0x14) {
     say(m.g(0xf7f25));  // "Weapon blast was ineffective."
-    fallback.call(0x76b95, {ship});
+    ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
   if (roll < 0x3c) {
@@ -342,7 +343,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   fallback.call(0xb0b03, {text, m.g(0xf7f43), unit});  // "Unit %s damaged by photon blast."
   say(text);
   fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
-  fallback.call(0x76b95, {ship});
+  ship_status(m, fallback, ship, frame - 0x84 - 8);
 }
 
 }  // namespace afu::space

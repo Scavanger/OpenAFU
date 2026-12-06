@@ -82,4 +82,17 @@ std::uint32_t choose_target(Mem& m, Fallback& fallback, std::uint32_t index);
 // computer's ships the player's ship). Its target's log number becomes the player's target (95059).
 void acquire_target(Mem& m, Fallback& fallback, std::uint32_t ship);
 
+// 0x768b7: how a fight stands for a ship, by strength (+0x44) against its opponent (the
+// player's ship against its target; others against the player's ship): 5 even (within 0x1c),
+// 7 / 10 ahead (by up to 0x31 / more), 6 / 9 behind.
+std::int32_t fight_standing(Mem& m, std::uint32_t ship);
+// 0x770b2: a ship's script for event `event` (+0xd0 + 4·event; once, record +0xc8 bit) runs:
+// the condition (a5939) and results (a27a7) with an event record (event 2, the ship's script
+// object +0xcc) at frame - 0x28, then 76ca6. `esp`: the original's entry esp.
+void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t event, std::uint32_t esp);
+// 0x76b95: a ship's script status: an object with a script (+0xcc +0x44) and a record: hurt but
+// alive (0 < +0x44 < +0x40) its "hurt" entries run once (7703a, event 6 record at frame - 0x18);
+// then the standing event (768b7, 770b2) and 76ca6. `esp`: the original's entry esp.
+void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
+
 }  // namespace afu::space

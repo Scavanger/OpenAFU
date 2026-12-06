@@ -462,8 +462,8 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   if (m.r32(ship + 0x594) == 0) return;
   if (!(m.r8(ship + 0x28) & 4)) {
     const std::uint32_t k = players ? 2 : 3;
-    fallback.call(0x770b2, {ship, k});
-    fallback.call(0x770b2, {m.r32(ship + 0x548), k});
+    ship_event(m, fallback, ship, k, frame - 0x5c - 0xc);
+    ship_event(m, fallback, m.r32(ship + 0x548), k, frame - 0x5c - 0xc);
     m.w8(ship + 0x28, m.r8(ship + 0x28) | 4);
   }
   m.w32(m.r32(ship + 0x564) + 0xc0, 1);
@@ -646,8 +646,8 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
   }
   if (!(m.r8(ship + 0x28) & 4)) {
     const std::uint32_t k = players ? 2 : 3;
-    fallback.call(0x770b2, {ship, k});
-    fallback.call(0x770b2, {m.r32(ship + 0x548), k});
+    ship_event(m, fallback, ship, k, frame - 0x8c - 0xc);
+    ship_event(m, fallback, m.r32(ship + 0x548), k, frame - 0x8c - 0xc);
     m.w8(ship + 0x28, m.r8(ship + 0x28) | 4);
   }
   m.w32(m.r32(ship + 0x564) + 0xc0, 1);

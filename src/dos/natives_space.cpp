@@ -774,6 +774,23 @@ uint64_t native_fire_torpedoes(NativeCall& c) {  // 0x85e1a (ship, homing, sprea
   return 0;
 }
 
+uint64_t native_fight_standing(NativeCall& c) {  // 0x768b7 (ship)
+  GuestMem m(c);
+  return uint32_t(space::fight_standing(m, c.arg(0)));
+}
+uint64_t native_ship_event(NativeCall& c) {  // 0x770b2 (ship, event)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_event(m, fallback, c.arg(0), c.arg(1), c.esp);
+  return 0;
+}
+uint64_t native_ship_status(NativeCall& c) {  // 0x76b95 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_status(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

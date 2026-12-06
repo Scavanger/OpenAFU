@@ -324,7 +324,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.w32(ship + 0x110, 0);
   }
   if (kind_of(ship) == 2) {
-    if (m.r32(ship + 0x548) != 0 && !(m.r8(ship + 0x28) & 0x80)) fallback.call(0x770b2, {m.r32(ship + 0x548), 7});
+    if (m.r32(ship + 0x548) != 0 && !(m.r8(ship + 0x28) & 0x80)) ship_event(m, fallback, m.r32(ship + 0x548), 7, frame - 0xac - 0xc);
     for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
       const std::uint32_t e = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
       if (kind_of(e) == 9) fallback.call(0x7cb69, {e, 1});
