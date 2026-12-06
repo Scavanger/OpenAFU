@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ai.h"
 
+#include <cstring>
+#include <vector>
+
 #include "afu/space/flight.h"
 #include "afu/space/math3d.h"
 #include "afu/space/scanner.h"
@@ -189,6 +192,199 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
     m.w32(ship + 0x190, 0x43fa0000);  // 500.0
     fallback.call(0x77ee9, {ship, std::uint32_t(truncate_to_int(d))});
   }
+}
+
+std::int32_t system_health(Mem& m, std::uint32_t record, std::uint32_t first, std::uint32_t count, std::uint32_t factor) {
+  if (record == 0) record = m.r32(m.g(0x1896a8));
+  const std::uint32_t sys = m.r32(record + 0x20);
+  std::int32_t working = 0, whole = 0;
+  for (std::uint32_t k = first; k < first + count; ++k) {
+    working += ri(m, sys + k * 0x9c + 0x30);
+    whole += ri(m, sys + k * 0x9c + 0x38);
+  }
+  if (working == 0) return 0;
+  return truncate_to_int(double(working) / double(whole) * m.rd(m.g(factor)));
+}
+
+void cut_wishes(Mem& m, std::uint32_t systems, std::uint32_t list, float rate) {
+  for (std::uint32_t k = 0;; ++k) {
+    const std::uint32_t idx = m.r32(list + 4 * k);
+    if (idx == 0x23) break;
+    const std::uint32_t s = systems + idx * 0x9c;
+    wi(m, s + 0x98, ri(m, s + 0x98) - truncate_to_int(double(ri(m, s + 0x98)) * double(rate)));
+    wi(m, s + 0x98, ri(m, s + 0x98) > 0 ? ri(m, s + 0x98) : 0);
+  }
+}
+
+void wish_share(Mem& m, std::uint32_t systems, std::uint32_t list, float rate) {
+  for (std::uint32_t k = 0;; ++k) {
+    const std::uint32_t idx = m.r32(list + 4 * k);
+    if (idx == 0x23) break;
+    const std::uint32_t s = systems + idx * 0x9c;
+    wi(m, s + 0x98, truncate_to_int(double(ri(m, s + 0x38)) * double(rate)));
+    wi(m, s + 0x98, ri(m, s + 0x98) > ri(m, s + 0x90) ? ri(m, s + 0x98) : ri(m, s + 0x90));
+  }
+}
+
+void wish_working(Mem& m, std::uint32_t systems, std::uint32_t list) {
+  for (std::uint32_t k = 0;; ++k) {
+    const std::uint32_t idx = m.r32(list + 4 * k);
+    if (idx == 0x23) break;
+    const std::uint32_t s = systems + idx * 0x9c;
+    wi(m, s + 0x98, truncate_to_int(double(ri(m, s + 0x30))));
+    wi(m, s + 0x98, ri(m, s + 0x98) > ri(m, s + 0x90) ? ri(m, s + 0x98) : ri(m, s + 0x90));
+  }
+}
+
+namespace {
+float bits(std::uint32_t b) {
+  float f;
+  std::memcpy(&f, &b, 4);
+  return f;
+}
+}  // namespace
+
+void power_strategy(Mem& m, std::uint32_t systems, std::int32_t k) {
+  struct Step {
+    bool cut;  // 76705, else 76794
+    std::uint32_t list, rate;
+  };
+  static const std::vector<Step> kStrategies[11] = {
+      {{true, 0x1656d4, 0x3f800000}, {true, 0x1656f4, 0x3f800000}, {true, 0x165718, 0x3f800000}},
+      {{true, 0x1656d4, 0x3f800000}, {true, 0x1656f4, 0x3f4ccccd}, {true, 0x165718, 0x3f19999a}},
+      {{true, 0x1656d4, 0x3f4ccccd}, {true, 0x1656f4, 0x3f4ccccd}},
+      {{false, 0x16576c, 0x3f800000}, {false, 0x165730, 0x3f800000}},
+      {{false, 0x16576c, 0x3f800000}, {false, 0x16579c, 0x3f800000}, {false, 0x165730, 0x3f800000}, {false, 0x165748, 0x3f800000}},
+      {{false, 0x16576c, 0x3f800000}, {false, 0x16579c, 0x3f800000}, {false, 0x1657ac, 0x3f800000}, {false, 0x165730, 0x3f800000}, {false, 0x165748, 0x3f800000}},
+      {{false, 0x16576c, 0x3f4ccccd}, {false, 0x16579c, 0x3f333333}, {false, 0x1657ac, 0x3f19999a}, {false, 0x165730, 0x3f800000}, {false, 0x165748, 0x3f19999a}},
+      {{false, 0x16576c, 0x3f800000}, {false, 0x16579c, 0x3f4ccccd}, {false, 0x1657ac, 0x3f19999a}, {false, 0x165730, 0x3f800000}, {false, 0x165748, 0x3f333333}, {false, 0x1656d4, 0x3f800000}},
+      {{false, 0x16576c, 0x3f800000}, {false, 0x16579c, 0x3f666666}, {false, 0x1657ac, 0x3f4ccccd}, {false, 0x165730, 0x3f800000}, {false, 0x165748, 0x3f666666}, {false, 0x16575c, 0x3f4ccccd}, {false, 0x1656d4, 0x3f800000}, {false, 0x1656f4, 0x3f666666}},
+      {{false, 0x1657bc, 0x3f800000}},
+      {{false, 0x1657bc, 0x3f800000}},
+  };
+  for (const Step& st : kStrategies[k]) {
+    if (st.cut) cut_wishes(m, systems, m.g(st.list), bits(st.rate));
+    else wish_share(m, systems, m.g(st.list), bits(st.rate));
+  }
+}
+
+std::int32_t engineer_decides(Mem& m, Fallback& fallback, std::uint32_t record, bool decide) {
+  const std::uint32_t systems = m.r32(record + 0x20), e = record + 0x58, t = record + 0xc0;
+  const std::uint32_t ship = m.r32(record + 0x4c);
+  auto pct = [&](std::uint32_t a, std::uint32_t b) {
+    return truncate_to_int(double(ri(m, a)) / double(ri(m, b)) * m.rd(m.g(0xf8e94)));
+  };
+  const std::int32_t drawn = pct(t + 0x1c, t + 0x20), working = pct(t + 0x24, t + 0x28);
+  std::int32_t power = (0x32 - (drawn >> 1)) + (working >> 1);
+  wi(m, t + 0x2c, drawn);
+  wi(m, t + 0x30, working);
+  const std::int32_t hull = system_health(m, record, 0, 8, 0xf81a3);
+  std::int32_t core = system_health(m, record, 32, 3, 0xf81ab);
+  const std::int32_t weapons = system_health(m, record, 13, 6, 0xf81b3);
+  const std::int32_t engines = system_health(m, record, 27, 5, 0xf81bb);
+  if (ship != 0) {
+    auto set = [&](std::uint32_t a, std::uint8_t bit, bool on) { m.w8(a, on ? (m.r8(a) | bit) : (m.r8(a) & ~bit)); };
+    set(ship + 0x2a, 0x20, !(hull > 0));
+    set(ship + 0x2a, 0x40, !(weapons > 0));
+    set(ship + 0x2b, 0x02, heavy_impact(m, ship));
+    set(ship + 0x2a, 0x10, core == 0 || engines == 0);
+  }
+  if (ri(m, systems + 0x13b0) > 0x14 && ri(m, systems + 0x144c) > 0x14 && ri(m, systems + 0x14e8) > 0x14) {
+    power = power + 0x23 < 100 ? power + 0x23 : 100;
+    core = core + 0x23 < 100 ? core + 0x23 : 100;
+  }
+  const std::int32_t q = power / 10;
+  if (decide && q < 0xb && q >= 0) power_strategy(m, systems, q);
+  if (decide && core < 10) {
+    wish_working(m, systems, m.g(0x1657bc));
+    cut_wishes(m, systems, m.g(0x1656d4), bits(0x3dcccccd));
+    cut_wishes(m, systems, m.g(0x1656f4), bits(0x3d4ccccd));
+    if (core == 0) cut_wishes(m, systems, m.g(0x165718), bits(0x3d4ccccd));
+  }
+  if (hull < 10) {
+    if (decide) wish_share(m, systems, m.g(0x16576c), 1.0f);
+    if (core < 5 && ri(m, t + 0x30) < 5) {
+      if (m.r32(ship + 0x7d4) != 0 && ri(m, ship + 0x7d4) < ri(m, m.g(0x159554))) {
+        if (ship != 0) {
+          fallback.call(0x7b1c7, {ship});
+        } else {
+          wi(m, m.g(0x210ae8), 0x1fe);
+          wi(m, m.g(0x210df8), 1);
+        }
+      } else {
+        wi(m, ship + 0x7d4, ri(m, m.g(0x159554)) + 0x16bc);
+      }
+    }
+  }
+  if (decide && weapons < 10) wish_share(m, systems, m.g(0x165730), 1.0f);
+  std::int32_t condition = power;
+  condition += hull * 2;
+  condition += core * 2;
+  condition += weapons;
+  condition += engines * 2;
+  condition >>= 3;
+  condition = condition > 0 ? condition : 0;
+  condition = condition < 100 ? condition : 100;
+  const std::uint32_t a = systems + 0x14b8, b = systems + 0x141c;
+  if (decide && condition < 0x14) {
+    if (condition < 0xf) wish_working(m, systems, m.g(0x1657bc));
+    else if (a == 0 || b == 0) wish_working(m, systems, m.g(0x1657bc));
+    if (a == 0 || b == 0) cut_wishes(m, systems, m.g(0x1656d4), bits(0x3e800000));
+    m.w32(a + 0x98, m.r32(a + 0x38));
+    m.w32(b + 0x98, m.r32(b + 0x38));
+  } else {
+    wi(m, a + 0x98, truncate_to_int(double(ri(m, e + 0x30)) / m.rd(m.g(0xf8e9c)) * double(ri(m, a + 0x38))));
+    wi(m, b + 0x98, truncate_to_int(double(ri(m, e + 0x14)) / m.rd(m.g(0xf8e9c)) * double(ri(m, b + 0x38))));
+  }
+  if (decide && ri(m, e + 0x30) < 0xf) wi(m, a + 0x98, truncate_to_int(double(ri(m, a + 0x38)) * m.rd(m.g(0xf8ea4))));
+  if (decide && ri(m, e + 0x14) < 0xf) wi(m, b + 0x98, truncate_to_int(double(ri(m, b + 0x38)) * m.rd(m.g(0xf8eac))));
+  fallback.call(0x27eac, {m.g(0xf8eb4), std::uint32_t(condition)});  // "enterprise hps: %d\n"
+  return condition;
+}
+
+std::int32_t enemy_condition(Mem& m, Fallback& fallback, std::uint32_t record) {
+  const std::uint32_t ship = m.r32(record + 0x4c);
+  const std::int32_t hull = system_health(m, record, 0, 6, 0xf8183);
+  const std::int32_t engines = system_health(m, record, 17, 3, 0xf818b);
+  const std::int32_t sensors = system_health(m, record, 8, 4, 0xf8193);
+  const std::int32_t weapons = system_health(m, record, 15, 2, 0xf819b);
+  auto set = [&](std::uint32_t a, std::uint8_t bit, bool on) { m.w8(a, on ? (m.r8(a) | bit) : (m.r8(a) & ~bit)); };
+  set(ship + 0x2a, 0x20, !(hull > 0));
+  set(ship + 0x2a, 0x40, !(sensors > 0));
+  set(ship + 0x2b, 0x02, heavy_impact(m, ship));
+  set(ship + 0x2a, 0x10, engines == 0 || weapons == 0);
+  std::int32_t sum = hull * 2;
+  sum += engines * 3;
+  sum += sensors;
+  sum += weapons * 2;
+  fallback.call(0x27eac, {m.g(0xf8e85), std::uint32_t(sum >> 3)});  // "enemy hps: %d\n"
+  return sum >> 3;
+}
+
+void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record) {
+  if (record == 0) return;
+  const bool players = record == m.r32(m.g(0x1896a8));
+  const std::uint32_t ship = m.r32(record + 0x4c);
+  if (ship == 0) {  // "Entity pointer within system is null."
+    fallback.call(0x27eac, {m.g(0xf8e02), m.g(0xf8ddc)});
+    fallback.call(0x27eac, {m.g(0xf8e19), m.g(0xf8e06), 0x1a2});
+    const std::uint32_t r = fallback.call(0x12e60, {});
+    fallback.call(0x1422c, {0, m.g(0xf8e3d), r});
+  }
+  std::int32_t condition;
+  if (players) {
+    condition = engineer_decides(m, fallback, record, true);
+  } else {
+    condition = enemy_condition(m, fallback, record);
+    if ((m.r32(ship + 0x1a8) & 0x7fffffff) == 0 && condition < 0x14 && m.r32(ship + 0x7a8) == 0 && m.r32(ship + 0x7c4) == 0) {
+      log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf8e63));  // "Engaging self-destruct mechanism."
+      wi(m, ship + 0x7a8, ri(m, m.g(0x159554)) + 0x16bc);
+      fallback.call(0x7515c, {0x80, 0x246, 1});
+      fallback.call(0x7515c, {0x80, 0x5af, 1});
+    }
+  }
+  wi(m, ship + 0x44, condition);
+  wi(m, record + 0xf4, condition);
 }
 
 }  // namespace afu::space

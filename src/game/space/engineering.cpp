@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/engineering.h"
 
+#include "afu/space/ai.h"
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
 
@@ -356,10 +357,10 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record) {
   if (ri(m, record + 0x54) < clock()) {
     const bool players = record == m.r32(m.g(0x1896a8));
     if (!players || m.r8(m.r32(m.g(0x1896a0)) + 0xac) != 0) {
-      if (m.r32(record + 0x4c) != 0) fallback.call(0x75adc, {record});
-      else fallback.call(0x75d5e, {record, 0});
+      if (m.r32(record + 0x4c) != 0) computer_engineer(m, fallback, record);
+      else engineer_decides(m, fallback, record, false);
     } else if (players) {
-      fallback.call(0x75d5e, {record, 0});
+      engineer_decides(m, fallback, record, false);
     }
     wi(m, record + 0x54, clock() + 0x5af);
   } else if (gap(record + 0x54) > 0x110d) {

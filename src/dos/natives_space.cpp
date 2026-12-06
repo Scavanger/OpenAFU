@@ -751,4 +751,21 @@ uint64_t native_swap_texture(NativeCall& c) {  // 0x7b030 (object, k)
   return 0;
 }
 
+uint64_t native_computer_engineer(NativeCall& c) {  // 0x75adc (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::computer_engineer(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_engineer_decides(NativeCall& c) {  // 0x75d5e (record, decide)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::engineer_decides(m, fallback, c.arg(0), uint8_t(c.arg(1)) != 0));
+}
+uint64_t native_enemy_condition(NativeCall& c) {  // 0x75c38 (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::enemy_condition(m, fallback, c.arg(0)));
+}
+
 }  // namespace afu::dos
