@@ -673,6 +673,9 @@ const Known kNatives[] = {
     {0xc86c0, "BoxInView", {2, Signature::Returns::Eax, false}, native_box_in_view},
     {0xbb74c, "TransformVertices", {1, Signature::Returns::Nothing, false}, native_transform_vertices},
     {0xbb938, "FaceVisibility", {1, Signature::Returns::Nothing, false}, native_face_visibility},
+    {0xb8228, "Length", {1, Signature::Returns::Eax, false}, native_length},
+    {0xb8250, "Normalize", {2, Signature::Returns::Nothing, false}, native_normalize},
+    {0xbdbd0, "LightLevel", {1, Signature::Returns::Eax, false}, native_light_level},
 };
 
 }  // namespace

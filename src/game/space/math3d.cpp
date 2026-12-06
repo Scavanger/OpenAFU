@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/math3d.h"
 
+#include <climits>
 #include <cmath>
+#include <cstring>
 
 namespace afu::space {
 
@@ -94,6 +96,44 @@ void multiply(float* out, const float* a, const float* m) {
     o[1] = float((d(row[1]) * d(m[4]) + d(row[0]) * d(m[1])) + d(row[2]) * d(m[7]));
     o[2] = float((d(row[1]) * d(m[5]) + d(row[0]) * d(m[2])) + d(row[2]) * d(m[8]));
   }
+}
+
+float length(const float* v) {
+  return float(std::sqrt((d(v[1]) * d(v[1]) + d(v[0]) * d(v[0])) + d(v[2]) * d(v[2])));
+}
+
+void normalize(const float* v, float* out) {
+  const double len = std::sqrt((d(v[1]) * d(v[1]) + d(v[0]) * d(v[0])) + d(v[2]) * d(v[2]));
+  if (len == 0.0) {
+    out[0] = v[0];
+    out[1] = v[1];
+    out[2] = v[2];
+    return;
+  }
+  const double inv = 1.0 / len;
+  out[0] = float(d(v[0]) * inv);
+  out[1] = float(d(v[1]) * inv);
+  out[2] = float(d(v[2]) * inv);
+}
+
+std::int32_t truncate_to_int(double x) {
+  const double t = std::trunc(x);
+  if (!(t >= -2147483648.0 && t <= 2147483647.0)) return INT32_MIN;
+  return std::int32_t(t);
+}
+
+std::int32_t light_level(const float* normal, const Light* lights, std::int32_t count, float ambient) {
+  if (count == 0) return 0x10000;
+  float sum = ambient;
+  for (std::int32_t i = 0; i < count; ++i) {
+    const float* l = lights[i].direction;
+    const float dot = float((d(l[1]) * d(normal[1]) + d(l[0]) * d(normal[0])) + d(l[2]) * d(normal[2]));
+    std::int32_t b;
+    std::memcpy(&b, &dot, 4);
+    if (b > 0) sum = float(d(sum) + d(dot));
+  }
+  const std::int32_t v = truncate_to_int(d(sum) * 65536.0);  // 0x10228c
+  return v > 0x20000 ? 0x20000 : v;
 }
 
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom) {

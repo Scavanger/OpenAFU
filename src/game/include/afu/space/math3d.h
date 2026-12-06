@@ -20,6 +20,17 @@ void inverse_rotation_matrix(std::int32_t a0, std::int32_t a1, std::int32_t a2, 
 void transform(float* out, const float* v, const float* m);
 // 0xb8510: out = a · m.
 void multiply(float* out, const float* a, const float* m);
+// 0xb8228: the length of a vector.
+float length(const float* v);
+// 0xb8250: out = v / |v| (a zero vector is copied as it is).
+void normalize(const float* v, float* out);
+// 0xbdbd0: the light on a face with this normal, 16.16 (0x10000 with no lights; at most 0x20000).
+struct Light {
+  float direction[3];  // +0x10 of the original's 0x1c-byte light
+};
+std::int32_t light_level(const float* normal, const Light* lights, std::int32_t count, float ambient);
+// The x87 conversion with truncation (0xb6dca then fistp): out of range gives 0x80000000.
+std::int32_t truncate_to_int(double x);
 // 0xc86c0: a sphere-ish box (centre c, half sizes h) touches the view (the four slopes); 1 or 0.
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom);
 

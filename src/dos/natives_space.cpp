@@ -262,4 +262,27 @@ uint64_t native_face_visibility(NativeCall& c) {  // 0xbb938 (submesh)
   return 0;
 }
 
+uint64_t native_length(NativeCall& c) {  // 0xb8228 (v): float in EAX
+  float v[3];
+  read_floats(c, c.arg(0), v, 3);
+  return bits(space::length(v));
+}
+
+uint64_t native_normalize(NativeCall& c) {  // 0xb8250 (v, out)
+  Floats f(c, {{c.arg(0), 3}, {c.arg(1), 3}});
+  space::normalize(f[0], f[1]);
+  f.store(1);
+  return 0;
+}
+
+uint64_t native_light_level(NativeCall& c) {  // 0xbdbd0 (normal)
+  float n[3];
+  read_floats(c, c.arg(0), n, 3);
+  const int32_t count = int32_t(c.mem.r32(c.at(0x23707c)));
+  if (count < 0 || count > 64) return 0x10000;
+  std::vector<space::Light> lights(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) read_floats(c, c.at(0x236f64) + 0x1c * uint32_t(i) + 0x10, lights[size_t(i)].direction, 3);
+  return uint32_t(space::light_level(n, lights.data(), count, rd_float(c, c.at(0x237088))));
+}
+
 }  // namespace afu::dos

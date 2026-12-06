@@ -378,9 +378,9 @@ address	size	module	name	callees	status
 0bb638	29	lib/3d-engine (approx range)		0	to do
 0bb658	29	lib/3d-engine (approx range)		0	to do
 0bb69c	44	lib/3d-engine (approx range)		0	to do
-0bb74c	159	lib/3d-engine (approx range)		3	to do
+0bb74c	159	lib/3d-engine (approx range)	TransformVertices	3	done (shadow: 2392/2392 same)
 0bb7ec	332	lib/3d-engine (approx range)		7	to do
-0bb938	667	lib/3d-engine (approx range)		0	to do
+0bb938	667	lib/3d-engine (approx range)	FaceVisibility	0	done (shadow: 2392/2392 same)
 0bbbe8	3307	lib/3d-engine (approx range)		9	to do
 0bcbdc	139	lib/3d-engine (approx range)		6	to do
 0bcc68	142	lib/3d-engine (approx range)	Alloc3DDepthBuffer	2	to do
@@ -403,7 +403,7 @@ address	size	module	name	callees	status
 0bd9bc	22	lib/3d-engine (approx range)		0	to do
 0bd9d4	129	lib/3d-engine (approx range)		2	to do
 0bdac4	266	lib/3d-engine (approx range)		1	to do
-0bdbd0	141	lib/3d-engine (approx range)		1	to do
+0bdbd0	141	lib/3d-engine (approx range)	LightLevel	1	done (shadow: 122457/122457 same)
 0bdc60	401	lib/3d-engine (approx range)		0	to do
 0bde24	599	lib/3d-engine (approx range)	Draw3DSpans(rows)	0	to do
 0be0ac	599	lib/3d-engine (approx range)		0	to do
@@ -505,3 +505,5 @@ address	size	module	name	callees	status
 0b83b8	254	lib/3d-math	InverseRotationMatrix	1	done (shadow: 1138/1138 same, combat 165-175 s)
 0b84b8	88	lib/3d-math	Transform	0	done (shadow: 46454/46454 same, combat 165-175 s)
 0b8510	234	lib/3d-math	Multiply	0	done (shadow: 894/894 same, combat 165-175 s)
+0b8228	37	lib/3d-math	Length	0	done (shadow: 1576/1576 same)
+0b8250	112	lib/3d-math	Normalize	0	ported, not called in the combat window yet
