@@ -496,6 +496,12 @@ address	size	module	name	callees	status
 0c441c	39	lib/hmi-sos-sound (approx range)		0	to do
 0c7d84	2282	lib/hmi-sos-sound (approx range)		0	to do
 0c8670	9	lib/hmi-sos-sound (approx range)		0	to do
-0c86c0	246	lib/hmi-sos-sound (approx range)		0	to do
+0c86c0	246	lib/hmi-sos-sound (approx range)	BoxInView	0	done (shadow: 402/402 same)
 0c87b8	354	lib/hmi-sos-sound (approx range)	Project3DPoint(rec)	1	done (shadow: 42848/42848 same, combat 165-175 s)
 0c8fb8	774	lib/hmi-sos-sound (approx range)		9	to do
+0b8004	488	lib/3d-math	SinCos	0	done (shadow: 9610/9610 same, combat 165-175 s)
+0b81ec	212	lib/3d-math	Distance	0	done (shadow: 2204/2204 same, combat 165-175 s)
+0b82c0	246	lib/3d-math	RotationMatrix	1	done (shadow: 1398/1398 same, combat 165-175 s)
+0b83b8	254	lib/3d-math	InverseRotationMatrix	1	done (shadow: 1138/1138 same, combat 165-175 s)
+0b84b8	88	lib/3d-math	Transform	0	done (shadow: 46454/46454 same, combat 165-175 s)
+0b8510	234	lib/3d-math	Multiply	0	done (shadow: 894/894 same, combat 165-175 s)

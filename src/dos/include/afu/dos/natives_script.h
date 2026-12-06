@@ -14,7 +14,14 @@ uint64_t native_exec_planet(NativeCall& c);         // ExecPlanet 0xa5047
 uint64_t native_exec_conversation(NativeCall& c);  // ExecConversation 0xa4cd4
 uint64_t native_exec_communicate(NativeCall& c);   // ExecCommunicate 0xa4b4f
 uint64_t native_sprite_step(NativeCall& c);
-uint64_t native_project_vertex(NativeCall& c);     // ProjectVertex 0xc87b8 (natives_space.cpp)        // SpriteStep 0x25029 (natives_sprite.cpp)
+uint64_t native_project_vertex(NativeCall& c);     // ProjectVertex 0xc87b8 (natives_space.cpp)
+uint64_t native_sin_cos(NativeCall& c);            // SinCos 0xb8004
+uint64_t native_distance(NativeCall& c);           // Distance 0xb81ec
+uint64_t native_rotation_matrix(NativeCall& c);    // RotationMatrix 0xb82c0
+uint64_t native_inverse_rotation_matrix(NativeCall& c);  // InverseRotationMatrix 0xb83b8
+uint64_t native_transform(NativeCall& c);          // Transform 0xb84b8
+uint64_t native_multiply(NativeCall& c);           // Multiply 0xb8510
+uint64_t native_box_in_view(NativeCall& c);        // BoxInView 0xc86c0        // SpriteStep 0x25029 (natives_sprite.cpp)
 uint64_t native_exec_path(NativeCall& c);          // ExecPath 0xa45f0
 uint64_t native_exec_encounter(NativeCall& c);      // ExecEncounter 0xa50a6 (takes no arguments)
 

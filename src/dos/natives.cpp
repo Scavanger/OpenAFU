@@ -664,6 +664,13 @@ const Known kNatives[] = {
     {0xa45f0, "ExecPath", {2, Signature::Returns::Eax, false, {{0x3ff40, 1}, {0x3ff6e, 1}, {0x24b72, 4}}}, native_exec_path},
     {0xa50a6, "ExecEncounter", {0, Signature::Returns::Eax, false}, native_exec_encounter},
     {0xc87b8, "ProjectVertex", {1, Signature::Returns::Nothing, false}, native_project_vertex},
+    {0xb8004, "SinCos", {3, Signature::Returns::Nothing, false}, native_sin_cos},
+    {0xb81ec, "Distance", {2, Signature::Returns::Eax, false}, native_distance},
+    {0xb82c0, "RotationMatrix", {4, Signature::Returns::Nothing, false}, native_rotation_matrix},
+    {0xb83b8, "InverseRotationMatrix", {4, Signature::Returns::Nothing, false}, native_inverse_rotation_matrix},
+    {0xb84b8, "Transform", {3, Signature::Returns::Nothing, false}, native_transform},
+    {0xb8510, "Multiply", {3, Signature::Returns::Nothing, false}, native_multiply},
+    {0xc86c0, "BoxInView", {2, Signature::Returns::Eax, false}, native_box_in_view},
 };
 
 }  // namespace
