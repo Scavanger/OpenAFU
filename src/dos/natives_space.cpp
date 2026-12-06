@@ -850,6 +850,13 @@ uint64_t native_wreck_frame(NativeCall& c) {  // 0x7bd96
   return 0;
 }
 
+uint64_t native_flight_keys(NativeCall& c) {  // 0x8c86c (steering record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::flight_keys(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

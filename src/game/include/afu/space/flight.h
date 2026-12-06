@@ -62,4 +62,14 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t e
 // `esp`: the original's stack pointer at entry (its callees' locals are placed as the original's).
 void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
+// 0x8c86c: the player's flight keys this frame, on the steering record `state` (the player's
+// ship +0x15c: +4 pitch, +8 yaw, +0xc roll, +0x10 throttle, +0x14 stopped, +0x1c last key,
+// +0x20.. key times). Key repeat steps by time since the last press (clamped 0.01..1). Mapped
+// keys (97f95): turn, throttle, all stop (voice 10), fire phasers / torpedoes (8743d / 85e1a,
+// once per 0x123 ticks), 79bf4, 8f924, next/previous target (951c1), 8a7d2, 8a5df. Others: camera
+// shots (8f3d6), camera turn (8fb92), 978e4, 97e30, and with the cheat prompt (0x20fb74) the
+// cheats. Released turns ease off over 0xfc3b0.. ticks; a change on a scripted ship's helm
+// updates the bridge display. All clamped to ±100. `esp`: the original's entry esp.
+void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t esp);
+
 }  // namespace afu::space

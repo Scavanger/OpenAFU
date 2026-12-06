@@ -239,7 +239,7 @@ address	size	module	name	callees	status
 08c45b	86	space/texture.cpp or space/flight.cpp		1	done (inside ExplosionEffect)
 08c4b1	170	space/texture.cpp or space/flight.cpp		2	done (inside ShieldEffect)
 08c55b	785	space/texture.cpp or space/flight.cpp		4	done (shadow 289/289)
-08c86c	4798	space/texture.cpp or space/flight.cpp		31	to do
+08c86c	4798	space/texture.cpp or space/flight.cpp		31	done (shadow, with injected flight/weapon/camera keys; cheats not exercised)
 08dbbf	246	space/texture.cpp or space/flight.cpp		1	done (shadow, inside MoveShip)
 08dcb5	207	space/texture.cpp or space/flight.cpp		1	done (shadow)
 08dd84	705	space/texture.cpp or space/flight.cpp		0	to do

@@ -68,6 +68,7 @@ uint64_t native_detonation_countdown(NativeCall& c);
 uint64_t native_draw_phasers(NativeCall& c);
 uint64_t native_torpedo_damage(NativeCall& c);
 uint64_t native_shield_damage(NativeCall& c);
+uint64_t native_flight_keys(NativeCall& c);
 uint64_t native_wreck_frame(NativeCall& c);
 uint64_t native_clear_script_request(NativeCall& c);
 uint64_t native_script_effects(NativeCall& c);

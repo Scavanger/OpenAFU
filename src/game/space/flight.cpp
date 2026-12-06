@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
 
+#include <cmath>
+
 #include <cstring>
 #include <initializer_list>
 
 #include "afu/space/ai.h"
+#include "afu/space/camera.h"
 #include "afu/space/engineering.h"
 #include "afu/space/damage.h"
 #include "afu/space/fx.h"
@@ -429,6 +432,269 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
   if (m.r8(ship + 0x708) != 0) explosion_effect(m, fallback, ship);
   if (m.r8(ship + 0x710) != 0) fallback.call(0x93831, {ship});
   if (m.r32(ship + 0x594) != 0) phaser_beams(m, fallback, ship, callee_esp);
+}
+
+void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t esp) {
+  auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  auto si = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
+  auto player = [&] { return m.r32(m.r32(m.g(0x211380)) + 0xc); };
+  const std::uint32_t r = state + 4;  // the original's -0x1c
+  const std::uint32_t callee_esp = esp - 0x10 - 0xec;
+  bool pitched = false, yawed = false, rolled = false, changed = false;
+  const std::uint32_t input = fallback.call(0x28429, {});
+  std::uint32_t key = fallback.call(0x285a7, {input});
+  auto step_time = [&](std::uint32_t at, std::uint32_t c) {
+    return float(double(clock() - si(at)) / double(m.rf(m.g(c))));
+  };
+  // clamp 0.01..1 as the original does it (through doubles; NaN: 0.01 then 1).
+  auto clamp_step = [&](float v, std::uint32_t low) {
+    v = (double(v) <= m.rd(m.g(low)) || std::isnan(v)) ? float(0.01) : v;
+    v = (1.0f <= v || std::isnan(v)) ? 1.0f : v;
+    return v;
+  };
+  float dt;
+  if (key == 0 || (key == m.r32(state + 0x1c) && m.r32(state + 0x20) != 0)) dt = step_time(state + 0x20, 0xfc2e7);
+  else dt = 0.01f;
+  m.w32(state + 0x20, std::uint32_t(clock()));
+  dt = clamp_step(dt, 0xfc2eb);
+  float dt2 = m.r32(state + 0x24) != 0 ? step_time(state + 0x24, 0xfc2f3) : 0.01f;
+  float dt3 = m.r32(state + 0x28) != 0 ? step_time(state + 0x28, 0xfc2f7) : 0.01f;
+  float dt4 = m.r32(state + 0x2c) != 0 ? step_time(state + 0x2c, 0xfc2fb) : 0.01f;
+  dt2 = clamp_step(dt2, 0xfc2ff);
+  dt3 = clamp_step(dt3, 0xfc2ff);
+  dt4 = clamp_step(dt4, 0xfc2ff);
+  auto nudge = [&](std::uint32_t field, float step, std::uint32_t c, bool up) {
+    const double d = double(step) * m.rd(m.g(c));
+    m.wf(field, float(up ? d + double(m.rf(field)) : double(m.rf(field)) - d));
+  };
+  // A key that acts at most once per 0x123 ticks (timer `at`); |at - clock| over 0x110d resets it.
+  auto repeat = [&](std::uint32_t at, std::uint32_t stamp, auto act) {
+    if (si(m.g(at)) < clock()) {
+      act();
+      m.w32(m.g(stamp), std::uint32_t(clock() + 0x123));
+    } else {
+      std::int32_t gap;
+      if (si(m.g(stamp)) - clock() > 0) gap = si(m.g(stamp)) - clock();
+      else gap = -(si(m.g(stamp)) - clock());
+      if (gap > 0x110d) m.w32(m.g(stamp), std::uint32_t(clock()));
+    }
+  };
+  auto camera = [&](std::uint32_t object, std::int32_t view) { request_camera(m, object, view); };
+  while (key != 0) {
+    const std::int32_t mapped = std::int32_t(fallback.call(0x97f95, {key}));
+    if (mapped == -1) {
+      const std::uint32_t k = key;
+      if (k < 0x600) {
+        if (k < 0x200) {
+          if (k != 0 && k == 0x100) fallback.call(0x978e4, {});
+        } else if (k <= 0x200) {
+          camera(player(), 0xc);
+        } else if (k < 0x400) {
+          if (k == 0x300) camera(player(), 0);
+        } else if (k <= 0x400) {
+          if (m.r32(m.r32(m.g(0x211380)) + 4) != 0) camera(m.r32(m.r32(m.g(0x211380)) + 4), 0xc);
+        } else if (k == 0x500) {
+          camera(player(), 0x12);
+        }
+      } else if (k <= 0x600) {
+        camera(player(), 5);
+      } else if (k < 0x900) {
+        if (k < 0x700) {
+        } else if (k <= 0x700) {
+          camera(player(), 7);
+        } else if (k == 0x800) {
+          camera(player(), 0x11);
+        }
+      } else if (k <= 0x900) {
+        camera(player(), 9);
+      } else if (k < 0xb00) {
+        if (k == 0xa00) {
+          fallback.call(0x8fb92, {std::uint32_t(truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc347)))))});
+          camera(player(), 0xe);
+        }
+      } else if (k <= 0xb00) {
+        fallback.call(0x8fb92, {std::uint32_t(-truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc34b)))))});
+        camera(player(), 0xe);
+      } else if (k == 0x3b00) {
+        fallback.call(0x97e30, {});
+      }
+    } else {
+      switch (mapped) {
+        case 0: nudge(r + 4, dt2, 0xfc317, false); yawed = true; break;
+        case 1: nudge(r + 4, dt2, 0xfc31f, true); yawed = true; break;
+        case 2: nudge(r + 8, dt4, 0xfc307, false); rolled = true; break;
+        case 3: nudge(r + 8, dt4, 0xfc30f, true); rolled = true; break;
+        case 4: nudge(r, dt3, 0xfc32f, false); pitched = true; break;
+        case 5: nudge(r, dt3, 0xfc327, true); pitched = true; break;
+        case 6:
+          nudge(state + 0x10, dt, 0xfc337, true);
+          m.w32(state + 0x14, 0);
+          changed = true;
+          break;
+        case 7:
+          nudge(state + 0x10, dt, 0xfc33f, false);
+          m.w32(state + 0x14, 0);
+          changed = true;
+          break;
+        case 8:
+          fallback.call(0x75090, {10, 0});
+          changed = true;
+          m.w32(state + 0x14, 1);
+          pitched = yawed = rolled = false;
+          m.w32(r + 4, 0);
+          m.w32(r, 0);
+          m.w32(r + 8, 0);
+          break;
+        case 9:
+          repeat(0x211298, 0x211298, [&] { fire_phasers(m, fallback, player(), callee_esp - 8); });
+          break;
+        case 10:
+          repeat(0x21129c, 0x21129c, [&] { fire_torpedoes(m, fallback, player(), 0, 0, callee_esp - 0x10); });
+          break;
+        case 11:
+          repeat(0x2112a8, 0x2112a8, [&] { fallback.call(0x79bf4, {0}); });
+          break;
+        case 12:
+          fallback.call(0x8f924, {});
+          break;
+        case 13:
+          fallback.call(0x951c1, {(m.r8(input + 4) & 3) ? 0xffffffffu : 1u});
+          break;
+        case 14:
+          repeat(0x2112a0, 0x2112a0, [&] { fallback.call(0x8a7d2, {}); });
+          break;
+        case 15:
+          repeat(0x2112a0, 0x2112a4, [&] { fallback.call(0x8a5df, {}); });
+          break;
+        default:
+          break;
+      }
+    }
+    if (m.r32(m.g(0x20fb74)) == 0) {
+      m.w32(m.g(0x20fb78), 0);
+      if (m.r8(m.g(0x2112b4)) != 0) {
+        clear_rows(m, 10, 0x113, 0x109, 0x122, 0);
+        mark_dirty_rows(m, 10, 0x113, 0x109, 0x122);
+        m.w8(m.g(0x2112b4), 0);
+      }
+    } else {
+      // The cheat prompt.
+      if (m.r32(m.g(0x20fb78)) == 0) {
+        m.w32(m.g(0x20fb78), std::uint32_t(clock() + 0x110d));
+        m.w32(m.g(0x2112c4), std::uint32_t(clock() + 0x48));
+      } else {
+        std::int32_t gap;
+        if (si(m.g(0x20fb78)) - clock() > 0) gap = si(m.g(0x20fb78)) - clock();
+        else gap = -(si(m.g(0x20fb78)) - clock());
+        if (gap > 0x110d) m.w32(m.g(0x20fb78), std::uint32_t(clock()));
+      }
+      fallback.call(0x33d84, {});
+      fallback.call(0x33dde, {0});
+      fallback.call(0x33d12, {0xad, 0});
+      clear_rows(m, 10, 0x113, 0x109, 0x122, 0);
+      fallback.call(0x33e04, {10, 0x113, m.g(0xfc34f)});
+      m.w8(m.g(0x2112b4), 1);
+      mark_dirty_rows(m, 10, 0x113, 0x109, 0x122);
+      if (si(m.g(0x20fb78)) > clock() && si(m.g(0x2112c4)) < clock()) {
+        const std::uint32_t k = key;
+        auto mono = [&](std::uint32_t text) { fallback.call(0x27eac, {m.g(text)}); };
+        if (k == 0x2000) {
+          mono(0xfc37e);  // "Destroy"
+          if (m.r32(m.r32(m.g(0x211380)) + 4) != 0) {
+            destroy_ship(m, fallback, m.r32(m.r32(m.g(0x211380)) + 4), callee_esp - 8 - 0x10);
+            camera(m.r32(m.r32(m.g(0x211380)) + 4), 0xc);
+          }
+          m.w32(m.g(0x20fb74), 0);
+        } else if (k == 0x2100) {
+          mono(0xfc386);
+          if (m.r32(m.g(0x1896a8)) != 0) {
+            for (std::int32_t i = 0; i < si(m.r32(m.g(0x1896a8)) + 0x24); ++i) {
+              const std::uint32_t s2 = m.r32(m.r32(m.g(0x1896a8)) + 0x20) + std::uint32_t(i) * 0x9c;
+              m.w32(s2 + 0x30, m.r32(s2 + 0x38));
+              m.w32(s2 + 0x60, 0);
+            }
+          }
+          m.w32(m.g(0x20fb74), 0);
+        } else if (k == 0x2e00) {
+          mono(0xfc38b);  // "Cloak"
+          if (player() != 0) {
+            m.w8(player() + 0x29, m.r8(player() + 0x29) | 0x20);
+            camera(player(), 0);
+            if (m.r32(player() + 0x110) == 0) fallback.call(0x7c554, {player()});
+            else effect_ends(m, fallback, player());
+          }
+          m.w32(m.g(0x20fb74), 0);
+        } else if (k == 0x1100) {
+          mono(0xfc391);
+          fallback.call(0x8e8c1, {player()});
+          m.w32(m.g(0x20fb78), 0);
+          m.w32(m.g(0x2112c4), 0);
+        } else if (k == 0x1f00) {
+          mono(0xfc396);  // "Speed"
+          if (player() != 0) {
+            m.w32(player() + 0x1ac, 0x44e10000);
+            m.w32(player() + 0x1a8, 0x4479c000);
+            m.w32(player() + 0x190, 0x4479c000);
+          }
+          m.w32(m.g(0x20fb74), 0);
+        } else if (k == 0x1400) {
+          mono(0xfc39c);  // "Torps"
+          if (player() != 0) m.w32(m.r32(player() + 0x564) + 0xa0, 999);
+          m.w32(m.g(0x20fb74), 0);
+        } else {
+          fallback.call(0x27eac, {m.g(0xfc3a2), key});  // "blood key %d\n"
+        }
+      }
+      if (m.r32(m.g(0x20fb74)) == 0 || !(si(m.g(0x20fb78)) >= clock())) {
+        m.w32(m.g(0x20fb74), 0);
+        m.w32(m.g(0x20fb78), 0);
+        m.w32(m.g(0x2112c4), 0);
+        clear_rows(m, 10, 0x113, 0x109, 0x122, 0);
+        mark_dirty_rows(m, 10, 0x113, 0x109, 0x122);
+        m.w8(m.g(0x2112b4), 0);
+      }
+      fallback.call(0x33db1, {});
+    }
+    key = fallback.call(0x285a7, {input});
+  }
+  // Released axes ease back to rest.
+  auto ease = [&](bool held, std::uint32_t field, std::uint32_t timer, std::uint32_t c, std::uint32_t stamp) {
+    if (held) {
+      m.w32(m.g(timer), 0);
+      changed = true;
+      m.w32(stamp, std::uint32_t(clock()));
+      return;
+    }
+    if (m.r32(m.g(timer)) == 0) m.w32(m.g(timer), std::uint32_t(clock()));
+    const float f = float(double(clock() - si(m.g(timer))) / double(m.rf(m.g(c))));
+    if (1.0f > f) {
+      m.wf(field, float(double(m.rf(field)) - double(m.rf(field)) * double(f)));
+    } else {
+      m.w32(field, 0);
+      m.w32(m.g(timer), 0);
+    }
+    m.w32(stamp, 0);
+  };
+  ease(yawed, r + 4, 0x2112bc, 0xfc3b0, state + 0x24);
+  ease(pitched, r, 0x2112b8, 0xfc3b4, state + 0x28);
+  ease(rolled, r + 8, 0x2112c0, 0xfc3b8, state + 0x2c);
+  if (changed && m.r8(player() + 0x554) != 0) {
+    const std::uint32_t p = m.r32(m.r32(m.g(0x1896a4)) + 0x90);
+    fallback.call(0x97545, {0});
+    if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0) fallback.call(0x6b9c3, {0});
+    if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) {
+      fallback.call(0x6b8c6, {p});
+    } else {
+      m.w32(p + 0x60, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x3c));
+      m.w32(p + 0x64, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x38));
+    }
+    if (m.r8(player() + 0x554) == 0) fallback.call(0x75090, {0xb, 0});
+  }
+  for (const std::uint32_t field : {r + 4, r, r + 8, state + 0x10}) {
+    if (double(m.rf(field)) <= m.rd(m.g(0xfc3bc)) || std::isnan(m.rf(field))) m.wf(field, -100.0f);
+    if (double(m.rf(field)) >= m.rd(m.g(0xfc3c4))) m.wf(field, 100.0f);
+  }
+  m.w32(state + 0x1c, key);
 }
 
 }  // namespace afu::space
