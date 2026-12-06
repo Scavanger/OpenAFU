@@ -99,4 +99,15 @@ std::uint32_t find_material(Mem& m, std::uint32_t list, std::uint32_t name);
 // in that material (+0xc texture, material +0xc = the texture's +8).
 bool attach_anim_texture(Mem& m, std::uint32_t object, std::uint32_t texture, std::uint32_t name);
 
+// 0x7bd96: the wrecks (list [0x210d88] of 0x430-byte records from 7b1c7) this frame: each
+// piece spins (+0x3d8 spin × dt) and flies (+0x348 velocity × dt), drawn in tactical view; its
+// fire waits for its time (+0x28; sound 0x6e) then burns (89302) and drifts with it, freed at
+// its end. After +0x424 the wreck's materials fade in (+0x222 a frame). After +0x428 it is
+// gone: fires released (95500), pieces freed (27714; their materials too, 9518c decides), the
+// target box cleared if it was the target (951c1, and the panel when only the player's ship
+// is left), a voice by the ship's kind (75090), its "destroyed" script entries (76fb9, event 6
+// at frame - 0x3c), the object deleted (945f9); the player's ship's wreck ends the game
+// (0x210ae8 = 0x1fe). `esp`: the original's entry esp.
+void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space

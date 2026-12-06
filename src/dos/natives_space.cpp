@@ -843,6 +843,13 @@ uint64_t native_script_effects(NativeCall& c) {  // 0x76ca6
   return space::script_effects(m, fallback) ? 1 : 0;
 }
 
+uint64_t native_wreck_frame(NativeCall& c) {  // 0x7bd96
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::wreck_frame(m, fallback, c.esp);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

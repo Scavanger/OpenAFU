@@ -541,4 +541,106 @@ bool attach_anim_texture(Mem& m, std::uint32_t object, std::uint32_t texture, st
   return true;
 }
 
+void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  auto si = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
+  const std::uint32_t frame = esp - 0x10;
+  const double dt = double(m.rf(m.g(0x210e00)));
+  std::uint32_t node = m.r32(m.g(0x210d88));
+  while (node != 0) {
+    const std::uint32_t w = m.r32(node);
+    for (std::uint32_t i = 0; i < 6; ++i) {
+      const std::uint32_t v = w + i * 0xc, piece = w + i * 0x7c, slot = w + i * 4 + 0x2e8;
+      for (std::uint32_t k = 0; k < 3; ++k)
+        m.w32(v + 0x390 + 4 * k, std::uint32_t(si(v + 0x390 + 4 * k) + truncate_to_int(double(si(v + 0x3d8 + 4 * k)) * dt)));
+      for (std::uint32_t k = 0; k < 3; ++k)
+        m.wf(v + 0x300 + 4 * k, float(dt * double(m.rf(v + 0x348 + 4 * k)) + double(m.rf(v + 0x300 + 4 * k))));
+      place_object(m, piece, v + 0x300);
+      turn_object(m, piece, m.r32(v + 0x390), m.r32(v + 0x394), m.r32(v + 0x398));
+      if (m.r32(m.g(0x167744)) == 7) {
+        NativePipeline pipeline(m, fallback);
+        render_object(m, pipeline, piece);
+      }
+      if (m.r8(m.r32(slot) + 1) == 0) {
+        if (si(m.r32(slot) + 0x28) < clock()) {
+          m.w8(m.r32(slot) + 1, 1);
+          fallback.call(0x7515c, {0x6e, 0x48, 1});
+        }
+      } else if (m.r32(m.r32(slot) + 0x30) != 0) {
+        if (animate_texture(m, fallback, m.r32(m.r32(slot) + 0x30)) == 0) {
+          free_anim_texture(m, fallback, m.r32(m.r32(slot) + 0x30));
+          m.w32(m.r32(slot) + 0x30, 0);
+        } else {
+          for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(slot) + 4 + 4 * k, m.r32(v + 0x300 + 4 * k));
+          drift_effect(m, m.r32(slot));
+          if (m.r32(m.g(0x167744)) == 7) {
+            NativePipeline pipeline(m, fallback);
+            render_object(m, pipeline, m.r32(m.r32(slot) + 0xb0));
+          }
+        }
+      }
+    }
+    if (si(w + 0x424) < clock()) {
+      std::uint32_t mat = m.r32(m.r32(m.r32(w + 0x18) + 8) + 0xc);
+      if (mat != 0) {
+        for (std::uint32_t i = 0; i < m.r32(w + 0x420); ++i) {
+          if (mat == 0 || si(mat + 4) >= 0x3dde) m.w32(mat + 4, 0x4000);
+          else m.w32(mat + 4, std::uint32_t(si(mat + 4) + 0x222));
+          mat += 0x24;
+        }
+      }
+    }
+    if (!(si(w + 0x428) < clock())) {
+      node = m.r32(node + 8);
+      continue;
+    }
+    std::int32_t kind = std::int32_t(m.r32(m.r32(w + 0x42c) + 0x15)) >> 24;
+    const std::uint32_t keep = fallback.call(0x9518c, {std::uint32_t(kind)}) & 0xff;
+    if (kind == 5 || kind == 4 || kind == 8) kind = 5;
+    for (std::uint32_t i = 0; i < 6; ++i) {
+      fallback.call(0x95500, {m.r32(w + i * 4 + 0x2e8), keep});
+      m.w32(w + i * 4 + 0x2e8, 0);
+      if (keep == 0) {
+        m.w32(m.r32(m.r32(w + i * 0x7c + 0x18) + 8) + 0xc, 0);
+        fallback.call(0xba96c, {m.r32(m.r32(w + i * 0x7c + 0x18) + 8)});
+      }
+      fallback.call(0x27714, {m.r32(w + i * 0x7c + 0x18), m.g(0xf9ab7), 0x3a1});  // Free
+    }
+    const std::uint32_t list = m.r32(m.g(0x211380));
+    if (m.r32(list + 4) == m.r32(w + 0x42c)) fallback.call(0x951c1, {1});
+    if (m.r32(m.r32(m.g(0x211380))) == 1) {
+      m.w32(m.r32(m.g(0x211380)) + 4, 0);
+      m.w32(m.r32(m.r32(m.g(0x1896a4)) + 0x98) + 0x30, 0);
+      m.w32(m.r32(m.r32(m.g(0x1896a4)) + 0x98) + 0x34, 0);
+      m.w8(m.g(0x210e04), 1);
+    }
+    static const std::uint8_t voice[10] = {0x50, 0x54, 0, 0x53, 0x4f, 0x51, 0, 0x52, 0, 0x53};
+    const std::uint8_t what = m.r8(m.r32(w + 0x42c) + 0x18);
+    if (what < 10 && voice[what] != 0 && !((what == 0 || what == 4) && m.r8(m.g(0x167f90)) == 0))
+      fallback.call(0x75090, {voice[what], 1});
+    const std::uint32_t obj = m.r32(w + 0x42c);
+    if (m.r32(obj + 0xcc) != 0 && m.r32(m.r32(obj + 0xcc) + 0x44) != 0) {
+      const std::uint32_t rec = frame - 0x3c;
+      m.w8(rec, 6);
+      m.w32(rec + 4, m.r32(m.r32(w + 0x42c) + 0xcc));
+      m.w32(rec + 8, 0xffffffff);
+      m.w32(rec + 0xc, 0);
+      m.w32(rec + 0x10, 0xffffffff);
+      m.w32(rec + 0x14, 0xffffffff);
+      fallback.call(0x76fb9, {rec});
+    }
+    fallback.call(0x945f9, {m.r32(w + 0x42c)});
+    m.w32(w + 0x42c, 0);
+    if (kind == 2) {
+      fallback.call(0x23940, {2, 3});
+      m.w32(m.r32(m.g(0x211380)) + 0xc, 0);
+      m.w32(m.g(0x210ae8), 0x1fe);
+      m.w32(m.g(0x210df8), 1);
+    }
+    node = m.r32(node + 8);
+    m.w32(m.g(0x210d88), fallback.call(0x2b76f, {m.r32(m.g(0x210d88)), w}));  // ListRemove
+    fallback.call(0x27714, {w, m.g(0xf9ac7), 0x3f1});
+  }
+}
+
 }  // namespace afu::space
