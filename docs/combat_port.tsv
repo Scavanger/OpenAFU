@@ -1,0 +1,501 @@
+address	size	module	name	callees	status
+06aa01	81	engineer/mech.cpp		3	to do
+06aa52	319	engineer/mech.cpp		10	to do
+06ab91	90	engineer/mech.cpp		2	to do
+06abeb	303	engineer/mech.cpp		10	to do
+06ad1a	2986	engineer/mech.cpp		37	to do
+06b8c6	119	engineer/mech.cpp		1	to do
+06b93d	134	engineer/mech.cpp		1	to do
+06b9c3	541	engineer/mech.cpp		8	to do
+06bbe0	166	engineer/mech.cpp		4	to do
+06bc86	2429	engineer/mech.cpp		9	to do
+06c603	2308	engineer/mech.cpp		1	to do
+06cf07	238	engineer/mech.cpp		4	to do
+06cff5	327	engineer/mech.cpp		8	to do
+06d13c	120	engineer/mech.cpp or engineer/damage.cpp		0	to do
+06d1b4	120	engineer/mech.cpp or engineer/damage.cpp		0	to do
+06d22c	1396	engineer/mech.cpp or engineer/damage.cpp		10	to do
+06d830	1735	engineer/mech.cpp or engineer/damage.cpp		18	to do
+06def7	1659	engineer/mech.cpp or engineer/damage.cpp		15	to do
+06e572	222	engineer/mech.cpp or engineer/damage.cpp		4	to do
+06e650	1617	engineer/mech.cpp or engineer/damage.cpp		8	to do
+06eca1	161	engineer/mech.cpp or engineer/damage.cpp		1	to do
+06ed42	463	engineer/mech.cpp or engineer/damage.cpp		2	to do
+06f1f1	50	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06f508	177	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06f793	263	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06f8d1	206	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06f99f	140	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fa2b	164	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06facf	116	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fb43	268	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fc4f	154	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fce9	226	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fdcb	202	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06fe95	202	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06ff5f	156	engineer/damage.cpp or engineer/gl.cpp		1	to do
+070220	528	engineer/damage.cpp or engineer/gl.cpp		3	to do
+070430	227	engineer/damage.cpp or engineer/gl.cpp		2	to do
+070513	935	engineer/gl.cpp		8	to do
+0708ba	162	engineer/gl.cpp		1	to do
+070a3c	90	engineer/gl.cpp		1	to do
+070a96	3258	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071750	536	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071968	215	engineer/gl.cpp or engineer/audio.cpp		0	to do
+071a4c	124	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071ac8	49	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071af9	45	engineer/gl.cpp or engineer/audio.cpp		0	to do
+071b26	273	engineer/gl.cpp or engineer/audio.cpp		2	to do
+071c37	246	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071d2d	28	engineer/gl.cpp or engineer/audio.cpp		0	to do
+071d68	267	engineer/gl.cpp or engineer/audio.cpp		1	to do
+071e95	17	engineer/gl.cpp or engineer/audio.cpp		0	to do
+071eb4	422	engineer/gl.cpp or engineer/audio.cpp		0	to do
+07205a	998	engineer/gl.cpp or engineer/audio.cpp		11	to do
+072440	902	engineer/gl.cpp or engineer/audio.cpp		9	to do
+0727c6	1580	engineer/gl.cpp or engineer/audio.cpp		19	to do
+072df2	1470	engineer/gl.cpp or engineer/audio.cpp		2	to do
+0733b0	162	engineer/gl.cpp or engineer/audio.cpp		1	to do
+073452	988	engineer/gl.cpp or engineer/audio.cpp		1	to do
+07382e	718	engineer/gl.cpp or engineer/audio.cpp		1	to do
+073afc	1030	engineer/gl.cpp or engineer/audio.cpp		3	to do
+073f02	658	engineer/gl.cpp or engineer/audio.cpp		1	to do
+07435b	760	engineer/gl.cpp or engineer/audio.cpp		2	to do
+074653	176	engineer/gl.cpp or engineer/audio.cpp		1	to do
+074703	176	engineer/gl.cpp or engineer/audio.cpp		1	to do
+074897	275	engineer/gl.cpp or engineer/audio.cpp		2	to do
+0749e7	98	engineer/gl.cpp or engineer/audio.cpp		1	to do
+074bb4	1215	engineer/gl.cpp or engineer/audio.cpp		8	to do
+075090	204	engineer/gl.cpp or engineer/audio.cpp		3	to do
+07515c	132	engineer/audio.cpp		2	to do
+075217	201	engineer/audio.cpp		2	to do
+0752e0	163	engineer/audio.cpp		3	to do
+075383	206	engineer/audio.cpp		3	to do
+075451	561	engineer/audio.cpp		9	to do
+075682	17	engineer/audio.cpp or engineer/ai.cpp		0	to do
+075693	17	engineer/audio.cpp or engineer/ai.cpp		0	to do
+0756a4	117	engineer/audio.cpp or engineer/ai.cpp		3	to do
+075719	704	engineer/audio.cpp or engineer/ai.cpp		4	to do
+0759d9	245	engineer/audio.cpp or engineer/ai.cpp		2	to do
+075adc	348	engineer/ai.cpp		7	to do
+075c38	294	engineer/ai.cpp		6	to do
+075d5e	1250	engineer/ai.cpp		11	to do
+076240	114	engineer/ai.cpp		0	to do
+076705	143	engineer/ai.cpp		1	to do
+076794	147	engineer/ai.cpp		1	to do
+076827	144	engineer/ai.cpp		1	to do
+0768b7	183	engineer/ai.cpp		0	to do
+07696e	63	engineer/ai.cpp		2	to do
+076aea	171	engineer/ai.cpp		0	to do
+076b95	211	engineer/ai.cpp		4	to do
+076c68	62	engineer/ai.cpp		0	to do
+076ca6	746	engineer/ai.cpp		8	to do
+076fb9	129	engineer/ai.cpp		2	to do
+07703a	120	engineer/ai.cpp		2	to do
+0770b2	244	engineer/ai.cpp		3	to do
+0771a6	191	engineer/ai.cpp		3	to do
+077265	191	engineer/ai.cpp or space/anim.cpp		5	to do
+077324	2955	engineer/ai.cpp or space/anim.cpp		25	to do
+077eaf	58	engineer/ai.cpp or space/anim.cpp		1	to do
+077ee9	349	engineer/ai.cpp or space/anim.cpp		4	to do
+078046	241	engineer/ai.cpp or space/anim.cpp		1	to do
+078137	230	engineer/ai.cpp or space/anim.cpp		2	to do
+07821d	256	engineer/ai.cpp or space/anim.cpp		1	to do
+07831d	291	engineer/ai.cpp or space/anim.cpp		4	to do
+078440	423	engineer/ai.cpp or space/anim.cpp		3	to do
+0785e7	118	engineer/ai.cpp or space/anim.cpp		2	to do
+07865d	80	engineer/ai.cpp or space/anim.cpp		2	to do
+0786bc	372	space/anim.cpp		6	to do
+078830	347	space/anim.cpp		3	to do
+0789b4	257	space/anim.cpp		5	to do
+078c4a	403	space/anim.cpp		4	to do
+078e8c	728	space/anim.cpp or space/fx.cpp		0	to do
+079164	79	space/anim.cpp or space/fx.cpp		0	to do
+079303	413	space/anim.cpp or space/fx.cpp		4	to do
+0794a0	83	space/anim.cpp or space/fx.cpp		1	to do
+0794f3	469	space/anim.cpp or space/fx.cpp		4	to do
+079bf4	648	space/anim.cpp or space/fx.cpp		7	to do
+07a025	656	space/anim.cpp or space/fx.cpp		9	to do
+07a2cc	459	space/anim.cpp or space/fx.cpp		7	to do
+07a497	93	space/anim.cpp or space/fx.cpp		1	to do
+07a4f4	108	space/anim.cpp or space/fx.cpp		6	to do
+07a560	371	space/anim.cpp or space/fx.cpp		3	to do
+07a6e0	326	space/fx.cpp		6	to do
+07a826	283	space/fx.cpp		7	to do
+07a941	146	space/fx.cpp		3	to do
+07a9d3	98	space/fx.cpp		2	to do
+07aa35	693	space/fx.cpp		11	to do
+07acea	223	space/fx.cpp		0	to do
+07adc9	317	space/fx.cpp		3	to do
+07af06	298	space/fx.cpp		3	to do
+07b030	407	space/fx.cpp		4	to do
+07b1c7	3023	space/fx.cpp		34	to do
+07bd96	1692	space/fx.cpp		18	to do
+07c45d	247	space/fx.cpp		4	to do
+07c554	91	space/fx.cpp or space/tactics.cpp		1	to do
+07c5af	101	space/fx.cpp or space/tactics.cpp		1	to do
+07c614	263	space/fx.cpp or space/tactics.cpp		2	to do
+07c71b	112	space/fx.cpp or space/tactics.cpp		0	to do
+07c78b	169	space/fx.cpp or space/tactics.cpp		2	to do
+07c834	537	space/fx.cpp or space/tactics.cpp		6	to do
+07ca4d	253	space/fx.cpp or space/tactics.cpp		2	to do
+07cb69	505	space/fx.cpp or space/tactics.cpp		3	to do
+07cd62	122	space/fx.cpp or space/tactics.cpp		2	to do
+07ce40	228	space/fx.cpp or space/tactics.cpp		3	to do
+07cf24	187	space/tactics.cpp		2	to do
+07cfdf	145	space/tactics.cpp		2	to do
+07d070	81	space/tactics.cpp		2	to do
+07d0c1	919	space/tactics.cpp		9	to do
+07d458	262	space/tactics.cpp		3	to do
+07d55e	64	space/tactics.cpp		1	to do
+07d59e	1028	space/tactics.cpp		14	to do
+07d9b2	957	space/tactics.cpp		13	to do
+07dd74	872	space/tactics.cpp		14	to do
+07e0de	107	space/tactics.cpp		2	to do
+07e149	197	space/tactics.cpp		1	to do
+07e28e	379	space/tactics.cpp		3	to do
+07e409	58	space/tactics.cpp		1	to do
+07e443	189	space/tactics.cpp		2	to do
+07e5d1	153	space/tactics.cpp		2	to do
+07e66a	175	space/tactics.cpp		2	to do
+07e719	215	space/tactics.cpp		4	to do
+07e837	40	space/tactics.cpp		1	to do
+07f70c	384	space/tactics.cpp		5	to do
+07f8a7	216	space/tactics.cpp or space/space.cpp		3	to do
+07facd	185	space/tactics.cpp or space/space.cpp		1	to do
+07fb86	163	space/tactics.cpp or space/space.cpp		2	to do
+080e90	747	space/tactics.cpp or space/space.cpp		21	to do
+0812a6	196	space/space.cpp		5	to do
+08136a	770	space/space.cpp		22	to do
+08166c	1093	space/space.cpp		32	to do
+0826a4	91	space/space.cpp or space/spcutil.cpp		0	to do
+0826ff	91	space/space.cpp or space/spcutil.cpp		0	to do
+0827c4	1245	space/space.cpp or space/spcutil.cpp		33	to do
+082ca1	390	space/space.cpp or space/spcutil.cpp		7	to do
+082e27	1366	space/space.cpp or space/spcutil.cpp		18	to do
+0833f1	69	space/space.cpp or space/spcutil.cpp		2	to do
+083436	6304	space/spcutil.cpp		22	to do
+084cd6	359	space/spcutil.cpp		10	to do
+084e3d	136	space/spcutil.cpp		3	to do
+084ec5	215	space/spcutil.cpp or space/stars.cpp		8	to do
+084f9c	187	space/spcutil.cpp or space/stars.cpp		0	to do
+08512e	209	space/spcutil.cpp or space/stars.cpp		2	to do
+085210	140	space/stars.cpp		6	to do
+08529c	31	space/stars.cpp or space/weapons.cpp		1	to do
+0852bb	155	space/stars.cpp or space/weapons.cpp		1	to do
+085356	85	space/stars.cpp or space/weapons.cpp		3	to do
+0853ab	625	space/stars.cpp or space/weapons.cpp		3	to do
+08561c	620	space/stars.cpp or space/weapons.cpp		2	to do
+0858a6	172	space/stars.cpp or space/weapons.cpp		4	to do
+085952	287	space/stars.cpp or space/weapons.cpp		4	to do
+085a80	143	space/weapons.cpp		5	to do
+085b0f	41	space/weapons.cpp		1	to do
+085b38	548	space/weapons.cpp		10	to do
+085d5c	190	space/weapons.cpp		5	to do
+085e1a	2772	space/weapons.cpp		15	to do
+0868ee	1383	space/weapons.cpp		16	to do
+086e55	138	space/weapons.cpp		0	to do
+086edf	90	space/weapons.cpp		2	to do
+086f39	115	space/weapons.cpp		1	to do
+086fac	473	space/weapons.cpp		5	to do
+087185	267	space/weapons.cpp		2	to do
+087290	88	space/weapons.cpp		1	to do
+0872ea	138	space/weapons.cpp		0	to do
+087374	199	space/weapons.cpp		1	to do
+08743d	1743	space/weapons.cpp		21	to do
+087b0c	955	space/weapons.cpp		4	to do
+087ec7	905	space/weapons.cpp		11	to do
+088250	81	space/weapons.cpp		2	to do
+0882a1	1233	space/weapons.cpp		9	to do
+08879a	280	space/weapons.cpp		5	to do
+0888b2	103	space/weapons.cpp or space/texture.cpp		1	to do
+088919	473	space/weapons.cpp or space/texture.cpp		4	to do
+088af2	139	space/weapons.cpp or space/texture.cpp		2	to do
+088b7d	125	space/weapons.cpp or space/texture.cpp		1	to do
+088bfa	407	space/weapons.cpp or space/texture.cpp		2	to do
+088da0	432	space/texture.cpp		10	to do
+088f50	84	space/texture.cpp		1	to do
+088fa4	100	space/texture.cpp		1	to do
+0890c0	444	space/texture.cpp		3	to do
+08927c	134	space/texture.cpp		1	to do
+089302	281	space/texture.cpp		2	to do
+08941b	140	space/texture.cpp		2	to do
+0894b4	167	space/texture.cpp or space/flight.cpp		3	to do
+08955b	158	space/texture.cpp or space/flight.cpp		1	to do
+0895f9	425	space/texture.cpp or space/flight.cpp		7	to do
+0897a2	1193	space/texture.cpp or space/flight.cpp		9	to do
+089c4b	682	space/texture.cpp or space/flight.cpp		2	to do
+089ef5	1455	space/texture.cpp or space/flight.cpp		6	to do
+08a4a4	315	space/texture.cpp or space/flight.cpp		2	to do
+08a5df	499	space/texture.cpp or space/flight.cpp		6	to do
+08a7d2	499	space/texture.cpp or space/flight.cpp		6	to do
+08a9c5	252	space/texture.cpp or space/flight.cpp		3	to do
+08aac1	430	space/texture.cpp or space/flight.cpp		3	to do
+08ac6f	104	space/texture.cpp or space/flight.cpp		0	to do
+08acd7	1781	space/texture.cpp or space/flight.cpp		4	to do
+08b3cc	603	space/texture.cpp or space/flight.cpp		2	to do
+08b634	1587	space/texture.cpp or space/flight.cpp		13	to do
+08bc67	1950	space/texture.cpp or space/flight.cpp		8	to do
+08c45b	86	space/texture.cpp or space/flight.cpp		1	to do
+08c4b1	170	space/texture.cpp or space/flight.cpp		2	to do
+08c55b	785	space/texture.cpp or space/flight.cpp		4	to do
+08c86c	4798	space/texture.cpp or space/flight.cpp		31	to do
+08dbbf	246	space/texture.cpp or space/flight.cpp		1	to do
+08dcb5	207	space/texture.cpp or space/flight.cpp		1	to do
+08dd84	705	space/texture.cpp or space/flight.cpp		0	to do
+08e045	946	space/texture.cpp or space/flight.cpp		1	to do
+08e3f7	426	space/texture.cpp or space/flight.cpp		6	to do
+08e5a1	800	space/texture.cpp or space/flight.cpp		3	to do
+08e8c1	1639	space/flight.cpp		30	to do
+08f210	62	space/flight.cpp or space/camera.cpp		1	to do
+08f250	285	space/camera.cpp		7	to do
+08f36d	105	space/camera.cpp		1	to do
+08f3d6	134	space/camera.cpp or space/scanner.cpp		1	to do
+08f45c	401	space/camera.cpp or space/scanner.cpp		1	to do
+08f5ed	44	space/camera.cpp or space/scanner.cpp		1	to do
+08f619	121	space/camera.cpp or space/scanner.cpp		1	to do
+08f692	314	space/camera.cpp or space/scanner.cpp		0	to do
+08f7cc	162	space/camera.cpp or space/scanner.cpp		4	to do
+08f86e	182	space/camera.cpp or space/scanner.cpp		4	to do
+08f924	288	space/camera.cpp or space/scanner.cpp		1	to do
+08fa44	180	space/camera.cpp or space/scanner.cpp		1	to do
+08faf8	154	space/camera.cpp or space/scanner.cpp		3	to do
+08fb92	152	space/camera.cpp or space/scanner.cpp		0	to do
+08fc4d	439	space/camera.cpp or space/scanner.cpp		6	to do
+091368	991	space/camera.cpp or space/scanner.cpp		4	to do
+091889	542	space/camera.cpp or space/scanner.cpp		1	to do
+091aa7	465	space/camera.cpp or space/scanner.cpp		1	to do
+091c78	127	space/camera.cpp or space/scanner.cpp		0	to do
+091cf7	452	space/camera.cpp or space/scanner.cpp		0	to do
+091ebb	2002	space/camera.cpp or space/scanner.cpp		23	to do
+09268d	1217	space/camera.cpp or space/scanner.cpp		13	to do
+092b4e	70	space/camera.cpp or space/scanner.cpp		2	to do
+092b94	52	space/scanner.cpp		1	to do
+092bc8	183	space/scanner.cpp or space/shields.cpp		2	to do
+092c7f	33	space/scanner.cpp or space/shields.cpp		0	to do
+092ca0	35	space/scanner.cpp or space/shields.cpp		0	to do
+092cc3	509	space/scanner.cpp or space/shields.cpp		3	to do
+092ec0	163	space/scanner.cpp or space/shields.cpp		4	to do
+092f63	134	space/scanner.cpp or space/shields.cpp		3	to do
+092fe9	721	space/scanner.cpp or space/shields.cpp		2	to do
+0932db	242	space/scanner.cpp or space/shields.cpp		3	to do
+0933cd	351	space/scanner.cpp or space/shields.cpp		4	to do
+093538	150	space/scanner.cpp or space/shields.cpp		1	to do
+093642	495	space/shields.cpp		8	to do
+093831	476	space/shields.cpp or space/geoload.cpp		7	to do
+093a0d	122	space/shields.cpp or space/geoload.cpp		2	to do
+093a87	52	space/shields.cpp or space/geoload.cpp		1	to do
+093ac8	2865	space/geoload.cpp		21	to do
+0945f9	1483	space/geoload.cpp		21	to do
+094bc4	109	space/geoload.cpp		1	to do
+094c31	82	space/geoload.cpp		1	to do
+094c83	982	space/geoload.cpp		21	to do
+095059	307	space/geoload.cpp		2	to do
+09518c	53	space/geoload.cpp		0	to do
+0951c1	215	space/geoload.cpp		1	to do
+095298	616	space/geoload.cpp		11	to do
+095500	149	space/geoload.cpp		3	to do
+095595	337	space/geoload.cpp		7	to do
+0956e6	109	space/geoload.cpp		2	to do
+095753	2792	space/geoload.cpp		32	to do
+096267	131	space/geoload.cpp or space/menu.cpp		0	to do
+0962ea	288	space/geoload.cpp or space/menu.cpp		2	to do
+09640a	200	space/geoload.cpp or space/menu.cpp		1	to do
+0964d2	593	space/geoload.cpp or space/menu.cpp		2	to do
+096723	90	space/geoload.cpp or space/menu.cpp		0	to do
+09677d	463	space/geoload.cpp or space/menu.cpp		11	to do
+09694c	807	space/geoload.cpp or space/menu.cpp		5	to do
+096c73	150	space/geoload.cpp or space/menu.cpp		0	to do
+096d18	101	space/geoload.cpp or space/menu.cpp		0	to do
+096d7d	104	space/geoload.cpp or space/menu.cpp		0	to do
+096de5	137	space/geoload.cpp or space/menu.cpp		0	to do
+096e6e	57	space/geoload.cpp or space/menu.cpp		2	to do
+096ea7	67	space/geoload.cpp or space/menu.cpp		2	to do
+096eea	163	space/menu.cpp		4	to do
+096f8d	205	space/menu.cpp		3	to do
+0971aa	182	space/menu.cpp		3	to do
+097260	741	space/menu.cpp		6	to do
+097545	596	space/menu.cpp or space/exit.cpp		5	to do
+0977aa	301	space/menu.cpp or space/exit.cpp		1	to do
+0978e4	990	space/exit.cpp		18	to do
+097cc2	351	space/exit.cpp		10	to do
+097e30	291	space/exit.cpp or space/help.cpp		14	to do
+097f53	66	space/exit.cpp or space/help.cpp		0	to do
+097f95	87	space/exit.cpp or space/help.cpp		0	to do
+097fec	86	space/exit.cpp or space/help.cpp		0	to do
+098042	582	space/help.cpp		15	to do
+098288	252	space/help.cpp		5	to do
+098384	4561	space/help.cpp		36	to do
+099555	404	space/help.cpp		4	to do
+0996e9	294	space/help.cpp		4	to do
+09980f	583	space/help.cpp		4	to do
+099a56	221	space/help.cpp		5	to do
+099b33	228	space/help.cpp		4	to do
+099c17	861	space/help.cpp		9	to do
+099f74	344	space/help.cpp		5	to do
+09a0cc	295	space/help.cpp		4	to do
+09a1f3	132	space/help.cpp		2	to do
+09a277	272	space/help.cpp	OptionsSave	5	to do
+09a387	516	space/help.cpp	OptionsLoad	7	to do
+09a5b8	37	space/help.cpp or 3d/sttng3d.cpp		1	to do
+09a5dd	42	space/help.cpp or 3d/sttng3d.cpp		1	to do
+09a607	37	space/help.cpp or 3d/sttng3d.cpp		1	to do
+09a660	64	space/help.cpp or 3d/sttng3d.cpp		0	to do
+09a6a0	47	space/help.cpp or 3d/sttng3d.cpp		5	to do
+09a6cf	117	space/help.cpp or 3d/sttng3d.cpp		2	to do
+09a744	35	space/help.cpp or 3d/sttng3d.cpp		1	to do
+09a767	17	space/help.cpp or 3d/sttng3d.cpp		0	to do
+09a778	17	space/help.cpp or 3d/sttng3d.cpp		0	to do
+09a789	54	3d/sttng3d.cpp		1	to do
+09a7bf	46	3d/sttng3d.cpp		1	to do
+09a7ed	270	3d/sttng3d.cpp		7	to do
+09a8fb	85	3d/sttng3d.cpp		2	to do
+09a950	126	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
+09a9ce	234	3d/sttng3d.cpp or newobj/converse.cpp		2	to do
+09aae3	61	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
+09ab20	33	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
+09ab41	33	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
+09ab62	41	3d/sttng3d.cpp or newobj/converse.cpp		1	to do
+0b9bb0	120	lib/univbe (SciTech video, approx range)		0	to do
+0b9dc8	484	lib/3d-engine (approx range)		13	to do
+0ba070	37	lib/3d-engine (approx range)		1	to do
+0ba098	392	lib/3d-engine (approx range)		3	to do
+0ba4a4	1223	lib/3d-engine (approx range)		18	to do
+0ba96c	134	lib/3d-engine (approx range)		2	to do
+0ba9f4	122	lib/3d-engine (approx range)		7	to do
+0baacc	742	lib/3d-engine (approx range)		17	to do
+0bb0a0	157	lib/3d-engine (approx range)		2	to do
+0bb140	129	lib/3d-engine (approx range)		7	to do
+0bb1c4	47	lib/3d-engine (approx range)		1	to do
+0bb2fc	135	lib/3d-engine (approx range)		1	to do
+0bb384	122	lib/3d-engine (approx range)		7	to do
+0bb400	47	lib/3d-engine (approx range)		1	to do
+0bb480	11	lib/3d-engine (approx range)		0	to do
+0bb48c	10	lib/3d-engine (approx range)		0	to do
+0bb498	50	lib/3d-engine (approx range)		0	to do
+0bb4cc	54	lib/3d-engine (approx range)		0	to do
+0bb504	308	lib/3d-engine (approx range)		7	to do
+0bb638	29	lib/3d-engine (approx range)		0	to do
+0bb658	29	lib/3d-engine (approx range)		0	to do
+0bb69c	44	lib/3d-engine (approx range)		0	to do
+0bb74c	159	lib/3d-engine (approx range)		3	to do
+0bb7ec	332	lib/3d-engine (approx range)		7	to do
+0bb938	667	lib/3d-engine (approx range)		0	to do
+0bbbe8	3307	lib/3d-engine (approx range)		9	to do
+0bcbdc	139	lib/3d-engine (approx range)		6	to do
+0bcc68	142	lib/3d-engine (approx range)	Alloc3DDepthBuffer	2	to do
+0bccf8	58	lib/3d-engine (approx range)		2	to do
+0bcd34	50	lib/3d-engine (approx range)	Reset3DDepthRows	0	to do
+0bcd68	5	lib/3d-engine (approx range)		0	to do
+0bcd70	325	lib/3d-engine (approx range)	Draw3DPolygon(verts,material,flags,count,shade)	4	to do
+0bceb8	269	lib/3d-engine (approx range)		3	to do
+0bcfc8	309	lib/3d-engine (approx range)		0	to do
+0bd12c	171	lib/3d-engine (approx range)		4	to do
+0bd1d8	204	lib/3d-engine (approx range)		0	to do
+0bd2a4	240	lib/3d-engine (approx range)		0	to do
+0bd394	243	lib/3d-engine (approx range)		1	to do
+0bd488	257	lib/3d-engine (approx range)		1	to do
+0bd58c	602	lib/3d-engine (approx range)		1	to do
+0bd7e8	188	lib/3d-engine (approx range)		0	to do
+0bd8b0	64	lib/3d-engine (approx range)		1	to do
+0bd8f0	10	lib/3d-engine (approx range)		0	to do
+0bd8fc	107	lib/3d-engine (approx range)		1	to do
+0bd9bc	22	lib/3d-engine (approx range)		0	to do
+0bd9d4	129	lib/3d-engine (approx range)		2	to do
+0bdac4	266	lib/3d-engine (approx range)		1	to do
+0bdbd0	141	lib/3d-engine (approx range)		1	to do
+0bdc60	401	lib/3d-engine (approx range)		0	to do
+0bde24	599	lib/3d-engine (approx range)	Draw3DSpans(rows)	0	to do
+0be0ac	599	lib/3d-engine (approx range)		0	to do
+0beb60	51	lib/3d-engine (approx range)		0	to do
+0beb94	606	lib/3d-engine (approx range)		6	to do
+0bedf4	1276	lib/3d-engine (approx range)		2	to do
+0bf2f0	311	lib/3d-engine (approx range)		2	to do
+0bf428	154	lib/3d-engine (approx range)		4	to do
+0bf4c4	288	lib/3d-engine (approx range)		3	to do
+0bf5e4	220	lib/3d-engine (approx range)		3	to do
+0bf6c0	453	lib/3d-engine (approx range)		5	to do
+0bf888	151	lib/3d-engine (approx range)		2	to do
+0bf920	164	lib/3d-engine (approx range)		0	to do
+0bfa1c	340	lib/3d-engine (approx range)		6	to do
+0bfb70	96	lib/3d-engine (approx range)		1	to do
+0bfbd0	197	lib/3d-engine (approx range)		0	to do
+0bfca0	185	lib/3d-engine (approx range)		0	to do
+0bfff4	209	lib/3d-engine (approx range)		0	to do
+0c00c8	138	lib/3d-engine (approx range)		6	to do
+0c0154	160	lib/3d-engine (approx range)		0	to do
+0c01f4	397	lib/3d-engine (approx range)		0	to do
+0c0384	291	lib/3d-engine (approx range)		0	to do
+0c04b8	418	lib/3d-engine (approx range)		0	to do
+0c065c	1018	lib/3d-engine (approx range)		0	to do
+0c0a56	98	lib/3d-engine (approx range)		1	to do
+0c0adf	687	lib/3d-engine (approx range)		2	to do
+0c0d8e	320	lib/3d-engine (approx range)		1	to do
+0c0ece	99	lib/3d-engine (approx range)		0	to do
+0c0f31	38	lib/3d-engine (approx range)		0	to do
+0c0f57	49	lib/3d-engine (approx range)		0	to do
+0c0f88	98	lib/3d-engine (approx range)		1	to do
+0c0fea	227	lib/3d-engine (approx range)		1	to do
+0c10cd	27	lib/3d-engine (approx range)		1	to do
+0c10e8	1195	lib/3d-engine (approx range)		9	to do
+0c1593	32	lib/3d-engine (approx range)		1	to do
+0c15b3	11	lib/3d-engine (approx range)		1	to do
+0c15be	4	lib/3d-engine (approx range)		0	to do
+0c15d2	12	lib/3d-engine (approx range)		1	to do
+0c15de	7	lib/3d-engine (approx range)		1	to do
+0c15f0	163	lib/3d-engine (approx range)		3	to do
+0c1693	55	lib/3d-engine (approx range)		0	to do
+0c16e8	51	lib/3d-engine (approx range)		1	to do
+0c171b	128	lib/3d-engine (approx range)		2	to do
+0c179b	43	lib/3d-engine (approx range)		1	to do
+0c17c6	6	lib/3d-engine (approx range)		0	to do
+0c17cc	196	lib/3d-engine (approx range)		3	to do
+0c1890	53	lib/3d-engine (approx range)		2	to do
+0c18c5	14	lib/3d-engine (approx range)		1	to do
+0c18d3	462	lib/3d-engine (approx range)		5	to do
+0c1aa1	18	lib/3d-engine (approx range)		1	to do
+0c1ac0	49	lib/3d-engine (approx range)		1	to do
+0c1af7	108	lib/3d-engine (approx range)		0	to do
+0c2100	66	lib/3d-engine (approx range)		2	to do
+0c26ec	289	lib/3d-engine (approx range)		3	to do
+0c28f8	32	lib/3d-engine (approx range)		0	to do
+0c2d18	22	lib/3d-engine (approx range)		0	to do
+0c2d2e	147	lib/3d-engine (approx range)		1	to do
+0c2dc1	7	lib/3d-engine (approx range)		0	to do
+0c2e97	79	lib/3d-engine (approx range)		1	to do
+0c3090	28	lib/3d-engine (approx range)		0	to do
+0c30e3	112	lib/3d-engine (approx range)		2	to do
+0c3153	86	lib/3d-engine (approx range)		1	to do
+0c31a9	22	lib/3d-engine (approx range)		0	to do
+0c31c0	163	lib/3d-engine (approx range)		0	to do
+0c3268	272	lib/3d-engine (approx range)		0	to do
+0c3373	46	lib/3d-engine (approx range)		2	to do
+0c33a1	50	lib/3d-engine (approx range)		0	to do
+0c33e0	202	lib/3d-engine (approx range)		0	to do
+0c34aa	29	lib/3d-engine (approx range)		0	to do
+0c352d	55	lib/3d-engine (approx range)		1	to do
+0c3564	27	lib/3d-engine (approx range)		0	to do
+0c3580	84	lib/3d-engine (approx range)		2	to do
+0c35d4	40	lib/3d-engine (approx range)		0	to do
+0c362c	329	lib/3d-engine (approx range)		7	to do
+0c3775	8	lib/3d-engine (approx range)		0	to do
+0c377d	11	lib/3d-engine (approx range)		1	to do
+0c3793	21	lib/3d-engine (approx range)		1	to do
+0c37ac	37	lib/3d-engine (approx range)		0	to do
+0c37ef	11	lib/3d-engine (approx range)		0	to do
+0c37fa	536	lib/3d-engine (approx range)		8	to do
+0c3a12	221	lib/3d-engine (approx range)		0	to do
+0c3aef	55	lib/3d-engine (approx range)		0	to do
+0c3b26	141	lib/3d-engine (approx range)		0	to do
+0c3bb3	281	lib/3d-engine (approx range)		1	to do
+0c3ccc	107	lib/3d-engine (approx range)		0	to do
+0c3d37	68	lib/3d-engine (approx range)		1	to do
+0c3d7b	262	lib/3d-engine (approx range)		1	to do
+0c3e81	835	lib/3d-engine (approx range)		3	to do
+0c41c4	553	lib/hmi-sos-sound (approx range)		2	to do
+0c441c	39	lib/hmi-sos-sound (approx range)		0	to do
+0c7d84	2282	lib/hmi-sos-sound (approx range)		0	to do
+0c8670	9	lib/hmi-sos-sound (approx range)		0	to do
+0c86c0	246	lib/hmi-sos-sound (approx range)		0	to do
+0c87b8	354	lib/hmi-sos-sound (approx range)	Project3DPoint(rec)	1	to do
+0c8fb8	774	lib/hmi-sos-sound (approx range)		9	to do
