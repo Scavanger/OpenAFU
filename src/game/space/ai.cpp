@@ -97,7 +97,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       std::int32_t off = (yaw + pitch) >> 1;
       if (off > 0x2000) off = 0x4000 - off;
       off = off < 0x800 ? off : 0x800;
-      maybe([&] { fallback.call(0x85e1a, {ship, 1, std::uint32_t(off)}); });
+      maybe([&] { fire_torpedoes(m, fallback, ship, 1, off, esp - 0x10 - 0xb8 - 0xc - 4); });
       if (players) {
         std::int32_t n = off / 0xe6;
         if (n != 0) ++n;
@@ -162,7 +162,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     if (!cloaked && ri(m, target + 0x7a8) - clock() > 0x5af) {
       sudden_impact(m, fallback, ship, callee_esp);
-      fallback.call(0x85e1a, {ship, 1, 0x38e});
+      fire_torpedoes(m, fallback, ship, 1, 0x38e, esp - 0x10 - 0xb8 - 0xc - 4);
     } else if (players) {
       warp_away(m, fallback, ship);
     } else {
@@ -457,12 +457,12 @@ void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t
   if (!(double(d) > double(m.rf(m.g(0xf8ff4))))) {
     m.w32(ship + 0x190, 0);
     if (!(m.r8(m.r32(ship + 0x548) + 0x2b) & 8)) {
-      fallback.call(0x85e1a, {ship, 1, 0});
+      fire_torpedoes(m, fallback, ship, 1, 0, esp - 0x10 - 0xc - 0xc - 4);
       fire_phasers(m, fallback, ship, esp - 0x10 - 0xc - 8);
     }
   } else {
     m.w32(ship + 0x190, 0x43fa0000);
-    fallback.call(0x85e1a, {ship, 1, 0});
+    fire_torpedoes(m, fallback, ship, 1, 0, esp - 0x10 - 0xc - 0xc - 4);
   }
 }
 

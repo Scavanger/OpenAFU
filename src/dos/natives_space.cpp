@@ -756,6 +756,24 @@ uint64_t native_fire_phasers(NativeCall& c) {  // 0x8743d (ship)
   return 0;
 }
 
+uint64_t native_launcher_offset(NativeCall& c) {  // 0x86edf (ship, out, index)
+  GuestMem m(c);
+  float out[3];
+  space::launcher_offset(m, c.arg(0), out, c.arg(2));
+  for (int k = 0; k < 3; ++k) m.wf(c.arg(1) + 4 * std::uint32_t(k), out[k]);
+  return 0;
+}
+uint64_t native_torpedo_tube(NativeCall& c) {  // 0x87290 (ship, target)
+  GuestMem m(c);
+  return space::torpedo_tube(m, c.arg(0), c.arg(1));
+}
+uint64_t native_fire_torpedoes(NativeCall& c) {  // 0x85e1a (ship, homing, spread)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::fire_torpedoes(m, fallback, c.arg(0), std::uint8_t(c.arg(1)), std::int32_t(c.arg(2)), c.esp);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

@@ -72,4 +72,22 @@ std::int32_t phaser_accuracy(Mem& m, std::uint32_t ship);
 // 8f45c. `esp`: the original's entry esp (its locals at esp - 0x10 - …).
 void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
+// 0x86edf: where launcher `index` (+0x56c, 0xc each) is, turned by the ship's angles.
+void launcher_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t index);
+// 0x87290: which torpedo tube faces a target: 6 (fore) for sides 0, 1, 4, 5, else 7 (aft).
+std::uint32_t torpedo_tube(Mem& m, std::uint32_t ship, std::uint32_t target);
+// 0x85e1a: a ship fires torpedoes at its target (`homing`; fanned over `spread` 1/0x4000 turns,
+// the player's by its setting 0x210e94). Kind-9 objects only flag it (+0x2b 0x10). Red alert;
+// the player's against a kind-6 ship sets off its auto-defences. The tube (87290) gives the
+// count: the player's loaded torpedoes (its tube record, at most what is ready), the computer's
+// 2 + a random number by difficulty, out of its stock (+0xa0; sound 0x1a), none without a
+// working tube. Each torpedo takes a free slot of the 100 (at most 99 live): its speed by the
+// ship's speed and the tube (at least 525), its reach by range (0xfbccc), launched from the
+// launcher with a random jitter, heading along the ship (aft: turned half round) fanned out, an
+// animation from +0x560 at a random frame, its target, its times (lifetime 0x2d81, homing after
+// 0x246 or 0x640, staggered starts). Too near (0xfbc73) or nothing to fire: the player hears it.
+// Then status, flags, 8f45c, and the launch sound by the camera's distance. `esp`: the
+// original's entry esp.
+void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t homing, std::int32_t spread, std::uint32_t esp);
+
 }  // namespace afu::space

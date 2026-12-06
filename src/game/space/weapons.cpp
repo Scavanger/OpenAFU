@@ -500,4 +500,186 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   fallback.call(0x8f45c, {ship, 0, m.r32(ship + 0xc8) | 0x4000});
 }
 
+void launcher_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t index) {
+  float turn[12], mount[3];
+  rotation_matrix(ri(m, ship + 0x150), ri(m, ship + 0x154), ri(m, ship + 0x158), turn);
+  m.rfv(ship + 0x56c + index * 0xc, mount, 3);
+  transform(out, mount, turn);
+}
+
+std::uint32_t torpedo_tube(Mem& m, std::uint32_t ship, std::uint32_t target) {
+  const std::uint32_t side = hit_side(m, ship, target + 0x12c);
+  return (side < 2 || (side > 3 && side < 6)) ? 6 : 7;
+}
+
+void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t homing, std::int32_t spread, std::uint32_t esp) {
+  auto clock = [&] { return m.r32(m.g(0x159554)); };
+  auto kind = [&](std::uint32_t o) { return std::int32_t(m.r32(o + 0x15)) >> 24; };
+  const std::uint32_t frame = esp - 0x10;
+  std::int32_t count = 0, fan = 0, step = 0;
+  bool players = false;
+  if (ship == 0 || m.r32(ship + 0x548) == 0 || m.r32(ship + 0x564) == 0) return;
+  if (!(m.r8(ship + 0x29) & 4)) return;
+  if (kind(ship) == 9 && ri(m, ship + 0x7e4) != 6) {
+    m.w8(ship + 0x2b, m.r8(ship + 0x2b) | 0x10);
+    return;
+  }
+  if (m.r32(m.r32(ship + 0x548) + 0x24) != 0 || m.r32(ship + 0x110) == 0x4000) return;
+  const std::uint32_t record = m.r32(ship + 0x564);
+  if (m.r32(m.g(0x210dc0)) == 0) alert_on(m, fallback);
+  if (kind(ship) == 2) {
+    players = true;
+    if (kind(m.r32(ship + 0x548)) == 6) {
+      const std::uint32_t me = m.r32(m.r32(m.g(0x211380)) + 0xc);
+      if (m.r32(me + 0x7c4) == 0) {
+        const std::uint32_t r = random_below(m, 0x369) + 0x5af;
+        m.w32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x7c4, clock() + r);
+      }
+      fire_phasers(m, fallback, m.r32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x548), frame - 0x8c - 8);
+    }
+  }
+  const std::uint32_t tube = torpedo_tube(m, ship, m.r32(ship + 0x548));
+  if (kind(ship) == 2) {
+    const std::uint32_t t = m.r32(m.r32(m.g(0x1896a4)) + 0x88) + tube * 0x30;
+    count = ri(m, t) < ri(m, t + 4) ? ri(m, t) : ri(m, t + 4);
+    m.w32(t, std::uint32_t(ri(m, t) - count));
+    m.w32(m.r32(t + 0x2c) + 0x30, std::uint32_t(ri(m, m.r32(t + 0x2c) + 0x30) - count));
+  } else {
+    count = std::int32_t(random_below(m, m.r32(m.g(0x18955c)) * 2)) + 2;
+    if (count >= ri(m, record + 0xa0)) count = ri(m, record + 0xa0);
+    if (m.r32(m.r32(record + 0x20) + (tube == 7 ? 0x6e4 : 0x648)) == 0) return;
+    if (count != 0) {
+      m.w32(record + 0xa0, std::uint32_t(ri(m, record + 0xa0) - count));
+      fallback.call(0x75090, {0x1a, 0});
+    }
+  }
+  if (count <= 0) {
+    const std::uint32_t t = m.r32(m.r32(m.g(0x1896a4)) + 0x88);
+    if (kind(ship) == 2 && m.r32(t + 0x120) == 0 && m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x88) + 0x150) == 0 &&
+        m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0)
+      fallback.call(0x75090, {0x20, 0});
+    return;
+  }
+  float a[3], b[3];
+  m.rfv(ship + 0x12c, a, 3);
+  m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+  if (!(double(distance(a, b)) >= double(m.rf(m.g(0xfbc73))))) {
+    if (kind(ship) == 2 && m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0) fallback.call(0x75090, {0x27, 0});
+    return;
+  }
+  if (count > 1) {
+    const std::int32_t setting = ri(m, m.g(0x210e94));
+    if (kind(ship) == 2 && setting > 0) {
+      fan = -(setting >> 1);
+      step = setting / (count - 1);
+    } else if (spread > 0) {
+      fan = -(spread >> 1);
+      step = spread / (count - 1);
+    }
+  }
+  if (heavy_impact(m, m.r32(ship + 0x548))) {
+    fallback.call(0x27eac, {m.g(0xfbc77)});
+    homing = 0;
+  }
+  // Speed by the ship's: |speed| + a, unless that is no more than b (then 525).
+  auto launch_speed = [&](std::uint32_t add, std::uint32_t limit) {
+    const float s = m.rf(ship + 0x194);
+    const float size = (0.0f >= s) ? -s : s;
+    const double sum = double(size) + double(m.rf(m.g(add)));
+    const float v = (sum <= double(m.rf(m.g(limit))) || std::isnan(sum)) ? 525.0f : float(sum);
+    return chop(double(v));
+  };
+  for (std::uint32_t i = 0; i < std::uint32_t(count) && ri(m, m.g(0x210e90)) <= 0x62; ++i) {
+    m.w32(m.g(0x210e90), m.r32(m.g(0x210e90)) + 1);
+    std::uint32_t k = 0;
+    while (k < 100 && m.r8(k * 0x58 + m.r32(m.g(0x210e98)) + 1) != 0) ++k;
+    const std::uint32_t t = m.r32(m.g(0x210e98)) + k * 0x58;
+    m.w8(t, homing);
+    m.w8(t + 1, 1);
+    m.w32(t + 0x4c, ship);
+    if (tube == 7) {
+      if (!(0.0f >= m.rf(ship + 0x194))) {
+        fallback.call(0x27eac, {m.g(0xfbc9a)});
+        m.w32(t + 8, std::uint32_t(launch_speed(0xfbca0, 0xfbca4)));
+      } else {
+        fallback.call(0x27eac, {m.g(0xfbca8)});
+        m.w32(t + 8, std::uint32_t(launch_speed(0xfbcae, 0xfbcae)));
+      }
+    } else if (!(0.0f <= m.rf(ship + 0x194) || std::isnan(m.rf(ship + 0x194)))) {
+      fallback.call(0x27eac, {m.g(0xfbcb2)});
+      m.w32(t + 8, std::uint32_t(launch_speed(0xfbcb9, 0xfbcbd)));
+    } else {
+      fallback.call(0x27eac, {m.g(0xfbcc1)});
+      m.w32(t + 8, std::uint32_t(launch_speed(0xfbcc8, 0xfbcc8)));
+    }
+    m.rfv(ship + 0x12c, a, 3);
+    m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+    m.w32(t + 0x14, std::uint32_t(chop(double(distance(a, b)) * m.rd(m.g(0xfbccc)))));
+    float off[3];
+    launcher_offset(m, ship, off, 0);
+    m.wf(t + 0x24, off[0]);
+    m.wf(t + 0x28, off[1]);
+    m.wf(t + 0x2c, off[2]);
+    for (std::uint32_t c = 0; c < 3; ++c) {
+      const std::int32_t r = std::int32_t(random_below(m, 3));
+      m.wf(t + 0x24 + 4 * c, float((double(r) + double(m.rf(ship + 0x12c + 4 * c))) + double(m.rf(t + 0x24 + 4 * c))));
+    }
+    m.w32(t + 0x3c, std::uint32_t(ri(m, ship + 0x150) + fan));
+    m.w32(t + 0x40, tube == 7 ? std::uint32_t(ri(m, ship + 0x154) + 0x2000) : m.r32(ship + 0x154));
+    m.w32(t + 0x44, m.r32(ship + 0x158));
+    fan += step;
+    m.w32(t + 0x3c, m.r32(t + 0x3c) & 0x3fff);
+    m.w32(t + 0x40, m.r32(t + 0x40) & 0x3fff);
+    m.w32(t + 0x44, m.r32(t + 0x44) & 0x3fff);
+    m.w32(t + 0x48, m.r32(ship + 0x560));
+    m.w32(t + 0x10, m.r32(m.r32(m.r32(t + 0x48)) + 0xc));
+    std::uint32_t frame_at = 0;
+    if (std::int32_t(random_below(m, m.r32(t + 0x10) - 1)) > 0) frame_at = random_below(m, m.r32(t + 0x10) - 1);
+    m.w32(t + 0xc, frame_at);
+    m.w8(t, players ? m.r8(m.g(0x210d60)) : 1);
+    m.w32(t + 0x50, m.r32(ship + 0x548));
+    m.w32(t + 0x54, m.r32(ship + 0x558));
+    m.w32(t + 0x20, clock() + 0x2d81);
+    m.w32(t + 0x1c, m.r8(t) != 0 ? clock() + 0x246 : clock() + 0x640);
+    const std::uint32_t gap = random_below(m, 0x1e) + 0x28;
+    m.w32(t + 0x18, i * gap + clock());
+  }
+  if (!(m.r8(ship + 0x28) & 4)) {
+    const std::uint32_t k = players ? 2 : 3;
+    fallback.call(0x770b2, {ship, k});
+    fallback.call(0x770b2, {m.r32(ship + 0x548), k});
+    m.w8(ship + 0x28, m.r8(ship + 0x28) | 4);
+  }
+  m.w32(m.r32(ship + 0x564) + 0xc0, 1);
+  m.w32(m.r32(m.r32(ship + 0x548) + 0x564) + 0xc0, 2);
+  if (m.r8(ship + 0x2b) & 8) m.w8(ship + 0x2b, m.r8(ship + 0x2b) & 0xf7);
+  if (!(m.r8(m.r32(ship + 0x548) + 0x28) & 1)) {
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) | 2);
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) | 1);
+  } else {
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) & 0xfd);
+  }
+  fallback.call(0x8f45c, {ship, 0, m.r32(ship + 0xc8) | 0x4000});
+  if (kind(ship) == 2) fallback.call(0x7515c, {0x22, 0x91, 0});
+  if (m.r32(ship + 0x124) != 0) {
+    const double loud = double(ri(m, m.g(0x102ac4)));
+    float volume;
+    const std::uint32_t at = frame - 0x88;  // b968c: the camera's position in game axes
+    m.w32(at, m.r32(m.g(0x211f2c)));
+    m.w32(at + 4, m.r32(m.g(0x211f34)));
+    m.wf(at + 8, -m.rf(m.g(0x211f30)));
+    float cam[3], here[3];
+    m.rfv(at, cam, 3);
+    m.rfv(ship + 0x12c, here, 3);
+    const float far = distance(here, cam);
+    if (!(double(far) <= m.rd(m.g(0xfbcd4)) || std::isnan(far))) {
+      volume = 0.0f;
+    } else {
+      const double c = m.rd(m.g(0xfbcdc));
+      volume = float((c - double(far)) / c * loud);
+    }
+    fallback.call(0x74bb4, {m.r32(ship + 0x124), 1, 8, 0, std::uint32_t(chop(double(volume)))});
+  }
+}
+
 }  // namespace afu::space

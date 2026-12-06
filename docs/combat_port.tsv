@@ -192,14 +192,14 @@ address	size	module	name	callees	status
 085b0f	41	space/weapons.cpp		1	to do
 085b38	548	space/weapons.cpp		10	to do
 085d5c	190	space/weapons.cpp		5	to do
-085e1a	2772	space/weapons.cpp		15	to do
+085e1a	2772	space/weapons.cpp		15	done (shadow, combat states with firing)
 0868ee	1383	space/weapons.cpp		16	done (shadow 164 + 59)
 086e55	138	space/weapons.cpp		0	done (inside Torpedoes)
-086edf	90	space/weapons.cpp		2	to do
+086edf	90	space/weapons.cpp		2	done (shadow, combat states with firing)
 086f39	115	space/weapons.cpp		1	to do
 086fac	473	space/weapons.cpp		5	done (shadow 223/223)
 087185	267	space/weapons.cpp		2	to do
-087290	88	space/weapons.cpp		1	to do
+087290	88	space/weapons.cpp		1	done (shadow, combat states with firing)
 0872ea	138	space/weapons.cpp		0	to do
 087374	199	space/weapons.cpp		1	done (shadow, combat states with firing)
 08743d	1743	space/weapons.cpp		21	done (shadow, combat states with firing)
