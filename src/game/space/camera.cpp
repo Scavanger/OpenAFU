@@ -245,6 +245,30 @@ std::uint8_t camera_saved_view(Mem& m) {
   return 0;
 }
 
+void turn_camera(Mem& m, std::int32_t step) {
+  const std::uint32_t due = m.g(0x211318), last = m.g(0x211314), turn = m.g(0x21133c);
+  std::int32_t d = std::int32_t(m.r32(due)) - clock(m);
+  if (d > 0)
+    d = std::int32_t(m.r32(due)) - clock(m);
+  else
+    d = -(std::int32_t(m.r32(due)) - clock(m));
+  if (d > 0x110d) m.w32(due, std::uint32_t(clock(m)));
+  if (std::int32_t(m.r32(last)) == step && std::int32_t(m.r32(due)) > clock(m)) return;
+  m.w32(turn, (m.r32(turn) + std::uint32_t(step)) & 0x3fff);
+  m.w32(due, std::uint32_t(clock(m) + 0x12));
+  m.w32(last, std::uint32_t(step));
+}
+
+void redraw_panels(Mem& m) {
+  const std::uint32_t screens = m.r32(m.g(0x1896a4));
+  for (std::uint32_t i = 0; i < 6; ++i) {
+    const std::uint32_t p = m.r32(screens + i * 0x10 + 0x18);
+    m.w8(p, 1);
+    m.w8(p + 0x930, 0);
+  }
+  m.w32(m.g(0x210e04), 1);
+}
+
 void cycle_camera(Mem& m) {
   const std::uint32_t next = m.g(0x211308), ship = m.g(0x21130c), shot = m.g(0x211310);
   if (std::int32_t(m.r32(next)) > clock(m)) {

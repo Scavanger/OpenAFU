@@ -509,11 +509,11 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
         camera(player(), 9);
       } else if (k < 0xb00) {
         if (k == 0xa00) {
-          fallback.call(0x8fb92, {std::uint32_t(truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc347)))))});
+          turn_camera(m, truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc347)))));  // 0x8fb92
           camera(player(), 0xe);
         }
       } else if (k <= 0xb00) {
-        fallback.call(0x8fb92, {std::uint32_t(-truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc34b)))))});
+        turn_camera(m, -truncate_to_int(double(m.rf(m.g(0x210e00))) * double(m.rf(m.g(0xfc34b)))));  // 0x8fb92
         camera(player(), 0xe);
       } else if (k == 0x3b00) {
         fallback.call(0x97e30, {});

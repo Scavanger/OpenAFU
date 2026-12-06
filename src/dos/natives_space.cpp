@@ -873,6 +873,16 @@ uint64_t native_camera_circle(NativeCall& c, bool behind) {  // 0x90a80 / 0x90b6
   GuestMem m(c);
   return space::camera_circle(m, behind);
 }
+uint64_t native_turn_camera(NativeCall& c) {  // 0x8fb92
+  GuestMem m(c);
+  space::turn_camera(m, std::int32_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_redraw_panels(NativeCall& c) {  // 0x826ff
+  GuestMem m(c);
+  space::redraw_panels(m);
+  return 0;
+}
 uint64_t native_cycle_camera(NativeCall& c) {  // 0x8f924
   GuestMem m(c);
   space::cycle_camera(m);

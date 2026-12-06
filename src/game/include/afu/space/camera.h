@@ -46,6 +46,10 @@ std::uint8_t camera_saved_view(Mem& m);
 void camera_above_ships(Mem& m);
 // 0x8f924 (the Delete key): every 0x48 ticks, the next ship, and after the last the next shot.
 void cycle_camera(Mem& m);
+// 0x8fb92: turn the camera's turn (0x21133c) by `step`, at most every 0x12 ticks for the same step.
+void turn_camera(Mem& m, std::int32_t step);
+// 0x826ff: every panel (6) to be drawn again.
+void redraw_panels(Mem& m);
 // 0x906a2: straight down from above the ships; the request's +0x14 set (returns whether it is
 // clear: never).
 std::uint8_t camera_top_view(Mem& m);

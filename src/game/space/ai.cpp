@@ -4,6 +4,7 @@
 #include <cstring>
 #include <vector>
 
+#include "afu/space/camera.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/math3d.h"
@@ -481,7 +482,7 @@ void delegate_script(Mem& m, Fallback& fallback, std::uint32_t script) {
 
 void alert_off(Mem& m, Fallback& fallback) {
   if (m.r8(m.g(0x210d54)) != 0) return;
-  if (m.r8(m.g(0x210df4)) & 4) fallback.call(0x826ff, {});
+  if (m.r8(m.g(0x210df4)) & 4) redraw_panels(m);  // 0x826ff
   if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d1b4, {});
   if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
   m.w32(m.g(0x210dc0), 0);

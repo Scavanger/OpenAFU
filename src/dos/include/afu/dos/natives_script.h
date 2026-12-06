@@ -75,6 +75,8 @@ uint64_t native_camera_circle(NativeCall& c, bool behind);
 uint64_t native_camera_hold(NativeCall& c);
 uint64_t native_camera_above_ships(NativeCall& c);
 uint64_t native_cycle_camera(NativeCall& c);
+uint64_t native_turn_camera(NativeCall& c);
+uint64_t native_redraw_panels(NativeCall& c);
 uint64_t native_camera_look_at_point(NativeCall& c);
 uint64_t native_camera_fly_in(NativeCall& c);
 uint64_t native_camera_front(NativeCall& c);
