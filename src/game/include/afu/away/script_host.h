@@ -142,6 +142,8 @@ class ScriptHost : public script::EventHost {
   bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
   bool comm_enabled = true;    // 0x3b38c b (0x20fda1): the communicator button works
   bool closeup() const { return world_[0x5c] != 0; }
+  // save block 1: the ship's astrogation state (ast_stat.dat layout); null without a save
+  std::vector<std::uint8_t>* astro_block() { return save_ ? &save_->blocks[1] : nullptr; }
   // a world field (the ship side: +0x34 the mission, the beam-down place)
   std::int32_t world_i32(std::size_t at) const { std::int32_t v; std::memcpy(&v, &world_[at], 4); return v; }
   void set_world_i32(std::size_t at, std::int32_t v) { w32_world(world_, at, v); }  // world +0x5c: a close-up screen (no walk mode)

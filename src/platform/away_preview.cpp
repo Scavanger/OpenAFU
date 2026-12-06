@@ -38,6 +38,7 @@
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
 #include "afu/bridge/transporter.h"
+#include "afu/astro/astro.h"
 #include "afu/script/layout.h"
 #include "afu/worldfiles.h"
 
@@ -464,6 +465,12 @@ static int session(int argc, char** argv) {
     bool pressed = false;       // the BRIDGE button held
     std::int32_t film = -1;     // chosen (phases 4 acknowledged, 5 the holodeck coming on)
   } holo;
+  // astrogation (astro/astro.cpp 0x4828f)
+  afu::astro::Astro astro;
+  afu::bridge::ShipRoom astro_room;
+  std::optional<afu::astro::Universe> universe;
+  std::vector<afu::IndexedBitmap> astro_pics;
+  std::optional<afu::Font> font0, font4;
   // the transporter room (bridge/transprm.cpp 0x696db)
   afu::bridge::Transporter tp;
   afu::bridge::ShipRoom tp_room;
@@ -1038,6 +1045,39 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     tp_mouse_x = tp_mouse_y = -1;
   };
+  auto open_astro = [&] {
+    std::vector<std::uint8_t>* block = host.astro_block();
+    if (!block) return;
+    if (!universe) {
+      auto db = find_game_file(folders, "astro.db");
+      auto names = find_game_file(folders, "sector.ast");
+      if (db && names) universe = afu::astro::load_universe(*db, *names);
+      if (auto m = find_game_file(folders, "astro.mrg"))
+        if (auto p = afu::parse_mrg(*m)) astro_pics = std::move(*p);
+      if (auto f = find_game_file(folders, "font0.fon")) font0 = afu::parse_font(*f);
+      if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::parse_font(*f);
+    }
+    if (!universe) return;
+    if (!afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast")) return;
+    if (!afu::astro::open_astro(astro, *universe, *block, r.room.background, astro_pics, r.room.clock)) {
+      afu::bridge::end_ship_room(astro_room, r);
+      return;
+    }
+    if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
+      astro.turning = false;
+      astro.angle_a = std::atoi(t);
+    }
+    host.ship_hold = true;
+    bridge.hover = -1;
+    bridge.status.clear();
+    if (sounds) sounds->set_bed("astro.rac", 0x5fff, true);
+  };
+  auto close_astro = [&] {
+    afu::astro::close_astro(astro);
+    afu::bridge::end_ship_room(astro_room, r);
+    host.ship_hold = false;
+    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+  };
   auto leave_transporter = [&](int result) {  // 0x696db after the loop
     const afu::bridge::TransporterLists l = afu::bridge::close_transporter(tp, r);
     std::vector<std::int32_t> crew = l.crew, equipment = l.equipment;
@@ -1219,6 +1259,14 @@ static int session(int argc, char** argv) {
     host.click(afu::script::kTalkArrived, object, kPicard, -1, -1);
   };
   auto bridge_press = [&](int x, int y) {
+    if (astro.open) {
+      const int code = afu::astro::astro_press(astro, x, y, r.room.clock);
+      if (code != 0) {  // BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not native yet
+        close_astro();
+        if (code == 3) show_notice("Engineering");
+      }
+      return;
+    }
     if (tp.open && !bmenu) {
       afu::bridge::transporter_press(tp, r, x, y, tp_io);
       return;
@@ -1340,7 +1388,10 @@ static int session(int argc, char** argv) {
         bmenu = m;
         break;
       }
-      case 4: play_sound("beep7.mac"); show_notice("Astrogation"); break;
+      case 4:  // astrogation (0x4828f on astropnl.ast)
+        play_sound("beep7.mac");
+        open_astro();
+        break;
       case 5:  // the library computer (0x55723 on compupnl.ast)
         play_sound("beep7.mac");
         if (afu::bridge::begin_ship_room(comp_room, r, "compupnl.ast")) {
@@ -1871,6 +1922,7 @@ static int session(int argc, char** argv) {
         reload = true;
         running = false;
       }
+      if (ship && astro.open) afu::astro::astro_tick(astro, r.room.clock);
       if (ship && tp.open) {
         afu::bridge::transporter_tick(tp, r, tp_io);
         if (tp.door_menu == 2 && !bmenu) {  // 0x68036: the door's menu at (0, 0x6f)
@@ -2083,7 +2135,8 @@ static int session(int argc, char** argv) {
         if (sounds) sounds->set_bed("compute.rac", 0x3fff, true);
       }
     }
-    if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
+    if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
+    if (ship && astro.open && art) afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
     tp_drag_drawn = false;
     if (ship && tp.open && art && number_font) {
       if (mouse_x != tp_mouse_x || mouse_y != tp_mouse_y) {  // event 1: the pointer moved
@@ -2170,7 +2223,7 @@ static int session(int argc, char** argv) {
           }
         }
       }
-      if (ship && pointer_moved && !host.runner.busy() && !bmenu && holo.phase == 0 && !comp.open && !tp.open) {  // 0x5f459: the place's name; 7: cleared
+      if (ship && pointer_moved && !host.runner.busy() && !bmenu && holo.phase == 0 && !comp.open && !tp.open && !astro.open) {  // 0x5f459: the place's name; 7: cleared
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
         bridge.hover = afu::bridge::hotspot_at(bridge, mouse_x, mouse_y);
@@ -2298,7 +2351,7 @@ static int session(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
