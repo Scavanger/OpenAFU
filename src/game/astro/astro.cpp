@@ -112,14 +112,53 @@ void place_selection(Astro& a) {
   a.sector_now = s;
 }
 
-// 0x49e6a: how far the ship is from the selection
+// 0x4a1b3: hours, minutes and seconds inside a system as travel units
+double system_units(int h, int m, int s) {
+  if (h == 0 && m == 0 && s == 0) return 0;
+  return (double(h * 0xe10) + double(m * 0x3c) + double(s)) * 10000.0 / 3600.0;
+}
+
+int speed_now(const Astro& a) { return a.mode == 0 ? a.speed : a.speed_alt; }
+
+// 0x4920b: the selection's place inside its system (hours, minutes, seconds from the star)
+void update_target(Astro& a) {
+  if (a.sel.object != -1) return;
+  int s = 0, m = 0, h = 0;
+  if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1 && a.sel.planet != -1) {
+    const std::vector<Planet> planets = make_planets(*st, known(a, st->id));
+    if (std::size_t(a.sel.planet) < planets.size()) {
+      const Planet& p = planets[std::size_t(a.sel.planet)];
+      s = p.orbit.s; m = p.orbit.m; h = p.orbit.h;
+      if (a.sel.moon == -1) {
+        if (a.sel.special != -1 && st->place >= 0) {
+          const SpecialPlace& q = a.u->places_b[std::size_t(st->place)];
+          s = q.x; m = q.y; h = q.z;
+        }
+      } else if (std::size_t(a.sel.moon) < p.moons.size()) {
+        const Moon& mo = p.moons[std::size_t(a.sel.moon)];
+        s = mo.orbit.s; m = mo.orbit.m; h = mo.orbit.h;
+      }
+    }
+  }
+  a.tx = h;
+  a.ty = m;
+  a.tz = s;
+}
+
+// 0x49e6a: how far the ship is from the selection (with 0x4920b before and 0x4a040 after it)
 void measure(Astro& a) {
   if (!a.state) return;
+  update_target(a);
   const std::int32_t dx = r32(*a.state, 0x14) - (a.sx * 20 + a.lx);
   const std::int32_t dy = r32(*a.state, 0x18) - (a.sy * 20 + a.ly);
   const std::int32_t dz = r32(*a.state, 0x1c) - (a.lz + a.sz * 20);
   a.distance = std::sqrt(double(dx * dx + dy * dy + dz * dz));
-  a.travel = a.distance;  // (the time inside the systems is added by 0x4a1b3; not needed for the charts yet)
+  double units = a.distance * 87600000.0;
+  const double here = system_units(r32(*a.state, 0x40), r32(*a.state, 0x3c), r32(*a.state, 0x38));
+  const double there = system_units(a.tx, a.ty, a.tz);
+  units += units == 0 ? std::abs(here - there) : here + there;
+  a.travel = units;
+  a.times = travel_time(speed_now(a), a.travel);  // 0x4a040
 }
 
 // 0x4e51f: the galaxy's list: every charted system of the sectors whose alignment is shown, and the
@@ -410,9 +449,9 @@ void build_system_list(Astro& a) {
 }
 
 // 0x4dd14: what is picked in the system view: 0x21 a planet, 0x22 a moon, 0x47 the belt, else the
-// kind of the system's place (-1 no system)
+// kind of the system's place (-1 no planet)
 int system_pick_kind(const Astro& a, const Selection& s) {
-  if (s.system == -1) return -1;
+  if (s.planet == -1) return -1;
   if (s.moon != -1) return 0x22;
   if (s.special == -1) return s.thing == -1 ? 0x21 : 0x47;
   const StarSystem* st = system_of(a, s);
@@ -517,7 +556,29 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   Projection p;
   p.set(a.angle_a, a.angle_b, 80, 80, 80, 0xc2, 0xb8, 0x780);
   if (!(a.display & 2)) {
-    // 0x4cecc (the sectors without their stars): not native yet
+    // 0x4cecc: no stars: grids through the selected sector (0x52fcc, DRAWSELGRIDS; the planes' colours
+    // are taken from the selection marker's, not yet checked against the original), its cube and the
+    // line from the ship
+    const int cx = a.sx * 20 + 10, cy = a.sy * 20 + 10, cz = a.sz * 20 + 10;
+    for (int k = 0; k <= 8; ++k) {
+      const int v = k * 20;
+      auto L = [&](int x0, int y0, int z0, int x1, int y1, int z1, std::uint8_t col) {
+        const auto p0 = p.point(x0, y0, z0), p1 = p.point(x1, y1, z1);
+        draw_line(c, p0[0], p0[1], p1[0], p1[1], col);
+      };
+      L(0, v, cz, 160, v, cz, 0xae);
+      L(v, 0, cz, v, 160, cz, 0xae);
+      L(cx, v, 0, cx, v, 160, 0xa6);
+      L(cx, 0, v, cx, 160, v, 0xa6);
+      L(v, cy, 0, v, cy, 160, 0xc6);
+      L(0, cy, v, 160, cy, v, 0xc6);
+    }
+    draw_selected_cube(c, a, p, f);
+    if (a.state) {
+      const auto ship = p.point(r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c));
+      const auto to = p.point(a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20);
+      draw_line(c, ship[0], ship[1], to[0], to[1], 0x90);
+    }
   } else {
     if (a.display & 1) draw_grid(c, p, 7, 8, 8, 8, 0x14, 0, 0, 0);
     for (ViewEntry& e : a.list) {
@@ -872,6 +933,218 @@ void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
   }
 }
 
+// 0x44880: the course to the selection: the ship's journey starts from where it is (+0x20), to the
+// selection's place in the galaxy (+0x2c) and in its system (+0x50); the time it takes at the speed
+// set (+4, at least 25 days at warp, 8.5 at impulse); the destination (+0x68..+0x7c); a sensor record.
+void set_course(Astro& a, int clock) {
+  std::vector<std::uint8_t>& st8 = *a.state;
+  std::int32_t gx = a.sx * 20 + a.lx, gy = a.sy * 20 + a.ly, gz = a.sz * 20 + a.lz;
+  int os = 0, om = 0, oh = 0;
+  std::string name, text;
+  const int kind = kind_of(a, a.sel);
+  if (kind == -1) {
+    name = a.u->sector_name(a.sel.sector);
+  } else if (kind & 0x20) {
+    const StarSystem* st = system_of(a, a.sel);
+    if (st) {
+      gx = st->x; gy = st->y; gz = st->z;
+      const std::uint16_t kn = known(a, st->id);
+      const std::string place = st->place >= 0 ? a.u->places_b[std::size_t(st->place)].name : "";
+      if (a.sel.planet == -1) {
+        name = !st->text[0].empty() ? st->text[0] : st->name;
+        text = star_text(*st, kn, place);
+      } else {
+        const std::vector<Planet> planets = make_planets(*st, kn);
+        const int k2 = system_pick_kind(a, a.sel);
+        if (std::size_t(a.sel.planet) < planets.size()) {
+          const Planet& p = planets[std::size_t(a.sel.planet)];
+          if (k2 == 0x21) {
+            os = p.orbit.s; om = p.orbit.m; oh = p.orbit.h;
+            name = p.name;
+            text = planet_text(*st, p, kn);
+          } else if (k2 == 0x22 && std::size_t(a.sel.moon) < p.moons.size()) {
+            const Moon& m = p.moons[std::size_t(a.sel.moon)];
+            os = m.orbit.s; om = m.orbit.m; oh = m.orbit.h;
+            name = m.name;
+            text = moon_text(m);
+          } else if ((k2 == 0x83 || k2 == 0x84) && st->place >= 0) {
+            const SpecialPlace& q = a.u->places_b[std::size_t(st->place)];
+            os = q.x; om = q.y; oh = q.z;
+            name = q.name;
+            text = unit_text(a, q, st);
+          }
+        }
+      }
+    }
+  } else if ((kind & 0x90) == 0x80) {
+    if (const SpecialPlace* q = special_of(a, a.sel)) {
+      gx = q->x; gy = q->y; gz = q->z;
+      name = q->name;
+      text = unit_text(a, *q, nullptr);
+    }
+  } else if (kind & 0x40) {
+    if (const SpaceThing* t = thing_of(a, a.sel)) {
+      gx = t->x; gy = t->y; gz = t->z;
+      name = (known(a, t->id) & 1) ? t->name : a.u->sector_name(a.sel.sector);
+      text = thing_text(*t);
+    }
+  }
+  w32(st8, 0x20, r32(st8, 0x14));
+  w32(st8, 0x24, r32(st8, 0x18));
+  w32(st8, 0x28, r32(st8, 0x1c));
+  w32(st8, 0x2c, std::uint16_t(gx));
+  w32(st8, 0x30, std::uint16_t(gy));
+  w32(st8, 0x34, std::uint16_t(gz));
+  w32(st8, 0x58, std::uint16_t(oh));
+  w32(st8, 0x54, std::uint16_t(om));
+  w32(st8, 0x50, std::uint16_t(os));
+  w32(st8, 0, clock);
+  const auto& t = a.times;
+  const float years = float(t[0]) * 360.0f;
+  const float months = float(double(t[1]) * 30.0 + double(years));
+  const float days = float(t[2]) + months;
+  const float hours = float(double(t[3]) / 24.0 + double(days));
+  const float minutes = float(double(t[4]) / 1440.0 + double(hours));
+  float eta = float(double(t[5]) / 86400.0 + double(minutes));
+  if (a.mode == 0) { if (eta < 25.0f) eta = 25.0f; }
+  else if (eta < 8.5f) eta = 8.5f;
+  std::memcpy(&st8[4], &eta, 4);
+  w32(st8, 0x10, speed_now(a));
+  const int ddx = r32(st8, 0x34) - r32(st8, 0x28), ddy = r32(st8, 0x30) - r32(st8, 0x24), ddz = r32(st8, 0x2c) - r32(st8, 0x20);
+  w32(st8, 0x240, int(std::sqrt(double(ddx * ddx) + double(ddy * ddy) + double(ddz * ddz))));
+  // 0x5013f(1): under way
+  st8[0xc] = 1;
+  w32(st8, 8, 0);
+  for (std::size_t o : {0x5e, 0x60, 0x62, 0x64, 0x66, 0x6a}) w16(st8, o, -1);
+  st8[0x23e] = std::uint8_t(a.mode);
+  // 0x44776: the destination goes into the sensor records
+  Astro::Record rec;
+  rec.title = name;
+  rec.text = text;
+  rec.kind = 0x10;
+  rec.place = {a.sel.sector, a.sel.system, a.sel.planet, std::int16_t(kind), (kind & 0xf0) == 0x40 ? a.sel.thing : a.sel.special};
+  a.records.push_back(rec);
+  std::int16_t id = -1;
+  if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) id = st->id;
+  w16(st8, 0x68, id);
+  w16(st8, 0x6c, a.sel.sector);
+  w16(st8, 0x6e, a.sel.system);
+  w16(st8, 0x70, a.sel.planet);
+  w16(st8, 0x72, a.sel.moon);
+  w16(st8, 0x74, a.sel.special);
+  w16(st8, 0x76, a.sel.thing);
+  w16(st8, 0x7a, std::int16_t(kind));
+  for (std::size_t k = 0; k <= name.size() && k < 0x40; ++k) st8[0x7c + k] = k < name.size() ? std::uint8_t(name[k]) : 0;  // strcpy
+}
+
+// 0x4618c: may the ship go? (a destination; at warp no faster than the engines allow; impulse only
+// inside a system)
+bool may_go(Astro& a) {
+  if (a.travel == 0) {
+    a.sounds.push_back("beep1.mac");
+    return false;
+  }
+  const int limit = 0x3ac;  // 0x43235 with the engines whole (0x6f223 = 100): warp 9.4
+  const bool dead = limit == 100;
+  if (a.mode == 0) {
+    if (limit < a.speed || dead) {
+      a.speed = limit;
+      a.sounds.push_back(dead ? "cm_258.vac" : "fe090090.vac");
+      return false;
+    }
+    return true;
+  }
+  if (a.travel <= 512000.0) return true;
+  a.sounds.push_back(dead ? "fe0900c2.vac" : "fe090092.vac");
+  return false;
+}
+
+// 0x46566: ENGAGE. Returns true when the ship set off (back to the bridge).
+bool engage(Astro& a, int clock) {
+  a.sounds.push_back(a.travel == 0 ? "beep1.mac" : "softbop.mac");
+  if (!may_go(a)) return false;
+  const bool was_travelling = (*a.state)[0xc] != 0;
+  set_course(a, clock);
+  a.sounds.push_back("fe000287.vac");
+  if (!was_travelling && a.mode == 0) a.film = "warpout1.fvf";  // (the original picks among the warp-out films it has unlocked; one at first)
+  return true;
+}
+
+// 0x45f25 / 0x4605a: one step of a speed button (they repeat while held, faster and faster)
+void speed_step(Astro& a, bool up, int clock) {
+  if (a.speed_clock + 0x78 < clock) a.speed_interval = 100;
+  if (a.speed_clock + a.speed_interval > clock) return;
+  a.speed_interval -= a.speed_interval / 5;
+  if (a.speed_interval < 0x18) a.speed_interval = 0x18;
+  a.speed_clock = clock;
+  a.sounds.push_back("beep14.mac");
+  const bool fast = a.speed_interval == 0x18;
+  if (a.mode == 0) {
+    a.speed += (up ? 1 : -1) * (fast ? 0x1e : 10);
+    if (a.speed > 0x3dd) a.speed = 0x3de;
+    if (a.speed < 0x65) a.speed = 100;
+  } else {
+    a.speed_alt += (up ? 1 : -1) * (fast ? 3 : 1);
+    if (a.speed_alt > 9) a.speed_alt = 10;
+    if (a.speed_alt < 2) a.speed_alt = 1;
+  }
+  a.times = travel_time(speed_now(a), a.travel);
+}
+
+// the COURSE tab (0x4688e): the speed and the warp / impulse choice, ENGAGE and DISENGAGE
+void draw_course(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
+  if (a.draw_engine) a.draw_engine(c);
+  blit(c, a, a.mode == 0 ? 71 : 73, 0x1de, 0x5d);
+  blit(c, a, 75, 0x1de, 0x79);
+  blit(c, a, 84, 0x188, 0xa1);
+  blit(c, a, 85, 0x188, 0xbd);
+  char buf[32];
+  int x;
+  if (a.mode == 0) {  // 0x45e3d: the speed (only the chosen kind is written)
+    x = 0x1a9;
+    std::snprintf(buf, sizeof buf, "%.1f", double(a.speed) / 100.0);
+  } else {
+    x = 0x242;
+    std::snprintf(buf, sizeof buf, "%d%%", a.speed_alt * 10);
+  }
+  fill(c, x, 0x61, x + 0x23, 0x73, 0x80);
+  text(c, f.f4, x, 0x61, buf);
+}
+
+// the DISPLAY tab (0x46d4d): what the charts show; a bar lit (0x90) when on, dark (0xac) when off
+void draw_display(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
+  blit(c, a, 77, 0x185, 0x1c);
+  blit(c, a, 78, 0x185, 0xa4);
+  static const char* kNames[9] = {"STARS", "GRID", "FEDERATION", "ROMULAN", "NEUTRAL", "NEBULA", "NONALIGNED", "INHABITED", "STARBASES"};
+  static constexpr int kRows[9] = {0x66, 0x7e, 0xa9, 0xc1, 0xd9, 0xf1, 0x109, 0x134, 0x14c};
+  for (int k = 0; k < 9; ++k) text(c, f.f4, 0x210, kRows[k], kNames[k]);
+  fill(c, 0x18e, 0x66, 0x208, 0x78, (a.display & 2) ? 0x90 : 0xac);
+  fill(c, 0x18e, 0x7e, 0x208, 0x90, (a.display & 1) ? 0x90 : 0xac);
+  for (int k = 0; k < 5; ++k) fill(c, 0x1a7, k * 0x18 + 0xa9, 0x208, k * 0x18 + 0xbb, ((a.kinds >> k) & 1) ? 0x90 : 0xac);
+  fill(c, 0x1a7, 0x134, 0x208, 0x146, (a.display & 4) ? 0x90 : 0xac);
+  fill(c, 0x1a7, 0x14c, 0x208, 0x15e, (a.display & 8) ? 0x90 : 0xac);
+}
+
+// 0x45a23: a DISPLAY switch; Data says what it did
+void display_press(Astro& a, int item) {
+  auto rebuild = [&] { set_view(a, a.view); };
+  switch (item) {
+    case 0: a.display ^= 2; a.sounds.push_back((a.display & 2) ? "fe090055.vac" : "fe090057.vac"); break;
+    case 1: a.display ^= 1; a.sounds.push_back((a.display & 1) ? "fe090058.vac" : "fe090059.vac"); break;
+    case 7: a.display ^= 4; rebuild(); a.sounds.push_back((a.display & 4) ? "fe090064.vac" : "fe090065.vac"); break;
+    case 8: a.display ^= 8; rebuild(); a.sounds.push_back((a.display & 8) ? "fe090068.vac" : "fe090069.vac"); break;
+    default: {
+      const int k = item - 2;
+      a.kinds ^= std::uint16_t(1 << k);
+      rebuild();
+      static const char* kOn[5] = {"fe09005a.vac", "fe09005c.vac", "fe09005e.vac", "fe090060.vac", "fe090062.vac"};
+      static const char* kOff[5] = {"fe09005b.vac", "fe09005d.vac", "fe09005f.vac", "fe090061.vac", "fe090063.vac"};
+      a.sounds.push_back(((a.kinds >> k) & 1) ? kOn[k] : kOff[k]);
+      break;
+    }
+  }
+}
+
 void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   // 0x4d80b: the title, the view, the angles
   fill(c, 10, 0x13, 0x183, 0x155, 0x80);
@@ -927,6 +1200,10 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     blit(c, a, 69, 0x180, 0x18);
     fill(c, 0x187, 0x5b, 0x27d, 0x168, 0x80);
     draw_info(c, a, f);
+  } else if (a.info_tab == 1) {
+    draw_course(c, a, f);
+  } else {
+    draw_display(c, a, f);
   }
 }
 
@@ -1013,7 +1290,9 @@ void draw_line(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t c
 }
 
 bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, const std::vector<std::uint8_t>& background,
-                const std::vector<IndexedBitmap>& pics, int clock) {
+                const std::vector<IndexedBitmap>& pics, int clock, const Selection* target) {
+  const Selection previous = a.sel;
+  const bool had_previous = a.u != nullptr;
   a = Astro{};
   if (state.size() < 0x1d00 || pics.size() < 0x60) return false;
   a.u = &u;
@@ -1038,6 +1317,7 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
     a.view = state[at(0x21025b)];
     a.speed = r32(state, at(0x21025c));
     a.speed_alt = r32(state, at(0x210260));
+    a.mode = state[at(0x21025a)];
     a.angle_a = r16(state, at(0x2102bc));
     a.angle_b = r16(state, at(0x2102be));
     a.known_filter = std::uint16_t(r16(state, at(0x2102cc)));
@@ -1049,15 +1329,27 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
   a.turn_start_a = a.angle_a;
   a.turn_dir_a = -3;
   a.turn_dir_b = 0;
-  // the selection: the ship's chosen place (+0x5c..+0x66)
-  a.sel = Selection{};
-  a.sel.sector = r16(state, 0x5c);
-  a.sel.system = r16(state, 0x5e);
-  a.sel.planet = r16(state, 0x60);
-  a.sel.moon = r16(state, 0x62);
-  a.sel.special = r16(state, 0x64);
-  a.sel.thing = r16(state, 0x66);
+  // the selection: a target given (a sensor record), else the last one, else (fresh) where the ship
+  // arrived last (+0x5c..+0x66); the view: the sector's, or the system's when a planet is picked
+  const bool fresh = state[at(0x2102d4)] != 0 || !had_previous;
+  if (target) {
+    a.sel = *target;
+    a.view = 1;
+  } else if (fresh) {
+    a.sel = Selection{};
+    a.sel.sector = r16(state, 0x5c);
+    a.sel.system = r16(state, 0x5e);
+    a.sel.planet = r16(state, 0x60);
+    a.sel.moon = r16(state, 0x62);
+    a.sel.special = r16(state, 0x64);
+    a.sel.thing = r16(state, 0x66);
+  } else {
+    a.sel = previous;
+  }
   if (a.sel.sector < 0 || a.sel.sector >= 0x200) a.sel.sector = std::int16_t(sector_index(r32(state, 0x14) / 20, r32(state, 0x18) / 20, r32(state, 0x1c) / 20));
+  if (!target && (a.sel.system != -1 || a.sel.special != -1 || a.sel.thing != -1)) a.view = a.sel.planet == -1 ? 1 : 2;
+  if (const int k = kind_of(a, a.sel); k != -1 && (k & 0x20) && system_pick_kind(a, a.sel) != -1) a.view = 2;
+  state[at(0x2102d4)] = 0;
   place_selection(a);
   set_view(a, a.view);
   a.open = true;
@@ -1135,10 +1427,144 @@ int astro_press(Astro& a, int x, int y, int clock) {
     return 0;
   }
   if (in(10, 0x13, 0x17f, 0x16e)) { chart_click(a, x, y); return 0; }
+  // the tabs (0x4465e SEE INFO, 0x4688e COURSE, 0x46d4d DISPLAY)
+  if (in(0x185, 0x31, 0x1cc, 0x49)) { a.info_tab = 0; return 0; }
+  if (in(0x1df, 0x31, 0x227, 0x49)) { a.info_tab = 1; ++a.engine_start; return 0; }
+  if (in(0x237, 0x31, 0x27f, 0x49)) { a.info_tab = 2; return 0; }
+  if (a.info_tab == 2) {
+    static constexpr int kBoxes[9][4] = {{0x18e, 0x66, 0x209, 0x79},   {0x18e, 0x7e, 0x209, 0x91},   {0x1a7, 0xa9, 0x209, 0xbc},
+                                         {0x1a7, 0xc1, 0x209, 0xd4},   {0x1a7, 0xd9, 0x209, 0xec},   {0x1a7, 0xf1, 0x209, 0x104},
+                                         {0x1a7, 0x109, 0x209, 0x12f}, {0x18e, 0x134, 0x209, 0x147}, {0x18e, 0x14c, 0x209, 0x15f}};
+    for (int k = 0; k < 9; ++k)
+      if (in(kBoxes[k][0], kBoxes[k][1], kBoxes[k][2], kBoxes[k][3])) { display_press(a, k); return 0; }
+  }
+  if (a.info_tab == 1) {
+    if (in(0x18b, 0x5d, 0x1dd, 0x99)) { a.mode = 0; ++a.engine_start; a.times = travel_time(speed_now(a), a.travel); return 0; }  // 0x45952
+    if (in(0x228, 0x5d, 0x27d, 0x99)) { a.mode = 1; ++a.engine_start; a.times = travel_time(speed_now(a), a.travel); return 0; }
+    if (in(0x1de, 0x5d, 0x21d, 0x78)) { speed_step(a, true, clock); return 0; }
+    if (in(0x1de, 0x79, 0x21d, 0x96)) { speed_step(a, false, clock); return 0; }
+    if (in(0x188, 0xa1, 0x27c, 0xbc)) return engage(a, clock) ? 4 : 0;
+    if (in(0x188, 0xbd, 0x27c, 0xd8)) {  // 0x46847: DISENGAGE
+      a.sounds.push_back("softbop.mac");
+      if ((*a.state)[0xc]) {
+        std::vector<std::uint8_t>& st8 = *a.state;
+        st8[0xc] = 0;
+        w32(st8, 8, 0);
+        w32(st8, 0x10, 0);
+        st8[0x7c] = 0;
+      }
+      return 0;
+    }
+  }
   if (in(0x1ea, 0x171, 0x260, 0x191)) return 1;
   if (in(0x1ea, 0x191, 0x260, 0x1b0)) return 2;
   if (in(0x1ea, 0x1b0, 0x260, 0x1d4)) return 3;
   return 0;
+}
+
+namespace {
+constexpr std::uint32_t kWarpRates[90] = {  // 0x160d3c: travel units a "1/10000 year" at warp 1.0 .. 9.9
+    8760,     16644,    24528,    32412,    40296,    48180,    56064,    63948,    71832,    79716,    87600,    113004,
+    138408,   163812,   189216,   214620,   240024,   265428,   290832,   316236,   341640,   396828,   452016,   507204,
+    562392,   617580,   672768,   727956,   783144,   838332,   893520,   991632,   1089744,  1187856,  1285968,  1384080,
+    1482192,  1580304,  1678416,  1776528,  1874640,  2030568,  2186496,  2342424,  2498352,  2654280,  2810208,  2966136,
+    3122064,  3277992,  3433920,  3665184,  3896448,  4127712,  4358976,  4590240,  4821504,  5052768,  5284032,  5515296,
+    5746560,  6068928,  6391296,  6713664,  7036032,  7358400,  7680768,  8003136,  8325504,  8647872,  8970240,  9401232,
+    9832224,  10263216, 10694208, 11125200, 11556192, 11987184, 12418176, 12849168, 13280160, 13849560, 14445240, 15014640,
+    15584040, 16153440, 16722840, 18834000, 21900000, 26744280};
+constexpr std::uint32_t kImpulseRates[10] = {219, 438, 657, 876, 1095, 1314, 1533, 1752, 1971, 2190};  // 0x160ea4
+
+// 0x63929: splits a number of units into three counts of a, b and c units; returns the rest (chopped)
+int split3(double x, int a, int b, int c, int& p, int& q, int& r) {
+  p = q = r = 0;
+  if (x < double(a)) {
+    if (x < double(b)) {
+      r = int(x / c);
+      x -= double(r * c);
+    } else {
+      q = int(x / b);
+      x -= double(q * b);
+      r = int(x / c);
+      x -= double(r * c);
+    }
+  } else {
+    p = int(x / a);
+    x -= double(p * a);
+    q = int(x / b);
+    x -= double(q * b);
+    r = int(x / c);
+    x -= double(r * c);
+  }
+  return int(x);
+}
+}  // namespace
+
+std::array<int, 6> travel_time(int speed, double units) {
+  std::array<int, 6> t{};
+  if (speed == 0) {
+    t[0] = 999;
+    return t;
+  }
+  std::uint32_t rate;
+  if (speed > 10) {
+    const int k = (speed / 100 - 1) * 10 + (speed % 100) / 10;
+    rate = k >= 0 && k < 90 ? kWarpRates[k] : kWarpRates[89];
+  } else {
+    rate = kImpulseRates[std::clamp(speed - 1, 0, 9)];
+  }
+  if (units < double(rate)) {
+    split3(units * 10000.0 / double(rate), 0x2c97, 0xbe, 3, t[3], t[4], t[5]);
+  } else {
+    split3(units / double(rate), 10000, 0x341, 0x1b, t[0], t[1], t[2]);
+    const double done = double(rate) * double(t[0] * 10000 + t[1] * 0x341 + t[2] * 0x1b);
+    if (done < units) split3((units - done) * 10000.0 / double(rate), 0x2c97, 0xbe, 3, t[3], t[4], t[5]);
+  }
+  if (t[5] > 0x3b) { t[5] -= 0x3c; ++t[4]; }
+  if (t[4] > 0x3b) { t[4] -= 0x3c; ++t[3]; }
+  if (t[3] > 0x17) { t[3] -= 0x18; ++t[2]; }
+  if (t[2] > 0x1d) { t[2] -= 0x1e; ++t[1]; }
+  if (t[1] > 0xb) { t[1] -= 0xc; ++t[0]; }
+  return t;
+}
+
+int travel_tick(std::vector<std::uint8_t>& s, int clock) {
+  if (s.size() < 0x25c || !s[0xc]) return 0;
+  float eta = 0;
+  std::memcpy(&eta, &s[4], 4);
+  float done = eta > 0 ? float(double(clock - r32(s, 0)) * 0.005219887772412894 * 0.6583333333333333) / eta : 1.0f;
+  if (done < 1.0f) {
+    std::memcpy(&s[8], &done, 4);
+    for (int k = 0; k < 3; ++k) {
+      const std::int32_t from = r32(s, 0x20 + std::size_t(k) * 4), to = r32(s, 0x2c + std::size_t(k) * 4);
+      w32(s, 0x14 + std::size_t(k) * 4, std::int32_t(double(from) + double(to - from) * double(done)));
+    }
+    return 0;
+  }
+  done = 1.0f;
+  std::memcpy(&s[8], &done, 4);
+  for (int k = 0; k < 3; ++k) {
+    w32(s, 0x14 + std::size_t(k) * 4, r32(s, 0x2c + std::size_t(k) * 4));
+    w32(s, 0x38 + std::size_t(k) * 4, r32(s, 0x50 + std::size_t(k) * 4));
+  }
+  w32(s, 0x10, 0);
+  for (std::size_t k = 0; k < 6; ++k) w16(s, 0x5c + 2 * k, r16(s, 0x6c + 2 * k));
+  w16(s, 0x6a, r16(s, 0x7a));
+  s[0xc] = 0;
+  // 0x5e10b: with the sensors working, the system counts as scanned
+  const int id = r16(s, 0x68);
+  if (id != -1) {
+    const std::size_t at_known = kKnown + std::size_t(id) * 2;
+    if (at_known < s.size()) s[at_known] |= 0xc;
+  }
+  if (r16(s, 0x6a) == 0x83) return 8;
+  if (r16(s, 0x5e) != -1) return 10;
+  return 0;
+}
+
+void astro_hold(Astro& a, int x, int y, int clock) {
+  if (!a.open || a.info_tab != 1) return;
+  if (x >= 0x1de && x <= 0x21d && y >= 0x5d && y <= 0x78) speed_step(a, true, clock);
+  else if (x >= 0x1de && x <= 0x21d && y >= 0x79 && y <= 0x96) speed_step(a, false, clock);
 }
 
 void close_astro(Astro& a) {
@@ -1147,6 +1573,8 @@ void close_astro(Astro& a) {
   s[at(0x2102d4)] = 0;
   s[at(0x2102d2)] = a.turning ? 1 : 0;
   s[at(0x21025b)] = std::uint8_t(a.view);
+  s[at(0x21025a)] = std::uint8_t(a.mode);
+  s[at(0x210259)] = std::uint8_t(a.info_tab);
   w32(s, at(0x21025c), a.speed);
   w32(s, at(0x210260), a.speed_alt);
   w16(s, at(0x2102bc), std::int16_t(a.angle_a));

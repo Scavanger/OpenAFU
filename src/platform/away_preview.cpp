@@ -467,6 +467,12 @@ static int session(int argc, char** argv) {
   } holo;
   // astrogation (astro/astro.cpp 0x4828f)
   afu::astro::Astro astro;
+  afu::away::Room astro_stage;  // engine.spr (the COURSE tab's engine)
+  int astro_engine_set = -1;
+  bool astro_held = false;      // the button stays down (the speed buttons repeat)
+  bool travel_seen = false;     // 0x2108dc: the ship was seen under way
+  std::int32_t ly_switch_at = 0; // 0x210904
+  int last_sector = -1, last_region = -1;  // 0x2108fc, 0x210968
   afu::bridge::ShipRoom astro_room;
   std::optional<afu::astro::Universe> universe;
   std::vector<afu::IndexedBitmap> astro_pics;
@@ -1045,7 +1051,7 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     tp_mouse_x = tp_mouse_y = -1;
   };
-  auto open_astro = [&] {
+  auto open_astro = [&](const afu::astro::Selection* target = nullptr) {
     std::vector<std::uint8_t>* block = host.astro_block();
     if (!block) return;
     if (!universe) {
@@ -1059,10 +1065,16 @@ static int session(int argc, char** argv) {
     }
     if (!universe) return;
     if (!afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast")) return;
-    if (!afu::astro::open_astro(astro, *universe, *block, r.room.background, astro_pics, r.room.clock)) {
+    if (!afu::astro::open_astro(astro, *universe, *block, r.room.background, astro_pics, r.room.clock, target)) {
       afu::bridge::end_ship_room(astro_room, r);
       return;
     }
+    astro_stage.actors.clear();
+    astro_engine_set = 0;
+    if (const int f = r.bank->load("engine.spr"); f >= 0) astro_stage.actors.push_back(afu::away::make_actor(*r.bank, f, r.room.clock));
+    astro.draw_engine = [&](afu::sprite::Canvas& c) {
+      for (afu::away::Actor& a : astro_stage.actors) afu::sprite::draw_sprite(c, a.s, *r.bank);
+    };
     if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
       astro.turning = false;
       astro.angle_a = std::atoi(t);
@@ -1261,9 +1273,31 @@ static int session(int argc, char** argv) {
   auto bridge_press = [&](int x, int y) {
     if (astro.open) {
       const int code = afu::astro::astro_press(astro, x, y, r.room.clock);
-      if (code != 0) {  // BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not native yet
+      if (code == 0) astro_held = true;
+      if (code != 0) {  // BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not native yet; ENGAGE (4)
+        for (const std::string& name : astro.sounds) {
+          if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") play_voice(name, true);
+          else play_sound(name.c_str());
+        }
+        astro.sounds.clear();
+        const std::string film = astro.film;
+        astro.film.clear();
         close_astro();
         if (code == 3) show_notice("Engineering");
+        if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
+          if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
+          if (!film.empty()) {
+            if (sounds) sounds->set_bed("", 0, false);
+            film_by_name(film);
+            if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+          }
+          if (!bridge.viewscreen) {
+            afu::script::Object* ship_object = host.object_find(0x5f0100);
+            std::int16_t frame = -1;
+            if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+            afu::bridge::toggle_viewscreen(bridge, r, frame);
+          }
+        }
       }
       return;
     }
@@ -1370,7 +1404,16 @@ static int session(int argc, char** argv) {
         const int i = bridge.list_offset + p - 10;
         if (i < int(bridge.records.size())) {
           play_sound("beep7.mac");
-          if (bridge.records[std::size_t(i)].kind == 0x10) show_notice("Astrogation");
+          const afu::bridge::SensorRecord& rec = bridge.records[std::size_t(i)];
+          if (rec.kind == 0x10) {  // 0x4828f(sector, system, planet, -1, place or thing)
+            afu::astro::Selection t;
+            t.sector = rec.place[0];
+            t.system = rec.place[1];
+            t.planet = rec.place[2];
+            if ((rec.place[3] & 0xf0) == 0x40) t.thing = rec.place[4];
+            else t.special = rec.place[4];
+            open_astro(&t);
+          }
         }
       }
       return;
@@ -1650,6 +1693,7 @@ static int session(int argc, char** argv) {
     any_click(x, y);
   };
   auto release = [&](int x, int y) {
+    astro_held = false;
     if (!drag) { any_release(x, y); return; }
     const auto [dx, dy] = drag_delta(*drag, x, y);
     const int nx = drag->r[0] + dx, ny = drag->r[1] + dy;
@@ -1924,8 +1968,117 @@ static int session(int argc, char** argv) {
       }
       if (ship && astro.open) {
         afu::astro::astro_tick(astro, r.room.clock);
-        for (const std::string& name : astro.sounds) play_sound(name.c_str());
+        if (astro_held) afu::astro::astro_hold(astro, mouse_x, mouse_y, r.room.clock);
+        if (astro.engine_start != astro_engine_set && !astro_stage.actors.empty()) {  // 0x45952: warp (0) or impulse (2)
+          afu::away::start_animation(*r.bank, astro_stage.actors[0], astro.mode == 0 ? 0 : 2);
+          astro_engine_set = astro.engine_start;
+        }
+        astro_stage.clock = r.room.clock;
+        afu::away::update(astro_stage, *r.bank);
+        for (const std::string& name : astro.sounds) {
+          if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") play_voice(name, true);
+          else play_sound(name.c_str());
+        }
         astro.sounds.clear();
+      }
+      if (ship && !astro.records.empty()) {  // 0x652ec: the destination goes to the top of the list
+        for (const auto& n : astro.records) {
+          afu::bridge::SensorRecord rec;
+          rec.title = n.title;
+          rec.text = n.text;
+          rec.kind = std::uint16_t(n.kind);
+          rec.place = n.place;
+          bridge.records.insert(bridge.records.begin(), std::move(rec));
+        }
+        astro.records.clear();
+        bridge.list_offset = 0;
+      }
+      if (ship) {  // 0x625c7 and 0x638c7 -> 0x4fe29: the ship on its way
+        std::vector<std::uint8_t>* block = host.astro_block();
+        const bool modal = host.runner.line() || host.runner.menu() || menu_open;
+        if (block && block->size() > 0x25c && (*block)[0xc]) {
+          // a speech box or menu puts the game's clock back when it closes (0x1cc98): the journey waits
+          if (modal) {
+            std::int32_t start;
+            std::memcpy(&start, &(*block)[0], 4);
+            start += 4;
+            std::memcpy(&(*block)[0], &start, 4);
+          } else {
+            travel_seen = true;
+            bridge.dest_seen = true;  // 0x60ac3 (0x21096a): ARR: stays after arriving
+            if (r.room.clock > ly_switch_at) {  // every 0x246 ticks the status line swaps WARP and LY
+              ly_switch_at = r.room.clock + 0x246;
+              bridge.show_ly = !bridge.show_ly;
+            }
+            const int arrived = afu::astro::travel_tick(*block, r.room.clock);
+            if (afu::script::Object* o = host.object_find(0x5f0100)) {  // the Enterprise's place in the universe
+              std::memcpy(&o->m[0x1c], &(*block)[0x14], 12);
+              o->m[0x104] |= 2;
+            }
+            bridge.ship = afu::bridge::parse_ship_state(*block);
+            if (arrived > 1)
+              if (auto* t = host.trigger_find(arrived)) {
+                (*t)[0x10] = 1;
+                (*t)[5] = 1;
+              }
+          }
+        } else if (travel_seen && block) {  // arrived: the viewer goes off (0x5f5b1(3))
+          travel_seen = false;
+          bridge.show_ly = false;
+          bridge.ship = afu::bridge::parse_ship_state(*block);
+          if (bridge.viewscreen && !astro.open) {
+            afu::script::Object* ship_object = host.object_find(0x5f0100);
+            std::int16_t frame = -1;
+            if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+            afu::bridge::toggle_viewscreen(bridge, r, frame);
+          }
+        }
+        // entering another sector: its alignment's encounters (0x5036d) and Data names it (0x159e2c)
+        if (block && block->size() > 0x25c && universe && !modal) {
+          const afu::bridge::ShipState st = afu::bridge::parse_ship_state(*block);
+          const int sector = afu::bridge::sector_of(st);
+          if (sector >= 0 && sector < 0x200 && sector != last_sector) {
+            const int region = universe->sectors[std::size_t(sector)].alignment;
+            if (last_sector >= 0) {
+              if (region != last_region || region == 1) {
+                for (int k = 0; k < 16; ++k) {
+                  static constexpr int kEnds[16] = {2, 1, 2, 2, 1, 0, 0, 3, 2, 2, 2, 3, 3, 3, 3, 3};  // 0x15a12c
+                  if (kEnds[k] == last_region)
+                    if (auto* t = host.trigger_find(0xd0 + k)) { (*t)[0x10] = 0; (*t)[5] = 1; }
+                }
+                afu::script::Object* o5 = host.object_find(0x5f0605);
+                afu::script::Object* o6 = host.object_find(0x5f0606);
+                const int s5 = o5 ? o5->m[0x5c] : 0, s6 = o6 ? o6->m[0x5c] : 0;
+                int pick = 0;
+                switch (region) {
+                  case 0: if (s5) pick = (std::array<int, 2>{0xd5, 0xd6})[host.rand_b1b57() % 2]; break;
+                  case 1:
+                    if (last_region != 1 || (host.rand_b1b57() & 3) == 3) {
+                      const int n = int(host.rand_b1b57() % 4);
+                      pick = s5 == 0 ? (std::array<int, 4>{0xcf, 0xd1, 0xd1, 0xd1})[std::size_t(n)] : (std::array<int, 4>{0xcf, 0xd4, 0xd4, 0xd4})[std::size_t(n)];
+                    }
+                    break;
+                  case 2: if (s5) pick = (std::array<int, 5>{0xd2, 0xd3, 0xd8, 0xd9, 0xda})[host.rand_b1b57() % 5]; break;
+                  case 3: if (s6) pick = (std::array<int, 6>{0xd7, 0xdb, 0xdc, 0xdd, 0xde, 0xdf})[host.rand_b1b57() % 6]; break;
+                  default: break;
+                }
+                if (pick)
+                  if (auto* t = host.trigger_find(pick)) {
+                    (*t)[0x10] = 1;
+                    std::memset(&(*t)[0x18], 0, 4);
+                    (*t)[5] = 1;
+                  }
+              }
+              if (region != last_region && (*block)[0x8f] == 0) {
+                static const char* kVoices[5] = {"fe090078.vac", "fe090079.vac", "fe09007a.vac", "fe0900ad.vac", "fe09007b.vac"};
+                if (region >= 0 && region < 5) play_voice(kVoices[region], true);
+              }
+            }
+            (*block)[0x8f] = 0;
+            last_sector = sector;
+            last_region = region;
+          }
+        }
       }
       if (ship && tp.open) {
         afu::bridge::transporter_tick(tp, r, tp_io);

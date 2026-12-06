@@ -83,6 +83,9 @@ ShipState parse_ship_state(const std::vector<std::uint8_t>& a) {
   s.orbit = i16(a, 0x5c);
   s.destination = std::string(reinterpret_cast<const char*>(&a[0x7c]), strnlen(reinterpret_cast<const char*>(&a[0x7c]), 0x13));
   s.at_warp_picture = a[0x23e] == 0;
+  s.impulse = a[0x23e] != 0;
+  std::memcpy(&s.progress, &a[8], 4);
+  s.length = i32(a, 0x240);
   return s;
 }
 
@@ -123,6 +126,7 @@ std::vector<std::uint8_t> build_sensor_block(const std::vector<SensorRecord>& re
     if (!has_text) std::memset(&h[4], 0, 4);
     else if (h[4] == 0 && h[5] == 0 && h[6] == 0 && h[7] == 0) std::memcpy(&h[4], &has_text, 4);
     std::memcpy(&h[0xa], &rec.kind, 2);
+    for (std::size_t k = 0; k < 5; ++k) std::memcpy(&h[0x1c + 2 * k], &rec.place[k], 2);
     const std::uint32_t n = std::uint32_t(head + rec.title.size() + 1 + (has_text ? rec.text.size() + 1 : 0));
     for (int k = 0; k < 4; ++k) out.push_back(std::uint8_t(n >> (8 * k)));
     out.insert(out.end(), h.begin(), h.end());
@@ -211,8 +215,9 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
   std::string text = "SECTOR: " + (sector >= 0 && sector < int(b.sectors.size()) ? b.sectors[std::size_t(sector)] : std::string());
   away::draw_text(c, *b.font, kTextX + 5, 0x187 + kTextY, text);
   char w[32];
-  if (b.show_ly && b.ship.travelling) std::snprintf(w, sizeof w, "LY:%5.1f", 0.0);
-  else std::snprintf(w, sizeof w, "WARP: %.1f", b.ship.travelling ? double(b.ship.warp) / 100.0 : 0.0);
+  if (b.show_ly) std::snprintf(w, sizeof w, "LY:%5.1f", double((1.0f - b.ship.progress) * float(b.ship.length)));
+  else if (!b.ship.impulse) std::snprintf(w, sizeof w, "WARP: %.1f", double(b.ship.warp) / 100.0);
+  else std::snprintf(w, sizeof w, "IMPL: %.1f", double(b.ship.warp) / 10.0);
   away::draw_text(c, *b.font, kTextX + 0xa4, 0x187 + kTextY, w);
   if (b.ship.travelling || !b.ship.destination.empty()) {
     if (b.ship.travelling || b.dest_seen) {

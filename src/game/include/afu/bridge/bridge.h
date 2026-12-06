@@ -33,6 +33,9 @@ struct ShipState {
   std::int32_t x = 0, y = 0, z = 0;    // +0x14
   std::string destination;             // +0x7c
   bool at_warp_picture = false;        // +0x23e == 0 while travelling: the warp picture (0x30b)
+  bool impulse = false;                // +0x23e: the journey is at impulse
+  float progress = 0;                  // +8: how much of the journey is done
+  std::int32_t length = 0;             // +0x240: the journey's length in light years
   std::int16_t orbit = -1;             // +0x5c
 };
 ShipState parse_ship_state(const std::vector<std::uint8_t>& astro_block);

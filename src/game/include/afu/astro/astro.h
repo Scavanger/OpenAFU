@@ -77,8 +77,17 @@ struct Astro {
   std::int32_t sx = 0, sy = 0, sz = 0;   // 0x210298: the selected sector
   std::int32_t lx = 0, ly = 0, lz = 0;   // 0x2102a4: the selection's place inside its sector
   std::int32_t tx = 0, ty = 0, tz = 0;   // 0x2102b0
-  double travel = 0, distance = 0;       // 0x210280, 0x210288 (light years)
+  double travel = 0, distance = 0;       // 0x210280 (units: light years x 87600000 + time in systems), 0x210288 (light years)
+  std::array<int, 6> times{};            // 0x210268: how long the journey takes (years .. seconds)
   std::vector<ViewEntry> list;           // 0x2102ec
+  int mode = 0;                          // 0x21025a: 0 warp, 1 impulse (the COURSE tab)
+  int speed_clock = -100000;             // 0x210768: when the speed last changed
+  int speed_interval = 100;              // 0x15a0f8: ticks between steps while a speed button is held
+  std::string film;                      // a film to play now (the warp-out after ENGAGE)
+  std::function<void(sprite::Canvas&)> draw_engine;  // engine.spr, drawn under the COURSE tab's buttons
+  int engine_start = 0;                  // counts restarts of engine.spr's pictures (set 0 warp, 2 impulse; 0x45952)
+  struct Record { std::string title, text; std::array<std::int16_t, 5> place{}; int kind = 0; };
+  std::vector<Record> records;           // new sensor records (0x652ec) for the bridge's list
   int sector_now = 0;                    // 0x2102d8: the sector the views are about
   int last_arrow = -100000;              // 0x210234: when an arrow was last pressed
   std::vector<std::string> sounds;       // sounds and voices to play (the caller empties it)
@@ -86,13 +95,23 @@ struct Astro {
 };
 
 // 0x4828f up to the window loop, from the ship's state and an optional target.
+// `a` keeps its selection from the last time (the original keeps it while the game runs).
 bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, const std::vector<std::uint8_t>& background,
-                const std::vector<IndexedBitmap>& pics, int clock);
+                const std::vector<IndexedBitmap>& pics, int clock, const Selection* target = nullptr);
 // The turning (0x437d3) and redraws.
 void astro_tick(Astro& a, int clock);
 void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts);
-// A press. Returns 0 nothing, 1 BRIDGE, 2 COMPUTER, 3 ENGINEERING.
+// A press. Returns 0 nothing, 1 BRIDGE, 2 COMPUTER, 3 ENGINEERING, 4 ENGAGE done (back to the bridge).
 int astro_press(Astro& a, int x, int y, int clock);
+// The button still held at (x, y): the speed buttons repeat, faster and faster (0x45f25 / 0x4605a).
+void astro_hold(Astro& a, int x, int y, int clock);
+
+// The ship on its way (0x4fe29, each tick on the bridge and in astrogation): moves it along its course
+// and arrives. Returns the trigger to set on arrival (8 at a starbase, 10 at a star system), else 0.
+int travel_tick(std::vector<std::uint8_t>& state, int clock);
+// 0x63a60: the time a journey takes at a speed (warp x 100, or impulse 1..10): years, months, days,
+// hours, minutes, seconds; `units` is light years x 87600000 plus the time inside the systems.
+std::array<int, 6> travel_time(int speed, double units);
 // 0x4828f after the loop: the view's state back into the ship's state.
 void close_astro(Astro& a);
 
