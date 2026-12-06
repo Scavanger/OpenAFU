@@ -321,8 +321,25 @@ bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int pic
   }
   if (t.target >= 0) show(r, t.target, false);
   t.target = -1;
-  if (picture >= 0 && picture < int(r.sprite_names.size()))
-    t.target = add_sprite(r, r.sprite_names[std::size_t(picture)] + ".SPR", x, y, 1000, 0);
+  if (picture >= 0 && picture < int(r.sprite_names.size())) {
+    const std::string name = r.sprite_names[std::size_t(picture)] + ".SPR";
+    t.target = add_sprite(r, name, x, y, 1000, 0);
+    // its colours (the RGBP its animation starts with) at once, not on its first step: the picture
+    // must never be shown with the viewer's own colours
+    if (const int f = r.bank->load(name); f >= 0) {
+      const auto d = r.bank->file(f);
+      auto find = [&](const char* tag) -> std::size_t {
+        for (std::size_t k = 0; k + 4 <= d.size(); ++k)
+          if (std::memcmp(&d[k], tag, 4) == 0) return k;
+        return d.size();
+      };
+      const std::size_t rgbp = find("PBGR"), comp = find("PMOC");
+      if (rgbp < comp && rgbp + 8 + 768 <= d.size())
+        for (int i = 0; i < 256; ++i)
+          r.palette[std::size_t(i)] = {std::uint8_t(d[rgbp + 8 + 3 * i] << 2), std::uint8_t(d[rgbp + 9 + 3 * i] << 2),
+                                       std::uint8_t(d[rgbp + 10 + 3 * i] << 2)};
+    }
+  }
   return true;
 }
 

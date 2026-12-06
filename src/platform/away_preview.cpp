@@ -2210,6 +2210,12 @@ static int session(int argc, char** argv) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, (shots_prefix + "_" + std::to_string(shots_at.front()) + ".bmp").c_str());
       SDL_DestroySurface(surf);
+      if (SDL_getenv("AFU_SHOTIDX"))  // tests: the colour numbers and the colours too
+        if (std::FILE* f = std::fopen((shots_prefix + "_" + std::to_string(shots_at.front()) + ".idx").c_str(), "wb")) {
+          std::fwrite(canvas.pixels.data(), 1, canvas.pixels.size(), f);
+          std::fwrite(&r.palette, 1, sizeof r.palette, f);
+          std::fclose(f);
+        }
       shots_at.erase(shots_at.begin());
       if (shots_at.empty()) running = false;
     }
@@ -2795,8 +2801,8 @@ static int session(int argc, char** argv) {
         else if (quiet_run == 3) log_line("colours keep changing (cycling or fading); " + state);
         last_palette = r.palette;
         have_palette = true;
-        palette_cause.clear();
       }
+      palette_cause.clear();  // (a cause that changed nothing this frame is not kept for a later change)
     }
     draw(r.room, *r.bank, canvas);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
@@ -3137,6 +3143,14 @@ static int session(int argc, char** argv) {
       }
     }
     if (sounds) sounds->bed_fade(std::clamp(host.music_fade, 0, 17));
+    if (g.log) {  // the log: when what is shown does not use the room's colours, say so (once per change)
+      const char* shown_from = eng.open ? "engineering" : !holo.frozen.empty() ? "the transporter room (frozen)" : "";
+      static std::string last_from;
+      if (last_from != shown_from) {
+        log_line(std::string("colours shown from ") + (*shown_from ? shown_from : "the room"));
+        last_from = shown_from;
+      }
+    }
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
       const afu::Rgb& c = (eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : r.palette)[canvas.pixels[i]];
