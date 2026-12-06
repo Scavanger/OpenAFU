@@ -62,10 +62,14 @@ std::string voice_file_name(int kind, std::int32_t who, std::int32_t a, std::int
   if (b == -1 || c == -1) return {};
   const unsigned w = (std::uint32_t(who) <= 9) ? unsigned(who) : 0xffu;
   char name[40];
-  if (a == 0xfe || kind == 0)
+  // (the argument order differs per form, as 0xb04fb pushes them: shared lines (a 0xfe) a, who, b, c;
+  // a world's own lines a, b, who, c; descriptions and the like a, kind, b, who, c)
+  if (a == 0xfe)
     std::snprintf(name, sizeof name, "%02x%02x%02x%02x.vac", unsigned(a), w, unsigned(b), unsigned(c));
+  else if (kind == 0)
+    std::snprintf(name, sizeof name, "%02x%02x%02x%02x.vac", unsigned(a), unsigned(b), w, unsigned(c));
   else
-    std::snprintf(name, sizeof name, "%02x%c%1x%02x%02x.vac", unsigned(a), char(kind), w, unsigned(b), unsigned(c));
+    std::snprintf(name, sizeof name, "%02x%c%1x%02x%02x.vac", unsigned(a), char(kind), unsigned(b), w, unsigned(c));
   return name;
 }
 
@@ -1807,7 +1811,7 @@ bool ScriptHost::ship_at_planet(std::int32_t x, std::int32_t y, std::int32_t z) 
 }
 
 bool ScriptHost::distance_test(const Trigger& t) {
-  // 0xa663c: object +0x1c against object +0x20 (or the point +0x10/+0x12/+0x14), radius +0x16;
+  // 0xa663c: object +0x1c against object +0x20 (or the point +0x12/+0x14/+0x16), radius +0x18;
   // +0x24 set: fire inside the radius, clear: fire outside it. With an object to reach and radius 0
   // the ship must also be at its planet (0x5060d) and, firing inside, not travelling.
   auto rd = [&](std::size_t at) {
@@ -1821,10 +1825,18 @@ bool ScriptHost::distance_test(const Trigger& t) {
   if (!a) return false;
   Object* b = rd(0x20) != -1 ? object_find(rd(0x20)) : nullptr;
   const std::int32_t ax = r32(a->m, 0x1c), ay = r32(a->m, 0x20), az = r32(a->m, 0x24);
-  const std::int32_t dx = ax - (b ? r32(b->m, 0x1c) : rd16(0x10)), dy = ay - (b ? r32(b->m, 0x20) : rd16(0x12)),
-                     dz = az - (b ? r32(b->m, 0x24) : rd16(0x14));
-  const std::int32_t d2 = dx * dx + dy * dy + dz * dz, r = rd16(0x16), r2 = r * r;
+  // (the point and the radius are the high words of the dwords at +0x10, +0x12, +0x14, +0x16: the shorts
+  // at +0x12, +0x14, +0x16, +0x18)
+  const std::int32_t dx = ax - (b ? r32(b->m, 0x1c) : rd16(0x12)), dy = ay - (b ? r32(b->m, 0x20) : rd16(0x14)),
+                     dz = az - (b ? r32(b->m, 0x24) : rd16(0x16));
+  const std::int32_t d2 = dx * dx + dy * dy + dz * dz, r = rd16(0x18), r2 = r * r;
   const bool inside_wanted = t.more[4] != 0;
+  if (tracing) {
+    char line[200];
+    std::snprintf(line, sizeof line, "distance %x at %d,%d,%d to %d,%d,%d radius %d %s", unsigned(rd(0x1c)), ax, ay, az, ax - dx, ay - dy, az - dz, int(r),
+                  inside_wanted ? "inside" : "outside");
+    dist_trace_ = line;
+  }
   bool at_planet = true;
   if (b) at_planet = ship_at_planet(r32(b->m, 0x1c), r32(b->m, 0x20), r32(b->m, 0x24));
   if (r2 < d2 || !inside_wanted) {
@@ -1864,7 +1876,10 @@ void ScriptHost::trigger_tick(int mode) {
     std::memcpy(&type, &d[8], 4);
     bool fire = false;
     if (type == 0) fire = true;
-    else if (type == 2) fire = distance_test(triggers_[k]);
+    else if (type == 2) {
+      fire = distance_test(triggers_[k]);
+      if (fire && tracing) trace.push_back(dist_trace_);
+    }
     else if (type == 1) {  // 0xa68f1
       std::int32_t secs, start, due;
       std::memcpy(&secs, &d[0x14], 4);

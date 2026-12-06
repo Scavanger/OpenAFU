@@ -172,6 +172,7 @@ class ScriptHost : public script::EventHost {
 
   ScriptRunner runner;
   bool tracing = false;
+  std::string dist_trace_;
   std::vector<std::string> trace;          // engine calls, when tracing
   std::set<std::string> unhandled;         // engine services called but not connected yet
   std::vector<ClickArea> areas;
