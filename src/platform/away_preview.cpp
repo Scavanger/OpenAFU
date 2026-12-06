@@ -240,6 +240,7 @@ struct Shared {
   bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
+  std::FILE* log = nullptr;  // openafu-away.log next to the program: what happened, for bug reports
 };
 Shared g;
 constexpr int kReload = 2;
@@ -252,6 +253,10 @@ static int session(int argc, char** argv) {
   bool startup_on = true;                // startup=off in openafu.ini: straight to the away screen
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
+  if (!g.log) {
+    g.log = std::fopen((base / "openafu-away.log").string().c_str(), "w");
+    if (g.log) std::fprintf(g.log, "OpenAFU native (openafu-away)\n");
+  }
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -434,7 +439,11 @@ static int session(int argc, char** argv) {
       if (found) break;
     }
   }
-  host.tracing = SDL_getenv("AFU_TRACE") != nullptr;
+  host.tracing = true;  // (written to openafu-away.log as it happens; AFU_TRACE also prints it at the end)
+  std::size_t trace_logged = 0;
+  auto log_line = [&](const std::string& t) {
+    if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
+  };
   host.select(crew_ids[std::size_t(selected)]);
   if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
@@ -1151,16 +1160,24 @@ static int session(int argc, char** argv) {
   std::int32_t notice_until = 0;
   int door_closing = -1;                     // a door that closes when the menu or line ends
   auto play_sound = [&](const char* name) {
-    if (sounds) if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
+    if (!sounds) return;
+    if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
+    else log_line(std::string("sound not played: ") + name);
   };
   auto play_voice = [&](const std::string& name, bool after = false) {  // 0x43197(name, 1): a voice file
-    if (!voice) return;
-    if (auto f = find_game_file(folders, name))
+    if (!voice) { log_line("voice " + name + ": no voice output"); return; }
+    if (auto f = find_game_file(folders, name)) {
       if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
         if (!after) SDL_ClearAudioStream(voice);
         SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
         SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
+        log_line("voice " + name);
+      } else {
+        log_line("voice " + name + ": could not be decoded");
       }
+    } else {
+      log_line("voice " + name + ": file not found");
+    }
   };
   // 0x6f508: the worst of three of the ship's systems (engineer/damage.cpp, not native yet: the ship is
   // taken as undamaged)
@@ -2577,6 +2594,11 @@ static int session(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     if (!menu_open) host.runner.frame();       // the script goes on until it waits again
+    for (; trace_logged < host.trace.size(); ++trace_logged) log_line(host.trace[trace_logged]);
+    if (!SDL_getenv("AFU_TRACE") && host.trace.size() > 4000) {  // (kept only for the end-of-run print)
+      host.trace.clear();
+      trace_logged = 0;
+    }
     if (film_asked >= 0) {                     // a script's film (see host.on_film)
       for (const auto& m : movies)
         if (m.id == film_asked) { film_by_name(m.file); break; }
@@ -2658,6 +2680,9 @@ static int session(int argc, char** argv) {
         if (art) line_text = speech_lines(*art, line->text);
         voice_playing = false;
         if (voice) SDL_ClearAudioStream(voice);
+        log_line("line [" + host.object_name(line->speaker) + "] " + line->text.substr(0, 60) + " | voice " +
+                 (line->voice_file.empty() ? std::string("(none)") : line->voice_file + (locate_game_file(folders, line->voice_file) ? "" : " (file not found)")) +
+                 (voice ? "" : " (no voice output)"));
         if (voice && !line->voice_file.empty())
           if (auto f = find_game_file(folders, line->voice_file))
             if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
