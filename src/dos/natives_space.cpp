@@ -619,7 +619,7 @@ uint64_t native_ship_tactics(NativeCall& c) {  // 0x77324 (ship)
 uint64_t native_ship_frame(NativeCall& c) {  // 0x94c83 (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::ship_frame(m, fallback, c.arg(0));
+  space::ship_frame(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -638,10 +638,17 @@ uint64_t native_phaser_beams(NativeCall& c) {  // 0x87b0c (ship)
   return 0;
 }
 
+uint64_t native_destroy_ship(NativeCall& c) {  // 0x7b1c7 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::destroy_ship(m, fallback, c.arg(0), c.esp - 0x10);  // the original's frame pointer
+  return 0;
+}
+
 uint64_t native_detonation_countdown(NativeCall& c) {  // 0x7ca4d (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::detonation_countdown(m, fallback, c.arg(0));
+  space::detonation_countdown(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 

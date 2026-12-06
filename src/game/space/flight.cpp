@@ -369,14 +369,17 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
   move_ship(m, ship, computer);
 }
 
-void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  // The original's stack below `esp`: 4 registers and 0x1c of locals, then one argument and
+  // the return address for each call.
+  const std::uint32_t callee_esp = esp - 0x34;
   auto kind = [&] { return std::int32_t(m.r32(ship + 0x15)) >> 24; };
   if (m.r32(ship + 0x24) != 0) return;
   if (kind() == 6) fallback.call(0x9677d, {ship});
   if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564));
-  if (m.r32(ship + 0x7a8) != 0) detonation_countdown(m, fallback, ship);
+  if (m.r32(ship + 0x7a8) != 0) detonation_countdown(m, fallback, ship, callee_esp);
   if (m.r32(ship + 0x7c4) != 0 && std::int32_t(m.r32(ship + 0x7c4)) < std::int32_t(m.r32(m.g(0x159554))))
-    fallback.call(0x7b1c7, {ship});
+    destroy_ship(m, fallback, ship, callee_esp - 0x10);
   if ((m.r8(ship + 0x54c) & 0xa) == 0) engine_speed(m, ship);
   if (std::int32_t(m.r32(ship + 0x54c)) >= 100) m.w32(ship + 0x54c, 0);
   if (kind() == 2) {

@@ -58,6 +58,7 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship);
 // target with the sensor box on, the box (or 9694c); explosions (7a826), shields (93831) and
 // weapons (87b0c). Not native yet (fallback): 9677d, 7ca4d, 7b1c7, 78440, 7d458, 7cb69, 7c614,
 // 9694c, 7a826, 93831, 87b0c.
-void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship);
+// `esp`: the original's stack pointer at entry (its callees' locals are placed as the original's).
+void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
 }  // namespace afu::space

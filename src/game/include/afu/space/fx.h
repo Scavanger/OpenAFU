@@ -60,7 +60,8 @@ void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t
 // 0x7ca4d: a ship's self-destruct countdown (+0x7a8, the time it blows): when it has come, +0x2a
 // bit 8 and the destruction (7b1c7, fallback); otherwise near each whole second (within 0x24
 // ticks of 0x123) with 7, 5, 3 or 1 seconds left, "n seconds until detonation" in its log.
-void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship);
+// `esp`: the original's stack pointer at entry.
+void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 // 0x7a6e0: an object starts exploding (unless it is, +0x708): +0x28 bits 8 and 0x10, one of three
 // explosion animations (0x210d78; 890c0, fallback) on its explosion (+0x704 +0x30), loaded
 // "BOOM.LBM" (8927c), sound "nEXPLO.MAC" n = 1..4 (74bb4), at the object's position. No
@@ -71,5 +72,17 @@ void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object);
 // its animation (890c0), sound "SHELDHT2.MAC", 8f45c(ship, 3, +0xc8 | 0x8000), "SHIELD.LBM"; the
 // player's ship flashes the palette half the time; the flash faces `side` (+0x1c).
 void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t side, std::int32_t shield);
+
+// 0x7b1c7: an object is destroyed (unless it already is, +0x28 bit 0x80, or is dead, +0x24).
+// The player's ship: its target told (770b2 kind 7), kind-9 objects stopped (7cb69). Another
+// ship with a destruction script (+0xfc; once, record +0xc8 bit 0x800): the script runs
+// (a5939/a27a7 with an event record at `frame - 0x58`), then while the player's ship can see it
+// it self-destructs in 0xb5e ticks (+0x7a8), or with event 7 waits 0x5af (+0x7c4). Then: six
+// debris pieces "<name>.pc1".."pc6" (generic scaled by size against the player's ship, or the
+// kind's name at 0x165840; "DAMAGE" if missing) flung at random with fire, an explosion, sounds
+// 0x70 and 0x6c..0x6f, and when it was rammed (+0x2a bit 8) its target takes three hits by
+// distance; "SHIP DESTROYED" in its log. `frame`: the original's frame pointer (entry stack
+// pointer - 0x10), whose locals hold the event record and the file names.
+void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t frame);
 
 }  // namespace afu::space

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
 
+#include <cstring>
+
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
 #include "afu/space/scanner.h"
 #include "afu/space/stars.h"
+#include "afu/space/weapons.h"
 
 namespace afu::space {
 
@@ -219,11 +222,11 @@ void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t
   fallback.call(0x27eac, {m.g(0xf997b), material + uk * 0x24 + 0x10});  // "Swapped %s\n"
 }
 
-void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
   auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
   if (std::int32_t(m.r32(ship + 0x7a8)) < clock()) {
     m.w8(ship + 0x2a, m.r8(ship + 0x2a) | 8);
-    fallback.call(0x7b1c7, {ship});
+    destroy_ship(m, fallback, ship, esp - 0x28 - 0x10);  // 4 registers, 0x10 of locals, argument, return
     return;
   }
   const std::int32_t left = std::int32_t(m.r32(ship + 0x7a8)) - clock();
@@ -284,6 +287,189 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
   m.w32(m.r32(m.r32(ship + 0x70c) + 0x2c) + 0x10, 0);
   m.w32(m.r32(ship + 0x70c) + 0x1c, side);
   m.w8(ship + 0x710, 1);
+}
+
+namespace {
+// strcpy / strcat (0xb14f9 / 0xb151e) in guest memory.
+void guest_strcpy(Mem& m, std::uint32_t dst, std::uint32_t src) {
+  for (;; ++dst, ++src) {
+    const std::uint8_t c = m.r8(src);
+    m.w8(dst, c);
+    if (c == 0) break;
+  }
+}
+void guest_strcat(Mem& m, std::uint32_t dst, std::uint32_t src) {
+  while (m.r8(dst) != 0) ++dst;
+  guest_strcpy(m, dst, src);
+}
+}  // namespace
+
+void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t frame) {
+  auto clock = [&] { return m.r32(m.g(0x159554)); };
+  auto kind_of = [&](std::uint32_t o) { return std::int32_t(m.r32(o + 0x15)) >> 24; };
+  const std::uint32_t name = frame - 0x74, ext = frame - 0x7c, path = frame - 0x8c, event = frame - 0x58;
+  bool waits = false;  // event 7
+  float scale = 0.0f;
+  if (ship == 0 || (m.r8(ship + 0x28) & 0x80) || m.r32(ship + 0x24) != 0) return;
+  fallback.call(0x8f3d6, {ship, 0xc});
+  if (m.r32(ship + 0x110) != 0) {
+    std::uint32_t mat = m.r32(m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8) + 0xc);
+    for (std::int32_t i = 0; i < std::int32_t(m.r32(ship + 0x118)); ++i) {
+      if (mat != 0) m.w32(mat + 4, 0);
+      mat += 0x24;
+    }
+    m.w32(ship + 0x110, 0);
+  }
+  if (kind_of(ship) == 2) {
+    if (m.r32(ship + 0x548) != 0 && !(m.r8(ship + 0x28) & 0x80)) fallback.call(0x770b2, {m.r32(ship + 0x548), 7});
+    for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
+      const std::uint32_t e = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
+      if (kind_of(e) == 9) fallback.call(0x7cb69, {e, 1});
+    }
+  } else if (m.r32(ship + 0xcc) != 0 && m.r32(ship + 0xd0 + 0xb * 4) != 0) {
+    const std::uint32_t flags = m.r32(ship + 0x564) + 0xc0;
+    const std::uint32_t mask = 1u << 0xb;
+    if (!(m.r32(flags + 8) & mask)) {
+      m.w32(flags + 8, m.r32(flags + 8) | mask);
+      m.w8(event, 2);
+      m.w32(event + 4, m.r32(ship + 0xcc));
+      m.w32(event + 8, 0xffffffff);
+      m.w32(event + 0xc, 0);
+      m.w32(event + 0x10, 0xffffffff);
+      m.w32(event + 0x14, 0xffffffff);
+      const std::uint32_t script = m.r32(ship + 0xd0 + 0xb * 4);
+      std::uint32_t result = 0;
+      if (m.r32(script) != 0) {
+        result |= fallback.call(0xa5939, {event, m.r32(script)});  // EvaluateCondition
+        if ((result & 0xffff5fff) == 0) fallback.call(0xa27a7, {event, m.r32(script + 4)});  // RunResults
+      } else {
+        fallback.call(0xa27a7, {event, m.r32(script + 4)});
+      }
+      if (std::int32_t(m.r32(m.g(0x211581))) >> 24 == 7) waits = true;
+      fallback.call(0x76ca6, {});
+      const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
+      if (!(m.r8(m.r32(player + 0xcc) + 4) & 0x20) && !(m.r8(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x28) & 0x80) &&
+          m.r32(ship + 0x7a8) == 0) {
+        fallback.call(0x8f3d6, {ship, 0xc});
+        m.w32(ship + 0x7a8, clock() + 0xb5e);
+        return;
+      }
+      if (waits && m.r32(ship + 0x7c4) == 0) {
+        fallback.call(0x8f3d6, {ship, 0xc});
+        m.w32(ship + 0x7c4, clock() + 0x5af);
+        return;
+      }
+    }
+  }
+  if (m.r8(ship + 0x29) & 0x10) {
+    guest_strcpy(m, name, m.r32(m.g(0x165840) + 4 * std::uint32_t(kind_of(ship))));
+  } else {
+    guest_strcpy(m, name, m.g(0xf9987));  // "generic"
+    const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
+    scale = float(double(m.rf(ship + 0x2c)) / double(m.rf(player + 0x2c)));
+  }
+  guest_strcpy(m, ext, m.g(0xf998f));  // ".pc1"
+  const std::uint32_t debris = fallback.call(0x276ec, {0x430, m.g(0xf99a4), m.g(0xf9994), 0x29d});  // AllocZeroed
+  fallback.call(0x8f45c, {ship, 2, m.r32(ship + 0xc8) | 0x40000});
+  m.w32(ship + 0x24, 1);
+  if (m.r32(ship + 0xcc) != 0) {
+    m.w8(m.r32(ship + 0xcc) + 4, m.r8(m.r32(ship + 0xcc) + 4) & 0xdf);
+    m.w32(m.r32(ship + 0xcc) + 0x104, 2);
+  }
+  start_explosion(m, fallback, ship);
+  fallback.call(0x75090, {0x70, 1});
+  const std::uint32_t palette = m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 4);
+  for (std::uint32_t i = 0; i < 6; ++i) {
+    m.w8(ext + 3, std::uint8_t('1' + i));
+    guest_strcpy(m, path, name);
+    guest_strcat(m, path, ext);
+    std::uint32_t data = fallback.call(0xba4a4, {path});
+    if (data == 0) {
+      guest_strcpy(m, name, m.g(0x16586c));  // "DAMAGE"
+      guest_strcpy(m, path, m.g(0x16586c));
+      guest_strcat(m, path, m.g(0xf99ab));
+      data = fallback.call(0xba4a4, {path});
+      if (data == 0) {
+        fallback.call(0x27eac, {m.g(0xf99c8), m.g(0xf99b0)});
+        fallback.call(0x27eac, {m.g(0xf99dc), m.g(0xf99cc), 0x2c1});
+        const std::uint32_t where = fallback.call(0x12e60, {});
+        fallback.call(0x1422c, {0, m.g(0xf9a00), where});  // "No default damage file."
+      }
+    }
+    const std::uint32_t piece = debris + i * 0x7c, v = debris + i * 0xc;
+    const std::uint32_t t = fallback.call(0x276ec, {0x68, m.g(0xf9a28), m.g(0xf9a18), 0x2c4});
+    m.w32(t, 0x5b8d8);
+    m.w32(t + 4, palette);
+    m.w32(t + 8, data);
+    m.w32(t + 0x34, 0);
+    m.w32(t + 0x38, 0);
+    m.w32(t + 0x3c, data);
+    m.w32(piece + 0x18, t);
+    const std::uint32_t mats = m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8);
+    if (m.r32(mats + 0xc) != 0) {
+      m.w32(m.r32(m.r32(piece + 0x18) + 8) + 0xc, m.r32(m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8) + 0xc));
+    } else {
+      fallback.call(0x27eac, {m.g(0xf9a3d), m.g(0xf9a30)});
+      fallback.call(0x27eac, {m.g(0xf9a51), m.g(0xf9a41), 0x2d7});
+      const std::uint32_t where = fallback.call(0x12e60, {});
+      fallback.call(0x1422c, {0, m.g(0xf9a75), where});  // "No material."
+    }
+    for (std::uint32_t k = 0; k < 3; ++k) m.w32(v + 0x3d8 + 4 * k, random_below(m, 0xa80) - 0x564);
+    for (std::uint32_t k = 0; k < 3; ++k) m.w32(v + 0x390 + 4 * k, m.r32(ship + 0x150 + 4 * k));
+    for (std::uint32_t k = 0; k < 3; ++k) m.w32(v + 0x300 + 4 * k, m.r32(ship + 0x12c + 4 * k));
+    for (std::uint32_t k = 0; k < 3; ++k) {
+      const double push = double(m.rf(ship + 0x138 + 4 * k)) * double(m.rf(m.g(0xf9a82)));
+      const std::int32_t r = std::int32_t(random_below(m, 500));
+      m.wf(v + 0x348 + 4 * k, float((double(r) + m.rd(m.g(0xf9a86))) + push));
+    }
+    place_object(m, piece, ship + 0x12c);
+    turn_object(m, piece, m.r32(v + 0x390), m.r32(v + 0x394), m.r32(v + 0x398));
+    std::uint32_t scale_bits;
+    std::memcpy(&scale_bits, &scale, 4);
+    if (scale_bits & 0x7fffffff) fallback.call(0x96c73, {piece, scale_bits});
+    if (m.r32(m.g(0x167744)) == 7) {
+      NativePipeline pipeline(m, fallback);
+      render_object(m, pipeline, piece);
+    }
+    const std::uint32_t slot = debris + i * 4 + 0x2e8;
+    m.w32(slot, fallback.call(0x95298, {m.g(0xf9a8e)}));  // "bboard"
+    const std::uint32_t pick = random_below(m, 3);
+    const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9a95)});
+    m.w32(m.r32(slot) + 0x30, anim);
+    m.w8(m.r32(slot) + 1, 0);
+    const std::uint32_t r = random_below(m, 0x246);
+    m.w32(m.r32(slot) + 0x28, clock() + r);
+    fallback.call(0x8927c, {m.r32(m.r32(slot) + 0xb0), m.r32(m.r32(slot) + 0x30), m.g(0xf9a9f)});  // "BOOM.LBM"
+    for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(slot) + 4 + 4 * k, m.r32(v + 0x300 + 4 * k));
+  }
+  m.w32(debris + 0x424, clock() + 0x246);
+  m.w32(debris + 0x428, clock() + 0xb5e);
+  m.w32(debris + 0x420, m.r32(ship + 0x118));
+  m.w32(debris + 0x42c, ship);
+  m.w32(m.g(0x210d88), fallback.call(0x2b4c5, {m.r32(m.g(0x210d88)), debris}));  // ListPushFront
+  fallback.call(0x7515c, {0x6c, 0x246, 0});
+  fallback.call(0x7515c, {0x6d, 0x369, 0});
+  fallback.call(0x7515c, {0x6e, 0x48c, 1});
+  fallback.call(0x7515c, {0x6f, 0x5af, 0});
+  m.w8(ship + 0x28, m.r8(ship + 0x28) | 0x80);
+  if ((m.r8(ship + 0x2a) & 8) && m.r32(ship + 0x548) != 0) {
+    const std::uint32_t target = m.r32(m.r32(ship + 0x548) + 0x564);
+    std::uint32_t side = hit_side(m, ship, m.r32(ship + 0x548) + 0x12c);
+    if (kind_of(m.r32(ship + 0x548)) != 2) {
+      if (side == 6) side = 5;
+      else if (side == 7) side = 1;
+    }
+    float a[3], b[3];
+    m.rfv(ship + 0x12c, a, 3);
+    m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+    const float d = distance(a, b);
+    const std::int32_t half = truncate_to_int(double(d)) >> 1;
+    const std::uint32_t strength = fallback.call(0x6ff5f, {m.r32(ship + 0x564)});
+    const std::uint32_t amount = fallback.call(0x88b7d, {std::uint32_t(half), strength << 6});
+    for (int k = 0; k < 3; ++k) fallback.call(0x6d830, {target, side, amount});
+  }
+  log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf9aa8));  // "SHIP DESTROYED"
+  fallback.call(0x92c7f, {m.r32(ship + 0x1c)});
 }
 
 }  // namespace afu::space

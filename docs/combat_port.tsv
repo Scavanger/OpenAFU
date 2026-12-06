@@ -129,7 +129,7 @@ address	size	module	name	callees	status
 07adc9	317	space/fx.cpp		3	done (shadow 275/275)
 07af06	298	space/fx.cpp		3	to do
 07b030	407	space/fx.cpp		4	to do
-07b1c7	3023	space/fx.cpp		34	to do
+07b1c7	3023	space/fx.cpp		34	done (shadow, combat states with firing)
 07bd96	1692	space/fx.cpp		18	to do
 07c45d	247	space/fx.cpp		4	to do
 07c554	91	space/fx.cpp or space/tactics.cpp		1	to do
