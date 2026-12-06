@@ -260,6 +260,7 @@ void toggle_viewscreen(BridgeScreen& b, LoadedRoom& r, std::int32_t ship_frame) 
     if (picture >= 0 && picture < int(r.sprite_names.size()))
       b.view_space = add_sprite(r, r.sprite_names[std::size_t(picture)] + ".SPR", 0, 0, -0x5dd, 0);
     b.saved_background = r.room.background;
+    b.saved_palette = r.palette;
     std::fill(r.room.background.begin(), r.room.background.begin() + 640 * 0x16c, std::uint8_t(0));
     b.viewscreen = true;
     b.status.clear();
@@ -270,7 +271,10 @@ void toggle_viewscreen(BridgeScreen& b, LoadedRoom& r, std::int32_t ship_frame) 
     for (int a : b.crew_actor) show(r, a, true);
     show(r, b.lift_door, true);
     show(r, b.lounge_door, true);
-    if (!b.saved_background.empty()) r.room.background = b.saved_background;
+    if (!b.saved_background.empty()) {  // 0x1499c("bridge.rm", 0x23): the bridge's picture and colours again
+      r.room.background = b.saved_background;
+      r.palette = b.saved_palette;
+    }
     b.viewscreen = false;
   }
 }

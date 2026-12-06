@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The away-team screen in the native engine; see afu/away/room.h.
 #include "afu/away/room.h"
+#include "afu/away/load.h"
 
 #include <algorithm>
 #include <cctype>
@@ -194,18 +195,11 @@ int SpriteBank::load(const std::string& name) {
   const std::string want = lower(name);
   for (std::size_t i = 0; i < names_.size(); ++i)
     if (names_[i] == want) return int(i);
-  for (const auto& dir : folders_) {
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-      if (lower(e.path().filename().string()) != want) continue;
-      std::ifstream in(e.path(), std::ios::binary);
-      std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-      files_.push_back(std::move(bytes));
-      names_.push_back(want);
-      return int(files_.size() - 1);
-    }
-  }
-  return -1;
+  auto bytes = find_game_file(folders_, want);
+  if (!bytes) return -1;
+  files_.push_back(std::move(*bytes));
+  names_.push_back(want);
+  return int(files_.size() - 1);
 }
 
 std::uint8_t SpriteBank::data8(std::uint32_t p) const {

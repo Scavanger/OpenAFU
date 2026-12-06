@@ -31,6 +31,8 @@ std::string icon_file(const LoadedRoom& r, std::int32_t id);
 
 // Finds a file by name in the folders (any letter case).
 std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name);
+// Where that file is (the first folder that has it, any letter case); the folders are listed once.
+std::optional<std::filesystem::path> locate_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name);
 
 // Loads world/screen: background sbWWWSSS.scr, regions stWWWSSS.scr, the active objects of wWWSSobj.bst
 // with their sprites, and the away team at the given spots. `active`: object ids to treat as active

@@ -367,7 +367,8 @@ static int session(int argc, char** argv) {
   if (ship) {
     const afu::bridge::ShipState state = save ? afu::bridge::parse_ship_state(save->blocks[1]) : afu::bridge::ShipState{};
     afu::bridge::open_bridge(bridge, r, state, save ? afu::bridge::parse_sensor_records(save->blocks[5]) : std::vector<afu::bridge::SensorRecord>{});
-    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    // (the first time, the bed waits for the start: the logo and the films come before the bridge)
+    if (sounds && g.started) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   }
   int title_actor = (ship && title_start) ? afu::bridge::add_title(r) : -1;
   auto drop_title = [&] { afu::bridge::remove_title(r, title_actor); };
@@ -600,6 +601,7 @@ static int session(int argc, char** argv) {
     if (res.quit) running = false;
     if (sounds) sounds->restart_bed();
     host.trace.push_back("film " + name + (res.skipped ? " (skipped)" : "") + " " + std::to_string(res.ms) + " ms");
+    if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "trace %s\n", host.trace.back().c_str());
   };
   host.movies_on = g.movies_on;
   host.on_film = [&](std::int32_t id) {  // 0x19ec1: the movie.map entry with that id
@@ -737,6 +739,9 @@ static int session(int argc, char** argv) {
     std::error_code ec;
     if (title_actor >= 0 && fs::exists(save_dir / "savegame.idx", ec)) title_menu_in = 2;
   }
+  // 0x61d75 starts bridgamb.rac; with the title the menu opens at once and stops it (0x22ce4(0)) until
+  // the menu closes, so it is first heard when the game starts
+  if (ship && sounds && sounds->bed_name().empty() && title_menu_in < 0) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   // ---- the credits (main/sttng.cpp 0x142e8(text, music)): the screen cleared to 0x80 and faded out,
   // colours 0x78..0x7f from 0x102c8c, font 8; lines of the text (wrapped at 0x2c6): "NL" 0x15 down,
   // "NL1.5" 0x1f, "NEWPAGE" shows the page (fade in), holds it until 0x451 clock units after the last
@@ -1710,6 +1715,7 @@ static int session(int argc, char** argv) {
         afu::script::Object* ship_object = host.object_find(0x5f0100);
         std::int16_t frame = -1;
         if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+        if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "trace viewscreen frame %d (object %s) clock %d\n", frame, ship_object ? "found" : "missing", int(r.room.clock));
         play_sound("beep7.mac");
         drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       } else if (p == 2 && bridge.list_offset > 0) {
@@ -2278,6 +2284,10 @@ static int session(int argc, char** argv) {
         continue;
       }
       r.room.clock += 4;
+      if (static bool was_busy = false; SDL_getenv("AFU_TRACE") && host.runner.busy() != was_busy) {
+        was_busy = host.runner.busy();
+        std::fprintf(stderr, "trace %d ms clock %d scripts %s\n", int(test_ticks() - g.test_start), int(r.room.clock), was_busy ? "busy" : "idle");
+      }
       if (eng.open) {  // 0x6ad1a: the room's own loop (the bridge and its scripts wait)
         afu::engineering::mouse_move(eng, mouse_x, mouse_y);
         afu::engineering::step(eng, r.room.clock);
@@ -2328,7 +2338,10 @@ static int session(int argc, char** argv) {
         else t.special = w[4];
         return t;
       };
-      if (title_menu_in > 0 && --title_menu_in == 0 && !menu_open) open_menu();
+      if (title_menu_in > 0 && --title_menu_in == 0 && !menu_open) {
+        if (sounds && sounds->bed_name().empty()) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+        open_menu();
+      }
       if (ship && ending && !host.runner.busy() && !menu_open) open_menu(false, false);  // 0x14620: 0x1200d(0) until it answers
       if (ship && host.ship_result != -1 && !host.runner.busy()) {  // what the bridge's polls ask for (0x1319a)
         const int res = host.ship_result;

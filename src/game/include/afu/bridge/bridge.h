@@ -72,6 +72,7 @@ struct BridgeScreen {
   bool show_ly = false;                           // the status line shows LY instead of WARP (0x625c7)
   bool dest_seen = false;                         // 0x21096a: the destination has been shown
   std::vector<std::uint8_t> saved_background;     // bridge.rm while the viewer is on
+  FullPalette saved_palette{};                     // and its colours (the viewer's pictures bring their own)
   // a conversation on the viewscreen (bridge/viewscr.cpp 0x63278): viewscr.rm, viewscan.spr and the
   // one called; the bridge's picture, colours and sprites come back afterwards
   struct ViewTalk {

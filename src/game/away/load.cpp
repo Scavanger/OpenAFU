@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <unordered_map>
 
 #include "afu/background.h"
 #include "afu/records.h"
@@ -25,17 +26,28 @@ std::string lower(std::string s) {
 
 }  // namespace
 
-std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+// Each folder is listed once (names in lower case); looking a file up afterwards costs a map lookup
+// instead of walking thousands of directory entries (the game folders hold ~13,000 files).
+std::optional<std::filesystem::path> locate_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+  static std::unordered_map<std::string, std::unordered_map<std::string, std::filesystem::path>> listed;
   const std::string want = lower(name);
   for (const auto& dir : folders) {
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-      if (lower(e.path().filename().string()) != want) continue;
-      std::ifstream in(e.path(), std::ios::binary);
-      return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto [it, fresh] = listed.try_emplace(dir.string());
+    if (fresh) {
+      std::error_code ec;
+      for (const auto& e : std::filesystem::directory_iterator(dir, ec)) it->second.emplace(lower(e.path().filename().string()), e.path());
     }
+    if (auto f = it->second.find(want); f != it->second.end()) return f->second;
   }
   return std::nullopt;
+}
+
+std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+  const auto path = locate_game_file(folders, name);
+  if (!path) return std::nullopt;
+  std::ifstream in(*path, std::ios::binary);
+  if (!in) return std::nullopt;
+  return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
 std::string icon_file(const LoadedRoom& r, std::int32_t id) {
