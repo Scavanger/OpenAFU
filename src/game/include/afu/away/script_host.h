@@ -120,6 +120,13 @@ class ScriptHost : public script::EventHost {
   void change_screen(int screen, int flag);
   // the screen's start-up event (w_XXstrt.bst), delayed one tick (part of 0xa139a with flag 0)
   void screen_startup_event(int screen);
+  // A screen result sent the away team to the ship (0xa139a with world +0x24 0 or 0x5f): the away
+  // screen ends; world +0x20 says which room of the ship (0 bridge, 1 transporter, 10 holodeck)
+  bool to_ship = false;
+  // 0x12e8c: the away mission is over (`sector`: the mission's world). The room's objects are put
+  // away, the team goes back to the crew (+0x74, healed), the kit goes back to the ship's equipment
+  // (+0x84; the mission's own items marked as left on their world, screen 0xff); world +0x24 = 0x5f.
+  void end_away_mission(int sector);
   // the handle the scripts use for actor `index` of the room
   static std::uint32_t sprite_handle(std::size_t index) { return 0x1000000u | std::uint32_t(index); }
   bool screen_changed = false;

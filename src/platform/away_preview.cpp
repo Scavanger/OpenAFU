@@ -227,6 +227,7 @@ struct Shared {
   bool text_on = true;    // 0x102abc
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   int difficulty = 0;     // 0x18955c
+  int ship_room = -1;     // the next session (a ship save) starts in this room of the ship (world +0x20)
   bool beam_down = false; // the next session starts with the away team beaming in (0x1319a after 0x696db = 0xb)
   bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
   bool started = false;   // the start films have been shown
@@ -274,6 +275,11 @@ static int session(int argc, char** argv) {
     std::ifstream in(save_path, std::ios::binary);
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     save = parse_savegame(bytes);
+    if (save && SDL_getenv("AFU_SAVEINFO")) {
+      std::fprintf(stderr, "save sector %d screen %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
+      for (const auto& rec : save->objects[1]) { std::int32_t id; std::memcpy(&id, &rec[0], 4); std::fprintf(stderr, " %x", unsigned(id)); }
+      std::fprintf(stderr, "\n");
+    }
     if (save && save->sector >= 0 && save->sector < 0x10) {
       world = save->sector;
       screen = save->screen;
@@ -339,6 +345,9 @@ static int session(int argc, char** argv) {
   if (!ship) host.setup_screen();
   const bool beam_in = g.beam_down && save && !ship;
   g.beam_down = false;
+  const int start_room = ship ? g.ship_room : -1;
+  g.ship_room = -1;
+  const int away_sector = world;  // 0x1319a keeps it for 0x12e8c
   // ---- the bridge (bridge/bridge.cpp 0x61d75)
   afu::bridge::BridgeScreen bridge;
   if (ship) {
@@ -747,9 +756,8 @@ static int session(int argc, char** argv) {
           menu.header = "Select game to load";
           break;
         }
-        if (parsed->sector < 0 || parsed->sector >= 0x10) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU",
-                                   "That game was saved on the bridge. This build only plays away missions so far.", window);
+        if ((parsed->sector < 0 || parsed->sector >= 0x10) && parsed->sector != 0x5f) {
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", "That saved game is from a part of the game this build does not play yet.", window);
           menu.state = 1;
           menu.header = "Select game to load";
           break;
@@ -1624,6 +1632,12 @@ static int session(int argc, char** argv) {
   const char* fx_dump = SDL_getenv("AFU_FXDUMP");
   std::int32_t fx_clock = -1;
   std::vector<std::uint32_t> last_dump;
+  if (start_room == 1) open_transporter();  // 0x1319a: the room of the ship world +0x20 names
+  else if (start_room == 9) show_notice("Engineering");
+  else if (start_room == 10) {
+    holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
+    holo.phase = 1;
+  }
   if (beam_in) {  // 0x3bcf1(1): the team beams in (0x62be4), then the mission music (0x3b3d4)
     music_pending = false;
     oneshots.clear();
@@ -1846,6 +1860,17 @@ static int session(int argc, char** argv) {
         if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(crew_ids[std::size_t(selected)])) next_crew();  // also another screen
       }
       update(r.room, *r.bank);
+      if (!ship && host.to_ship && !host.runner.busy() && running) {  // 0x3bcf1 ends, 0x12e8c, then the ship's room
+        host.end_away_mission(away_sector);
+        const auto bytes = host.save_file();
+        std::error_code ec;
+        const fs::path p = fs::temp_directory_path(ec) / "openafu-beamup.sav";
+        if (std::ofstream out(p, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+        g.next_save = p;
+        g.ship_room = host.world_i32(0x20);
+        reload = true;
+        running = false;
+      }
       if (ship && tp.open) {
         afu::bridge::transporter_tick(tp, r, tp_io);
         if (tp.door_menu == 2 && !bmenu) {  // 0x68036: the door's menu at (0, 0x6f)

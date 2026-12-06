@@ -24,6 +24,9 @@ using script::Object;
 
 constexpr std::uint32_t kSpriteTag = 0x1000000, kAreaTag = 0x2000000;
 constexpr std::size_t kSpriteField = 0xe8;
+// This port's list of the screen's objects. The original's list at world +0x78 holds only crew members
+// who dropped out of the away team (0xa5415 / 0xa52f8); its saves always have it empty.
+constexpr std::size_t kScreenObjects = 0x1078;
 // 0x159924: per crew member (sprite 0..7) and direction code (0..11): the phaser's offset from
 // the sprite's anchor (x, up, at full size) and the picture count at which it fires (0x41b53)
 constexpr std::int16_t kPhaserMuzzle[8][12][3] = {
@@ -504,7 +507,7 @@ void ScriptHost::setup_screen() {
     Object* o = object_find(id);
     if (!o) continue;
     o->m[script::obj::kScreen] = std::uint8_t(screen_);
-    if (!list_contains(0x78, *o)) list_append(0x78, *o);
+    if (!list_contains(kScreenObjects, *o)) list_append(kScreenObjects, *o);
     script::object_setup_impl(*this, *o);
   }
 }
@@ -555,8 +558,8 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
     return best;
   };
   Pick best;
-  for (std::size_t list : {std::size_t(0x90), std::size_t(0x7c), std::size_t(0x78), std::size_t(0x8c)}) {
-    if (use_without_item && (list == 0x7c || list == 0x78)) continue;
+  for (std::size_t list : {std::size_t(0x90), std::size_t(0x7c), std::size_t(0x78), kScreenObjects, std::size_t(0x8c)}) {
+    if (use_without_item && (list == 0x7c || list == 0x78 || list == kScreenObjects)) continue;
     const Pick p = in_list(list);
     if (!p.o) continue;
     if (!best.o || (best.area / 4 <= p.area && p.depth < best.depth)) best = p;
@@ -618,7 +621,7 @@ void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::i
 void ScriptHost::unload_object(Object& o) {
   if (list_contains(0x80, o) || list_contains(0x84, o) || list_contains(0x8c, o)) return;  // carried along
   if (r32(o.m, 0x104) != 0 || (o.phaser && o.phaser->size() >= 0x28 && r32(*o.phaser, 0x24) != 0)) flush_object(o);
-  for (std::size_t list : {0x90, 0x94, 0x98, 0x9c, 0xa0, 0xa4, 0x8c, 0xac, 0xa8, 0x78, 0x88}) list_remove(list, o);
+  for (std::size_t list : {std::size_t(0x90), std::size_t(0x94), std::size_t(0x98), std::size_t(0x9c), std::size_t(0xa0), std::size_t(0xa4), std::size_t(0x8c), std::size_t(0xac), std::size_t(0xa8), std::size_t(0x78), std::size_t(0x88), kScreenObjects}) list_remove(list, o);
   const std::int32_t id = r32(o.m, script::obj::kId);
   auto it = objects_.find(id);
   if (it != objects_.end() && it->second.get() == &o) {
@@ -672,6 +675,16 @@ void ScriptHost::change_screen(int screen, int flag) {
   if (tracing) trace.push_back("screen change to " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x28)) + " flag " + std::to_string(flag));
   script::process_queue(*this, nullptr, 3);
   const int sector = r32(world_, 0x24);
+  if (!ship_side && (sector == 0 || sector == 0x5f)) {  // to the ship: list 0x8c goes, +0x24 = 0x5f
+    for (Object* o : std::vector<Object*>(lists_[0x8c])) {
+      list_remove(0x8c, *o);
+      unload_object(*o);
+    }
+    lists_[0x8c].clear();
+    w32(world_, 0x24, 0x5f);
+    to_ship = true;
+    return;
+  }
   auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
   if (!fresh) { note("screen change: screen not found"); return; }
   {  // 0xa2360: the old screen's objects (its file's and those moved to it) are put away
@@ -692,7 +705,7 @@ void ScriptHost::change_screen(int screen, int flag) {
     w32(o->m, kSpriteField, 0);
     w32(o->m, 0xec, -1);
   }
-  lists_[0x78].clear();  // (this port's list of the room's objects)
+  lists_[kScreenObjects].clear();
   lists_[0x88].clear();  // the action squares (0xa2360)
   areas.clear();
   const std::int32_t clock = r_.room.clock;
@@ -734,6 +747,44 @@ void ScriptHost::change_screen(int screen, int flag) {
   // the screen's start-up event (w_XXstrt.bst)
   if (flag == 0) screen_startup_event(screen);
   screen_changed = true;
+}
+
+void ScriptHost::end_away_mission(int sector) {
+  w32(world_, 0x24, sector);
+  world_[0] = 0;
+  for (Object* o : std::vector<Object*>(lists_[0x78])) fa52f8(*o, 0);  // crew left behind rejoin
+  for (Object* o : std::vector<Object*>(lists_[kScreenObjects])) unload_object(*o);
+  for (Object* o : std::vector<Object*>(lists_[0x7c])) {
+    list_remove(0x7c, *o);
+    if (!list_contains(0x74, *o)) list_append(0x74, *o);
+  }
+  for (Object* o : lists_[0x74]) {  // the crew: off every screen, healed
+    o->m[script::obj::kScreen] = 0xff;
+    w32(o->m, kSpriteField, 0);
+    if (o->phaser) (*o->phaser)[7] = (*o->phaser)[6];
+  }
+  for (Object* o : std::vector<Object*>(lists_[0xa4])) {
+    w32(o->m, kSpriteField, 0);
+    if (o->phaser) (*o->phaser)[7] = (*o->phaser)[6];
+  }
+  lists_[0xa4].clear();
+  for (Object* o : std::vector<Object*>(lists_[0x8c])) {
+    list_remove(0x8c, *o);
+    unload_object(*o);
+  }
+  lists_[0x8c].clear();
+  for (Object* o : lists_[0x80])  // the mission's own items stay on its world
+    if (r32(o->m, script::obj::kId) >> 16 != 0) {
+      fad301(*o, 0xff);
+      o->m[script::obj::kScreen] = 0xff;
+      o->m[4] &= 0xbf;
+    }
+  for (Object* o : std::vector<Object*>(lists_[0x80])) {
+    list_remove(0x80, *o);
+    if (!list_contains(0x84, *o)) list_append(0x84, *o);
+  }
+  w32(world_, 0x24, 0x5f);  // ScreenLoadWorld(0)
+  to_ship = false;
 }
 
 void ScriptHost::screen_startup_event(int screen) {
@@ -2202,9 +2253,8 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
   }
   put32(b, 0x02020202);
   std::vector<std::uint8_t> rec(0xe4, 0);
-  // (the room's list is empty when the original saves: the screen's objects are in the diff list)
   for (std::size_t list : {std::size_t{0x7c}, std::size_t{0x78}, std::size_t{0xa4}}) {
-    if (list != 0x78) for (Object* o : lists_[list]) {  // 0xaf2cd: written whole; its type 1/2 diff leaves the list
+    for (Object* o : lists_[list]) {  // 0xaf2cd: written whole; its type 1/2 diff leaves the list
       const std::int32_t id = r32(o->m, script::obj::kId);
       if (SaveDiff* d = diff_find(id, 2)) diff_remove(d);
       else if (SaveDiff* d1 = diff_find(id, 1)) diff_remove(d1);
