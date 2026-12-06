@@ -53,16 +53,16 @@ address	size	module	name	callees	status
 071eb4	422	engineer/gl.cpp or engineer/audio.cpp		0	to do
 07205a	998	engineer/gl.cpp or engineer/audio.cpp		11	to do
 072440	902	engineer/gl.cpp or engineer/audio.cpp		9	to do
-0727c6	1580	engineer/gl.cpp or engineer/audio.cpp		19	to do
-072df2	1470	engineer/gl.cpp or engineer/audio.cpp		2	to do
+0727c6	1580	engineer/gl.cpp or engineer/audio.cpp		19	done (shadow 281 + 164)
+072df2	1470	engineer/gl.cpp or engineer/audio.cpp		2	done (shadow 448/448)
 0733b0	162	engineer/gl.cpp or engineer/audio.cpp		1	to do
-073452	988	engineer/gl.cpp or engineer/audio.cpp		1	to do
-07382e	718	engineer/gl.cpp or engineer/audio.cpp		1	to do
-073afc	1030	engineer/gl.cpp or engineer/audio.cpp		3	to do
-073f02	658	engineer/gl.cpp or engineer/audio.cpp		1	to do
+073452	988	engineer/gl.cpp or engineer/audio.cpp		1	done (shadow 12318 + 2)
+07382e	718	engineer/gl.cpp or engineer/audio.cpp		1	done (shadow 896/896)
+073afc	1030	engineer/gl.cpp or engineer/audio.cpp		3	done (shadow 10074 + 6)
+073f02	658	engineer/gl.cpp or engineer/audio.cpp		1	done (shadow 896/896)
 07435b	760	engineer/gl.cpp or engineer/audio.cpp		2	to do
-074653	176	engineer/gl.cpp or engineer/audio.cpp		1	to do
-074703	176	engineer/gl.cpp or engineer/audio.cpp		1	to do
+074653	176	engineer/gl.cpp or engineer/audio.cpp		1	done (inside SystemRepair)
+074703	176	engineer/gl.cpp or engineer/audio.cpp		1	done (inside SystemRepair)
 074897	275	engineer/gl.cpp or engineer/audio.cpp		2	to do
 0749e7	98	engineer/gl.cpp or engineer/audio.cpp		1	to do
 074bb4	1215	engineer/gl.cpp or engineer/audio.cpp		8	to do
@@ -95,7 +95,7 @@ address	size	module	name	callees	status
 0770b2	244	engineer/ai.cpp		3	to do
 0771a6	191	engineer/ai.cpp		3	to do
 077265	191	engineer/ai.cpp or space/anim.cpp		5	to do
-077324	2955	engineer/ai.cpp or space/anim.cpp		25	to do
+077324	2955	engineer/ai.cpp or space/anim.cpp		25	done (shadow 445/445 compared)
 077eaf	58	engineer/ai.cpp or space/anim.cpp		1	to do
 077ee9	349	engineer/ai.cpp or space/anim.cpp		4	to do
 078046	241	engineer/ai.cpp or space/anim.cpp		1	to do
@@ -125,18 +125,18 @@ address	size	module	name	callees	status
 07a941	146	space/fx.cpp		3	to do
 07a9d3	98	space/fx.cpp		2	to do
 07aa35	693	space/fx.cpp		11	to do
-07acea	223	space/fx.cpp		0	to do
-07adc9	317	space/fx.cpp		3	to do
+07acea	223	space/fx.cpp		0	done (shadow 275/275)
+07adc9	317	space/fx.cpp		3	done (shadow 275/275)
 07af06	298	space/fx.cpp		3	to do
 07b030	407	space/fx.cpp		4	to do
 07b1c7	3023	space/fx.cpp		34	to do
 07bd96	1692	space/fx.cpp		18	to do
 07c45d	247	space/fx.cpp		4	to do
 07c554	91	space/fx.cpp or space/tactics.cpp		1	to do
-07c5af	101	space/fx.cpp or space/tactics.cpp		1	to do
+07c5af	101	space/fx.cpp or space/tactics.cpp		1	done (inside EffectTimer)
 07c614	263	space/fx.cpp or space/tactics.cpp		2	to do
 07c71b	112	space/fx.cpp or space/tactics.cpp		0	to do
-07c78b	169	space/fx.cpp or space/tactics.cpp		2	to do
+07c78b	169	space/fx.cpp or space/tactics.cpp		2	done (shadow 172/172)
 07c834	537	space/fx.cpp or space/tactics.cpp		6	to do
 07ca4d	253	space/fx.cpp or space/tactics.cpp		2	to do
 07cb69	505	space/fx.cpp or space/tactics.cpp		3	to do
@@ -231,23 +231,23 @@ address	size	module	name	callees	status
 08a7d2	499	space/texture.cpp or space/flight.cpp		6	to do
 08a9c5	252	space/texture.cpp or space/flight.cpp		3	to do
 08aac1	430	space/texture.cpp or space/flight.cpp		3	to do
-08ac6f	104	space/texture.cpp or space/flight.cpp		0	to do
+08ac6f	104	space/texture.cpp or space/flight.cpp		0	done (native, inside ShipMotion)
 08acd7	1781	space/texture.cpp or space/flight.cpp		4	to do
 08b3cc	603	space/texture.cpp or space/flight.cpp		2	to do
-08b634	1587	space/texture.cpp or space/flight.cpp		13	to do
-08bc67	1950	space/texture.cpp or space/flight.cpp		8	to do
+08b634	1587	space/texture.cpp or space/flight.cpp		13	done (shadow 402 + 46 with clock replay)
+08bc67	1950	space/texture.cpp or space/flight.cpp		8	done (shadow 442 + 6 with clock replay)
 08c45b	86	space/texture.cpp or space/flight.cpp		1	to do
 08c4b1	170	space/texture.cpp or space/flight.cpp		2	to do
-08c55b	785	space/texture.cpp or space/flight.cpp		4	to do
+08c55b	785	space/texture.cpp or space/flight.cpp		4	done (shadow 289/289)
 08c86c	4798	space/texture.cpp or space/flight.cpp		31	to do
-08dbbf	246	space/texture.cpp or space/flight.cpp		1	to do
-08dcb5	207	space/texture.cpp or space/flight.cpp		1	to do
+08dbbf	246	space/texture.cpp or space/flight.cpp		1	done (shadow, inside MoveShip)
+08dcb5	207	space/texture.cpp or space/flight.cpp		1	done (shadow)
 08dd84	705	space/texture.cpp or space/flight.cpp		0	to do
-08e045	946	space/texture.cpp or space/flight.cpp		1	to do
-08e3f7	426	space/texture.cpp or space/flight.cpp		6	to do
-08e5a1	800	space/texture.cpp or space/flight.cpp		3	to do
+08e045	946	space/texture.cpp or space/flight.cpp		1	done (shadow 448/448)
+08e3f7	426	space/texture.cpp or space/flight.cpp		6	done (shadow)
+08e5a1	800	space/texture.cpp or space/flight.cpp		3	done (shadow 448/448)
 08e8c1	1639	space/flight.cpp		30	to do
-08f210	62	space/flight.cpp or space/camera.cpp		1	to do
+08f210	62	space/flight.cpp or space/camera.cpp		1	done (inside MayCollide)
 08f250	285	space/camera.cpp		7	to do
 08f36d	105	space/camera.cpp		1	to do
 08f3d6	134	space/camera.cpp or space/scanner.cpp	RequestCamera	1	ported (with 8f5ed)
@@ -289,7 +289,7 @@ address	size	module	name	callees	status
 0945f9	1483	space/geoload.cpp		21	to do
 094bc4	109	space/geoload.cpp		1	to do
 094c31	82	space/geoload.cpp		1	to do
-094c83	982	space/geoload.cpp		21	to do
+094c83	982	space/geoload.cpp		21	done (shadow 130 + 317)
 095059	307	space/geoload.cpp		2	to do
 09518c	53	space/geoload.cpp		0	to do
 0951c1	215	space/geoload.cpp		1	to do
