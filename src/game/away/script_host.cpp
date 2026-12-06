@@ -752,7 +752,17 @@ void ScriptHost::change_screen(int screen, int flag) {
     start += int(lists_[0x8c].size());
   }
   int placed = 4 - start;
+  // 0xa1c49's flag (byte +0x20 of the screen's start record, entry +0x28 = strt +4): a screen with
+  // no room for the team (a close-up of a console): they are not put there
+  bool no_team = false;
+  if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
+    for (const ScreenEntry& e : list->screens)
+      if (e.id == screen) no_team = e.f28 != 0;
   for (Object* o : lists_[0x7c]) {
+    if (no_team) {
+      o->m[script::obj::kScreen] = std::uint8_t(screen);
+      continue;
+    }
     int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
     if (entrance != -1 && flag == 0) {
       int px, py;

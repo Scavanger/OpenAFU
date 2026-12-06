@@ -325,7 +325,13 @@ static int session(int argc, char** argv) {
     }
   }
   const bool ship = world == 0x5f;
-  auto loaded = ship ? load_ship_room(folders, "bridge.rm") : load_room(folders, world, screen, crew, {}, false);
+  // a screen whose start record says no team (0xa1c49's flag, strt +4: a console close-up): nobody placed
+  std::vector<CrewSpot> placed_crew = crew;
+  if (!ship)
+    if (auto list = afu::load_screen_list(world, [&](const std::string& n) { return find_game_file(folders, n); }))
+      for (const auto& e : list->screens)
+        if (e.id == screen && e.f28 != 0) placed_crew.clear();
+  auto loaded = ship ? load_ship_room(folders, "bridge.rm") : load_room(folders, world, screen, placed_crew, {}, false);
   if (!g.sdl) {
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     g.sdl = true;
