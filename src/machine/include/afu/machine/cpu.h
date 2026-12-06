@@ -95,6 +95,8 @@ class Cpu {
   uint32_t watch_address = 0xffffffffu;
   uint32_t watch_hits = 0;
   uint64_t watch_max_gap = ~uint64_t(0);
+  // Called at every read of watch_address (after counting), while the value is still in memory.
+  std::function<void()> on_watch_read;
 
   // After a fault: what happened.
   std::string fault;
@@ -109,6 +111,7 @@ class Cpu {
     const uint64_t now = instructions + batch_done_;
     if (now - watch_last_ > watch_max_gap) watch_hits = 1; else ++watch_hits;
     watch_last_ = now;
+    if (on_watch_read) on_watch_read();
   }
 
   void execute();

@@ -44,4 +44,12 @@ void system_restore(Mem& m, std::uint32_t record, std::uint32_t system);
 // of it, up to what the reserve system (0x20 / 0x11) holds; that system shows it.
 void power_plant(Mem& m, Fallback& fallback, std::uint32_t record);
 
+// 0x727c6: a ship's engineering for this frame (every ship, every frame). Normally: the power
+// plant (72df2), the engineer's decisions every 0x5af ticks (75adc for a computer engineer with
+// +0x4c, else 75d5e), then every system by kind (2: units; 5, 6: restore; 0xd: power only;
+// others: repair) and its power, with the totals at +0xdc..+0xe8; for the player's ship the hull
+// warnings (75090/75383 voice) and, at no hull left, the end ([0x210ae8] = 0x1fe). With
+// engineering paused in mode 9 ([0x210ae4]): the blinking panel and 7205a instead.
+void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record);
+
 }  // namespace afu::space

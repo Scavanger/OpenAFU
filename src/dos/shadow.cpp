@@ -103,17 +103,18 @@ class ScratchGuest : public Guest {
   ScratchGuest(Memory& m, const Memory::Journal& before) : m_(m), before_(before) {}
   uint8_t r8(uint32_t a) override {
     if (auto w = writes.find(a); w != writes.end()) return w->second;
-    if (fixed_set && a - fixed_at < 4) {
-      if (a == fixed_at) ++clock_reads;
-      return uint8_t((clock_reads <= split ? fixed_before : fixed_value) >> 8 * (a - fixed_at));
+    if (a == fixed_at) ++clock_reads;
+    if (sequence && !sequence->empty() && a - fixed_at < 4) {
+      const size_t i = clock_reads == 0 ? 0 : clock_reads - 1;
+      return uint8_t((*sequence)[i < sequence->size() ? i : sequence->size() - 1] >> 8 * (a - fixed_at));
     }
     return original(a);
   }
   void w8(uint32_t a, uint8_t v) override { writes[a] = v; }
-  // A dword (the game clock) read as fixed_before for the first `split` reads and as fixed_value
-  // (as the timer left it) after, unless written.
-  bool fixed_set = false;
-  uint32_t fixed_at = 0, fixed_value = 0, fixed_before = 0, split = 0, clock_reads = 0;
+  // The game clock (at fixed_at): its reads counted; with `sequence`, the n-th read gives the
+  // value the original read n-th (unless written).
+  const std::vector<uint32_t>* sequence = nullptr;
+  uint32_t fixed_at = 0, clock_reads = 0;
   uint8_t original(uint32_t a) const {
     if (auto p = before_.find(a >> Memory::kPageBits); p != before_.end()) return p->second[a & (Memory::kPageSize - 1)];
     return m_.read8(a);
@@ -133,10 +134,18 @@ const char* mode_name(Shadow::Mode m) {
 
 Shadow::Shadow(DosMachine& machine) : m_(machine) {
   m_.cpu().on_hardware_interrupt = [this](bool entering) { on_interrupt(entering); };
+  // The original's reads of the game clock (instructions naming it; the CPU watches that address).
+  m_.cpu().on_watch_read = [this] {
+    if (irq_depth_ != 0 || frames_.empty() || m_.cpu().watch_address != clock_) return;
+    const uint32_t v = m_.memory().read32(clock_);
+    for (auto& f : frames_)
+      if (!(in_callee_ && callee_frame_ == f->id)) f->clock_reads.push_back(v);
+  };
 }
 
 Shadow::~Shadow() {
   m_.cpu().on_hardware_interrupt = nullptr;
+  m_.cpu().on_watch_read = nullptr;
   reset();
 }
 
@@ -378,21 +387,19 @@ void Shadow::compare(Frame& f) {
   std::vector<std::string> diffs;
   std::string problem;
   uint64_t result = 0;
-  // clock: read the game clock as this value; early: no late re-reads (the timer ticked after the
-  // original's last read of the clock).
-  const auto run = [&](const uint32_t* clock, bool early = false, uint32_t split = 0, uint32_t before = 0) -> Outcome {
+  // replay: the native's reads of the game clock give the values the original read, in order
+  // (the timer ticked during the call).
+  uint32_t native_reads = 0;
+  const auto run = [&](bool replay) -> Outcome {
     diffs.clear();
     problem.clear();
     ScratchGuest g(mem, f.journal);
-    if (clock) {
-      g.fixed_set = true;
-      g.fixed_at = clock_;
-      g.fixed_value = *clock;
-      g.fixed_before = before;
-      g.split = split;
-    }
+    g.fixed_at = clock_;
+    if (replay) g.sequence = &f.clock_reads;
+    struct Count { ScratchGuest& g; uint32_t& out; ~Count() { out = g.clock_reads; } } count{g, native_reads};
     NativeCall call{g, f.entry_esp, f.regs[0], f.regs[1], f.regs[2], f.regs[3], DosMachine::kProgramShift};
-    if (!early) call.live32 = [this](uint32_t a) { return m_.memory().read32(a); };
+    if (replay) call.live32 = [&g](uint32_t a) { return g.r32(a); };
+    else call.live32 = [this](uint32_t a) { return m_.memory().read32(a); };
     call.esi = f.regs[4];
     call.edi = f.regs[5];
     call.ebp = f.regs[6];
@@ -489,30 +496,24 @@ void Shadow::compare(Frame& f) {
     }
     return Outcome::Compared;
   };
-  Outcome outcome = run(nullptr);
-  // The timer ticked the game clock during the original's call: the original read it (some of
-  // the time) after the tick, the native reads it as it was at the call. Run the native again with
-  // the clock as the timer left it; a match there is counted apart (timer).
+  Outcome outcome = run(false);
+  // The timer ticked the game clock during the original's call (perhaps several times): the
+  // native's reads come at no particular time. Run it again with the clock values the original
+  // read; a match there is counted apart (timer).
   if ((outcome == Outcome::Calls || (outcome == Outcome::Compared && !diffs.empty())) && f.irq_written.count(clock_)) {
     const std::vector<std::string> first_diffs = diffs;
     const std::string first_problem = problem;
-    const uint32_t now = mem.read32(clock_);
-    if (run(&now) == Outcome::Compared && diffs.empty()) {
+    if (run(true) == Outcome::Compared && diffs.empty()) {
       ++e.stats.timer;
       return;
     }
-    if (run(nullptr, true) == Outcome::Compared && diffs.empty()) {
-      ++e.stats.timer;
-      return;
+    if (std::getenv("AFU_SHADOW_ALL") && log_) {
+      std::string line = "replay: original read the clock " + std::to_string(f.clock_reads.size()) + " times, native " +
+                         std::to_string(native_reads) + ":";
+      char t[16];
+      for (uint32_t v : f.clock_reads) { std::snprintf(t, sizeof t, " %x", v); line += t; }
+      log_(line + " | " + (diffs.empty() ? problem : diffs[0]));
     }
-    // The tick fell between two of the original's reads: the first `split` reads saw the clock
-    // as it was, the later ones as the timer left it.
-    const uint32_t before = clock_before(mem, f.journal, clock_);
-    for (uint32_t split = 1; split <= 16; ++split)
-      if (run(&now, false, split, before) == Outcome::Compared && diffs.empty()) {
-        ++e.stats.timer;
-        return;
-      }
     diffs = first_diffs;
     problem = first_problem;
   }
@@ -543,7 +544,10 @@ void Shadow::compare(Frame& f) {
       line += b;
     }
     line += "): ";
-    if (std::getenv("AFU_SHADOW_ALL") && f.irq_written.count(clock_)) line += "[timer ticked] ";
+    if (std::getenv("AFU_SHADOW_ALL") && f.irq_written.count(clock_)) {
+      std::snprintf(b, sizeof b, "[timer ticked %x -> %x] ", clock_before(mem, f.journal, clock_), mem.read32(clock_));
+      line += b;
+    }
     for (size_t i = 0; i < diffs.size() && i < (std::getenv("AFU_SHADOW_ALL") ? 200 : 6); ++i) line += (i ? "; " : "") + diffs[i];
     if (diffs.size() > 6) line += "; ... (" + std::to_string(diffs.size()) + " differences)";
     log_(line);

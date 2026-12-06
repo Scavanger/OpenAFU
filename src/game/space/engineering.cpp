@@ -2,6 +2,7 @@
 #include "afu/space/engineering.h"
 
 #include "afu/space/math3d.h"
+#include "afu/space/stars.h"
 
 namespace afu::space {
 
@@ -40,8 +41,7 @@ void system_power(Mem& m, std::uint32_t record, std::uint32_t s) {
   } else {
     wi(m, s + 0x64, ri(m, s + 0x60));
   }
-  const std::int32_t clock = ri(m, m.g(0x159554));
-  if (ri(m, s + 0x64) > 0 && clock > ri(m, s + 0x5c) &&
+  if (ri(m, s + 0x64) > 0 && ri(m, m.g(0x159554)) > ri(m, s + 0x5c) &&
       (ri(m, e + 0x38) > 0 || ri(m, e + 4) > 0 || ri(m, e + 0x20) > 0)) {
     const double since = double(ri(m, m.g(0x159554)) - ri(m, s + 0x5c));
     std::int32_t n = truncate_to_int(since / double(m.rf(m.g(0xf85f9))) + m.rd(m.g(0xf85fd))) + 1;
@@ -310,6 +310,105 @@ void power_plant(Mem& m, Fallback& fallback, std::uint32_t record) {
     const std::uint32_t g = m.r32(r + 0x88);
     wi(m, g + 4, percent(m, r + 0x30, r + 0x38, 0xf85e9));
     if (ri(m, g + 4) > 0x61) wi(m, g + 4, 100);
+  }
+}
+
+void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record) {
+  auto clock = [&] { return ri(m, m.g(0x159554)); };
+  const std::uint32_t blink_at = m.g(0x210d48), blink = m.g(0x210d44);
+  // |a - clock| as the original computes it: the clock is read once for the sign, once more for
+  // the value.
+  auto gap = [&](std::uint32_t a) {
+    if (ri(m, a) - clock() > 0) return ri(m, a) - clock();
+    return -(ri(m, a) - clock());
+  };
+  if (gap(blink_at) > 0x110d) wi(m, blink_at, clock());
+  const std::uint32_t e = record + 0x58, totals = record + 0xc0;
+  auto system = [&](std::uint32_t k) { return m.r32(record + 0x20) + k * 0x9c; };
+  if (m.r8(m.g(0x210ae4)) != 0 && ri(m, m.g(0x167744)) == 9) {
+    clear_rows(m, 0x94, 0xe6, 0xed, 0xf4, 0);
+    hline(m, 0xe6, 0x94, 0xed, 0x10);
+    hline(m, 0xf4, 0x94, 0xed, 0x10);
+    vline(m, 0x94, 0xe6, 0xf4, 0x10);
+    vline(m, 0xed, 0xe6, 0xf4, 0x10);
+    if (ri(m, blink_at) < clock()) {
+      wi(m, blink, ri(m, blink) == 0 ? 1 : 0);
+      wi(m, blink_at, clock() + 0x48);
+    }
+    fallback.call(0x33d84, {});
+    fallback.call(0x33dde, {0});
+    fallback.call(0x33d12, {0xff, 0});
+    if (ri(m, blink) != 0) fallback.call(0x33e04, {0xa5, 0xe9, m.g(0xf8545)});
+    mark_dirty_rows(m, 0x94, 0xe6, 0xed, 0xf4);
+    wi(m, e + 0x60, 0);
+    for (std::uint32_t k = 0; k < m.r32(record + 0x24); ++k) {
+      const std::uint32_t s = system(k);
+      const std::uint32_t kind = m.r32(s + 0x20);
+      if (kind == 2 || kind == 5 || kind == 6 || kind == 0xd) continue;
+      wi(m, e + 0x60, ri(m, e + 0x60) + (ri(m, s + 0x34) - ri(m, s + 0x30)));
+    }
+    fallback.call(0x7205a, {e});
+    return;
+  }
+  power_plant(m, fallback, record);
+  wi(m, record + 0xbc, 0);
+  wi(m, record + 0xb8, 0);
+  if (ri(m, record + 0x54) < clock()) {
+    const bool players = record == m.r32(m.g(0x1896a8));
+    if (!players || m.r8(m.r32(m.g(0x1896a0)) + 0xac) != 0) {
+      if (m.r32(record + 0x4c) != 0) fallback.call(0x75adc, {record});
+      else fallback.call(0x75d5e, {record, 0});
+    } else if (players) {
+      fallback.call(0x75d5e, {record, 0});
+    }
+    wi(m, record + 0x54, clock() + 0x5af);
+  } else if (gap(record + 0x54) > 0x110d) {
+    wi(m, record + 0x54, clock());
+  }
+  wi(m, totals + 0x20, 0);
+  wi(m, totals + 0x1c, 0);
+  wi(m, totals + 0x28, 0);
+  wi(m, totals + 0x24, 0);
+  for (std::uint32_t k = 0; k < m.r32(record + 0x24); ++k) {
+    const std::uint32_t s = system(k);
+    const std::uint32_t kind = m.r32(s + 0x20);
+    wi(m, totals + 0x20, ri(m, totals + 0x20) + ri(m, s + 0x70));
+    wi(m, totals + 0x1c, ri(m, totals + 0x1c) + ri(m, s + 0x60));
+    if (kind == 5 || kind == 6) {
+      system_restore(m, record, s);
+    } else {
+      wi(m, totals + 0x28, ri(m, totals + 0x28) + ri(m, s + 0x38));
+      wi(m, totals + 0x24, ri(m, totals + 0x24) + ri(m, s + 0x30));
+      if (kind == 2) system_units(m, record, s);
+      else if (kind != 0xd) system_repair(m, record, s);
+    }
+    system_power(m, record, s);
+  }
+  if (record != m.r32(m.g(0x1896a8))) return;
+  const std::uint32_t hull = m.r32(record + 0x20) + 0xe04;
+  const std::int32_t left = percent(m, hull + 0x30, hull + 0x38, 0xf8551);
+  if (left > ri(m, m.g(0x164bdc))) return;
+  wi(m, m.g(0x164bdc), left);
+  auto warn = [&](std::uint32_t line) {
+    fallback.call(0x75090, {0x6b, 0});
+    fallback.call(0x75383, {line, 0});
+  };
+  if (left > 0x30 && left < 0x34) warn(0x5c);
+  else if (left > 0x17 && left < 0x1b) warn(0x5d);
+  else if (left > 0 && left < 3) warn(0x5e);
+  if (ri(m, hull + 0x30) <= 0) {
+    if (ri(m, m.g(0x210d40)) == 0) {
+      wi(m, m.g(0x210d40), clock() + 0x16bc);
+      warn(0x5f);
+    } else {
+      fallback.call(0x75090, {0x6b, 0});
+      if (clock() > ri(m, m.g(0x210d40))) {
+        wi(m, m.g(0x210ae8), 0x1fe);
+        wi(m, m.g(0x210df8), 1);
+      }
+    }
+  } else {
+    wi(m, m.g(0x210d40), 0);
   }
 }
 

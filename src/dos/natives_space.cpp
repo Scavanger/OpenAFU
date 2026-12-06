@@ -578,4 +578,11 @@ uint64_t native_power_plant(NativeCall& c) {  // 0x72df2 (record)
   return 0;
 }
 
+uint64_t native_engineering_update(NativeCall& c) {  // 0x727c6 (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::engineering_update(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

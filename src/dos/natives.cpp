@@ -718,6 +718,7 @@ const Known kNatives[] = {
     {0x73f02, "SystemRestore", {2, Signature::Returns::Nothing, false}, native_system_restore},
     {0x74703, "GaugeWanted", {2, Signature::Returns::Nothing, false}, native_gauge_wanted},
     {0x74653, "GaugeWorking", {2, Signature::Returns::Nothing, false}, native_gauge_working},
+    {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75adc, 1}, {0x75d5e, 2}, {0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x7435b, 3}}}, native_engineering_update},
     {0x72df2, "PowerPlant", {1, Signature::Returns::Nothing, false, {{0x7435b, 3}}}, native_power_plant},
     {0x8bc67, "MoveShip", {2, Signature::Returns::Nothing, false}, native_move_ship},
     {0x8dbbf, "PushSpeedSample", {3, Signature::Returns::Al, false}, native_push_speed_sample},
