@@ -5,6 +5,7 @@
 
 #include "afu/dos/natives_script.h"
 #include "afu/space/math3d.h"
+#include "afu/space/camera.h"
 #include "afu/space/camera3d.h"
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
@@ -397,6 +398,45 @@ uint64_t native_camera_position(NativeCall& c) {  // 0xb96b0 (point)
   GuestMem m(c);
   space::set_camera_position(m, c.arg(0));
   return 0;
+}
+
+uint64_t native_update_camera(NativeCall& c) {  // 0x8f7cc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::update_camera(m, fallback);
+  return 0;
+}
+uint64_t native_pick_camera_request(NativeCall& c) {  // 0x8f692
+  GuestMem m(c);
+  space::pick_camera_request(m);
+  return 0;
+}
+uint64_t native_request_camera(NativeCall& c) {  // 0x8f3d6 (object, view)
+  GuestMem m(c);
+  space::request_camera(m, c.arg(0), int32_t(c.arg(1)));
+  return 0;
+}
+uint64_t native_ship_at_camera(NativeCall& c) {  // 0x8fa44
+  GuestMem m(c);
+  return space::ship_at_camera(m);
+}
+uint64_t native_free_camera(NativeCall& c) {  // 0x8fc4d
+  GuestMem m(c);
+  space::free_camera(m);
+  return 0;
+}
+uint64_t native_camera_behind(NativeCall& c) {  // 0x90c97 (object, view, distance)
+  GuestMem m(c);
+  space::camera_behind(m, c.arg(0), c.arg(1), rd_float(c, c.esp + 12));
+  return 0;
+}
+uint64_t native_camera_chase(NativeCall& c) {  // 0x8fef1
+  GuestMem m(c);
+  return space::camera_chase(m);
+}
+uint64_t native_camera_over_shoulder(NativeCall& c) {  // 0x90eaa
+  GuestMem m(c);
+  return space::camera_over_shoulder(m);
 }
 
 }  // namespace afu::dos

@@ -41,6 +41,14 @@ uint64_t native_begin_frame(NativeCall& c);        // 0xbcd34
 uint64_t native_fill_triangle(NativeCall& c);      // 0xbde24
 uint64_t native_render_object_chain(NativeCall& c);  // 0xbb504, all native
 uint64_t native_look_along(NativeCall& c);
+uint64_t native_update_camera(NativeCall& c);
+uint64_t native_pick_camera_request(NativeCall& c);
+uint64_t native_request_camera(NativeCall& c);
+uint64_t native_ship_at_camera(NativeCall& c);
+uint64_t native_free_camera(NativeCall& c);
+uint64_t native_camera_behind(NativeCall& c);
+uint64_t native_camera_chase(NativeCall& c);
+uint64_t native_camera_over_shoulder(NativeCall& c);
 uint64_t native_angles_of(NativeCall& c);
 uint64_t native_basis_from(NativeCall& c);
 uint64_t native_camera_angles(NativeCall& c);

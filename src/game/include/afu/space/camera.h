@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The combat camera (space/camera.cpp, 0x8f3d6..0x9112a). The camera record is at [0x211344]:
+// +0 view, +4/+8/+0xc angles, +0x1c position, +0x28 the request being followed. Requests: [0x211340],
+// 0x32 records of 6 dwords (+0 mode routine, +4 object, +8 view, +0xc priority, +0x10 until (game
+// clock), +0x14); the mode routines are listed at 0x167e98. Ships: the object list at [0x211380]
+// (+0 count, +0xc the player's ship, +0x10 the ships); a ship has +0x2c its size, +0x12c position,
+// +0x150 angles, +0x548 its target, +0x110 0x4000 when gone.
+#pragma once
+#include <cstdint>
+
+#include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
+
+namespace afu::space {
+
+// 0x8f7cc: the camera for this frame (modes not native yet go to the fallback).
+void update_camera(Mem& m, Fallback& fallback);
+// 0x8f692: the request with the highest priority still running is followed.
+void pick_camera_request(Mem& m);
+// 0x8f3d6: ask for camera mode `view` on an object (for 0x16bc ticks).
+void request_camera(Mem& m, std::uint32_t object, std::int32_t view);
+// 0x8fa44: the first ship the camera is inside (nearer than its size / 1.5), or 0.
+std::uint32_t ship_at_camera(Mem& m);
+// 0x8fc4d: the free camera, looking at the followed object (or the origin).
+void free_camera(Mem& m);
+// 0x90c97: behind an object, at a distance, turned by `view` (1/0x4000 turns).
+void camera_behind(Mem& m, std::uint32_t object, std::uint32_t view, float distance);
+// 0x8fef1 (mode 0) / 0x90eaa (mode 12): behind the ship / behind the ship towards its target.
+// Return the original's AL (1: this mode cannot be used now).
+std::uint8_t camera_chase(Mem& m);
+std::uint8_t camera_over_shoulder(Mem& m);
+
+}  // namespace afu::space
