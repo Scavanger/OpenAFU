@@ -296,11 +296,8 @@ bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int pic
   for (int y = 0x18a; y <= 0x1bc; ++y)  // ClearRows(9, 0x18a, 0x38, 0x1bc): the head's place, black
     for (int x = 9; x <= 0x38; ++x) r.room.background[std::size_t(y * 640 + x)] = 0;
   t.hidden.clear();
-  // the viewer's own pictures stay when it is on (the space or the planet behind the one called: the
-  // bridge's sprites 0x210954..0x21095c live on into 0x63278); the rest of the bridge goes
   for (int a = 0; a < int(r.room.actors.size()); ++a)
-    if (b.viewscreen && (a == b.view_space || a == b.view_frame || a == b.view_scan)) continue;
-    else if (r.room.actors[std::size_t(a)].s[sprite::spr::kFlags] & sprite::spr::kVisible) {
+    if (r.room.actors[std::size_t(a)].s[sprite::spr::kFlags] & sprite::spr::kVisible) {
       show(r, a, false);
       t.hidden.push_back(a);
     }
@@ -316,7 +313,7 @@ bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int pic
   if (t.target >= 0) show(r, t.target, false);
   t.target = -1;
   if (picture >= 0 && picture < int(r.sprite_names.size()))
-    t.target = add_sprite(r, r.sprite_names[std::size_t(picture)] + ".SPR", x, y, b.viewscreen ? -0x5e0 : 1000, 0);
+    t.target = add_sprite(r, r.sprite_names[std::size_t(picture)] + ".SPR", x, y, 1000, 0);
   return true;
 }
 

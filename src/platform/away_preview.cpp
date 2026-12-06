@@ -2726,6 +2726,23 @@ static int session(int argc, char** argv) {
       line_shown_at = -1;
       stop_view_speaking();
     }
+    // the viewer's pictures (0x634ee's, 0x5f5b1's) are drawn onto the screen and stay there: their later
+    // pictures only hold what changes (the first holds the whole view, e.g. Mertens Station with its
+    // planet), so each is drawn into the background as well as over it
+    if (ship) {
+      int keep = -1;
+      if (bridge.talk.on) keep = bridge.talk.target;
+      else if (bridge.viewscreen) keep = bridge.view_space;
+      if (keep >= 0 && keep < int(r.room.actors.size()) &&
+          (r.room.actors[std::size_t(keep)].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kVisible)) {
+        afu::sprite::Canvas bg;
+        bg.width = 640;
+        bg.height = 480;
+        bg.pixels = std::move(r.room.background);
+        afu::sprite::draw_sprite(bg, r.room.actors[std::size_t(keep)].s, *r.bank);
+        r.room.background = std::move(bg.pixels);
+      }
+    }
     draw(r.room, *r.bank, canvas);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
     if (ship && holo.phase != 0) {  // the holodeck's steps, each waiting for its sound
