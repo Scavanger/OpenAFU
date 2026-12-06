@@ -5,8 +5,8 @@
 
 #include "afu/dos/natives_script.h"
 #include "afu/space/math3d.h"
-#include "afu/space/render3d.h"
 #include "afu/space/emit.h"
+#include "afu/space/render3d.h"
 #include "afu/space/view3d.h"
 #include <algorithm>
 #include <vector>
@@ -164,104 +164,10 @@ uint64_t native_project_vertex(NativeCall& c) {  // 0xc87b8 (cdecl: vertex)
 }
 
 namespace {
-// The pipeline state copied in from (and back to) the original's globals for one call.
-space::Pipeline3D& pipeline() {
-  static space::Pipeline3D p;
-  return p;
-}
 void read_floats(NativeCall& c, uint32_t a, float* f, int n) {
   for (int k = 0; k < n; ++k) f[k] = rd_float(c, a + 4 * uint32_t(k));
 }
-void write_floats(NativeCall& c, uint32_t a, const float* f, int n) {
-  for (int k = 0; k < n; ++k) c.mem.w32(a + 4 * uint32_t(k), bits(f[k]));
-}
-constexpr uint32_t kMatrix = 0x2132cc, kOrigin = 0x236974, kRoll = 0x211f24, kUsed = 0x211f44, kVerts = 0x2132fc;
-void read_vertex(NativeCall& c, uint32_t a, space::ProjVertex& v) {
-  v.sx = int32_t(c.mem.r32(a));
-  v.sy = int32_t(c.mem.r32(a + 4));
-  v.depth = int32_t(c.mem.r32(a + 8));
-  v.x = rd_float(c, a + 0xc);
-  v.y = rd_float(c, a + 0x10);
-  v.z = rd_float(c, a + 0x14);
-  v.clip = c.mem.r32(a + 0x18);
-}
-void write_vertex(NativeCall& c, uint32_t a, const space::ProjVertex& v, const space::ProjVertex& before) {
-  const uint32_t w[7] = {uint32_t(v.sx), uint32_t(v.sy), uint32_t(v.depth), bits(v.x), bits(v.y), bits(v.z), v.clip};
-  const uint32_t b[7] = {uint32_t(before.sx), uint32_t(before.sy), uint32_t(before.depth), bits(before.x),
-                         bits(before.y), bits(before.z), before.clip};
-  for (int k = 0; k < 7; ++k)
-    if (w[k] != b[k]) c.mem.w32(a + 4 * uint32_t(k), w[k]);
-}
 }  // namespace
-
-uint64_t native_transform_vertices(NativeCall& c) {  // 0xbb74c (submesh)
-  const uint32_t mesh = c.arg(0);
-  const int32_t count = int32_t(c.mem.r32(mesh));
-  const int32_t n = count < 0 ? -count : count;
-  if (n > space::kMaxVertices) return 0;
-  space::Pipeline3D& p = pipeline();
-  read_floats(c, c.at(kMatrix), p.matrix, 9);
-  read_floats(c, c.at(kOrigin), p.origin, 3);
-  p.roll = int32_t(c.mem.r32(c.at(kRoll)));
-  std::vector<float> model(static_cast<size_t>(n) * 3);
-  read_floats(c, c.mem.r32(mesh + 0xc), model.data(), n * 3);
-  std::vector<space::ProjVertex> prior(static_cast<size_t>(n));
-  for (int i = 0; i < n; ++i) {
-    p.used[i] = c.mem.r8(c.at(kUsed) + uint32_t(i));
-    if (p.used[i]) read_vertex(c, c.at(kVerts) + 0x1c * uint32_t(i), p.verts[i]);
-    prior[size_t(i)] = p.verts[i];
-  }
-  space::transform_vertices(view_of(c), p, count, model.data());
-  if (count < 0) write_floats(c, c.at(kMatrix), p.matrix, 9);
-  for (int i = 0; i < n; ++i)
-    if (p.used[i]) write_vertex(c, c.at(kVerts) + 0x1c * uint32_t(i), p.verts[i], prior[size_t(i)]);
-  return 0;
-}
-
-uint64_t native_face_visibility(NativeCall& c) {  // 0xbb938 (submesh)
-  const uint32_t mesh = c.arg(0);
-  space::Pipeline3D& p = pipeline();
-  space::FaceSet f;
-  f.vertex_count = int32_t(c.mem.r32(mesh));
-  f.count = int32_t(c.mem.r32(mesh + 4));
-  f.corners = c.mem.r32(mesh + 8);
-  const uint32_t plane_at = c.mem.r32(c.at(0x2369b4));
-  if ((f.corners != 2 && f.corners != 3) || f.count < 0 || f.count > space::kMaxVertices) {
-    c.mem.w32(c.at(0x2369b4), plane_at);
-    return 0;
-  }
-  const int corners = f.corners == 2 ? 3 : 4;
-  const size_t nf = size_t(f.count);
-  std::vector<float> normals(nf * 3), plane(nf);
-  std::vector<int16_t> faces(nf * size_t(1 + corners));
-  read_floats(c, c.mem.r32(c.at(0x2369d4)), normals.data(), int(nf * 3));
-  read_floats(c, plane_at, plane.data(), int(nf));
-  const uint32_t fa = c.mem.r32(mesh + 0x1c);
-  int top = -1;
-  for (size_t k = 0; k < faces.size(); ++k) {
-    faces[k] = int16_t(c.mem.r16(fa + 2 * uint32_t(k)));
-    if (k % size_t(1 + corners)) top = std::max(top, int(faces[k]));
-  }
-  if (top >= space::kMaxVertices) return 0;  // not handled (would reach past the table)
-  bool negative = false;
-  for (size_t k = 0; k < faces.size(); ++k)
-    if (k % size_t(1 + corners) && faces[k] < 0) negative = true;
-  if (negative) return 0;
-  f.normals = normals.data();
-  f.plane = plane.data();
-  f.faces = faces.data();
-  read_floats(c, c.at(0x236964), p.eye, 3);
-  std::vector<uint8_t> used_before(static_cast<size_t>(top + 1)), vis_before(nf);
-  for (int i = 0; i <= top; ++i) used_before[size_t(i)] = p.used[i] = c.mem.r8(c.at(kUsed) + uint32_t(i));
-  for (size_t i = 0; i < nf; ++i) vis_before[i] = p.face_vis[i] = c.mem.r8(c.at(0x2355dc) + uint32_t(i));
-  const int32_t went = space::face_visibility(p, f);
-  for (int i = 0; i <= top; ++i)
-    if (p.used[i] != used_before[size_t(i)]) c.mem.w8(c.at(kUsed) + uint32_t(i), p.used[i]);
-  for (size_t i = 0; i < nf; ++i)
-    if (p.face_vis[i] != vis_before[i]) c.mem.w8(c.at(0x2355dc) + uint32_t(i), p.face_vis[i]);
-  c.mem.w32(c.at(0x2369b4), plane_at + 4 * uint32_t(went));
-  return 0;
-}
 
 uint64_t native_length(NativeCall& c) {  // 0xb8228 (v): float in EAX
   float v[3];
@@ -301,9 +207,11 @@ class GuestMem final : public space::Mem {
 };
 
 // The steps below 0xbbbe8, called in the original (played back in shadow mode).
-class GuestEmitHost final : public space::EmitHost {
+class GuestEmitHost final : public space::RenderHost {
  public:
-  explicit GuestEmitHost(NativeCall& c) : c_(c), frame_(c.esp - 0x94) {}
+  // emit_esp: ESP at the entry of 0xbbbe8 in the original (its frame lies 0x94 below).
+  GuestEmitHost(NativeCall& c, uint32_t emit_esp) : c_(c), frame_(emit_esp - 0x94) {}
+  void order_submeshes(uint32_t program) override { c_.call(0xc7d84, {program, 1}); }
   uint32_t shade_colour(uint32_t normal, bool negated, const float* nn, uint32_t colour) override {
     if (negated) {
       for (int k = 0; k < 3; ++k) c_.mem.w32(frame_ + 4 * uint32_t(k), bits(nn[k]));
@@ -332,8 +240,48 @@ class GuestEmitHost final : public space::EmitHost {
 
 uint64_t native_emit_polygons(NativeCall& c) {  // 0xbbbe8 (submesh)
   GuestMem m(c);
-  GuestEmitHost host(c);
+  GuestEmitHost host(c, c.esp);
   space::emit_polygons(m, host, c.arg(0));
+  return 0;
+}
+
+uint64_t native_transform_vertices(NativeCall& c) {  // 0xbb74c (submesh)
+  GuestMem m(c);
+  space::transform_vertices(m, c.arg(0));
+  return 0;
+}
+
+uint64_t native_transform_all_vertices(NativeCall& c) {  // 0xbb6c8 (submesh)
+  GuestMem m(c);
+  space::transform_all_vertices(m, c.arg(0));
+  return 0;
+}
+
+uint64_t native_face_visibility(NativeCall& c) {  // 0xbb938 (submesh)
+  GuestMem m(c);
+  space::face_visibility(m, c.arg(0));
+  return 0;
+}
+
+uint64_t native_lights_for_object(NativeCall& c) {  // 0xbd9d4 (object)
+  GuestMem m(c);
+  space::lights_for_object(m, c.arg(0));
+  return 0;
+}
+
+// 0xbb7ec (list, flags): it calls 0xbbbe8 with ESP 0x18 lower than its own entry ESP.
+uint64_t native_render_submeshes(NativeCall& c) {
+  GuestMem m(c);
+  GuestEmitHost host(c, c.esp - 0x18);
+  space::render_submeshes(m, host, c.arg(0), c.arg(1));
+  return 0;
+}
+
+// 0xbb504 (object): it calls 0xbb7ec with ESP 0x2c lower.
+uint64_t native_render_object(NativeCall& c) {
+  GuestMem m(c);
+  GuestEmitHost host(c, c.esp - 0x2c - 0x18);
+  space::render_object(m, host, c.arg(0));
   return 0;
 }
 

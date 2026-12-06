@@ -680,6 +680,16 @@ const Known kNatives[] = {
      {1, Signature::Returns::Nothing, false,
       {{0xbdac4, 2}, {0xc0154, 2}, {0xc8fb8, 2}, {0xb9bb0, 2}, {0xbceb8, 5}, {0xbcd70, 5}}},
      native_emit_polygons},
+    {0xbb6c8, "TransformAllVertices", {1, Signature::Returns::Nothing, false}, native_transform_all_vertices},
+    {0xbd9d4, "LightsForObject", {1, Signature::Returns::Nothing, false}, native_lights_for_object},
+    {0xbb7ec, "RenderSubmeshes",
+     {2, Signature::Returns::Nothing, false,
+      {{0xc7d84, 2}, {0xbdac4, 2}, {0xc0154, 2}, {0xc8fb8, 2}, {0xb9bb0, 2}, {0xbceb8, 5}, {0xbcd70, 5}}},
+     native_render_submeshes},
+    {0xbb504, "RenderObject",
+     {1, Signature::Returns::Nothing, false,
+      {{0xc7d84, 2}, {0xbdac4, 2}, {0xc0154, 2}, {0xc8fb8, 2}, {0xb9bb0, 2}, {0xbceb8, 5}, {0xbcd70, 5}}},
+     native_render_object},
 };
 
 }  // namespace

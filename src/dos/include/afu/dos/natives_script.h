@@ -27,7 +27,11 @@ uint64_t native_face_visibility(NativeCall& c);    // FaceVisibility 0xbb938
 uint64_t native_length(NativeCall& c);             // Length 0xb8228
 uint64_t native_normalize(NativeCall& c);          // Normalize 0xb8250
 uint64_t native_light_level(NativeCall& c);        // LightLevel 0xbdbd0
-uint64_t native_emit_polygons(NativeCall& c);      // EmitPolygons 0xbbbe8        // SpriteStep 0x25029 (natives_sprite.cpp)
+uint64_t native_emit_polygons(NativeCall& c);      // EmitPolygons 0xbbbe8
+uint64_t native_transform_all_vertices(NativeCall& c);  // 0xbb6c8
+uint64_t native_lights_for_object(NativeCall& c);  // 0xbd9d4
+uint64_t native_render_submeshes(NativeCall& c);   // 0xbb7ec
+uint64_t native_render_object(NativeCall& c);      // 0xbb504        // SpriteStep 0x25029 (natives_sprite.cpp)
 uint64_t native_exec_path(NativeCall& c);          // ExecPath 0xa45f0
 uint64_t native_exec_encounter(NativeCall& c);      // ExecEncounter 0xa50a6 (takes no arguments)
 
