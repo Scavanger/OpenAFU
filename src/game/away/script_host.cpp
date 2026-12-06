@@ -380,6 +380,7 @@ void ScriptHost::load_save(const SaveGame& s) {
   computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
   autowarp_pending = s.autowarp;
+  ship = engineering::parse_space_block(s.blocks[7], s.clock);
   warp_films = s.warp_films;
   world_[0] = s.world_flag;
   w32(world_, 0x18, s.phaser_setting);
@@ -2327,6 +2328,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
   std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
   if (sensor_block) blocks[5] = *sensor_block;
   if (!computer.raw.empty()) blocks[0] = computer_block(computer);  // 0x574ee
+  if (ship) blocks[7] = engineering::space_block(*ship);              // 0x8275a
   {  // the loader block (0x9e025): id 3 is the autowarp asked for (0x210350)
     std::vector<std::uint8_t>& l = blocks[8];
     for (std::size_t at = 0; at + 4 <= l.size();) {

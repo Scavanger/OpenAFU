@@ -1130,7 +1130,7 @@ static int session(int argc, char** argv) {
   };
   // 0x6f508: the worst of three of the ship's systems (engineer/damage.cpp, not native yet: the ship is
   // taken as undamaged)
-  auto ship_systems = [&] { return 100; };
+  auto ship_systems = [&] { return host.ship ? afu::engineering::computer_cores(*host.ship) : 100; };  // 0x6f508
   auto say = [&](const char* text, int a, int b, int c) {  // 0x65d6d / 0xafd5f(0x5f, none, 4 (Worf), text, voice)
     std::string t = text;
     host.runner.post([&host, t, a, b, c] {

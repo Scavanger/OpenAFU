@@ -9,6 +9,8 @@
 #include <deque>
 #include <functional>
 #include <map>
+
+#include "afu/engineering/systems.h"
 #include <optional>
 #include <memory>
 #include <set>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "afu/away/effects.h"
+#include "afu/engineering/systems.h"
 #include "afu/away/tricorder.h"
 #include "afu/away/load.h"
 #include "afu/away/savegame.h"
@@ -206,6 +209,8 @@ class ScriptHost : public script::EventHost {
   // the warp-out films (0x46566): how many the game shows (0x159ebc, loader id 4) and 0x21066c, set by a
   // script (general result 1000): the next warp shows a new one
   int warp_films = 1;
+  // the Enterprise's systems (save block 7, engineer/*.cpp); none until a save is loaded
+  std::optional<engineering::ShipSystems> ship;
   bool warp_film_new = false;
   void set_time(std::int32_t code) override;
   void set_global_210350(std::int32_t v) override { autowarp_pending = v; }
@@ -339,8 +344,11 @@ class ScriptHost : public script::EventHost {
   void f505e4(std::int32_t idx) override;  // 0x505e4: a system of table 0x15a178 gets the story mark (charted |= 0x10)
   void f628e0(std::int32_t n) override { wait_clock(n * 0x123); }  // 0x628e0 WaitTicksWithUi
   void f76c9() override;  // 0xa76c9: every running timer trigger (type 1) starts its count again
-  void f6ed42(std::int32_t, std::int32_t, std::int32_t) override { note("f6ed42"); }
-  void f70173() override { note("f70173"); }
+  // general result 7000: 0x6ed42(0, 0x100e, 1) then 0x70173: every unit of the ship repaired
+  void f6ed42(std::int32_t, std::int32_t, std::int32_t) override {}
+  void f70173() override {
+    if (ship) engineering::repair_all(*ship, r_.room.clock);
+  }
   // astro/computer.cpp with table 0x15a1f6: 0x5732a the computer learns the reading of that library entry,
   // 0x572f8 / 0x572c9 the entry's "new" bit on / off
   void f5732a(std::int32_t, std::int32_t idx) override;
