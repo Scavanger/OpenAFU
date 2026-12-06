@@ -493,4 +493,19 @@ uint64_t native_engine_speed(NativeCall& c) {  // 0x8dd84 (ship)
   return 0;
 }
 
+uint64_t native_push_speed_sample(NativeCall& c) {  // 0x8dbbf (samples, limit, push): AL
+  GuestMem m(c);
+  return space::push_speed_sample(m, c.arg(0), rd_float(c, c.esp + 8), rd_float(c, c.esp + 12)) ? 1 : 0;
+}
+uint64_t native_engine_load(NativeCall& c) {  // 0x8dcb5 (ship)
+  GuestMem m(c);
+  space::engine_load(m, c.arg(0));
+  return 0;
+}
+uint64_t native_apply_turn(NativeCall& c) {  // 0x8e3f7 (object)
+  GuestMem m(c);
+  space::apply_turn(m, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

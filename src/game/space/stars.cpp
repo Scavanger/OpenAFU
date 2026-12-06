@@ -142,25 +142,31 @@ void move_stars(Mem& m, std::uint32_t star) {
   }
 }
 
-void turn_angles(Mem& m, std::uint32_t pa, std::uint32_t pb, std::uint32_t pc, std::uint32_t matrix) {
-  float mat[9], v1[3], v2[3], t1[3], t2[3];
-  m.rfv(matrix, mat, 9);
-  m.rfv(m.g(0x167768), v1, 3);
-  m.rfv(m.g(0x167774), v2, 3);
+void angles_of_turn(Mem& m, float* mat, std::uint32_t vectors, std::int32_t* out) {
+  float v1[3], v2[3], t1[3], t2[3];
+  m.rfv(vectors, v1, 3);
+  m.rfv(vectors + 0xc, v2, 3);
   transform(t1, v1, mat);
   transform(t2, v2, mat);
   v2[0] = t2[0];
   v2[1] = 0.0f;
   v2[2] = t2[2];
-  const std::int32_t a = angle_of(t2[0], t2[2]);
-  m.w32(pa, std::uint32_t(a));
-  const std::int32_t b = angle_of(-t2[1], length(v2));
-  m.w32(pb, std::uint32_t(b));
-  inverse_rotation_matrix(a, b, 0, mat);
-  for (int k = 0; k < 9; ++k) m.wf(matrix + 4 * std::uint32_t(k), mat[k]);
+  out[0] = angle_of(t2[0], t2[2]);
+  out[1] = angle_of(-t2[1], length(v2));
+  inverse_rotation_matrix(out[0], out[1], 0, mat);
   transform(v1, t1, mat);
-  m.w32(pc, std::uint32_t(angle_of(v1[1], v1[0])));
-  for (std::uint32_t p : {pa, pb, pc}) m.w32(p, m.r32(p) & 0x3fff);
+  out[2] = angle_of(v1[1], v1[0]);
+}
+
+void turn_angles(Mem& m, std::uint32_t pa, std::uint32_t pb, std::uint32_t pc, std::uint32_t matrix) {
+  float mat[9];
+  m.rfv(matrix, mat, 9);
+  std::int32_t a[3];
+  angles_of_turn(m, mat, m.g(0x167768), a);
+  for (int k = 0; k < 9; ++k) m.wf(matrix + 4 * std::uint32_t(k), mat[k]);
+  m.w32(pa, std::uint32_t(a[0]) & 0x3fff);
+  m.w32(pb, std::uint32_t(a[1]) & 0x3fff);
+  m.w32(pc, std::uint32_t(a[2]) & 0x3fff);
 }
 
 void camera_turn(Mem& m, std::uint32_t previous) {

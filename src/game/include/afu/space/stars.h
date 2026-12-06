@@ -25,6 +25,9 @@ void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind);
 void move_stars(Mem& m, std::uint32_t stars);
 // 0x85952 / 0x858a6: the camera's turn since the previous frame, as three angles.
 void turn_angles(Mem& m, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t matrix);
+// The arithmetic of 0x85952 / 0x8e3f7: three angles of a turn matrix, measured with the vectors
+// (256, 0, 0) and (0, 0, 256) kept at `vectors` (6 floats); the matrix is overwritten as there.
+void angles_of_turn(Mem& m, float* matrix, std::uint32_t vectors, std::int32_t* out);
 void camera_turn(Mem& m, std::uint32_t previous);
 // 0x85356: the star field for this frame.
 void update_stars(Mem& m);
