@@ -32,6 +32,7 @@
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
 #include "afu/away/tricorder.h"
+#include "afu/away/pause_menu.h"
 
 namespace fs = std::filesystem;
 
@@ -85,7 +86,7 @@ class SdlSounds : public afu::away::SoundPlayer {
     if (it == sounds_.end() || !it->second.stream) return;
     Sound& s = it->second;
     SDL_ClearAudioStream(s.stream);
-    SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f);
+    SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f * effects_gain);
     SDL_PutAudioStreamData(s.stream, s.clip.samples.data(), int(s.clip.samples.size() * 2));
     s.started = true;
   }
@@ -118,7 +119,8 @@ class SdlSounds : public afu::away::SoundPlayer {
       bed_.samples = std::move(st);
       bed_.channels = 2;
     }
-    SDL_SetAudioStreamGain(bed_stream_, float(volume) / 32767.0f);
+    bed_volume_ = float(volume) / 32767.0f;
+    SDL_SetAudioStreamGain(bed_stream_, bed_volume_ * float(bed_level_) / 17.0f * music_gain);
     SDL_PutAudioStreamData(bed_stream_, bed_.samples.data(), int(bed_.samples.size() * 2));
   }
   bool bed_playing() const { return bed_stream_ && SDL_GetAudioStreamQueued(bed_stream_) > 0; }
@@ -126,7 +128,14 @@ class SdlSounds : public afu::away::SoundPlayer {
   void bed_fade(int level) {
     if (!bed_stream_ || level == bed_level_) return;
     bed_level_ = level;
-    SDL_SetAudioStreamGain(bed_stream_, float(level) / 17.0f);
+    SDL_SetAudioStreamGain(bed_stream_, bed_volume_ * float(level) / 17.0f * music_gain);
+  }
+  // the pause menu's sound levels (0x102ac4 voices and effects, 0x102ac0 music)
+  float effects_gain = 1.0f, music_gain = 1.0f;
+  float bed_volume_ = 1.0f;
+  void set_music_gain(float g) {
+    music_gain = g;
+    if (bed_stream_) SDL_SetAudioStreamGain(bed_stream_, bed_volume_ * float(bed_level_) / 17.0f * music_gain);
   }
   int bed_level_ = 17;
   const std::string& bed_name() const { return bed_name_; }
@@ -160,7 +169,26 @@ class SdlSounds : public afu::away::SoundPlayer {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+// What stays from one game to the next when the pause menu loads a save: the window, the sound
+// devices and the menu's settings.
+struct Shared {
+  bool sdl = false;
+  SDL_Window* window = nullptr;
+  SDL_Renderer* renderer = nullptr;
+  SDL_Texture* texture = nullptr;
+  SDL_AudioStream* voice = nullptr;
+  SDL_AudioDeviceID sound_device = 0;
+  fs::path next_save;     // the save the menu chose
+  bool menu_load = false; // loaded from the menu: the next crew member is current (0xae294 -> 0x36f51(1))
+  bool text_on = true;    // 0x102abc
+  int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
+  int difficulty = 0;     // 0x18955c
+  Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
+};
+Shared g;
+constexpr int kReload = 2;
+
+static int session(int argc, char** argv) {
   std::vector<fs::path> folders;
   int world = 5, screen = 9;
   fs::path save_path;  // away_save= in openafu.ini, or AFU_SAVE: start from an original save
@@ -178,6 +206,13 @@ int main(int argc, char** argv) {
 
   using namespace afu::away;
   if (const char* sp = SDL_getenv("AFU_SAVE")) save_path = fs::u8path(sp);
+  // the save game folder (savegame.0 .. savegame.8, savegame.idx): save\savegame next to this program
+  fs::path save_dir = base / "save" / "savegame";
+  if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
+  const bool menu_load = g.menu_load;
+  if (!g.next_save.empty()) save_path = g.next_save;
+  g.next_save.clear();
+  g.menu_load = false;
   // "away_save=2": save number 2 in the save\savegame folder next to this program
   if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
     save_path = base / "save" / "savegame" / ("savegame." + n);
@@ -203,17 +238,30 @@ int main(int argc, char** argv) {
     }
   }
   auto loaded = load_room(folders, world, screen, crew, {}, false);
-  if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
-  // voices: the game's .vac files, 22050 Hz mono 16-bit
-  SDL_AudioStream* voice = nullptr;
-  if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-    const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, 22050};
-    voice = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-    if (voice) SDL_ResumeAudioStreamDevice(voice);
+  if (!g.sdl) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
+    g.sdl = true;
+    // voices: the game's .vac files, 22050 Hz mono 16-bit
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+      const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, 22050};
+      g.voice = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+      if (g.voice) SDL_ResumeAudioStreamDevice(g.voice);
+    }
+    g.sound_device = g.voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
   }
+  SDL_AudioStream* voice = g.voice;
+  if (voice) SDL_ClearAudioStream(voice);
   bool voice_playing = false;
-  SDL_AudioDeviceID sound_device = voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
+  SDL_AudioDeviceID sound_device = g.sound_device;
   std::unique_ptr<SdlSounds> sounds = sound_device ? std::make_unique<SdlSounds>(sound_device, folders) : nullptr;
+  auto apply_volumes = [&] {
+    if (sounds) {
+      sounds->effects_gain = float(g.effects_volume) / 32767.0f;
+      sounds->set_music_gain(float(g.music_volume) / 32767.0f);
+    }
+    if (voice) SDL_SetAudioStreamGain(voice, float(g.effects_volume) / 32767.0f);
+  };
+  apply_volumes();
   if (!loaded) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen",
                              "Could not find the game files. Put this program next to openafu.ini (with data= lines).", nullptr);
@@ -232,7 +280,7 @@ int main(int argc, char** argv) {
   int status_mouse_x = -1, status_mouse_y = -1;  // where the pointer was when the status was worked out
   std::int32_t status_object = -1;          // the object the status was made for (0x1597d0)
   int status_slot = -1;                     // the item slot the pointer is in
-  const bool text_on = true;                // the pause menu's TEXT ON/OFF (0x102abc, on at the start)
+  const bool& text_on = g.text_on;          // the pause menu's TEXT ON/OFF (0x102abc, on at the start)
   std::optional<Actor> head;                // the speaker's head in the speech box
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
@@ -328,18 +376,113 @@ int main(int argc, char** argv) {
     return "OpenAFU - native away-team screen (" + host.object_name(crew_ids[std::size_t(selected)]) + ")";
   };
 
-  SDL_Window* window = SDL_CreateWindow(title().c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
-  SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
-  SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-  SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
-  SDL_HideCursor();  // the game draws its own pointer
-  SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+  if (!g.window) {
+    g.window = SDL_CreateWindow(title().c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
+    g.renderer = SDL_CreateRenderer(g.window, nullptr);
+    SDL_SetRenderLogicalPresentation(g.renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    g.texture = SDL_CreateTexture(g.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
+    SDL_HideCursor();  // the game draws its own pointer
+    SDL_SetTextureScaleMode(g.texture, SDL_SCALEMODE_NEAREST);
+  }
+  SDL_Window* window = g.window;
+  SDL_Renderer* renderer = g.renderer;
+  SDL_Texture* texture = g.texture;
+  SDL_SetWindowTitle(window, title().c_str());
 
   afu::sprite::Canvas canvas;
   std::vector<std::uint32_t> rgb(640 * 480);
   const Uint64 start = SDL_GetTicks();
   long ticks_done = 0;
   bool running = true;
+  bool reload = false;  // the pause menu loaded a save: this session ends and the next starts from it
+  // ---- the pause menu (main/adminmnu.cpp): Esc or the computer button; the game stands still meanwhile
+  PauseMenu menu;
+  bool menu_open = false;
+  bool menu_mouse_down = false;
+  bool computer_down = false;  // the computer button held
+  std::int32_t menu_clock = 0;
+  auto read_file = [](const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  auto open_menu = [&] {
+    const std::vector<std::uint8_t> idx = read_file(save_dir / "savegame.idx");
+    menu.text_on = g.text_on;
+    menu.effects_volume = g.effects_volume;
+    menu.music_volume = g.music_volume;
+    menu.difficulty = g.difficulty;
+    menu.play.clear();
+    if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, true, true, menu_clock)) return;
+    menu_open = true;
+    menu_mouse_down = false;
+    SDL_StartTextInput(window);
+  };
+  auto close_menu = [&] {
+    menu_open = false;
+    SDL_StopTextInput(window);
+  };
+  auto menu_act = [&](MenuAction a) {
+    switch (a) {
+      case MenuAction::Close: close_menu(); break;
+      case MenuAction::Quit: close_menu(); running = false; break;
+      case MenuAction::Save: {  // 0x10265: savegame.<slot + 1>, then the names (savegame.idx)
+        std::error_code ec;
+        fs::create_directories(save_dir, ec);
+        const auto bytes = host.save_file();
+        bool ok = false;
+        if (std::ofstream out(save_dir / ("savegame." + std::to_string(menu.slot + 1)), std::ios::binary); out) {
+          out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+          ok = bool(out);
+        }
+        if (ok) {
+          const auto idx = pause_menu_index(menu);
+          if (std::ofstream out(save_dir / "savegame.idx", std::ios::binary); out)
+            out.write(reinterpret_cast<const char*>(idx.data()), std::streamsize(idx.size()));
+        }
+        close_menu();
+        break;
+      }
+      case MenuAction::Load:
+      case MenuAction::NewGame: {  // 0x10081: savegame.<slot + 1>; a new game loads savegame.0
+        const int n = a == MenuAction::Load ? menu.slot + 1 : 0;
+        const fs::path p = save_dir / ("savegame." + std::to_string(n));
+        const auto bytes = read_file(p);
+        auto parsed = bytes.empty() ? std::nullopt : parse_savegame(bytes);
+        if (!parsed) {  // "Load game error": back to choosing a game
+          menu.state = 1;
+          menu.header = "Select game to load";
+          break;
+        }
+        if (parsed->sector < 0 || parsed->sector >= 0x10) {
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU",
+                                   "That game was saved on the bridge. This build only plays away missions so far.", window);
+          menu.state = 1;
+          menu.header = "Select game to load";
+          break;
+        }
+        g.next_save = p;
+        g.menu_load = true;
+        reload = true;
+        running = false;
+        close_menu();
+        break;
+      }
+      default: break;
+    }
+  };
+  auto menu_sync = [&] {  // the settings the menu changed, and its sounds
+    if (g.effects_volume != menu.effects_volume || g.music_volume != menu.music_volume) {
+      g.effects_volume = menu.effects_volume;
+      g.music_volume = menu.music_volume;
+      apply_volumes();
+    }
+    g.text_on = menu.text_on;
+    g.difficulty = menu.difficulty;
+    if (sounds)
+      for (const std::string& n : menu.play)
+        if (const std::uint32_t h = sounds->play_file(n, 0, 0x7fff)) oneshots.push_back(h);
+    menu.play.clear();
+  };
   // ---- the mouse, as objects/awayteam.cpp handles it (0x37f93 picture, 0x3928c item slots,
   // 0x38e38 mode buttons, 0x388ec portrait, 0x38fbd right button and keys)
   auto crew_down = [&](std::int32_t id) {  // health (phaser data +7) at or below the stun level (+9)
@@ -381,6 +524,14 @@ int main(int argc, char** argv) {
     }
     if (k != selected) choose_crew(k);
   };
+  if (menu_load && save && !crew_ids.empty()) {  // 0xae294: the saved current person, then 0x36f51(1): the next one
+    selected = 0;
+    for (std::size_t k = 0; k < crew_ids.size(); ++k)
+      if (crew_ids[k] == save->current) selected = int(k);
+    host.select(crew_ids[std::size_t(selected)]);
+    if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
+    next_crew();
+  }
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
     if (m == Mode::Walk && host.closeup()) m = Mode::Use;  // no walking on a close-up (world +0x5c)
@@ -483,6 +634,14 @@ int main(int argc, char** argv) {
   // the button comes up (0x37f93 event 4 / 0x3928c event 4)
   auto any_release = [&](int x, int y) {
     if (tric.open) { tricorder_release(tric); return; }
+    if (computer_down) {
+      computer_down = false;
+      if (x >= 0 && x <= 0x2d && y >= 0x1a5 && y <= 0x1df && !host.runner.busy()) {
+        open_menu();
+        menu_sync();
+      }
+      return;
+    }
     const int who = crew_ids[std::size_t(selected)];
     if (pressed_on >= 0) {
       const std::int32_t a = pressed_on;
@@ -524,6 +683,10 @@ int main(int argc, char** argv) {
       return;
     }
     if (!panel || host.runner.busy()) return;
+    if (x >= 0 && x <= 0x2d && y >= 0x1a5 && y <= 0x1df) {  // the computer button (0x39e0a): the pause menu when let go
+      computer_down = true;
+      return;
+    }
     const int who = crew_ids[std::size_t(selected)];
     if (x >= 0x32 && x <= 0x62 && y >= 0x1aa && y <= 0x1dd) {  // the portrait: the next crew member
       next_crew();
@@ -620,6 +783,12 @@ int main(int argc, char** argv) {
       p = q + 1;
     }
   }
+  {  // after a load from the menu the tests' times go on from the first start
+    if (!g.test_start) g.test_start = SDL_GetTicks();
+    const int elapsed = int(SDL_GetTicks() - g.test_start);
+    std::erase_if(planned, [&](const Planned& pl) { return pl.ms < elapsed; });
+    std::erase_if(shots_at, [&](int ms) { return ms < elapsed; });
+  }
   // for checking effects against the original: AFU_FX="ms,phaser,shooter,target" or
   // "ms,beamin|beamout,id/id/..." runs the effect at ms; AFU_FXDUMP=prefix saves every changed
   // picture for 3 s after it as prefix_<game clock since the start>.bmp
@@ -630,7 +799,7 @@ int main(int argc, char** argv) {
   std::int32_t fx_clock = -1;
   std::vector<std::uint32_t> last_dump;
   while (running) {
-    const int now_ms = int(SDL_GetTicks() - start);
+    const int now_ms = int(SDL_GetTicks() - g.test_start);
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
       fx_ms = -1;
       fx_clock = r.room.clock;
@@ -666,9 +835,22 @@ int main(int argc, char** argv) {
     }
     for (auto& pl : planned)
       if (pl.ms >= 0 && now_ms >= pl.ms) {  // x+1000: only moves the mouse there
-        mouse_x = pl.x % 1000;
-        mouse_y = pl.y;
-        if (pl.x >= 2000) right_click();  // x + 2000: a right click
+        if (pl.x < 3000) {
+          mouse_x = pl.x % 1000;
+          mouse_y = pl.y;
+        }
+        if (pl.x >= 3000) {  // x + 3000: a key (ASCII: 27 Esc, 8 backspace, 13 Enter, letters)
+          const int ch = pl.x - 3000;
+          if (menu_open) menu_act(pause_menu_key(menu, ch));
+          else if (ch == 27 && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
+          menu_sync();
+        } else if (menu_open && pl.x < 1000) {
+          mouse_x = pl.x;
+          mouse_y = pl.y;
+          menu_act(pause_menu_press(menu, r, pl.x, pl.y, menu_clock));
+          menu_act(pause_menu_release(menu, pl.x, pl.y));
+          menu_sync();
+        } else if (pl.x >= 2000) right_click();  // x + 2000: a right click
         else if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
         pl.ms = -1;
       }
@@ -692,6 +874,43 @@ int main(int argc, char** argv) {
     }
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+      if (menu_open) {  // the menu has the keys and the mouse (0x1be4d)
+        float x = 0, y = 0;
+        switch (e.type) {
+          case SDL_EVENT_QUIT: running = false; break;
+          case SDL_EVENT_KEY_DOWN:
+            if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+            else if (e.key.key == SDLK_ESCAPE) menu_act(pause_menu_key(menu, 27));
+            else if (e.key.key == SDLK_BACKSPACE) menu_act(pause_menu_key(menu, 8));
+            else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) menu_act(pause_menu_key(menu, 13));
+            break;
+          case SDL_EVENT_TEXT_INPUT:
+            for (const char* t = e.text.text; t && *t; ++t)
+              if (static_cast<unsigned char>(*t) < 0x80) menu_act(pause_menu_key(menu, *t));
+            break;
+          case SDL_EVENT_MOUSE_BUTTON_DOWN:
+          case SDL_EVENT_MOUSE_BUTTON_UP:
+            SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
+            if (e.button.button != SDL_BUTTON_LEFT) break;
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+              menu_mouse_down = true;
+              menu_act(pause_menu_press(menu, r, int(x), int(y), menu_clock));
+            } else {
+              menu_mouse_down = false;
+              menu_act(pause_menu_release(menu, int(x), int(y)));
+            }
+            break;
+          case SDL_EVENT_MOUSE_MOTION:
+            SDL_RenderCoordinatesFromWindow(renderer, e.motion.x, e.motion.y, &x, &y);
+            mouse_x = int(x);
+            mouse_y = int(y);
+            if (menu_mouse_down && menu.state == 4) set_volume_at(menu, mouse_x, mouse_y);
+            break;
+          default: break;
+        }
+        menu_sync();
+        continue;
+      }
       switch (e.type) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_KEY_DOWN:
@@ -708,6 +927,11 @@ int main(int argc, char** argv) {
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
+          if (e.key.key == SDLK_ESCAPE && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54
+            open_menu();
+            menu_sync();
+            break;
+          }
           if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
@@ -751,6 +975,13 @@ int main(int argc, char** argv) {
     // the game's timer: 72.8 ticks per second, the clock goes up 4 per tick
     const long due = long(double(SDL_GetTicks() - start) * 72.8 / 1000.0);
     for (int n = 0; ticks_done < due && n < 20; ++n, ++ticks_done) {
+      if (menu_open) {  // the game's clock stands still (0x1200d puts GameClock back)
+        menu_clock += 4;
+        pause_menu_tick(menu, r, menu_clock);
+        menu_act(pause_menu_service(menu, r, menu_clock));
+        menu_sync();
+        continue;
+      }
       r.room.clock += 4;
       r.room.hurry = (SDL_GetModState() & SDL_KMOD_SHIFT) && !host.runner.busy();
       if (panel && panel->mode == Mode::Walk && host.closeup()) panel->mode = Mode::Use;  // 0x3b13f
@@ -785,7 +1016,7 @@ int main(int argc, char** argv) {
       }
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
-    host.runner.frame();                       // the script goes on until it waits again
+    if (!menu_open) host.runner.frame();       // the script goes on until it waits again
     if (sounds) {  // the sound bed: the mission music, then the screen's ambient (0x3bc19 / 0x3b486)
       sounds->service();
       if (music_pending) {
@@ -955,6 +1186,7 @@ int main(int argc, char** argv) {
         ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
                                    *r.bank, nearest(r.palette, 32, 142, 227));
     }
+    if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
     // byte 0x31 when byte 0x32 is odd, in walk mode), or the item in hand (0x3d89d)
@@ -982,7 +1214,7 @@ int main(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = asking_ship || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = menu_open || asking_ship || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
@@ -1063,11 +1295,18 @@ int main(int argc, char** argv) {
   }
   r.room.sounds = nullptr;
   sounds.reset();
-  if (sound_device) SDL_CloseAudioDevice(sound_device);
-  if (voice) SDL_DestroyAudioStream(voice);
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(renderer);
-  SDL_DestroyWindow(window);
-  SDL_Quit();
-  return 0;
+  return reload ? kReload : 0;
+}
+
+int main(int argc, char** argv) {
+  int rc;
+  do rc = session(argc, argv);
+  while (rc == kReload);
+  if (g.sound_device) SDL_CloseAudioDevice(g.sound_device);
+  if (g.voice) SDL_DestroyAudioStream(g.voice);
+  if (g.texture) SDL_DestroyTexture(g.texture);
+  if (g.renderer) SDL_DestroyRenderer(g.renderer);
+  if (g.window) SDL_DestroyWindow(g.window);
+  if (g.sdl) SDL_Quit();
+  return rc;
 }
