@@ -7,6 +7,7 @@
 #include "afu/space/math3d.h"
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
+#include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/render3d.h"
 #include "afu/space/view3d.h"
@@ -343,6 +344,26 @@ uint64_t native_fill_triangle(NativeCall& c) {  // 0xbde24 (rows)
   GuestMem m(c);
   GuestRasterHost host(c);
   space::fill_triangle(m, host, int32_t(c.arg(0)));
+  return 0;
+}
+
+namespace {
+class GuestFallback final : public space::Fallback {
+ public:
+  explicit GuestFallback(NativeCall& c) : c_(c) {}
+  uint32_t call(uint32_t original, std::initializer_list<uint32_t> args) override { return c_.call(original, std::vector<uint32_t>(args)); }
+
+ private:
+  NativeCall& c_;
+};
+}  // namespace
+
+// 0xbb504 with every native step joined (ObjectChain): only the steps not native yet are the original's.
+uint64_t native_render_object_chain(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::NativePipeline pipeline(m, fallback);
+  space::render_object(m, pipeline, c.arg(0));
   return 0;
 }
 
