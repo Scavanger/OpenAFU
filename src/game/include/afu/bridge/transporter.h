@@ -98,6 +98,9 @@ void transporter_tick(Transporter& t, away::LoadedRoom& r, const TransporterIo& 
 bool draw_transporter(sprite::Canvas& canvas, Transporter& t, away::LoadedRoom& r, const Font& blue, const Font& white,
                       int mouse_x, int mouse_y);
 void transporter_press(Transporter& t, away::LoadedRoom& r, int x, int y, const TransporterIo& io);
+// 0x66058 (the door) and 0x67e6e (the energize lever) on mouse enter: the use pointer, lit (0x3d691(3, 1));
+// elsewhere the arrow
+bool transporter_lit_pointer(const Transporter& t, int x, int y);
 void transporter_move(Transporter& t, away::LoadedRoom& r, int x, int y, bool held);
 void transporter_release(Transporter& t, away::LoadedRoom& r, int x, int y);
 // The door's menu was answered (0 Bridge, 9 Engineering, 10 Holodeck; -2 none).

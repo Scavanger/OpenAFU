@@ -815,6 +815,16 @@ bool draw_transporter(sprite::Canvas& canvas, Transporter& t, away::LoadedRoom& 
   return false;
 }
 
+bool transporter_lit_pointer(const Transporter& t, int x, int y) {
+  if (!t.open) return false;
+  if (t.map && on_sprite(t, t.tmaps, x, y)) return false;
+  if (inside(kLever, x, y)) return true;  // 0x67e6e events 6 / 7
+  if (y >= 0x120) return false;
+  for (int k = 0; k < 4; ++k)
+    if (x >= kPads[k].x && x <= kPads[k].x + 0x32 && y >= kPads[k].y && y <= kPads[k].y + 0x91) return false;
+  return on_sprite(t, t.door, x, y);  // 0x66058
+}
+
 void transporter_press(Transporter& t, away::LoadedRoom& r, int x, int y, const TransporterIo& io) {
   if (!t.open || busy(t)) return;
   if (t.map && on_sprite(t, t.tmaps, x, y)) return;  // 0x6830c: the map takes the click

@@ -476,6 +476,8 @@ static int session(int argc, char** argv) {
   struct Holodeck {
     int phase = 0;              // 0 off, 1 the door opening (holodoor.mac), 2 the list, 3 the door closing
     std::uint32_t door = 0;     // the door sound
+    int waited_phase = -1;      // the step being waited on, and since when (a sound that never ends must
+    std::int32_t waited_since = 0;  // not leave the screen stuck: at most 6 s per step)
     afu::bridge::ShipRoom room;
     std::optional<afu::away::ChoiceBox> box;
     std::vector<std::int32_t> ids;  // the films' movie.map ids, as listed
@@ -2657,7 +2659,11 @@ static int session(int argc, char** argv) {
     draw(r.room, *r.bank, canvas);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
     if (ship && holo.phase != 0) {  // the holodeck's steps, each waiting for its sound
-      const bool sound_done = !sounds || !holo.door || !sounds->playing(holo.door);
+      if (holo.waited_phase != holo.phase) {
+        holo.waited_phase = holo.phase;
+        holo.waited_since = r.room.clock;
+      }
+      const bool sound_done = !sounds || !holo.door || !sounds->playing(holo.door) || r.room.clock - holo.waited_since > 0x123 * 6;
       host.ship_hold = true;
       if (holo.phase == 1 && sound_done) {  // the door is open: holoon.mac, holodeck.rm, the list at (50,50)
         play_sound("holoon.mac");
@@ -2918,8 +2924,9 @@ static int session(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
-                         (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
+      const bool tp_lit = ship && tp.open && !bmenu && !menu_open && afu::bridge::transporter_lit_pointer(tp, mouse_x, mouse_y);
+      const bool arrow = !tp_lit && (menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+                         (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4));
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
       else if (held >= 0 && panel && panel->mode == Mode::Use)
@@ -2955,7 +2962,7 @@ static int session(int argc, char** argv) {
         int index = mode == Mode::Look ? 0 : mode == Mode::Use ? 2 : mode == Mode::Talk ? 4 : 6;
         if (ship) {  // 0x5f459: the talk pointer lit for the crew and the replay, else the use pointer lit
           const int code = bridge.hover >= 0 ? afu::bridge::kHotspots[std::size_t(bridge.hover)].code : 0;
-          index = code >= 0x32 && code <= 0x36 ? 5 : 3;
+          index = !tp_lit && code >= 0x32 && code <= 0x36 ? 5 : 3;
         }
         const std::int32_t id = !ship && mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
         afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
