@@ -96,14 +96,14 @@ void torpedoes(Mem& m, Fallback& fallback) {
       v[2] = v[2] - m.rf(target + 0x140);
       const float reach = float(double(range) - double(m.rf(target + 0x2c)));
       if (double(length(v)) > double(reach)) {
-        if (m.r8(target + 0x708) == 0) fallback.call(0x7a6e0, {target});
+        if (m.r8(target + 0x708) == 0) start_explosion(m, fallback, target);
         if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) fallback.call(0x75090, {0x21, 0});
         std::uint32_t where = hit_side(m, m.r32(t + 0x4c), m.r32(t + 0x50) + 0x12c);
         if (ri(m, m.r32(t + 0x50) + 0x1c) != 2) {
           if (where == 6) where = 5;
           else if (where == 7) where = 1;
         }
-        if (m.r8(m.r32(t + 0x50) + 0x710) == 0) fallback.call(0x93642, {m.r32(t + 0x50), t + 0x24, where});
+        if (m.r8(m.r32(t + 0x50) + 0x710) == 0) shield_hit(m, fallback, m.r32(t + 0x50), t + 0x24, std::int32_t(where));
         fallback.call(0x6def7, {m.r32(m.r32(t + 0x50) + 0x564), where, 1});
         m.w8(t + 1, 0);
         wi(m, m.g(0x210e90), ri(m, m.g(0x210e90)) - 1);

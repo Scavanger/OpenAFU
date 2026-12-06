@@ -57,4 +57,19 @@ void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object);
 // MonoPrint; no material: the original's fatal error (fallback).
 void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t k);
 
+// 0x7ca4d: a ship's self-destruct countdown (+0x7a8, the time it blows): when it has come, +0x2a
+// bit 8 and the destruction (7b1c7, fallback); otherwise near each whole second (within 0x24
+// ticks of 0x123) with 7, 5, 3 or 1 seconds left, "n seconds until detonation" in its log.
+void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship);
+// 0x7a6e0: an object starts exploding (unless it is, +0x708): +0x28 bits 8 and 0x10, one of three
+// explosion animations (0x210d78; 890c0, fallback) on its explosion (+0x704 +0x30), loaded
+// "BOOM.LBM" (8927c), sound "nEXPLO.MAC" n = 1..4 (74bb4), at the object's position. No
+// animation: MonoPrint and not exploding.
+void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object);
+// 0x93642: a hit on a ship's shield `shield` (with a shield flash +0x70c, not already showing):
+// +0x28 bit 8, the flash at the ship; if the shield has strength (+0x564 +0x20, 0x9c each, +0x30)
+// its animation (890c0), sound "SHELDHT2.MAC", 8f45c(ship, 3, +0xc8 | 0x8000), "SHIELD.LBM"; the
+// player's ship flashes the palette half the time; the flash faces `side` (+0x1c).
+void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t side, std::int32_t shield);
+
 }  // namespace afu::space

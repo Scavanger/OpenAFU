@@ -631,6 +631,27 @@ uint64_t native_shield_effect(NativeCall& c) {  // 0x93831 (ship)
   return 0;
 }
 
+uint64_t native_detonation_countdown(NativeCall& c) {  // 0x7ca4d (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::detonation_countdown(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_start_explosion(NativeCall& c) {  // 0x7a6e0 (object)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::start_explosion(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_shield_hit(NativeCall& c) {  // 0x93642 (ship, side, shield)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::shield_hit(m, fallback, c.arg(0), c.arg(1), std::int32_t(c.arg(2)));
+  return 0;
+}
+
 uint64_t native_explosion_effect(NativeCall& c) {  // 0x7a826 (object)
   GuestMem m(c);
   GuestFallback fallback(c);

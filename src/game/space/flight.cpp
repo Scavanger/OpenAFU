@@ -351,11 +351,12 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
           fallback.call(0x6d830, {m.r32(s + 0x564), system, amount});
         }
         if (!(double(touch) > double(d) * m.rd(m.g(0xfc247)))) {
-          fallback.call(0x7a6e0, {ship});
-          fallback.call(0x7a6e0, {other});
+          start_explosion(m, fallback, ship);
+          start_explosion(m, fallback, other);
         } else {
           for (const std::uint32_t s : {ship, other})
-            fallback.call(random_below(m, 5) == 2 ? 0x7b1c7 : 0x7a6e0, {s});
+            if (random_below(m, 5) == 2) fallback.call(0x7b1c7, {s});
+            else start_explosion(m, fallback, s);
         }
       }
     } else if (m.r8(ship + 0x1c4) != 0 && std::int32_t(m.r32(ship + 0x7d0)) < std::int32_t(clock())) {
@@ -372,7 +373,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
   if (m.r32(ship + 0x24) != 0) return;
   if (kind() == 6) fallback.call(0x9677d, {ship});
   if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564));
-  if (m.r32(ship + 0x7a8) != 0) fallback.call(0x7ca4d, {ship});
+  if (m.r32(ship + 0x7a8) != 0) detonation_countdown(m, fallback, ship);
   if (m.r32(ship + 0x7c4) != 0 && std::int32_t(m.r32(ship + 0x7c4)) < std::int32_t(m.r32(m.g(0x159554))))
     fallback.call(0x7b1c7, {ship});
   if ((m.r8(ship + 0x54c) & 0xa) == 0) engine_speed(m, ship);

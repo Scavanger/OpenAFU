@@ -219,4 +219,71 @@ void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t
   fallback.call(0x27eac, {m.g(0xf997b), material + uk * 0x24 + 0x10});  // "Swapped %s\n"
 }
 
+void detonation_countdown(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  if (std::int32_t(m.r32(ship + 0x7a8)) < clock()) {
+    m.w8(ship + 0x2a, m.r8(ship + 0x2a) | 8);
+    fallback.call(0x7b1c7, {ship});
+    return;
+  }
+  const std::int32_t left = std::int32_t(m.r32(ship + 0x7a8)) - clock();
+  if (left % 0x123 > 0x24) return;
+  const std::uint32_t log = m.r32(ship + 0x1c);
+  static const std::uint32_t texts[7] = {0xf9b86, 0, 0xf9b6b, 0, 0xf9b50, 0, 0xf9b35};  // 1, 3, 5, 7 seconds
+  const std::uint32_t k = std::uint32_t(left / 0x123 - 1);
+  if (k < 7 && texts[k] != 0) log_message(m, fallback, log, m.g(texts[k]));
+}
+
+void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object) {
+  if (m.r8(object + 0x708) != 0) return;
+  m.w8(object + 0x28, m.r8(object + 0x28) | 8);
+  m.w8(object + 0x28, m.r8(object + 0x28) | 0x10);
+  const std::uint32_t pick = random_below(m, 3);
+  const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9570)});
+  m.w32(m.r32(object + 0x704) + 0x30, anim);
+  if (m.r32(m.r32(object + 0x704) + 0x30) == 0) {
+    fallback.call(0x27eac, {m.g(0xf95b0), m.g(0xf958d), m.g(0xf957d), 0xc3});  // MonoPrint "ERROR: ..."
+    m.w8(object + 0x708, 0);
+    return;
+  }
+  fallback.call(0x8927c, {m.r32(m.r32(object + 0x704) + 0xb0), m.r32(m.r32(object + 0x704) + 0x30), m.g(0xf95cd)});  // "BOOM.LBM"
+  const std::uint32_t n = random_below(m, 4);
+  m.w8(m.g(0xf9564), std::uint8_t(n + 0x30));  // "nEXPLO.MAC"
+  const std::uint32_t volume = fallback.call(0x13b74, {});
+  fallback.call(0x74bb4, {m.g(0xf9564), 2, 8, 1, volume});
+  for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(object + 0x704) + 4 + 4 * k, m.r32(object + 0x12c + 4 * k));
+  m.w8(object + 0x708, 1);
+}
+
+void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t side, std::int32_t shield) {
+  if (m.r32(ship + 0x70c) == 0 || m.r8(ship + 0x710) != 0) return;
+  m.w8(ship + 0x28, m.r8(ship + 0x28) | 8);
+  const std::uint32_t record = m.r32(ship + 0x564);
+  for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(ship + 0x70c) + 4 + 4 * k, m.r32(ship + 0x12c + 4 * k));
+  if (std::int32_t(m.r32(m.r32(record + 0x20) + std::uint32_t(shield * 0x9c) + 0x30)) <= 0) return;
+  const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.r32(ship + 0x70c) + 0x2c), m.g(0xfc90c)});
+  m.w32(m.r32(ship + 0x70c) + 0x30, anim);
+  if (m.r32(m.r32(ship + 0x70c) + 0x30) == 0) {
+    fallback.call(0x27eac, {m.g(0xfc949), m.g(0xfc928), m.g(0xfc913), 0x92});  // MonoPrint "ERROR: ..."
+    return;
+  }
+  const std::uint32_t volume = fallback.call(0x13b74, {});
+  fallback.call(0x74bb4, {m.g(0xfc966), 2, 8, 1, volume});  // "SHELDHT2.MAC"
+  fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
+  fallback.call(0x8927c, {m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973)});  // "SHIELD.LBM"
+  if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2 && std::int32_t(game_rand(m)) < 0x4000) {
+    m.w8(m.g(0x20f6e8), 0x20);
+    m.w8(m.g(0x20f6e9), 0x10);
+    m.w8(m.g(0x20f6ea), 0x10);
+    m.w8(m.g(0x20f8ec), 0);
+    m.w8(m.g(0x20f8ed), 0);
+    m.w8(m.g(0x20f8ee), 0);
+    fallback.call(0x33bda, {m.g(0x20f6e8), 1, 0});
+    fallback.call(0x33bda, {m.g(0x20f6e8), 1, 0xac});
+  }
+  m.w32(m.r32(m.r32(ship + 0x70c) + 0x2c) + 0x10, 0);
+  m.w32(m.r32(ship + 0x70c) + 0x1c, side);
+  m.w8(ship + 0x710, 1);
+}
+
 }  // namespace afu::space
