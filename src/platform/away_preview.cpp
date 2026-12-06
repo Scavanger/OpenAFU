@@ -27,6 +27,7 @@
 #include "afu/away/load.h"
 #include "afu/away/panel.h"
 #include "afu/audio.h"
+#include "afu/engineering/screen.h"
 #include "afu/away/ambient.h"
 #include "afu/away/savegame.h"
 #include "afu/away/script_host.h"
@@ -228,6 +229,7 @@ struct Shared {
   bool text_on = true;    // 0x102abc
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   int difficulty = 0;     // 0x18955c
+  int eng_difficulty = -1; // 0x161360: the difficulty engineering last set its delegate from
   int ship_room = -1;     // the next session (a ship save) starts in this room of the ship (world +0x20)
   bool beam_down = false; // the next session starts with the away team beaming in (0x1319a after 0x696db = 0xb)
   bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
@@ -490,6 +492,9 @@ static int session(int argc, char** argv) {
   std::optional<afu::astro::Universe> universe;
   std::vector<afu::IndexedBitmap> astro_pics;
   std::optional<afu::Font> font0, font4;
+  // engineering (engineer/mech.cpp 0x6abeb)
+  afu::engineering::Screen eng;
+  std::uint8_t eng_white = 0xff;  // the pointer's colours in eng00a.pic's palette
   // the transporter room (bridge/transprm.cpp 0x696db)
   afu::bridge::Transporter tp;
   afu::bridge::ShipRoom tp_room;
@@ -1308,6 +1313,59 @@ static int session(int argc, char** argv) {
     host.in_astro = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   };
+  // 0x6abeb: engineering. 0x6aa52 opens eng00a.pic and the pages (0x70220 the bars); the delegate
+  // follows the difficulty when it changed (easy and normal on, hard off); with the delegate on
+  // Geordi's preset levelN.dat is applied (0x7a2cc); on easy in combat engineering is offline.
+  auto open_engineering = [&] {
+    if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
+    auto pic = find_game_file(folders, "eng00a.pic");
+    auto mrg = find_game_file(folders, "eng01b.mrg");
+    auto f0 = find_game_file(folders, "font0.fon");
+    auto f2 = find_game_file(folders, "font2.fon");
+    afu::engineering::ShipSystems& sh = *host.ship;
+    if (g.difficulty != g.eng_difficulty) {
+      sh.delegate = g.difficulty == 2 ? 0 : 1;
+      g.eng_difficulty = g.difficulty;
+    }
+    if (!pic || !mrg || !afu::engineering::open_screen(eng, *pic, *mrg, f0 ? &*f0 : nullptr, f2 ? &*f2 : nullptr, sh)) {
+      show_notice("Engineering");
+      return;
+    }
+    drop_title();
+    if (sh.delegate)
+      if (auto lv = find_game_file(folders, "level" + std::to_string(sh.d5c) + ".dat")) afu::engineering::apply_level(sh, *lv, sh.d5c);
+    sh.offline = g.difficulty == 0 && sh.dc0 != 0;
+    int best = -1;
+    for (int k = 0; k < 256; ++k) {
+      const int v = eng.palette[std::size_t(k)].r + eng.palette[std::size_t(k)].g + eng.palette[std::size_t(k)].b;
+      if (v > best) { best = v; eng_white = std::uint8_t(k); }
+    }
+    eng.cycle_at = 0;
+    host.ship_hold = true;
+    bridge.hover = -1;
+    bridge.status.clear();
+    if (sounds) sounds->set_bed("engamb.rac", 0x3fff, true);
+  };
+  // the room's buttons: BRIDGE (0) back to the bridge; TACTICAL (7) is space combat, not native yet
+  auto close_engineering = [&](int result) {
+    eng.open = false;
+    host.ship_hold = false;
+    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    if (result == 7) show_notice("Tactical");
+  };
+  // engineering's voices (0x75090; 0x75383 plays at once too while no list is chosen, 0x164be0 = -1)
+  auto engine_voices = [&] {
+    if (!host.ship) return;
+    for (const afu::engineering::VoiceRequest& v : host.ship->voices) {
+      const afu::engineering::EngineVoice* ev = afu::engineering::engine_voice(v.id);
+      if (!ev) continue;
+      const bool sound = ev->channel >= 8;
+      if (!afu::engineering::take_voice(*host.ship, v.id, r.room.clock, false)) continue;
+      if (sound) play_sound(ev->file);
+      else play_voice(ev->file, v.flag);
+    }
+    host.ship->voices.clear();
+  };
   auto leave_transporter = [&](int result) {  // 0x696db after the loop
     const afu::bridge::TransporterLists l = afu::bridge::close_transporter(tp, r);
     std::vector<std::int32_t> crew = l.crew, equipment = l.equipment;
@@ -1325,7 +1383,7 @@ static int session(int argc, char** argv) {
       if (afu::script::Object* o = host.object_find(id)) o->m[4] &= 0xbf;
     afu::bridge::end_ship_room(tp_room, r);
     host.ship_hold = false;
-    if (result == 9) show_notice("Engineering");
+    if (result == 9) open_engineering();
     else if (result == 0xb) {
       notice = "Beaming down is not in the native engine yet.";
       notice_until = r.room.clock + 0x123 * 3;
@@ -1537,7 +1595,7 @@ static int session(int argc, char** argv) {
       }
     }
     close_astro();
-    if (code == 3) show_notice("Engineering");
+    if (code == 3) open_engineering();
     if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
       if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
       if (!film.empty()) {
@@ -1622,7 +1680,7 @@ static int session(int argc, char** argv) {
       const std::int32_t v = m.values[std::size_t(pick)];
       if (m.kind == 1) {  // turbolift: Transporter 1, Engineering 9, Holodeck 10, None
         if (v == 1) open_transporter();
-        else if (v == 9) show_notice("Engineering");
+        else if (v == 9) open_engineering();
         else if (v == 10) {  // 0x64d14: below 80 (0x6f508, the ship's worst system) the computer says no
           if (ship_systems() < 0x50) play_voice("fe090098.vac");
           else {
@@ -1939,6 +1997,10 @@ static int session(int argc, char** argv) {
   }
   // presses and releases go through the box dragging first
   auto press = [&](int x, int y) {
+    if (eng.open && !menu_open) {
+      afu::engineering::mouse_down(eng, x, y);
+      return;
+    }
     if (!menu_open)
       for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
         const auto& b = f->r;
@@ -1954,6 +2016,13 @@ static int session(int argc, char** argv) {
   };
   auto release = [&](int x, int y) {
     astro_held = false;
+    if (eng.open && !menu_open) {
+      const int a = afu::engineering::mouse_up(eng, x, y);
+      engine_voices();
+      if (a == 1) close_engineering(0);
+      if (a == 2) close_engineering(7);
+      return;
+    }
     if (!drag) { any_release(x, y); return; }
     const auto [dx, dy] = drag_delta(*drag, x, y);
     const int nx = drag->r[0] + dx, ny = drag->r[1] + dy;
@@ -1996,7 +2065,7 @@ static int session(int argc, char** argv) {
     host.set_global_210350(1);
     host.set_global_210354(std::int32_t(speed));
   }
-  else if (start_room == 9) show_notice("Engineering");
+  else if (start_room == 9) open_engineering();
   else if (start_room == 10) {
     holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
     holo.phase = 1;
@@ -2209,6 +2278,17 @@ static int session(int argc, char** argv) {
         continue;
       }
       r.room.clock += 4;
+      if (eng.open) {  // 0x6ad1a: the room's own loop (the bridge and its scripts wait)
+        afu::engineering::mouse_move(eng, mouse_x, mouse_y);
+        afu::engineering::step(eng, r.room.clock);
+        engine_voices();
+        if (host.ship && host.ship->game_over) host.trace.push_back("engineering: the ship is lost (0x1fe)");
+        continue;
+      }
+      if (ship && host.ship && !tp.open) {  // 0x727c6 on the bridge (0x616d9) and in the computer (0x556ba)
+        afu::engineering::simulate(*host.ship, r.room.clock, 7);
+        engine_voices();
+      }
       r.room.hurry = (SDL_GetModState() & SDL_KMOD_SHIFT) && !host.runner.busy();
       if (panel && panel->mode == Mode::Walk && host.closeup()) panel->mode = Mode::Use;  // 0x3b13f
       if (tric.open && tric.device) {  // the tricorder's lights
@@ -2793,6 +2873,7 @@ static int session(int argc, char** argv) {
         for (int y = y0 + 1; y < y1; ++y) { inv(x0, y); if (x1 != x0) inv(x1, y); }
       }
     }
+    if (eng.open) canvas.pixels = eng.canvas.pixels;
     if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
@@ -2821,7 +2902,7 @@ static int session(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
@@ -2848,7 +2929,7 @@ static int session(int argc, char** argv) {
                                          ".....WBBW", "......WWW"};
         for (int y = 0; y < 16; ++y)
           for (int x = 0; kArrow[y][x]; ++x)
-            if (kArrow[y][x] != '.') put(mouse_x + x, mouse_y + y, kArrow[y][x] == 'W' ? 0x8f : 0x80);
+            if (kArrow[y][x] != '.') put(mouse_x + x, mouse_y + y, eng.open ? (kArrow[y][x] == 'W' ? eng_white : 0) : kArrow[y][x] == 'W' ? 0x8f : 0x80);
         drawn = true;
       }
       if (!drawn) {
@@ -2887,7 +2968,7 @@ static int session(int argc, char** argv) {
     if (sounds) sounds->bed_fade(std::clamp(host.music_fade, 0, 17));
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
-      const afu::Rgb& c = r.palette[canvas.pixels[i]];
+      const afu::Rgb& c = (eng.open ? eng.palette : r.palette)[canvas.pixels[i]];
       // the VGA's 6-bit levels shown at full range (63 -> 255), as the DAC does: v * 4 + v / 16
       auto full = [](int v) { return std::uint32_t(v | v >> 6); };
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);

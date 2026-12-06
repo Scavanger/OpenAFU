@@ -64,6 +64,7 @@ ShipSystems new_ship(std::int32_t clock) {
   const char* n = "Enterprise";
   std::memcpy(s.name.data(), n, std::strlen(n));
   init_power(s, clock);
+  make_bars(s);
   return s;
 }
 
@@ -114,6 +115,7 @@ std::optional<ShipSystems> parse_space_block(std::span<const std::uint8_t> block
   s.a4_74 = r.u8();           // read into 0x1896a4 +0x1d
   s.d5c = r.i32();
   if (!r.ok || r.i32() != std::int32_t(0xb0b0b0b0)) return std::nullopt;
+  make_bars(s);  // 0x70220
   return s;
 }
 

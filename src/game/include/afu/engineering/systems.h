@@ -35,6 +35,13 @@ struct Unit {
   void set(std::size_t at, std::int32_t v);
 };
 
+// One of the 70 engineering bars (0x161364: +0 marker, +4 level). Bar 2k is unit perm(k)'s repair bar,
+// 2k+1 its power bar (perm: 0x164bac for k < 8, else k); the simulation keeps them up to date.
+struct BarValue { std::int32_t marker = 0, level = 0; };
+
+// A voice request from engineering (0x75090 plays at once, 0x75383 queues; ids index 0x164c4c)
+struct VoiceRequest { int id; bool flag; bool queued; };
+
 struct ShipSystems {
   std::int32_t dc0 = 0;        // 0x210dc0
   std::int32_t encounter = -1; // 0x167f8c: the encounter waiting (combat)
@@ -51,7 +58,27 @@ struct ShipSystems {
   std::uint8_t saved_delegate = 1;       // as the save had it (not used when loading)
   std::uint8_t a4_75 = 0, a4_74 = 0;     // 0x1896a4 +0x75 / +0x74 (read back into +0x1d)
   std::int32_t d5c = 0;                  // 0x210d5c
+
+  // not saved: the simulation's own state
+  std::int32_t ai_at = 0;                  // +0x54: next run of the engineer's allocation (0x75d5e)
+  bool entity = false;                     // +0x4c: the ship is in space combat (an entity)
+  std::array<BarValue, 70> bars{};         // 0x161364
+  std::int32_t life_warn = 100;            // 0x164bdc
+  std::int32_t breach_at = 0;              // 0x210d40
+  std::int32_t blink_at = 0;               // 0x210d48
+  bool blink = false;                      // 0x210d44
+  bool offline = false;                    // 0x210ae4: engineering offline
+  bool shields_raised = false;             // 0x210d58
+  bool game_over = false;                  // 0x210ae8 = 0x1fe / 0x210df8 = 1
+  std::vector<VoiceRequest> voices;        // requests since the caller last emptied this
+  std::array<std::int32_t, 0x84> voice_next{};  // 0x164c4c +0xc: when each voice may play again
 };
+
+// engineer/audio.cpp's voices (0x164c4c): channel (0..7 people, 8 and up sound effects), file, extra wait
+struct EngineVoice { int channel; const char* file; int wait; };
+const EngineVoice* engine_voice(int id);
+// 0x75090: whether voice `id` plays now (its own wait over, its channel not busy); marks it played
+bool take_voice(ShipSystems& s, int id, std::int32_t clock, bool channel_busy);
 
 // 0x70513(0): a new Enterprise (units from the table, power block from 0x71eb4 at `clock`)
 ShipSystems new_ship(std::int32_t clock);
@@ -68,6 +95,22 @@ int overall(const ShipSystems& s);
 int computer_cores(const ShipSystems& s);
 // 0x43235: the fastest warp the engines allow, as 100 x warp (at most 0x3ac = 9.4)
 int engine_limit(const ShipSystems& s);
+// 0x70220: the bars from the units' values
+void make_bars(ShipSystems& s);
+// 0x727c6: one pass of the power and repair simulation (room = the current room, 0x167744)
+void simulate(ShipSystems& s, std::int32_t clock, int room);
+// 0x71968: the simulation's timers cleared (when engineering opens, through 0x70220)
+void reset_timers(ShipSystems& s);
+// 0x7a2cc: Geordi's allocation preset (levelN.dat, 35 words: each unit's order and limit); level 4 also
+// raises the shields (0x7a560) the first time. Sets d5c.
+void apply_level(ShipSystems& s, std::span<const std::uint8_t> level_dat, int level);
+// Words of the original's ship record (+0x58 .. +0xbc the power block, +0xc0 .. +0xf4 the c0 block)
+std::int32_t field(const ShipSystems& s, int at);
+void set_field(ShipSystems& s, int at, std::int32_t v);
+// The bars of unit u (power, repair)
+int power_bar(int unit);
+int repair_bar(int unit);
+
 // 0x70173 (with 0x6ed42(0, 0x100e, 1)): every unit back to the table's values (general result 7000)
 void repair_all(ShipSystems& s, std::int32_t clock);
 
