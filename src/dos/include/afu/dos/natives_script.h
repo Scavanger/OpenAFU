@@ -47,6 +47,14 @@ uint64_t native_vline(NativeCall& c);
 uint64_t native_engine_speed(NativeCall& c);
 uint64_t native_move_ship(NativeCall& c);
 uint64_t native_may_collide(NativeCall& c);
+uint64_t native_system_power(NativeCall& c);
+uint64_t native_system_repair(NativeCall& c);
+uint64_t native_system_units(NativeCall& c);
+uint64_t native_system_restore(NativeCall& c);
+uint64_t native_gauge_wanted(NativeCall& c);
+uint64_t native_gauge_working(NativeCall& c);
+uint64_t native_power_plant(NativeCall& c);
+
 uint64_t native_ship_motion(NativeCall& c);
 uint64_t native_steer_towards(NativeCall& c);
 uint64_t native_smooth_steering(NativeCall& c);

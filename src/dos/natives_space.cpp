@@ -10,6 +10,7 @@
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
 #include "afu/space/flight.h"
+#include "afu/space/engineering.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -537,6 +538,43 @@ uint64_t native_ship_motion(NativeCall& c) {  // 0x8b634 (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::ship_motion(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_system_power(NativeCall& c) {
+  GuestMem m(c);
+  space::system_power(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_system_repair(NativeCall& c) {
+  GuestMem m(c);
+  space::system_repair(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_system_units(NativeCall& c) {
+  GuestMem m(c);
+  space::system_units(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_system_restore(NativeCall& c) {
+  GuestMem m(c);
+  space::system_restore(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_gauge_wanted(NativeCall& c) {
+  GuestMem m(c);
+  space::gauge_wanted(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_gauge_working(NativeCall& c) {
+  GuestMem m(c);
+  space::gauge_working(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_power_plant(NativeCall& c) {  // 0x72df2 (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::power_plant(m, fallback, c.arg(0));
   return 0;
 }
 
