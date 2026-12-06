@@ -791,6 +791,13 @@ uint64_t native_ship_status(NativeCall& c) {  // 0x76b95 (ship)
   return 0;
 }
 
+uint64_t native_push_camera_request(NativeCall& c) {  // 0x8f45c (object, shot, priority)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::push_camera_request(m, fallback, c.arg(0), std::int32_t(c.arg(1)), std::int32_t(c.arg(2)));
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

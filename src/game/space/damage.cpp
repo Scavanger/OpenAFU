@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/camera.h"
 #include "afu/space/ai.h"
 #include "afu/space/fx.h"
 #include "afu/space/scanner.h"
@@ -158,7 +159,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
       const std::uint32_t parts = parts_on_deck(m, fallback, m.r32(record + 0x28 + index * 4), 0);
       const std::uint32_t hurt = concussion(m, fallback, parts, frame - 0x8c - 4 - 4 - 0x10);
       if (hurt != 0 && players) damage_voice(m, fallback, hurt);
-      fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
+      push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
     } else if (players) {
       fallback.call(0x75090, {0x31, 0});
     }
@@ -207,7 +208,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
         if (hurt > si(m, unit + 0x70)) hurt = si(m, unit + 0x70);
         fallback.call(0xb0b03, {text, m.g(0xf7e5f), unit});  // "Unit %s damaged"
         log_message(m, fallback, m.r32(m.g(0x162a24)), text);
-        fallback.call(0x8f45c, {m.r32(record + 0x4c), 3, m.r32(ship + 0xc8) | 0x8000});
+        push_camera_request(m, fallback, m.r32(record + 0x4c), 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
         m.w32(unit + 0x60, std::uint32_t(si(m, unit + 0x60) + hurt));
         if (si(m, unit + 0x60) > si(m, unit + 0x70)) m.w32(unit + 0x60, m.r32(unit + 0x70));
         m.w32(unit + 0x30, 0);
@@ -285,7 +286,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
     if (1.0f > size) {
       decks = false;
       if (roll < 0x32) {
-        fallback.call(0x8f45c, {ship, 2, m.r32(ship + 0xc8) | 0x40000});
+        push_camera_request(m, fallback, ship, 2, std::int32_t(m.r32(ship + 0xc8) | 0x40000));
         destroy_ship(m, fallback, ship, frame - 0x84 - 8 - 0x10);  // below the locals: argument, return, 4 registers
         ship_status(m, fallback, ship, frame - 0x84 - 8);
         return;
@@ -342,7 +343,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   }
   fallback.call(0xb0b03, {text, m.g(0xf7f43), unit});  // "Unit %s damaged by photon blast."
   say(text);
-  fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
+  push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
   ship_status(m, fallback, ship, frame - 0x84 - 8);
 }
 

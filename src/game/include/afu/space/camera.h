@@ -10,6 +10,7 @@
 
 #include "afu/space/mem.h"
 #include "afu/space/pipeline.h"
+#include "afu/space/pipeline.h"
 
 namespace afu::space {
 
@@ -19,6 +20,12 @@ void update_camera(Mem& m, Fallback& fallback);
 void pick_camera_request(Mem& m);
 // 0x8f3d6: ask for camera mode `view` on an object (for 0x16bc ticks).
 void request_camera(Mem& m, std::uint32_t object, std::int32_t view);
+// 0x8f45c: with automatic cameras on ([0x1896a4]+0x75), a camera request for an object (not
+// gone) in shot `shot` (0..0x12; view by 0x167da4) at `priority`, unless that object's last
+// request (times 0x2112e8, priorities 0x2112c8 by log number) still runs with a higher
+// priority: the first finished request slot (of 0x32) takes it for 0x6d2 ticks, or a MonoPrint
+// when none is free.
+void push_camera_request(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t shot, std::int32_t priority);
 // 0x8fa44: the first ship the camera is inside (nearer than its size / 1.5), or 0.
 std::uint32_t ship_at_camera(Mem& m);
 // 0x8fc4d: the free camera, looking at the followed object (or the origin).

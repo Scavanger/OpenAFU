@@ -275,7 +275,7 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
   }
   const std::uint32_t volume = fallback.call(0x13b74, {});
   fallback.call(0x74bb4, {m.g(0xfc966), 2, 8, 1, volume});  // "SHELDHT2.MAC"
-  fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
+  push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
   fallback.call(0x8927c, {m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973)});  // "SHIELD.LBM"
   if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2 && std::int32_t(game_rand(m)) < 0x4000) {
     m.w8(m.g(0x20f6e8), 0x20);
@@ -373,7 +373,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   }
   guest_strcpy(m, ext, m.g(0xf998f));  // ".pc1"
   const std::uint32_t debris = fallback.call(0x276ec, {0x430, m.g(0xf99a4), m.g(0xf9994), 0x29d});  // AllocZeroed
-  fallback.call(0x8f45c, {ship, 2, m.r32(ship + 0xc8) | 0x40000});
+  push_camera_request(m, fallback, ship, 2, std::int32_t(m.r32(ship + 0xc8) | 0x40000));
   m.w32(ship + 0x24, 1);
   if (m.r32(ship + 0xcc) != 0) {
     m.w8(m.r32(ship + 0xcc) + 4, m.r8(m.r32(ship + 0xcc) + 4) & 0xdf);

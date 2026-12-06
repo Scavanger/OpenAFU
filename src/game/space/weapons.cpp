@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/camera.h"
 #include "afu/space/ai.h"
 #include "afu/space/damage.h"
 #include "afu/space/flight.h"
@@ -497,7 +498,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     }
     fallback.call(0x74bb4, {m.r32(ship + 0x120), 1, 8, 0, std::uint32_t(chop(double(volume)))});
   }
-  fallback.call(0x8f45c, {ship, 0, m.r32(ship + 0xc8) | 0x4000});
+  push_camera_request(m, fallback, ship, 0, std::int32_t(m.r32(ship + 0xc8) | 0x4000));
 }
 
 void launcher_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t index) {
@@ -659,7 +660,7 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
   } else {
     m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) & 0xfd);
   }
-  fallback.call(0x8f45c, {ship, 0, m.r32(ship + 0xc8) | 0x4000});
+  push_camera_request(m, fallback, ship, 0, std::int32_t(m.r32(ship + 0xc8) | 0x4000));
   if (kind(ship) == 2) fallback.call(0x7515c, {0x22, 0x91, 0});
   if (m.r32(ship + 0x124) != 0) {
     const double loud = double(ri(m, m.g(0x102ac4)));

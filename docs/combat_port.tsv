@@ -251,7 +251,7 @@ address	size	module	name	callees	status
 08f250	285	space/camera.cpp		7	to do
 08f36d	105	space/camera.cpp		1	to do
 08f3d6	134	space/camera.cpp or space/scanner.cpp	RequestCamera	1	ported (with 8f5ed)
-08f45c	401	space/camera.cpp or space/scanner.cpp		1	to do
+08f45c	401	space/camera.cpp or space/scanner.cpp		1	done (shadow; automatic cameras off in this fight)
 08f5ed	44	space/camera.cpp or space/scanner.cpp		1	to do
 08f619	121	space/camera.cpp or space/scanner.cpp		1	to do
 08f692	314	space/camera.cpp or space/scanner.cpp	PickCameraRequest	0	done (shadow 224/224)

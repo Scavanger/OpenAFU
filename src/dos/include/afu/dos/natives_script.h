@@ -68,6 +68,7 @@ uint64_t native_detonation_countdown(NativeCall& c);
 uint64_t native_draw_phasers(NativeCall& c);
 uint64_t native_torpedo_damage(NativeCall& c);
 uint64_t native_shield_damage(NativeCall& c);
+uint64_t native_push_camera_request(NativeCall& c);
 uint64_t native_fight_standing(NativeCall& c);
 uint64_t native_ship_event(NativeCall& c);
 uint64_t native_ship_status(NativeCall& c);

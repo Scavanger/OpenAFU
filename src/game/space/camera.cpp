@@ -72,6 +72,35 @@ void request_camera(Mem& m, std::uint32_t object, std::int32_t view) {
   m.w32(table, m.r32(m.g(0x167e98) + 4 * std::uint32_t(view)));
 }
 
+void push_camera_request(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t shot, std::int32_t priority) {
+  auto now = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0 || object == 0 || m.r32(object + 0x24) != 0) return;
+  if (shot <= -1 || shot >= 0x13) return;
+  const std::uint32_t log = m.r32(object + 0x1c);
+  if (!(std::int32_t(m.r32(m.g(0x2112e8) + 4 * log)) <= now()) && std::int32_t(m.r32(m.g(0x2112c8) + 4 * log)) < priority) return;
+  std::uint32_t slot = 0;
+  for (std::int32_t i = 0; i < 0x32; ++i) {
+    const std::uint32_t r = m.r32(m.g(kRequests)) + std::uint32_t(i) * 0x18;
+    if (!(std::int32_t(m.r32(r + 0x10)) >= now())) {
+      slot = r;
+      break;
+    }
+  }
+  if (slot == 0) {
+    fallback.call(0x27eac, {m.g(0xfc6a1)});  // "Try increasing camera stack size.\n"
+    return;
+  }
+  m.w32(slot + 0x10, std::uint32_t(now() + 0x6d2));
+  m.w32(slot + 4, object);
+  m.w32(slot + 8, m.r32(m.g(0x167da4) + 4 * std::uint32_t(shot)));
+  m.w32(slot + 0xc, std::uint32_t(priority));
+  m.w32(slot + 0x14, 0);
+  const std::int32_t view = std::int32_t(m.r32(slot + 8));
+  m.w32(slot, view <= -1 || view >= 0x13 ? m.r32(m.g(0x167e98)) : m.r32(m.g(0x167e98) + 4 * std::uint32_t(view)));
+  m.w32(m.g(0x2112e8) + 4 * log, m.r32(slot + 0x10));
+  m.w32(m.g(0x2112c8) + 4 * log, std::uint32_t(priority));
+}
+
 std::uint32_t ship_at_camera(Mem& m) {
   const std::uint32_t list = m.r32(m.g(kShips));
   const std::uint32_t n = m.r32(list);
