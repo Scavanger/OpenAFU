@@ -270,6 +270,29 @@ int main(int argc, char** argv) {
   for (const Ev& ev : evs) {
     if (ev.ms < m.game_time_ms()) continue;  // event before the loaded state
     while (ev.ms > m.game_time_ms() && !m.finished()) {
+      if (std::getenv("AFU_SPRTRACE")) {  // the current away-team person's sprite, whenever it changes
+        m.run(std::min(2.0, ev.ms - m.game_time_ms()), ipms);
+        static std::string last;
+        try {
+          auto& mem = m.memory();
+          const uint32_t world = mem.read32(0x7ff0000 + 0x2115b8);
+          const uint32_t obj = mem.read32(world + 0x10);
+          const uint32_t spr = obj ? mem.read32(obj + 0xe8) : 0;
+          if (spr) {
+            const uint32_t path = mem.read32(spr + 0xb0);
+            char b[200];
+            std::snprintf(b, sizeof b, "x %d y %d w %d scale %d frame %u flags %02x dirty %02x path %s %d,%d idx %d",
+                          int16_t(mem.read16(spr + 0x50)), int16_t(mem.read16(spr + 0x52)), int16_t(mem.read16(spr + 0x54)),
+                          int(mem.read32(spr + 0x98)), mem.read32(spr + 0x58), mem.read8(spr + 0x38), mem.read8(spr + 0x14),
+                          path ? "on" : "off", path ? int(int16_t(mem.read16(path))) : 0, path ? int(int16_t(mem.read16(path + 2))) : 0,
+                          path ? int(mem.read32(path + 8)) : 0);
+            if (last != b) {
+              last = b;
+              std::fprintf(stderr, "spr %u %s\n", mem.read32(m.cpu().watch_address), b);
+            }
+          }
+        } catch (...) {}
+      } else
       m.run(std::min(100.0, ev.ms - m.game_time_ms()), ipms);
       shadow.tick();
     }
@@ -355,6 +378,14 @@ int main(int argc, char** argv) {
       c.eip = func + 0x7ff0000;
       c.watch_hits = 0;
       std::fprintf(stderr, "%9.0f call %x with %zu arguments\n", m.game_time_ms(), func, args.size());
+    }
+    else if (ev.kind == 'p') {  // "ms:p:address": a dword at a pointer the game holds (DS-relative), safe
+      const uint32_t a = m.cpu().seg[afu::machine::DS].base + uint32_t(ev.a);
+      try {
+        std::fprintf(stderr, "%9.0f ds[%08x] = %u (0x%x) dsbase %x\n", ev.ms, uint32_t(ev.a), m.memory().read32(a), m.memory().read32(a), m.cpu().seg[afu::machine::DS].base);
+      } catch (...) {
+        std::fprintf(stderr, "%9.0f ds[%08x] unmapped (dsbase %x)\n", ev.ms, uint32_t(ev.a), m.cpu().seg[afu::machine::DS].base);
+      }
     }
     else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
       const uint32_t a = uint32_t(ev.a) + 0x7ff0000;

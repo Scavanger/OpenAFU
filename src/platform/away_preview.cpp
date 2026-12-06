@@ -758,6 +758,17 @@ int main(int argc, char** argv) {
         if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(crew_ids[std::size_t(selected)])) next_crew();  // also another screen
       }
       update(r.room, *r.bank);
+      if (SDL_getenv("AFU_SPRTRACE"))  // tests: the current person's sprite whenever it changes
+        for (const Actor& a : r.room.actors)
+          if (a.crew && a.object == crew_ids[std::size_t(selected)]) {
+            auto g16 = [&](std::size_t at) { std::int16_t v; std::memcpy(&v, &a.s[at], 2); return int(v); };
+            std::int32_t sc; std::memcpy(&sc, &a.s[0x98], 4);
+            char b[200];
+            std::snprintf(b, sizeof b, "x %d y %d w %d scale %d flags %02x path %s %d,%d idx %d", g16(0x50), g16(0x52), g16(0x54), int(sc), a.s[0x38],
+                          a.path ? "on" : "off", a.path ? a.path->x : 0, a.path ? a.path->y : 0, a.path ? a.path->index : 0);
+            static std::string last;
+            if (last != b) { last = b; std::fprintf(stderr, "spr %d %s\n", r.room.clock, b); }
+          }
       host.tick();
       if (panel) update(*panel, r);
       if (host.runner.busy()) {  // the sound service while a script runs (0x234a4 -> 0x3db6a(2))
