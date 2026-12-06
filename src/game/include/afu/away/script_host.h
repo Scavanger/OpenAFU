@@ -201,7 +201,20 @@ class ScriptHost : public script::EventHost {
   void set_time(std::int32_t) override { note("set_time"); }
   void set_global_210350(std::int32_t) override { note("set_global_210350"); }
   void set_global_210354(std::int32_t) override { note("set_global_210354"); }
-  void queue_travel(std::int32_t, std::int32_t, std::int32_t, const std::int32_t[3], const std::int32_t[3]) override { note("queue_travel"); }
+  // newobj/result.cpp 0xa28e6: a ship (not the Enterprise) moving through the galaxy (list 0x2115cc,
+  // newest first; not saved)
+  struct Travel {
+    std::int32_t id, start, duration;
+    std::int32_t from[3], to[3];
+  };
+  std::vector<Travel> travels;
+  void queue_travel(std::int32_t id, std::int32_t start, std::int32_t duration, const std::int32_t from[3], const std::int32_t to[3]) override {
+    Travel t{id, start, duration, {from[0], from[1], from[2]}, {to[0], to[1], to[2]}};
+    travels.insert(travels.begin(), t);
+  }
+  // 0xa7cad (on the ship, each pass): moves the travelling ships; the first that has arrived is put at its
+  // destination and dropped, and that ends the pass
+  void travel_tick(std::int32_t clock);
   void object_get(script::Object& o) override { script::object_get_impl(*this, o); }
   void object_drop(script::Object& o) override { script::object_drop_impl(*this, o); }
   void object_activate(script::Object& o) override { script::object_activate_impl(*this, o); }

@@ -76,6 +76,13 @@ const SpaceThing* thing_of(const Astro& a, const Selection& s) {
   return std::size_t(s.thing) < v.size() ? &v[std::size_t(s.thing)] : nullptr;
 }
 
+const Traveller* traveller_of(const Astro& a, const Selection& s) {
+  if (s.object == -1) return nullptr;
+  for (const Traveller& t : a.travellers)
+    if (t.id == s.object) return &t;
+  return nullptr;
+}
+
 // 0x49d90: the kind of what is picked (-1 nothing, 0x90 a game object)
 int kind_of(const Astro& a, const Selection& s) {
   if (s.system != -1) { const StarSystem* st = system_of(a, s); return st ? st->kind : -1; }
@@ -93,6 +100,8 @@ void place_selection(Astro& a) {
     a.lx = p->x % 20; a.ly = p->y % 20; a.lz = p->z % 20;
   } else if (const SpaceThing* t = thing_of(a, a.sel); t && a.sel.thing != -1) {
     a.lx = t->x % 20; a.ly = t->y % 20; a.lz = t->z % 20;
+  } else if (const Traveller* o = traveller_of(a, a.sel)) {
+    a.lx = o->x % 20; a.ly = o->y % 20; a.lz = o->z % 20;
   }
   if (a.sel.system == -1 && a.sel.special == -1 && a.sel.thing != -1) {
     if (const SpaceThing* t = thing_of(a, a.sel); t && (known(a, t->id) & 1)) {
@@ -208,6 +217,15 @@ void build_galaxy_list(Astro& a) {
       (void)f;
       a.list.push_back(e);
     }
+  }
+  for (const Traveller& o : a.travellers) {  // the travelling ships (0x2115cc)
+    if (!o.moving) continue;
+    ViewEntry e;
+    e.s.sector = std::int16_t((o.y / 20 << 3) + o.x / 20 + (o.z / 20 << 6));
+    e.s.object = o.id;
+    e.w = 9;
+    e.h = 5;
+    a.list.push_back(e);
   }
   place_selection(a);
   measure(a);
@@ -466,6 +484,9 @@ bool entry_place(const Astro& a, const ViewEntry& e, std::int32_t& x, std::int32
     if (const SpecialPlace* p = special_of(a, e.s)) { x = p->x; y = p->y; z = p->z; return true; }
   } else if (e.s.thing != -1) {
     if (const SpaceThing* t = thing_of(a, e.s)) { x = t->x; y = t->y; z = t->z; return true; }
+  } else if (const Traveller* o = traveller_of(a, e.s)) {
+    x = o->x; y = o->y; z = o->z;
+    return true;
   }
   return false;
 }
@@ -639,7 +660,15 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
       e.x = std::int16_t(s[0]);
       e.y = std::int16_t(s[1]);
       const int kind = kind_of(a, e.s);
-      if (kind != -1 && (kind & 0x90) == 0x90) continue;  // (game objects: not native yet)
+      if (kind != -1 && (kind & 0x90) == 0x90) {  // a travelling ship: pic 90 and its name in font 0
+        blit_centred(c, a, 90, e.x, e.y);
+        const Traveller* o = traveller_of(a, e.s);
+        if (!o) continue;
+        const int w = width(f.f0, o->name);
+        if (e.x + 9 + w < 0x180) text(c, f.f0, e.x + 9, e.y - 4, o->name, 0x8e);
+        else text(c, f.f0, 0x180 - w, e.y - 0xc, o->name, 0x8e);
+        continue;
+      }
       const std::uint8_t col = std::uint8_t(e.colour);
       if (!(e.flags & 4)) {
         if ((e.flags & 1) && (a.display & 4)) {
@@ -936,6 +965,32 @@ std::string thing_text(const SpaceThing& t) {
   return s;
 }
 
+// 0x4f88f: a travelling ship: where it is and where it is going (a system, a hazard or a place found
+// at exactly that point, else the point)
+std::string ship_text(const Astro& a, const Traveller& o) {
+  auto sector_of = [](std::int32_t x, std::int32_t y, std::int32_t z) { return x / 20 + (y / 20) * 8 + (z / 20) * 0x40; };  // 0x5e609
+  char buf[160];
+  std::string s = "This is the ship " + o.name + ".  ";
+  std::snprintf(buf, sizeof buf, "Its current position is %d-%d-%d in Sector %s.  ", o.x % 20, o.y % 20, o.z % 20,
+                a.u->sector_name(sector_of(o.x, o.y, o.z)).c_str());
+  s += buf;
+  const int ds = sector_of(o.tx, o.ty, o.tz);
+  if (ds < 0 || ds >= int(a.u->sectors.size())) return s;
+  const Sector& sec = a.u->sectors[std::size_t(ds)];
+  for (const StarSystem& st : sec.systems)
+    if (st.x == o.tx && st.y == o.ty && st.z == o.tz) return s + "Its current destination is the " + st.name + " star system.";
+  for (const SpaceThing& t : sec.things)
+    if (t.x == o.tx && t.y == o.ty && t.z == o.tz) return s + "Its current destination is " + t.name + ".";
+  for (int k : sec.specials) {
+    const SpecialPlace& q = a.u->places_a[std::size_t(k)];
+    // (the original then reads the name through a null pointer; nothing is shown here)
+    if (q.x == o.tx && q.y == o.ty && q.z == o.tz) return s + "Its current destination is .";
+  }
+  std::snprintf(buf, sizeof buf, "Its current destination is position is %d-%d-%d in Sector %s.  ", o.tx % 20, o.ty % 20, o.tz % 20,
+                a.u->sector_name(ds).c_str());
+  return s + buf;
+}
+
 // 0x49335: the info panel (SEE INFO): a title and the selection's text
 void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
   fill(c, 399, 0x62, 0x275, 0x161, 0x80);
@@ -994,6 +1049,12 @@ void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
     if (const SpaceThing* t = thing_of(a, a.sel); t && kind != 0x49 && (known(a, t->id) & 1)) {
       title = t->name;
       body = thing_text(*t);
+      any = true;
+    }
+  } else if ((kind & 0x90) == 0x90) {
+    if (const Traveller* o = traveller_of(a, a.sel)) {
+      title = o->name;
+      body = ship_text(a, *o);
       any = true;
     }
   }

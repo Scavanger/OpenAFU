@@ -2359,3 +2359,27 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
 }
 
 }  // namespace afu::away
+
+namespace afu::away {
+
+void ScriptHost::travel_tick(std::int32_t clock) {
+  for (std::size_t k = 0; k < travels.size(); ++k) {
+    const Travel& t = travels[k];
+    script::Object* o = object_find(t.id);
+    if (!o) continue;  // (the original stops with "Internal Error")
+    auto put = [&](std::size_t at, std::int32_t v) { std::memcpy(&o->m[at], &v, 4); };
+    if (t.duration <= clock - t.start) {
+      put(script::obj::kUnivX, t.to[0]);
+      put(script::obj::kUnivY, t.to[1]);
+      put(script::obj::kUnivZ, t.to[2]);
+      travels.erase(travels.begin() + std::ptrdiff_t(k));
+      return;
+    }
+    const double f = double(clock - t.start) / double(t.duration);
+    put(script::obj::kUnivX, std::int32_t(double(t.to[0] - t.from[0]) * f) + t.from[0]);  // chopped (0xb6dca)
+    put(script::obj::kUnivY, std::int32_t(double(t.to[1] - t.from[1]) * f) + t.from[1]);
+    put(script::obj::kUnivZ, std::int32_t(double(t.to[2] - t.from[2]) * f) + t.from[2]);
+  }
+}
+
+}  // namespace afu::away

@@ -59,6 +59,16 @@ struct AstroFonts {
   const Font* f4 = nullptr;  // font4.fon (titles)
 };
 
+// A ship travelling through the galaxy (the scripts' travel list 0x2115cc, newest first): its object,
+// where it is now (+0x1c..+0x24), where it is going and its short name (+0x48)
+struct Traveller {
+  std::int32_t id = -1;
+  std::int32_t x = 0, y = 0, z = 0;
+  std::int32_t tx = 0, ty = 0, tz = 0;
+  std::string name;
+  bool moving = true;  // false: arrived, kept only while the chart's list still holds it
+};
+
 struct Astro {
   bool open = false;
   const Universe* u = nullptr;
@@ -81,6 +91,7 @@ struct Astro {
   double travel = 0, distance = 0;       // 0x210280 (units: light years x 87600000 + time in systems), 0x210288 (light years)
   std::array<int, 6> times{};            // 0x210268: how long the journey takes (years .. seconds)
   std::vector<ViewEntry> list;           // 0x2102ec
+  std::vector<Traveller> travellers;     // kept up to date by the caller
   int mode = 0;                          // 0x21025a: 0 warp, 1 impulse (the COURSE tab)
   int speed_clock = -100000;             // 0x210768: when the speed last changed
   int speed_interval = 100;              // 0x15a0f8: ticks between steps while a speed button is held

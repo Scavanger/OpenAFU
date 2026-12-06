@@ -334,6 +334,18 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "call: object %x not found\n", id);
         return 0;
       };
+      if (const char* poke = std::getenv("AFU_POKE")) {  // "addr:hexbytes;..." written first (DS-relative, as the game's pointers)
+        std::string ps = poke;
+        for (size_t p = 0; p < ps.size();) {
+          size_t e = ps.find(';', p);
+          std::string one = ps.substr(p, e == std::string::npos ? std::string::npos : e - p);
+          p = e == std::string::npos ? ps.size() : e + 1;
+          const size_t colon = one.find(':');
+          if (colon == std::string::npos) continue;
+          uint32_t at = m.cpu().seg[afu::machine::DS].base + uint32_t(std::stoul(one.substr(0, colon), nullptr, 16));
+          for (size_t k = colon + 1; k + 1 < one.size(); k += 2) m.memory().write8(at++, uint8_t(std::stoul(one.substr(k, 2), nullptr, 16)));
+        }
+      }
       std::vector<uint32_t> args;
       std::string spec = std::getenv("AFU_CALL") ? std::getenv("AFU_CALL") : "";
       uint32_t func = 0;
@@ -386,6 +398,9 @@ int main(int argc, char** argv) {
       } catch (...) {
         std::fprintf(stderr, "%9.0f ds[%08x] unmapped (dsbase %x)\n", ev.ms, uint32_t(ev.a), m.cpu().seg[afu::machine::DS].base);
       }
+    }
+    else if (ev.kind == 'w') {  // "ms:w:address:value": write a dword (DS-relative = linear here)
+      try { m.memory().write32(uint32_t(ev.a), uint32_t(ev.b)); } catch (...) { std::fprintf(stderr, "%9.0f w %08x unmapped\n", ev.ms, uint32_t(ev.a)); }
     }
     else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
       const uint32_t a = uint32_t(ev.a) + 0x7ff0000;

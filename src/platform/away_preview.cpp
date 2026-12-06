@@ -1051,7 +1051,55 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     tp_mouse_x = tp_mouse_y = -1;
   };
+  auto sync_travellers = [&] {  // the scripts' travelling ships, for the galaxy chart
+    // a ship that has arrived stays on the chart (its position read from its object) until the list is
+    // made again, as in the original
+    std::vector<afu::astro::Traveller> old;
+    for (const afu::astro::Traveller& o : astro.travellers) {
+      bool listed = false, moving = false;
+      for (const auto& e : astro.list) listed = listed || e.s.object == o.id;
+      for (const auto& t : host.travels) moving = moving || t.id == o.id;
+      if (listed && !moving) {
+        old.push_back(o);
+        old.back().moving = false;
+      }
+    }
+    astro.travellers.clear();
+    for (afu::astro::Traveller o : old) {
+      if (afu::script::Object* ob = host.object_find(o.id)) {
+        std::memcpy(&o.x, &ob->m[afu::script::obj::kUnivX], 4);
+        std::memcpy(&o.y, &ob->m[afu::script::obj::kUnivY], 4);
+        std::memcpy(&o.z, &ob->m[afu::script::obj::kUnivZ], 4);
+      }
+      astro.travellers.push_back(o);
+    }
+    for (const auto& t : host.travels) {
+      afu::astro::Traveller o;
+      o.id = t.id;
+      if (afu::script::Object* ob = host.object_find(t.id)) {
+        std::memcpy(&o.x, &ob->m[afu::script::obj::kUnivX], 4);
+        std::memcpy(&o.y, &ob->m[afu::script::obj::kUnivY], 4);
+        std::memcpy(&o.z, &ob->m[afu::script::obj::kUnivZ], 4);
+        o.name = reinterpret_cast<const char*>(&ob->m[0x48]);
+      }
+      o.tx = t.to[0];
+      o.ty = t.to[1];
+      o.tz = t.to[2];
+      astro.travellers.push_back(o);
+    }
+  };
   auto open_astro = [&](const afu::astro::Selection* target = nullptr) {
+    if (const char* t = SDL_getenv("AFU_TRAVEL"); t && host.travels.empty()) {  // tests: "id,x,y,z,tx,ty,tz,ticks"
+      long v[8] = {};
+      if (std::sscanf(t, "%lx,%ld,%ld,%ld,%ld,%ld,%ld,%ld", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) {
+        const std::int32_t from[3] = {std::int32_t(v[1]), std::int32_t(v[2]), std::int32_t(v[3])};
+        const std::int32_t to[3] = {std::int32_t(v[4]), std::int32_t(v[5]), std::int32_t(v[6])};
+        if (afu::script::Object* ob = host.object_find(std::int32_t(v[0]))) {
+          std::memcpy(&ob->m[afu::script::obj::kUnivX], &from[0], 12);
+          host.queue_travel(std::int32_t(v[0]), r.room.clock, std::int32_t(v[7]), from, to);
+          sync_travellers();
+        }
+    sync_travellers();
     std::vector<std::uint8_t>* block = host.astro_block();
     if (!block) return;
     if (!universe) {
@@ -1076,6 +1124,8 @@ static int session(int argc, char** argv) {
       for (afu::away::Actor& a : astro_stage.actors) afu::sprite::draw_sprite(c, a.s, *r.bank);
     };
     if (const char* t = SDL_getenv("AFU_PLANET_TURN")) astro.turn_override = std::atoi(t);
+      }
+    }
     if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
       astro.turning = false;
       astro.angle_a = std::atoi(t);
@@ -1259,7 +1309,7 @@ static int session(int argc, char** argv) {
           if (o) host.talk(0x5f, *o, 0, talk.c_str(), -1, -1, -1);
         });
         break;
-      case 9: clear(); show_notice("The transporter room"); break;
+      case 9: clear(); open_transporter(); break;  // 0x616d9: the conversation is dropped, result 1 (the transporter room)
       case 10: case 0x10: clear(); show_notice("Tactical"); break;
       case 0xb: case 0xc: case 0xd: case 0xe: case 0xf: case 0x11: clear(); break;
       default: break;
@@ -1310,13 +1360,13 @@ static int session(int argc, char** argv) {
       std::string sound;
       const int code = afu::bridge::computer_press(comp, x, y, r.room.clock, sound);
       if (!sound.empty()) play_sound(sound.c_str());
-      if (code != 0) {  // back to the bridge (1); astrogation (2) and tactical (3) are not native yet
+      if (code != 0) {  // back to the bridge (1), astrogation (2); tactical (3) is not native yet
         comp.open = false;
         comp_second_voice = -1;
         afu::bridge::end_ship_room(comp_room, r);
         host.ship_hold = false;
         if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
-        if (code == 2) show_notice("Astrogation");
+        if (code == 2) open_astro();
         if (code == 3) show_notice("Tactical");
       }
       return;
@@ -1966,6 +2016,10 @@ static int session(int argc, char** argv) {
         g.ship_room = host.world_i32(0x20);
         reload = true;
         running = false;
+      }
+      if (ship && (astro.open || (!tp.open && !comp.open))) {  // 0xa7cad from the bridge (0x61ae7) and astrogation (0x437d3)
+        host.travel_tick(r.room.clock);
+        if (astro.open) sync_travellers();
       }
       if (ship && astro.open) {
         afu::astro::astro_tick(astro, r.room.clock);
