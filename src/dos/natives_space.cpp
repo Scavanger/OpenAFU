@@ -631,6 +631,13 @@ uint64_t native_shield_effect(NativeCall& c) {  // 0x93831 (ship)
   return 0;
 }
 
+uint64_t native_phaser_beams(NativeCall& c) {  // 0x87b0c (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::phaser_beams(m, fallback, c.arg(0));
+  return 0;
+}
+
 uint64_t native_detonation_countdown(NativeCall& c) {  // 0x7ca4d (ship)
   GuestMem m(c);
   GuestFallback fallback(c);

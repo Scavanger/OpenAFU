@@ -65,6 +65,7 @@ uint64_t native_ship_frame(NativeCall& c);
 uint64_t native_shield_effect(NativeCall& c);
 uint64_t native_explosion_effect(NativeCall& c);
 uint64_t native_detonation_countdown(NativeCall& c);
+uint64_t native_phaser_beams(NativeCall& c);
 uint64_t native_start_explosion(NativeCall& c);
 uint64_t native_shield_hit(NativeCall& c);
 uint64_t native_fade_effect(NativeCall& c);

@@ -120,7 +120,7 @@ address	size	module	name	callees	status
 07a497	93	space/anim.cpp or space/fx.cpp		1	to do
 07a4f4	108	space/anim.cpp or space/fx.cpp		6	to do
 07a560	371	space/anim.cpp or space/fx.cpp		3	to do
-07a6e0	326	space/fx.cpp		6	to do
+07a6e0	326	space/fx.cpp		6	done (shadow, all combat states, firing)
 07a826	283	space/fx.cpp		7	done (shadow 22/22)
 07a941	146	space/fx.cpp		3	to do
 07a9d3	98	space/fx.cpp		2	to do
@@ -138,7 +138,7 @@ address	size	module	name	callees	status
 07c71b	112	space/fx.cpp or space/tactics.cpp		0	to do
 07c78b	169	space/fx.cpp or space/tactics.cpp		2	done (shadow 172/172)
 07c834	537	space/fx.cpp or space/tactics.cpp		6	to do
-07ca4d	253	space/fx.cpp or space/tactics.cpp		2	to do
+07ca4d	253	space/fx.cpp or space/tactics.cpp		2	ported, not called in this fight
 07cb69	505	space/fx.cpp or space/tactics.cpp		3	to do
 07cd62	122	space/fx.cpp or space/tactics.cpp		2	to do
 07ce40	228	space/fx.cpp or space/tactics.cpp		3	to do
@@ -203,7 +203,7 @@ address	size	module	name	callees	status
 0872ea	138	space/weapons.cpp		0	to do
 087374	199	space/weapons.cpp		1	to do
 08743d	1743	space/weapons.cpp		21	to do
-087b0c	955	space/weapons.cpp		4	to do
+087b0c	955	space/weapons.cpp		4	done (shadow, all combat states, firing)
 087ec7	905	space/weapons.cpp		11	to do
 088250	81	space/weapons.cpp		2	to do
 0882a1	1233	space/weapons.cpp		9	to do
@@ -281,7 +281,7 @@ address	size	module	name	callees	status
 0932db	242	space/scanner.cpp or space/shields.cpp		3	to do
 0933cd	351	space/scanner.cpp or space/shields.cpp		4	to do
 093538	150	space/scanner.cpp or space/shields.cpp		1	to do
-093642	495	space/shields.cpp		8	to do
+093642	495	space/shields.cpp		8	done (shadow, all combat states, firing)
 093831	476	space/shields.cpp or space/geoload.cpp		7	done (shadow 25/25; roll from the original's uninitialised local)
 093a0d	122	space/shields.cpp or space/geoload.cpp		2	to do
 093a87	52	space/shields.cpp or space/geoload.cpp		1	to do

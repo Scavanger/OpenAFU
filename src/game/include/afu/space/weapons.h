@@ -25,4 +25,12 @@ std::uint32_t retarget_torpedo(Mem& m, Fallback& fallback, std::uint32_t torpedo
 // new one (87185) when it has overshot. Not native yet (fallback): the steps named, sounds 75090.
 void torpedoes(Mem& m, Fallback& fallback);
 
+// 0x87b0c: a ship's phaser beams (+0x590 of 0x3c bytes at +0x59c, +0x594 live; beam: +4 the
+// target's shield, +8 its drawing (8941b frees it), +0xc, +0x1c timed, +0x2c shield to restore,
+// +0x30 ends, +0x34 started, +0x38 live). No target, the target unhittable (8ac6f) or the ship
+// faded out: all beams dropped. Either ship cloaked (+0x28 bit 0x80): dropped, shields restored.
+// Otherwise each beam drains its shield by (now - start) · 0xfbd3e (at least 1), the shield's
+// display following; a drained shield or a timed beam's end drops it; the rest are drawn (87ec7).
+void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship);
+
 }  // namespace afu::space

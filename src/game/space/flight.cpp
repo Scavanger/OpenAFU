@@ -7,6 +7,7 @@
 #include "afu/space/ai.h"
 #include "afu/space/engineering.h"
 #include "afu/space/fx.h"
+#include "afu/space/weapons.h"
 #include "afu/space/math3d.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/render3d.h"
@@ -420,7 +421,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
   }
   if (m.r8(ship + 0x708) != 0) explosion_effect(m, fallback, ship);
   if (m.r8(ship + 0x710) != 0) fallback.call(0x93831, {ship});
-  if (m.r32(ship + 0x594) != 0) fallback.call(0x87b0c, {ship});
+  if (m.r32(ship + 0x594) != 0) phaser_beams(m, fallback, ship);
 }
 
 }  // namespace afu::space

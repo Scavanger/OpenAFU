@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/weapons.h"
 
+#include <climits>
+#include <cmath>
 #include <cstring>
 
 #include "afu/space/flight.h"
@@ -11,6 +13,13 @@
 namespace afu::space {
 
 namespace {
+
+// 0xb6dca + fistp on an x87 value: chopped towards zero; out of range, the integer indefinite.
+std::int32_t chop(long double x) {
+  const long double t = std::trunc(x);
+  if (!(t >= -2147483648.0L && t <= 2147483647.0L)) return INT32_MIN;
+  return std::int32_t(t);
+}
 std::int32_t ri(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
 void wi(Mem& m, std::uint32_t a, std::int32_t v) { m.w32(a, std::uint32_t(v)); }
 }  // namespace
@@ -169,6 +178,76 @@ void torpedoes(Mem& m, Fallback& fallback) {
     }
     if (seen >= m.r32(m.g(0x210e90))) break;
   }
+}
+
+void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
+  auto si = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
+  auto drop = [&](std::uint32_t beam) {
+    fallback.call(0x8941b, {m.r32(beam + 8)});
+    m.w32(beam + 8, 0);
+    m.w32(ship + 0x594, m.r32(ship + 0x594) - 1);
+  };
+  const std::uint32_t target = m.r32(ship + 0x548);
+  if (target == 0 || heavy_impact(m, target) || m.r32(ship + 0x110) == 0x4000) {
+    for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+      const std::uint32_t beam = ship + 0x59c + i * 0x3c;
+      if (m.r32(beam + 0x38) == 0) continue;
+      if (m.r32(beam + 8) != 0) fallback.call(0x8941b, {m.r32(beam + 8)});
+      m.w32(beam + 8, 0);
+      m.w32(ship + 0x594, m.r32(ship + 0x594) - 1);
+    }
+    return;
+  }
+  if ((m.r8(ship + 0x28) & 0x80) || (m.r8(target + 0x28) & 0x80)) {
+    for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+      const std::uint32_t beam = ship + 0x59c + i * 0x3c;
+      if (m.r32(beam + 0x38) == 0) continue;
+      if (m.r32(beam + 4) != 0) m.w32(m.r32(beam + 4) + 4, m.r32(beam + 0x2c));
+      m.w32(beam + 0x34, 0);
+      m.w32(beam + 0x30, 0);
+      m.w32(beam + 0x38, 0);
+      drop(beam);
+    }
+    return;
+  }
+  for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+    const std::uint32_t beam = ship + 0x59c + i * 0x3c;
+    if (m.r32(beam + 0x38) == 0) continue;
+    if (m.r32(beam + 4) == 0) {
+      if (clock() > si(beam + 0x30)) {
+        m.w32(beam + 0x38, 0);
+        m.w32(beam + 0x34, 0);
+        m.w32(beam + 0x30, 0);
+        if (m.r32(beam + 0xc) != 0) m.w32(m.r32(beam + 0xc) + 0x30, 0);
+        drop(beam);
+      }
+      continue;
+    }
+    const std::int32_t since = clock() - si(beam + 0x34);
+    std::int32_t damage = chop(double(since) * m.rd(m.g(0xfbd3e)));
+    if (damage <= 1) damage = 1;
+    const std::uint32_t shield = m.r32(beam + 4);
+    m.w32(shield, std::uint32_t(si(shield) - damage));
+    m.w32(shield + 4, std::uint32_t(si(shield + 4) - damage));
+    if (si(shield + 4) < 0) m.w32(shield + 4, 0);
+    if (si(shield) < 0) m.w32(shield, 0);
+    const std::uint32_t display = m.r32(shield + 0x2c);
+    if (si(display + 0x30) > 0) {
+      const double v = double(si(shield)) / m.rd(m.g(0xfbd46)) * double(si(display + 0x38));  // the game runs the FPU at double precision
+      m.w32(display + 0x30, std::uint32_t(chop(v)));
+    } else {
+      m.w32(display + 0x30, 0);
+    }
+    if (si(shield) == 0 || si(shield + 4) == 0 || (m.r8(beam + 0x1c) != 0 && si(beam + 0x30) < clock())) {
+      m.w32(shield + 4, m.r32(beam + 0x2c));
+      m.w32(beam + 0x34, 0);
+      m.w32(beam + 0x30, 0);
+      m.w32(beam + 0x38, 0);
+      drop(beam);
+    }
+  }
+  if (m.r32(ship + 0x594) != 0) fallback.call(0x87ec7, {ship});
 }
 
 }  // namespace afu::space
