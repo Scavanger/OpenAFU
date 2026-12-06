@@ -497,5 +497,5 @@ address	size	module	name	callees	status
 0c7d84	2282	lib/hmi-sos-sound (approx range)		0	to do
 0c8670	9	lib/hmi-sos-sound (approx range)		0	to do
 0c86c0	246	lib/hmi-sos-sound (approx range)		0	to do
-0c87b8	354	lib/hmi-sos-sound (approx range)	Project3DPoint(rec)	1	to do
+0c87b8	354	lib/hmi-sos-sound (approx range)	Project3DPoint(rec)	1	done (shadow: 42848/42848 same, combat 165-175 s)
 0c8fb8	774	lib/hmi-sos-sound (approx range)		9	to do
