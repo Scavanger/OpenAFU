@@ -612,4 +612,11 @@ uint64_t native_ship_tactics(NativeCall& c) {  // 0x77324 (ship)
   return 0;
 }
 
+uint64_t native_ship_frame(NativeCall& c) {  // 0x94c83 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_frame(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

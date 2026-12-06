@@ -229,10 +229,8 @@ void Shadow::on_callee_entry(uint32_t address) {
       if (c.address == address) { owner = frames_[i].get(); args = c.args; }
   }
   if (!owner) return;
-  if (in_callee_) {  // already recording one for another call: this one cannot be played back
-    owner->spoiled = true;
-    return;
-  }
+  // Already recording a callee: this call is part of it (its effects are in that recording).
+  if (in_callee_) return;
   Cpu& c = m_.cpu();
   CalleeCall call;
   call.address = address;

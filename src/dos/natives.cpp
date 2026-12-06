@@ -3,6 +3,8 @@
 // against the original by Shadow. Each one says which original routine it stands for and how it
 // was understood (decompile + disassembly).
 #include <cstdint>
+#include <functional>
+#include <vector>
 #include <string>
 
 #include "afu/dos/natives_script.h"
@@ -630,6 +632,8 @@ struct Known {
   const char* name;
   Signature sig;
   NativeFn fn;
+  // Natives this one runs itself: their not-native-yet callees are this one's too.
+  std::vector<const char*> runs = {};
 };
 
 const Known kNatives[] = {
@@ -719,6 +723,8 @@ const Known kNatives[] = {
     {0x74703, "GaugeWanted", {2, Signature::Returns::Nothing, false}, native_gauge_wanted},
     {0x74653, "GaugeWorking", {2, Signature::Returns::Nothing, false}, native_gauge_working},
     {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75adc, 1}, {0x75d5e, 2}, {0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x7435b, 3}}}, native_engineering_update},
+    {0x94c83, "ShipFrame", {1, Signature::Returns::Nothing, false, {{0x9677d, 1}, {0x7ca4d, 1}, {0x7b1c7, 1}, {0x78440, 1}, {0x7d458, 1}, {0x7cb69, 2}, {0x7c614, 1}, {0x9694c, 0}, {0x7a826, 1}, {0x93831, 1}, {0x87b0c, 1}}}, native_ship_frame,
+     {"EngineeringUpdate", "ShipTactics", "ShipMotion", "ObjectEffectsOn", "ObjectChain", "EffectTimer"}},
     {0x77324, "ShipTactics", {1, Signature::Returns::Nothing, false, {{0x7d458, 1}, {0x78440, 1}, {0x91368, 1}, {0x8743d, 1}, {0x85e1a, 3}, {0x315c7, 1}, {0xb0b03, 3}, {0x27eac, 2}, {0x318a5, 1}, {0x7865d, 0}, {0x785e7, 0}, {0x77eaf, 1}, {0x7831d, 1}, {0x78137, 1}, {0x7d55e, 1}, {0x77ee9, 2}}}, native_ship_tactics},
     {0x7adc9, "ObjectEffectsOn", {1, Signature::Returns::Nothing, false, {{0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}}}, native_object_effects_on},
     {0x7acea, "ObjectEffectsOff", {1, Signature::Returns::Nothing, false}, native_object_effects_off},
@@ -754,13 +760,27 @@ void add_natives(Shadow& shadow, const std::map<std::string, Shadow::Mode>& mode
   std::map<uint32_t, int> named;
   for (const Known& k : kNatives)
     if (modes.count(k.name)) ++named[k.address];
+  // A native's callees with those of the natives it runs (and theirs).
+  std::function<void(const Known&, Signature&)> gather = [&](const Known& k, Signature& sig) {
+    for (const Signature::Callee& c : k.sig.callees) {
+      bool have = false;
+      for (const Signature::Callee& d : sig.callees) have = have || d.address == c.address;
+      if (!have) sig.callees.push_back(c);
+    }
+    for (const char* name : k.runs)
+      for (const Known& sub : kNatives)
+        if (std::string(sub.name) == name) gather(sub, sig);
+  };
   for (const Known& k : kNatives) {
     auto it = modes.find(k.name);
     if (it == modes.end()) {
       if (named.count(k.address)) continue;
       it = modes.find("*");
     }
-    shadow.add(k.address, k.name, k.sig, k.fn, it == modes.end() ? Shadow::Mode::Off : it->second);
+    Signature sig = k.sig;
+    sig.callees.clear();
+    gather(k, sig);
+    shadow.add(k.address, k.name, sig, k.fn, it == modes.end() ? Shadow::Mode::Off : it->second);
   }
 }
 

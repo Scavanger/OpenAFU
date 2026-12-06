@@ -4,7 +4,12 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "afu/space/ai.h"
+#include "afu/space/engineering.h"
+#include "afu/space/fx.h"
 #include "afu/space/math3d.h"
+#include "afu/space/pipeline.h"
+#include "afu/space/render3d.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -96,9 +101,9 @@ void apply_turn(Mem& m, std::uint32_t o) {
 
 void move_ship(Mem& m, std::uint32_t ship, bool steered) {
   const std::uint32_t P = ship + 0x12c, T = P + 0x30, V = P + 0x34;
-  const std::int32_t clk = std::int32_t(m.r32(m.g(0x159554)));
-  std::int32_t dt = std::int32_t(std::uint32_t(clk) - m.r32(P + 0x88));
-  if (dt > 0x246) dt = 0x246;
+  // Ticks since the last move, at most 0x246 (the clock is read again for the value).
+  auto since = [&] { return std::int32_t(m.r32(m.g(0x159554)) - m.r32(P + 0x88)); };
+  const std::int32_t dt = since() > 0x246 ? 0x246 : since();
   const float tf = float(double(dt) / m.rd(m.g(0xfc24f)));
   float x = 0.0f, y = 0.0f, z = 0.0f;
   auto sign_of = [](std::int32_t k) { return k > 0 ? 1 : (k < 0 ? -1 : 0); };
@@ -359,6 +364,61 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
     smooth_steering(m, ship + 0x4c8, p);
   }
   move_ship(m, ship, computer);
+}
+
+void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  auto kind = [&] { return std::int32_t(m.r32(ship + 0x15)) >> 24; };
+  if (m.r32(ship + 0x24) != 0) return;
+  if (kind() == 6) fallback.call(0x9677d, {ship});
+  if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564));
+  if (m.r32(ship + 0x7a8) != 0) fallback.call(0x7ca4d, {ship});
+  if (m.r32(ship + 0x7c4) != 0 && std::int32_t(m.r32(ship + 0x7c4)) < std::int32_t(m.r32(m.g(0x159554))))
+    fallback.call(0x7b1c7, {ship});
+  if ((m.r8(ship + 0x54c) & 0xa) == 0) engine_speed(m, ship);
+  if (std::int32_t(m.r32(ship + 0x54c)) >= 100) m.w32(ship + 0x54c, 0);
+  if (kind() == 2) {
+    if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && m.r8(m.g(0x210d95)) != 0) {
+      ship_tactics(m, fallback, ship);
+    } else {
+      if (m.r32(ship + 0x548) == 0) fallback.call(0x78440, {ship});
+      if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) fallback.call(0x7d458, {m.r32(ship + 0x550)});
+    }
+  } else {
+    if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) fallback.call(0x7cb69, {ship, 0});
+    ship_tactics(m, fallback, ship);
+  }
+  ship_motion(m, fallback, ship);
+  if (m.r32(ship + 0x114) != 0) fallback.call(0x7c614, {ship});
+  if (m.r32(ship + 0x110) != 0x4000 && std::int32_t(m.r32(m.g(0x167744))) == 7) {
+    object_effects_on(m, fallback, ship);
+    NativePipeline pipeline(m, fallback);
+    render_object(m, pipeline, m.r32(ship + 0xc4));
+    object_effects_off(m, ship);
+    auto gi = [&](std::uint32_t a) { return std::int32_t(m.r32(m.g(a))); };
+    if (ship == m.r32(m.r32(m.g(0x211380)) + 4) && gi(0x167f94) != 0 && m.r8(m.g(0x167f91)) != 0) {
+      if (gi(0x236a08) != 0 && gi(0x210e08) == 0) {
+        std::int32_t w = gi(0x236a00) - gi(0x2369fc), h = gi(0x2369f8) - gi(0x236a04);
+        if (w < 0x14 && h < 0x14) {
+          const std::int32_t x = gi(0x2369fc) + ((w >> 1) + gi(0x16838c));
+          const std::int32_t y = gi(0x236a04) + ((h >> 1) + gi(0x168390));
+          if (gi(0x16838c) + 10 < x && gi(0x168394) - 10 > x && gi(0x168390) + 10 < y && gi(0x168398) - 10 > y) {
+            const std::uint8_t colour = m.r8(ship + 0x714);
+            vline(m, std::uint32_t(x - 2), std::uint32_t(y - 2), std::uint32_t(y + 2), colour);
+            vline(m, std::uint32_t(x + 2), std::uint32_t(y - 2), std::uint32_t(y + 2), colour);
+            hline(m, std::uint32_t(y - 2), std::uint32_t(x - 2), std::uint32_t(x + 2), colour);
+            hline(m, std::uint32_t(y + 2), std::uint32_t(x - 2), std::uint32_t(x + 2), colour);
+          }
+        }
+      } else if (gi(0x236a08) == 0) {
+        fallback.call(0x9694c, {});
+      }
+    }
+  } else if (m.r32(ship + 0x110) == 0x4000) {
+    effect_timer(m, fallback, ship);
+  }
+  if (m.r8(ship + 0x708) != 0) fallback.call(0x7a826, {ship});
+  if (m.r8(ship + 0x710) != 0) fallback.call(0x93831, {ship});
+  if (m.r32(ship + 0x594) != 0) fallback.call(0x87b0c, {ship});
 }
 
 }  // namespace afu::space

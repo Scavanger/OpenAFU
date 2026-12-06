@@ -52,4 +52,12 @@ bool heavy_impact(Mem& m, std::uint32_t ship);
 // Not native yet (fallback): 27eac MonoPrint, 92bc8 message, 6d830 damage, 7a6e0, 7b1c7.
 void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship);
 
+// 0x94c83: one ship's frame (every ship in the list, every frame): engineering (727c6), timers
+// (7ca4d, 7b1c7), engine speed, tactics (77324, or for the player's ship its script), motion
+// (8b634); in tactical view (mode 7) its effects and 3D render (bb504) and, for the player's
+// target with the sensor box on, the box (or 9694c); explosions (7a826), shields (93831) and
+// weapons (87b0c). Not native yet (fallback): 9677d, 7ca4d, 7b1c7, 78440, 7d458, 7cb69, 7c614,
+// 9694c, 7a826, 93831, 87b0c.
+void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship);
+
 }  // namespace afu::space
