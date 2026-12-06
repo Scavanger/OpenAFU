@@ -139,6 +139,8 @@ struct Room {
   std::int32_t overlay_depth = 0;
   bool hurry = false;          // a shift key is held (the front end sets it; 0x2678a)
   int hurry_ticks = 0;         // 0x20fa00
+  // RGBP (0x14874(data, 0x100, 0, 0)): a sprite sets the whole palette from its data (256 x 3 bytes)
+  std::function<void(std::uint32_t data)> on_palette;
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.

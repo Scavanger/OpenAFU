@@ -48,6 +48,11 @@ Picture make_picture(const SpriteImage& image) {
   p.width = int(image.width);
   p.height = int(image.height);
   p.pixels = image.pixels;  // blank pixels hold the blank index (0x0d in the game's sprites): transparent
+  // 0x261bc decodes into a buffer whose blank pixels are 0x0d whatever the picture's own blank index
+  // (legaleze.spr's logo uses 237), and 0x36113 copies it with 0x0d as transparent
+  if (const std::uint8_t key = image.blank(); key != kTransparent)
+    for (std::uint8_t& v : p.pixels)
+      if (v == key) v = kTransparent;
   return p;
 }
 

@@ -58,7 +58,7 @@ class Host : public sprite::SpriteHost {
   void sound_rewind(std::uint32_t h) override { if (room_.sounds) room_.sounds->rewind(h); }
   void sound_play(std::uint32_t h, std::int32_t volume) override { if (room_.sounds) room_.sounds->play(h, volume); }
   bool sound_playing(std::uint32_t h) override { return room_.sounds && room_.sounds->playing(h); }
-  void set_palette(std::uint32_t) override {}
+  void set_palette(std::uint32_t data) override { if (room_.on_palette) room_.on_palette(data); }
   void redraw(std::span<std::uint8_t>) override {}  // the native engine redraws the whole screen every frame
   void fatal(const char*) override {}
   std::span<std::uint8_t> sub() override { return {}; }

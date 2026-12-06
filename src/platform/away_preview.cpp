@@ -217,6 +217,7 @@ static int session(int argc, char** argv) {
   int world = 5, screen = 9;
   fs::path save_path;  // away_save= in openafu.ini, or AFU_SAVE: start from an original save
   std::vector<std::string> start_films;  // play_film= in openafu.ini: films shown before the away screen
+  bool startup_on = true;                // startup=off in openafu.ini: straight to the away screen
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (std::ifstream ini(base / "openafu.ini"); ini) {
@@ -226,6 +227,7 @@ static int session(int argc, char** argv) {
       if (line.rfind("away=", 0) == 0) std::sscanf(line.c_str() + 5, "%d,%d", &world, &screen);
       if (line.rfind("away_save=", 0) == 0) save_path = fs::u8path(line.substr(10));
       if (line.rfind("play_film=", 0) == 0) start_films.push_back(line.substr(10));
+      if (line.rfind("startup=", 0) == 0) startup_on = line.substr(8) != "off" && line.substr(8) != "OFF";
       if (line.rfind("movies=", 0) == 0) g.movies_on = line.substr(7) != "off" && line.substr(7) != "OFF";
     }
   }
@@ -459,8 +461,118 @@ static int session(int argc, char** argv) {
     for (const auto& m : movies)
       if (m.id == id) { film_by_name(m.file); return; }
   };
+  // ---- the start of the game (main/sttng.cpp 0x13bd4 -> 0x13c99, 0x13c2e): legaleze.spr (the logo and
+  // the legal text, its own palette and music), then the films teaser.fvf and title.fvf. Esc skips each.
+  // The original then goes to the bridge (main/shiploop.cpp 0x1319a), which is not native yet: the away
+  // screen follows instead.
+  auto run_startup = [&] {
+    const int file = r.bank->load("legaleze.spr");
+    if (file >= 0) {
+      Room show;
+      show.clock = r.room.clock;
+      show.sounds = sounds.get();
+      std::array<afu::Rgb, 256> pal{};
+      show.on_palette = [&](std::uint32_t data) {  // 6-bit levels, kept as the palette loader does (x4)
+        for (std::uint32_t i = 0; i < 256; ++i)
+          pal[i] = {std::uint8_t(r.bank->data8(data + 3 * i) << 2), std::uint8_t(r.bank->data8(data + 3 * i + 1) << 2),
+                    std::uint8_t(r.bank->data8(data + 3 * i + 2) << 2)};
+      };
+      show.actors.push_back(make_actor(*r.bank, file, show.clock));
+      start_animation(*r.bank, show.actors[0], 0);
+      update(show, *r.bank);
+      // picture set 1 starts once the start of the file is read in (10 x 0x21880(200)) and then follows
+      // the file as it streams in (0x13c99's loop); from the CD this takes seconds
+      bool set1 = false;
+      afu::sprite::Canvas screen, background, shown_now;
+      std::vector<std::uint32_t> out(640 * 480);
+      const Uint64 t0 = SDL_GetTicks();
+      long done = 0;
+      const int skip_ms = SDL_getenv("AFU_LEGALSKIP") ? std::atoi(SDL_getenv("AFU_LEGALSKIP")) : -1;  // tests
+      const char* shots = SDL_getenv("AFU_LEGALSHOTS");  // tests: "prefix:ms,ms,..." pictures of the logo
+      std::vector<int> shot_at;
+      std::string shot_prefix;
+      if (shots) {
+        std::string v = shots;
+        shot_prefix = v.substr(0, v.find(':'));
+        for (std::size_t p = v.find(':') + 1; p && p < v.size();) {
+          shot_at.push_back(std::atoi(v.c_str() + p));
+          const auto q = v.find(',', p);
+          if (q == std::string::npos) break;
+          p = q + 1;
+        }
+      }
+      bool go = true, keeping = false;
+      while (go && running && !(set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped))) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+          if (e.type == SDL_EVENT_QUIT) running = false;
+          if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) go = false;  // 0x13c99: GetKeyAscii() == 0x1b
+          if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11)
+            SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        }
+        const Uint64 ms = SDL_GetTicks() - t0;
+        if (skip_ms >= 0 && ms >= Uint64(skip_ms)) go = false;
+        const long due = long(double(ms) * 72.8 / 1000.0);
+        for (; done < due; ++done) {
+          show.clock += 4;
+          // set 0 shows the logo, then (4.3 s later) the logo with the legal text, and stops; set 1 starts
+          // once the start of the file is read: in the original that is about 8 s after the logo
+          if (!set1 && done * 1000 / 73 >= 7900) {
+            set1 = true;
+            start_animation(*r.bank, show.actors[0], 1);
+          }
+          update(show, *r.bank);
+          // BSON (window flag 0x15 bit 1): the window keeps what is under it, so the next pictures come and
+          // go over the screen as it was (the stars under the moving streak); otherwise each picture is drawn
+          // onto the screen and stays (the logo, the growing letters)
+          const bool keeps = show.actors[0].s[afu::sprite::spr::kWinFlags2] & 1;
+          if (keeps && !keeping) background = screen;
+          if (!keeps && keeping) screen = background;
+          keeping = keeps;
+          if (!keeping) afu::sprite::draw_sprite(screen, show.actors[0].s, *r.bank);
+        }
+        if (SDL_getenv("AFU_LEGALTRACE")) {
+          auto g16 = [&](std::size_t at) { std::int16_t v; std::memcpy(&v, &show.actors[0].s[at], 2); return int(v); };
+          std::int32_t sc; std::memcpy(&sc, &show.actors[0].s[afu::sprite::spr::kScale], 4);
+          std::fprintf(stderr, "legal %d: x %d y %d frame %dx%d shown %dx%d hot %d,%d flags %02x scale %d\n", int(ms), g16(0x50), g16(0x52), g16(0x4c), g16(0x4e), g16(0x54), g16(0x56), g16(0x70), g16(0x72), show.actors[0].s[0x38], int(sc));
+        }
+        if (sounds) sounds->service();
+        shown_now = keeping ? background : screen;
+        if (keeping) {  // drawn at its own place (the native screen has no window backing boxes)
+          std::vector<std::uint8_t> copy = show.actors[0].s;
+          copy[afu::sprite::spr::kWinFlags2] &= 0xfe;
+          afu::sprite::draw_sprite(shown_now, copy, *r.bank);
+        }
+        for (std::size_t i = 0; i < out.size(); ++i) {
+          const afu::Rgb& c = pal[shown_now.pixels[i]];
+          auto full = [](int v) { return std::uint32_t(v | v >> 6); };
+          out[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
+        }
+        while (!shot_at.empty() && int(ms) >= shot_at.front()) {
+          SDL_Surface* sf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, out.data(), 640 * 4);
+          SDL_SaveBMP(sf, (shot_prefix + "_" + std::to_string(shot_at.front()) + ".bmp").c_str());
+          SDL_DestroySurface(sf);
+          shot_at.erase(shot_at.begin());
+        }
+        SDL_UpdateTexture(texture, nullptr, out.data(), 640 * 4);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+        SDL_RenderPresent(renderer);
+        SDL_Delay(5);
+      }
+      std::uint32_t snd;
+      std::memcpy(&snd, &show.actors[0].s[afu::sprite::spr::kSound], 4);
+      if (snd && sounds) sounds->free(snd);  // the music stops with the picture
+      host.trace.push_back("legaleze " + std::to_string(SDL_GetTicks() - t0) + " ms");
+      r.room.clock = show.clock;
+    }
+    for (const char* f : {"teaser.fvf", "title.fvf"})  // 0x13c2e
+      if (running) film_by_name(f);
+  };
   if (!g.started) {  // play_film= in openafu.ini (and AFU_FILM for tests): films before the screen
     g.started = true;
+    if (startup_on && !SDL_getenv("AFU_NOSTARTUP")) run_startup();
     if (const char* f = SDL_getenv("AFU_FILM")) start_films.push_back(f);
     for (const std::string& f : start_films)
       if (running) film_by_name(f);
