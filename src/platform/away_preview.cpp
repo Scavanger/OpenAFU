@@ -1487,7 +1487,8 @@ static int session(int argc, char** argv) {
       o->m[4] |= 0x20;
       if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "beam down: %x pad %d at %d,%d screen %d\n", unsigned(l.team[k]), pad, int(x), int(y), screen_no);
     }
-    afu::bridge::end_ship_room(tp_room, r);
+    // (the transporter room stays on the screen until the away screen replaces it: 0x1319a goes
+    // straight on to 0x3bcf1, the bridge is not drawn in between)
     host.ship_hold = false;
     const auto bytes = host.save_file();
     std::error_code ec;
@@ -2565,7 +2566,23 @@ static int session(int argc, char** argv) {
             if (last != b) { last = b; std::fprintf(stderr, "spr %d %s\n", r.room.clock, b); }
           }
       host.tick();
-      if (ship && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open) bridge_events();
+      if (ship && astro.open && !host.runner.busy() && !menu_open) {
+        // 0x437d3 -> 0x616d9 in astrogation: a hail for the viewscreen (7), the bridge (4, 5: the
+        // bridge window is gone, result 0), the transporter (9) or combat (10, 0x10) leaves the room;
+        // the bridge then takes it up. A talk on the ship (8) runs where it is.
+        std::span<std::uint8_t> cg = host.comm_globals();
+        std::int16_t cconv;
+        std::memcpy(&cconv, &cg[4], 2);
+        const int ck = cg[8];
+        if (cconv != -1 && (ck == 4 || ck == 5 || ck == 7 || ck == 9 || ck == 10 || ck == 0x10)) astro_leave(1);
+      }
+      if (ship && !astro.open && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open) bridge_events();
+      else if (ship && astro.open && !host.runner.busy() && !menu_open) {
+        std::span<std::uint8_t> cg = host.comm_globals();
+        std::int16_t cconv;
+        std::memcpy(&cconv, &cg[4], 2);
+        if (cconv != -1 && cg[8] == 8) bridge_events();
+      }
       if (host.ship_picture_changed) {  // the Enterprise's picture changed: the viewer shows the new one
         host.ship_picture_changed = false;
         if (ship && bridge.viewscreen) {

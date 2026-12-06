@@ -619,7 +619,10 @@ void transporter_tick(Transporter& t, away::LoadedRoom& r, const TransporterIo& 
     const Actor* a = p.actor >= 0 ? &t.stage.actors[std::size_t(p.actor)] : nullptr;
     const int frames = a ? r32(a->s, spr::kFrameCount) : 0;
     if (!a) t.auto_pad = -1;
-    else if (frames != t.auto_frames) {
+    else if (std::find(t.walk_queue.begin(), t.walk_queue.end(), t.auto_pad) != t.walk_queue.end()) {
+      // still waiting at the door for it to open: the next one waits too (the 20 pictures count from
+      // when this one starts walking)
+    } else if (frames != t.auto_frames) {
       t.auto_frames = frames;
       if (t.auto_last > 0x13 || !walking(*a)) t.auto_pad = -1;
       ++t.auto_last;
