@@ -9,6 +9,7 @@
 #include "afu/space/camera3d.h"
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
+#include "afu/space/flight.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -472,6 +473,23 @@ uint64_t native_clear_rows(NativeCall& c) {  // 0x14a94 (x0, y0, x1, y1, value)
 uint64_t native_mark_dirty_rows(NativeCall& c) {  // 0x345ba (x0, y0, x1, y1)
   GuestMem m(c);
   space::mark_dirty_rows(m, int32_t(c.arg(0)), int32_t(c.arg(1)), int32_t(c.arg(2)), int32_t(c.arg(3)));
+  return 0;
+}
+
+uint64_t native_vline(NativeCall& c) {  // 0x350ce (x, y0, y1, colour)
+  GuestMem m(c);
+  space::vline(m, c.arg(0), c.arg(1), c.arg(2), uint8_t(c.arg(3)));
+  return 0;
+}
+uint64_t native_hline(NativeCall& c) {  // 0x35106 (y, x0, x1, colour)
+  GuestMem m(c);
+  space::hline(m, c.arg(0), c.arg(1), c.arg(2), uint8_t(c.arg(3)));
+  return 0;
+}
+
+uint64_t native_engine_speed(NativeCall& c) {  // 0x8dd84 (ship)
+  GuestMem m(c);
+  space::engine_speed(m, c.arg(0));
   return 0;
 }
 

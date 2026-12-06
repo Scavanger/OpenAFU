@@ -44,6 +44,24 @@ void mark_dirty_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, 
   } while (--n != 0);
 }
 
+void vline(Mem& m, std::uint32_t x, std::uint32_t y0, std::uint32_t y1, std::uint8_t colour) {
+  // cx = y1 - y0 + 1 in 16 bits; LOOP counts ECX, whose upper half is y1's.
+  std::uint32_t n = (y1 & 0xffff0000u) | ((y1 - y0 + 1) & 0xffffu);
+  std::uint32_t p = m.r32(m.g(0x150350) + y0 * 4) + (x & 0xffff);
+  const std::uint32_t pitch = m.r32(m.g(0x105340));
+  do {
+    m.w8(p, colour);
+    p += pitch;
+  } while (--n != 0);
+}
+
+void hline(Mem& m, std::uint32_t y, std::uint32_t x0, std::uint32_t x1, std::uint8_t colour) {
+  std::uint32_t p = m.r32(m.g(0x150350) + (y & 0xffff) * 4) + (x0 & 0xffff);
+  const std::uint32_t n = std::uint32_t(std::int32_t(std::int16_t(std::uint16_t(x1 - x0))) + 1);
+  for (std::uint32_t k = 0; k < (n >> 2) * 4; ++k) m.w8(p++, colour);
+  for (std::uint32_t k = 0; k < (n & 3); ++k) m.w8(p++, colour);
+}
+
 void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind) {
   switch (kind) {
     default:

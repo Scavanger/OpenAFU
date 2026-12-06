@@ -16,6 +16,9 @@ void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour);
 void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value);
 // 0x345ba MarkDirtyRows(x0, y0, x1, y1): the rows' dirty spans (0x151380 / 0x152380) grow, 4-aligned.
 void mark_dirty_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+// 0x350ce VLine(x, y0, y1, colour) / 0x35106 HLine(y, x0, x1, colour), unclipped (16-bit counts).
+void vline(Mem& m, std::uint32_t x, std::uint32_t y0, std::uint32_t y1, std::uint8_t colour);
+void hline(Mem& m, std::uint32_t y, std::uint32_t x0, std::uint32_t x1, std::uint8_t colour);
 // 0x8561c: one star of a kind (0 twinkles with rand()).
 void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind);
 // 0x853ab: the stars moved by the camera's turn and drawn.
