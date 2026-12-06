@@ -42,6 +42,8 @@ uint64_t native_fill_triangle(NativeCall& c);      // 0xbde24
 uint64_t native_render_object_chain(NativeCall& c);  // 0xbb504, all native
 uint64_t native_look_along(NativeCall& c);
 uint64_t native_update_stars(NativeCall& c);
+uint64_t native_clear_rows(NativeCall& c);
+uint64_t native_mark_dirty_rows(NativeCall& c);
 uint64_t native_move_stars(NativeCall& c);
 uint64_t native_camera_turn(NativeCall& c);
 uint64_t native_angle_of(NativeCall& c);

@@ -12,6 +12,10 @@ namespace afu::space {
 
 // 0x3508c: one pixel into the screen buffer (row table 0x150350), inside the clip rectangle.
 void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour);
+// 0x14a94 ClearRows(x0, y0, x1, y1, value): rows of the back buffer (0x10534c, pitch 0x105340) filled.
+void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value);
+// 0x345ba MarkDirtyRows(x0, y0, x1, y1): the rows' dirty spans (0x151380 / 0x152380) grow, 4-aligned.
+void mark_dirty_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
 // 0x8561c: one star of a kind (0 twinkles with rand()).
 void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind);
 // 0x853ab: the stars moved by the camera's turn and drawn.

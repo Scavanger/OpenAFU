@@ -464,4 +464,15 @@ uint64_t native_put_pixel(NativeCall& c) {  // 0x3508c (x, y, colour)
   return 0;
 }
 
+uint64_t native_clear_rows(NativeCall& c) {  // 0x14a94 (x0, y0, x1, y1, value)
+  GuestMem m(c);
+  space::clear_rows(m, int32_t(c.arg(0)), int32_t(c.arg(1)), int32_t(c.arg(2)), int32_t(c.arg(3)), uint8_t(c.arg(4)));
+  return 0;
+}
+uint64_t native_mark_dirty_rows(NativeCall& c) {  // 0x345ba (x0, y0, x1, y1)
+  GuestMem m(c);
+  space::mark_dirty_rows(m, int32_t(c.arg(0)), int32_t(c.arg(1)), int32_t(c.arg(2)), int32_t(c.arg(3)));
+  return 0;
+}
+
 }  // namespace afu::dos

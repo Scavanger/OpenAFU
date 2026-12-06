@@ -23,6 +23,27 @@ void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour) {
   m.w8(m.r32(m.g(0x150350) + std::uint32_t(y) * 4) + std::uint32_t(x), colour);
 }
 
+void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value) {
+  const std::uint32_t pitch = m.r32(m.g(0x105340)), buf = m.r32(m.g(0x10534c));
+  std::uint32_t row = buf + std::uint32_t(y0) * pitch + std::uint32_t(x0);
+  const std::uint32_t last = buf + std::uint32_t(y1) * pitch + std::uint32_t(x0);
+  const std::uint32_t width = std::uint32_t(x1 - x0 + 1);
+  for (; row <= last; row += pitch)
+    for (std::uint32_t k = 0; k < width; ++k) m.w8(row + k, value);
+}
+
+void mark_dirty_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+  const std::int32_t lo = x0 & ~3, hi = (x1 + 4) & ~3;
+  std::uint32_t n = std::uint32_t(y1 + 1 - y0);
+  std::int32_t y = y0;
+  do {
+    const std::uint32_t a = m.g(0x151380) + std::uint32_t(y) * 4, b = m.g(0x152380) + std::uint32_t(y) * 4;
+    if (lo < std::int32_t(m.r32(a))) m.w32(a, std::uint32_t(lo));
+    if (hi > std::int32_t(m.r32(b))) m.w32(b, std::uint32_t(hi));
+    ++y;
+  } while (--n != 0);
+}
+
 void draw_star(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t kind) {
   switch (kind) {
     default:
