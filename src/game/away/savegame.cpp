@@ -101,6 +101,7 @@ std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file) {
       const auto* p = l.take(n);
       if (!p) break;
       if (id == 5) std::memcpy(&s.phaser_slot, p, 4);
+      if (id == 3) std::memcpy(&s.autowarp, p, 4);
       if (id == 0) {
         std::memcpy(&s.choice_x, p, 2);
         std::memcpy(&s.choice_y, p + 2, 2);

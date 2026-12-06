@@ -1074,12 +1074,21 @@ void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
 // 0x44880: the course to the selection: the ship's journey starts from where it is (+0x20), to the
 // selection's place in the galaxy (+0x2c) and in its system (+0x50); the time it takes at the speed
 // set (+4, at least 25 days at warp, 8.5 at impulse); the destination (+0x68..+0x7c); a sensor record.
-void set_course(Astro& a, int clock) {
-  std::vector<std::uint8_t>& st8 = *a.state;
-  std::int32_t gx = a.sx * 20 + a.lx, gy = a.sy * 20 + a.ly, gz = a.sz * 20 + a.lz;
+struct Target {
+  std::int32_t gx = 0, gy = 0, gz = 0;
   int os = 0, om = 0, oh = 0;
   std::string name, text;
+  int kind = -1;
+};
+// the selection as a destination: where it is, its orbit in its system, its name and text
+Target target_of(const Astro& a) {
+  Target t;
+  std::int32_t& gx = t.gx; std::int32_t& gy = t.gy; std::int32_t& gz = t.gz;
+  int& os = t.os; int& om = t.om; int& oh = t.oh;
+  std::string& name = t.name; std::string& text = t.text;
+  gx = a.sx * 20 + a.lx; gy = a.sy * 20 + a.ly; gz = a.sz * 20 + a.lz;
   const int kind = kind_of(a, a.sel);
+  t.kind = kind;
   if (kind == -1) {
     name = a.u->sector_name(a.sel.sector);
   } else if (kind & 0x20) {
@@ -1127,6 +1136,26 @@ void set_course(Astro& a, int clock) {
       text = thing_text(*t);
     }
   }
+  return t;
+}
+
+// 0x44776: a destination into the sensor records
+Astro::Record record_of(const Astro& a, const Target& t) {
+  Astro::Record rec;
+  rec.title = t.name;
+  rec.text = t.text;
+  rec.kind = 0x10;
+  rec.place = {a.sel.sector, a.sel.system, a.sel.planet, std::int16_t(t.kind), (t.kind & 0xf0) == 0x40 ? a.sel.thing : a.sel.special};
+  return rec;
+}
+
+void set_course(Astro& a, int clock) {
+  std::vector<std::uint8_t>& st8 = *a.state;
+  const Target dest = target_of(a);
+  const std::int32_t gx = dest.gx, gy = dest.gy, gz = dest.gz;
+  const int os = dest.os, om = dest.om, oh = dest.oh;
+  const std::string& name = dest.name;
+  const int kind = dest.kind;
   w32(st8, 0x20, r32(st8, 0x14));
   w32(st8, 0x24, r32(st8, 0x18));
   w32(st8, 0x28, r32(st8, 0x1c));
@@ -1155,13 +1184,7 @@ void set_course(Astro& a, int clock) {
   w32(st8, 8, 0);
   for (std::size_t o : {0x5e, 0x60, 0x62, 0x64, 0x66, 0x6a}) w16(st8, o, -1);
   st8[0x23e] = std::uint8_t(a.mode);
-  // 0x44776: the destination goes into the sensor records
-  Astro::Record rec;
-  rec.title = name;
-  rec.text = text;
-  rec.kind = 0x10;
-  rec.place = {a.sel.sector, a.sel.system, a.sel.planet, std::int16_t(kind), (kind & 0xf0) == 0x40 ? a.sel.thing : a.sel.special};
-  a.records.push_back(rec);
+  a.records.push_back(record_of(a, dest));  // 0x44776: the destination goes into the sensor records
   std::int16_t id = -1;
   if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) id = st->id;
   w16(st8, 0x68, id);
@@ -1200,6 +1223,8 @@ bool may_go(Astro& a) {
 // 0x46566: ENGAGE. Returns true when the ship set off (back to the bridge).
 bool engage(Astro& a, int clock) {
   a.sounds.push_back(a.travel == 0 ? "beep1.mac" : "softbop.mac");
+  // 0x46566: the planet picture's colours (0x21035c + 0x184) go into the ship's block (+0xbc), pressed or not
+  std::copy(a.planet.palette.begin(), a.planet.palette.end(), a.state->begin() + 0xbc);
   if (!may_go(a)) return false;
   const bool was_travelling = (*a.state)[0xc] != 0;
   set_course(a, clock);
@@ -1497,6 +1522,33 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
   return true;
 }
 
+void start_autowarp(Astro& a, int speed) {
+  a.autowarp = true;  // 0x43772(1): BRIDGE, COMPUTER and ENGINEERING off; warp
+  a.mode = 0;
+  if (speed != 0) a.speed = speed == 0x3de ? 0x3ac : speed;  // 0x43235: the engines' limit
+  a.info_tab = 1;
+  ++a.engine_start;
+  measure(a);
+  a.records.push_back(record_of(a, target_of(a)));  // 0x44776
+}
+
+void aim_astro(Astro& a, const Selection& place, int speed) {
+  if (place.sector != -1) {
+    a.sel = place;
+    a.sel.moon = -1;
+    a.view = 1;
+    if (const int k = kind_of(a, a.sel); k != -1 && (k & 0x20) && system_pick_kind(a, a.sel) != -1) a.view = 2;
+  } else if (a.sel.system != -1 || a.sel.special != -1 || a.sel.thing != -1) {
+    a.view = a.sel.planet == -1 ? 1 : 2;
+    if (const int k = kind_of(a, a.sel); k != -1 && (k & 0x20) && system_pick_kind(a, a.sel) != -1) a.view = 2;
+  }
+  place_selection(a);
+  set_view(a, a.view);
+  start_autowarp(a, speed);
+}
+
+bool astro_engage(Astro& a, int clock) { return engage(a, clock); }
+
 void astro_tick(Astro& a, int clock) {
   a.clock = clock;
   if (!a.open || !a.turning) return;
@@ -1599,9 +1651,11 @@ int astro_press(Astro& a, int x, int y, int clock) {
       return 0;
     }
   }
-  if (in(0x1ea, 0x171, 0x260, 0x191)) return 1;
-  if (in(0x1ea, 0x191, 0x260, 0x1b0)) return 2;
-  if (in(0x1ea, 0x1b0, 0x260, 0x1d4)) return 3;
+  if (!a.autowarp) {  // (off during an autowarp: window flag 0x10)
+    if (in(0x1ea, 0x171, 0x260, 0x191)) return 1;
+    if (in(0x1ea, 0x191, 0x260, 0x1b0)) return 2;
+    if (in(0x1ea, 0x1b0, 0x260, 0x1d4)) return 3;
+  }
   return 0;
 }
 

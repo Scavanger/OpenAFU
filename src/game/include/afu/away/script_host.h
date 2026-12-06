@@ -198,9 +198,20 @@ class ScriptHost : public script::EventHost {
   void f24749(std::uint32_t sprite, std::int32_t value) override;
   void sprite_move(std::uint32_t sprite, std::int32_t x, std::int32_t y) override;
   void f124b8(std::uint32_t sprite, std::int32_t value) override;
-  void set_time(std::int32_t) override { note("set_time"); }
-  void set_global_210350(std::int32_t) override { note("set_global_210350"); }
-  void set_global_210354(std::int32_t) override { note("set_global_210354"); }
+  // An autowarp the scripts order (ExecAlter on the Enterprise): 0x4f7ec finds the place by its code in
+  // table 0x159f38 (0x210344: sector, system, planet, kind, index); 0x210350 asks for it, 0x210354 the speed
+  std::array<std::int16_t, 5> autowarp_target{};
+  std::int32_t autowarp_pending = 0;
+  std::int32_t autowarp_speed = 0;
+  void set_time(std::int32_t code) override;
+  void set_global_210350(std::int32_t v) override { autowarp_pending = v; }
+  void set_global_210354(std::int32_t v) override { autowarp_speed = v; }
+  // What the ship's room loop returns from its polls (-1 none): 0x104 astrogation for an autowarp
+  // (0x61ae7), (world +0x28 << 8) | 0xfe the end of the game (world +0x20 = 0xfe)
+  int ship_result = -1;
+  bool in_astro = false;    // astrogation polls every 16 passes (0x437d3) instead of the bridge's 25
+  bool astro_poll = false;  // set by such a poll: the caller engages a waiting autowarp, or re-aims one
+  int astro_ticks = 0;
   // newobj/result.cpp 0xa28e6: a ship (not the Enterprise) moving through the galaxy (list 0x2115cc,
   // newest first; not saved)
   struct Travel {

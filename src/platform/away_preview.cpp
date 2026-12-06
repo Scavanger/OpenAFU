@@ -487,6 +487,8 @@ static int session(int argc, char** argv) {
   // the library computer (astro/computer.cpp 0x55723)
   afu::bridge::Computer comp;
   afu::bridge::ShipRoom comp_room;
+  afu::bridge::ShipRoom end_room;  // the end of the game (endgame.rm)
+  bool ending = false;             // its Admiral's log, then the menu without RESUME or SAVE
   std::int32_t comp_second_voice = -1;  // when the second greeting starts (0x5785a: 0x3c ticks after the first)
   std::vector<std::string> cbox_for;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
@@ -707,6 +709,141 @@ static int session(int argc, char** argv) {
       if (running) film_by_name(f);
     if (const char* id = SDL_getenv("AFU_FILMID")) host.f19ec1(std::atoi(id));  // tests: by movie.map id
   }
+  // ---- the credits (main/sttng.cpp 0x142e8(text, music)): the screen cleared to 0x80 and faded out,
+  // colours 0x78..0x7f from 0x102c8c, font 8; lines of the text (wrapped at 0x2c6): "NL" 0x15 down,
+  // "NL1.5" 0x1f, "NEWPAGE" shows the page (fade in), holds it until 0x451 clock units after the last
+  // page began, fades out and clears; ">" indents 0x1e; a tab starts a second column at 0x12c; each
+  // line 0x15 down from 0x19. A key stops it. Then the music plays to its end.
+  auto run_credits = [&](const std::string& text_file, const std::string& music) {
+    auto text = find_game_file(folders, text_file);
+    auto font_file = find_game_file(folders, "font8.fon");
+    if (!text || !font_file) return;
+    std::optional<afu::Font> font = afu::parse_font(*font_file);
+    if (!font) return;
+    if (sounds) sounds->set_bed("", 0, false);  // 0x22828: the music stops
+    afu::sprite::Canvas page;
+    page.width = 640;
+    page.height = 480;
+    page.pixels.assign(640 * 480, 0x80);
+    std::array<afu::Rgb, 256> pal = r.palette;
+    static constexpr std::uint8_t kColours[24] = {24, 26, 58, 21, 22, 50, 17, 19, 43, 14, 16, 36, 11, 12, 28, 8, 9, 21, 5, 6, 14, 2, 2, 6};
+    for (int k = 0; k < 8; ++k)
+      pal[std::size_t(0x78 + k)] = {std::uint8_t(kColours[k * 3] << 2), std::uint8_t(kColours[k * 3 + 1] << 2), std::uint8_t(kColours[k * 3 + 2] << 2)};
+    std::vector<std::uint32_t> out(640 * 480);
+    const char* shots = SDL_getenv("AFU_CREDITSHOTS");  // tests: "prefix:ms,ms,..." from the start of the credits
+    std::vector<int> shot_at;
+    std::string shot_prefix;
+    if (shots) {
+      std::string v = shots;
+      shot_prefix = v.substr(0, v.find(':'));
+      for (std::size_t q = v.find(':') + 1; q && q < v.size();) {
+        shot_at.push_back(std::atoi(v.c_str() + q));
+        const auto nx = v.find(',', q);
+        if (nx == std::string::npos) break;
+        q = nx + 1;
+      }
+    }
+    const Uint64 t0 = SDL_GetTicks();
+    long ticks_done = 0;
+    bool stop = false;
+    int fade = 17;
+    // one frame: the clock follows real time (72.8 Hz, +4 a tick), keys end it
+    auto frame = [&](const afu::sprite::Canvas& c) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT) { running = false; stop = true; }
+        if (e.type == SDL_EVENT_KEY_DOWN) {
+          if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+          else stop = true;
+        }
+      }
+      const Uint64 ms = SDL_GetTicks() - t0;
+      const long due = long(double(ms) * 72.8 / 1000.0);
+      for (; ticks_done < due; ++ticks_done) r.room.clock += 4;
+      if (sounds) sounds->service();
+      for (std::size_t i = 0; i < out.size(); ++i) {
+        const afu::Rgb& col = pal[c.pixels[i]];
+        auto full = [](int v) { return std::uint32_t(v | v >> 6); };
+        if (fade == 17) out[i] = full(col.r) << 16 | full(col.g) << 8 | full(col.b);
+        else out[i] = full(col.r * fade / 17 & 0xfc) << 16 | full(col.g * fade / 17 & 0xfc) << 8 | full(col.b * fade / 17 & 0xfc);
+      }
+      while (!shot_at.empty() && int(ms) >= shot_at.front()) {
+        SDL_Surface* sf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, out.data(), 640 * 4);
+        SDL_SaveBMP(sf, (shot_prefix + "_" + std::to_string(shot_at.front()) + ".bmp").c_str());
+        SDL_DestroySurface(sf);
+        shot_at.erase(shot_at.begin());
+      }
+      SDL_UpdateTexture(texture, nullptr, out.data(), 640 * 4);
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+      SDL_RenderPresent(renderer);
+      SDL_Delay(5);
+    };
+    auto fade_to = [&](bool in, const afu::sprite::Canvas& c) {  // 0x23940(1 or 2, 2): 17 steps, 2 clock units each
+      fade = in ? 0 : 17;
+      for (;;) {
+        fade += in ? 1 : -1;
+        if (fade > 17 || fade < 0) { fade = std::clamp(fade, 0, 17); break; }
+        const std::int32_t until = r.room.clock + 2;
+        while (r.room.clock < until && running) frame(c);
+      }
+    };
+    frame(page);  // 0x14964(0x80): cleared at once
+    fade_to(false, page);
+    if (sounds) sounds->set_bed(music, g.music_volume, false);  // 0x22708(0, music, 0, 0, the music volume)
+    std::vector<std::string> lines;
+    {
+      std::string all(text->begin(), text->end());
+      if (!all.empty()) all.pop_back();  // the last byte becomes the end of the text
+      for (const std::string& para : [&] {
+             std::vector<std::string> v;
+             std::string cur;
+             for (char ch : all) {
+               if (ch == '\r') continue;
+               if (ch == '\n') { v.push_back(cur); cur.clear(); } else cur += ch;
+             }
+             v.push_back(cur);
+             return v;
+           }()) {
+        const auto w = afu::away::wrap(*font, para, 0x2c6);
+        if (w.empty()) lines.push_back("");
+        for (const std::string& l : w) lines.push_back(l);
+      }
+    }
+    std::int32_t hold_until = r.room.clock + 0x451;
+    int y = 0x19;
+    for (const std::string& raw : lines) {
+      if (stop || !running) break;
+      if (raw.empty()) continue;
+      if (raw == "NL1.5") { y += 0x1f; continue; }
+      if (raw == "NL") { y += 0x15; continue; }
+      if (raw == "NEWPAGE") {
+        fade_to(true, page);
+        while (r.room.clock < hold_until && !stop && running) frame(page);
+        if (stop) break;
+        fade_to(false, page);
+        page.pixels.assign(640 * 480, 0x80);
+        frame(page);
+        hold_until = r.room.clock + 0x451;
+        y = 0x19;
+        continue;
+      }
+      std::string line = raw;
+      int indent = 0;
+      if (line[0] == '>') { line.erase(0, 1); indent = 0x1e; }
+      const auto tab = line.find('\t');
+      if (tab != std::string::npos) {
+        afu::away::draw_text(page, *font, indent + 10, y, line.substr(0, tab), 0);
+        afu::away::draw_text(page, *font, 0x12c, y, line.substr(tab + 1), 0);
+      } else {
+        afu::away::draw_text(page, *font, indent + 10, y, line, 0);
+      }
+      y += 0x15;
+    }
+    if (stop && sounds) sounds->set_bed("", 0, false);  // a key: the music stops too
+    while (sounds && sounds->bed_playing() && running) frame(page);  // the music to its end
+  };
   bool reload = false;  // the pause menu loaded a save: this session ends and the next starts from it
   // ---- the pause menu (main/adminmnu.cpp): Esc or the computer button; the game stands still meanwhile
   PauseMenu menu;
@@ -718,14 +855,14 @@ static int session(int argc, char** argv) {
     std::ifstream in(p, std::ios::binary);
     return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   };
-  auto open_menu = [&] {
+  auto open_menu = [&](bool pause = true, bool away_team = true) {
     const std::vector<std::uint8_t> idx = read_file(save_dir / "savegame.idx");
     menu.text_on = g.text_on;
     menu.effects_volume = g.effects_volume;
     menu.music_volume = g.music_volume;
     menu.difficulty = g.difficulty;
     menu.play.clear();
-    if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, true, true, menu_clock)) return;
+    if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, pause, away_team, menu_clock)) return;
     menu_open = true;
     menu_mouse_down = false;
     if (sounds) sounds->stop_bed();  // 0x22ce4(0)
@@ -1131,6 +1268,12 @@ static int session(int argc, char** argv) {
       astro.angle_a = std::atoi(t);
     }
     host.ship_hold = true;
+    host.in_astro = true;
+    if (host.autowarp_pending != 0) {  // 0x4828f: a script's autowarp
+      host.autowarp_pending = 0;
+      afu::astro::start_autowarp(astro, host.autowarp_speed);
+      host.autowarp_speed = 0;
+    }
     bridge.hover = -1;
     bridge.status.clear();
     if (sounds) sounds->set_bed("astro.rac", 0x5fff, true);
@@ -1139,6 +1282,7 @@ static int session(int argc, char** argv) {
     afu::astro::close_astro(astro);
     afu::bridge::end_ship_room(astro_room, r);
     host.ship_hold = false;
+    host.in_astro = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   };
   auto leave_transporter = [&](int result) {  // 0x696db after the loop
@@ -1321,35 +1465,66 @@ static int session(int argc, char** argv) {
   auto bridge_talk = [&](std::int32_t object) {  // ObjectExecute(object, talk, Picard)
     host.click(afu::script::kTalkArrived, object, kPicard, -1, -1);
   };
+  // 0x146b8 (the ship loop's room 0xfe, world +0x28 = n): 3 and 0x20 the credits, then the program ends;
+  // otherwise endgame.rm, Starfleet's log n of conversation 34, situation 43 (the others switched off)
+  // spoken by Admiral Reddreck's object, then the menu (0x14620 -> 0x1200d(0)) until a game is loaded,
+  // a new one started or the program quit
+  auto end_game = [&](int n) {
+    if (n == 3 || n == 0x20) {
+      run_credits("credit1.txt", "theme.rac");
+      running = false;
+      return;
+    }
+    if (n == 4) n = 1;
+    if (astro.open) close_astro();
+    if (!afu::bridge::begin_ship_room(end_room, r, "endgame.rm")) return;
+    host.ship_hold = true;
+    ending = true;
+    bridge.hover = -1;
+    bridge.status.clear();
+    for (int k = 0; k < 0xe; ++k) host.start_conversation(0x5f, 0x22, 0x2b, k, 3);
+    host.start_conversation(0x5f, 0x22, 0x2b, n - 1, 2);
+    host.world_bytes()[0] = 0;
+    speech_left = 0x32;  // 0x102f18 = (0x32, 0x1c7) while it speaks
+    speech_top = 0x1c7;
+    afu::script::Object* admiral = host.object_find(0x5f0106);
+    if (!admiral) return;
+    admiral->m[afu::script::obj::kFlags] |= afu::script::obj::kActive;
+    host.runner.post([&host, admiral] { host.talk(0x5f, *admiral, 0, "@95,34,43", -1, -1, -1); });
+  };
+  // astrogation left with a code: BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not
+  // native yet; ENGAGE (4)
+  auto astro_leave = [&](int code) {
+    for (const std::string& name : astro.sounds) {
+      if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") play_voice(name, true);
+      else play_sound(name.c_str());
+    }
+    astro.sounds.clear();
+    const std::string film = astro.film;
+    astro.film.clear();
+    close_astro();
+    if (code == 3) show_notice("Engineering");
+    if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
+      if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
+      if (!film.empty()) {
+        if (sounds) sounds->set_bed("", 0, false);
+        film_by_name(film);
+        if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+      }
+      if (!bridge.viewscreen) {
+        afu::script::Object* ship_object = host.object_find(0x5f0100);
+        std::int16_t frame = -1;
+        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+        afu::bridge::toggle_viewscreen(bridge, r, frame);
+      }
+    }
+  };
   auto bridge_press = [&](int x, int y) {
+    if (ending) return;
     if (astro.open) {
       const int code = afu::astro::astro_press(astro, x, y, r.room.clock);
       if (code == 0) astro_held = true;
-      if (code != 0) {  // BRIDGE (1); COMPUTER (2): the library computer; ENGINEERING (3) is not native yet; ENGAGE (4)
-        for (const std::string& name : astro.sounds) {
-          if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") play_voice(name, true);
-          else play_sound(name.c_str());
-        }
-        astro.sounds.clear();
-        const std::string film = astro.film;
-        astro.film.clear();
-        close_astro();
-        if (code == 3) show_notice("Engineering");
-        if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
-          if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
-          if (!film.empty()) {
-            if (sounds) sounds->set_bed("", 0, false);
-            film_by_name(film);
-            if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
-          }
-          if (!bridge.viewscreen) {
-            afu::script::Object* ship_object = host.object_find(0x5f0100);
-            std::int16_t frame = -1;
-            if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
-            afu::bridge::toggle_viewscreen(bridge, r, frame);
-          }
-        }
-      }
+      if (code != 0) astro_leave(code);
       return;
     }
     if (tp.open && !bmenu) {
@@ -1779,6 +1954,7 @@ static int session(int argc, char** argv) {
   std::int32_t fx_clock = -1;
   std::vector<std::uint32_t> last_dump;
   if (start_room == 1) open_transporter();  // 0x1319a: the room of the ship world +0x20 names
+  if (const char* e = SDL_getenv("AFU_ENDGAME"); e && ship) end_game(std::atoi(e));  // tests: the end of the game n
   else if (start_room == 9) show_notice("Engineering");
   else if (start_room == 10) {
     holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
@@ -2020,6 +2196,38 @@ static int session(int argc, char** argv) {
       if (ship && (astro.open || (!tp.open && !comp.open))) {  // 0xa7cad from the bridge (0x61ae7) and astrogation (0x437d3)
         host.travel_tick(r.room.clock);
         if (astro.open) sync_travellers();
+      }
+      auto autowarp_place = [&] {  // 0x210344..0x21034c as a selection
+        afu::astro::Selection t;
+        const auto& w = host.autowarp_target;
+        t.sector = w[0];
+        t.system = w[1];
+        t.planet = w[2];
+        if ((w[3] & 0xf0) == 0x40) t.thing = w[4];
+        else t.special = w[4];
+        return t;
+      };
+      if (ship && ending && !host.runner.busy() && !menu_open) open_menu(false, false);  // 0x14620: 0x1200d(0) until it answers
+      if (ship && host.ship_result != -1 && !host.runner.busy()) {  // what the bridge's polls ask for (0x1319a)
+        const int res = host.ship_result;
+        host.ship_result = -1;
+        if (res == 0x104 && !astro.open && !tp.open && !comp.open && holo.phase == 0) {
+          const afu::astro::Selection t = autowarp_place();
+          open_astro(&t);  // 0x4828f(0x210344 ...)
+        } else if ((res & 0xff) == 0xfe) {
+          end_game(res >> 8);
+        }
+      }
+      if (ship && astro.open && host.astro_poll) {  // 0x437d3's poll
+        host.astro_poll = false;
+        if (astro.autowarp) {  // the autowarp engages
+          astro.autowarp = false;
+          if (afu::astro::astro_engage(astro, r.room.clock)) astro_leave(4);
+        } else if (host.autowarp_pending != 0) {  // 0x43295: aimed again
+          host.autowarp_pending = 0;
+          afu::astro::aim_astro(astro, autowarp_place(), host.autowarp_speed);
+          host.autowarp_speed = 0;
+        }
       }
       if (ship && astro.open) {
         afu::astro::astro_tick(astro, r.room.clock);
@@ -2355,7 +2563,7 @@ static int session(int argc, char** argv) {
         if (sounds) sounds->set_bed("compute.rac", 0x3fff, true);
       }
     }
-    if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
+    if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on && !end_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
     if (ship && astro.open && art) afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
     tp_drag_drawn = false;
     if (ship && tp.open && art && number_font) {

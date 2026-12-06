@@ -92,6 +92,7 @@ struct Astro {
   std::array<int, 6> times{};            // 0x210268: how long the journey takes (years .. seconds)
   std::vector<ViewEntry> list;           // 0x2102ec
   std::vector<Traveller> travellers;     // kept up to date by the caller
+  bool autowarp = false;                 // 0x210358: an autowarp waits to engage (the room buttons are off)
   int mode = 0;                          // 0x21025a: 0 warp, 1 impulse (the COURSE tab)
   int speed_clock = -100000;             // 0x210768: when the speed last changed
   int speed_interval = 100;              // 0x15a0f8: ticks between steps while a speed button is held
@@ -116,6 +117,15 @@ struct Astro {
 // `a` keeps its selection from the last time (the original keeps it while the game runs).
 bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, const std::vector<std::uint8_t>& background,
                 const std::vector<IndexedBitmap>& pics, int clock, const Selection* target = nullptr);
+// 0x4828f with 0x210350 set (a script's autowarp, 0x4f7ec): warp mode at the speed given (0x3de: as
+// fast as the engines allow; 0: as it was), the COURSE tab, the destination into the sensor records;
+// the next poll engages (0x437d3)
+void start_autowarp(Astro& a, int speed);
+// 0x43295: an autowarp asked for while astrogation is open: the selection becomes the place (a sector
+// of -1 keeps the selection), the sector or system view, then as start_autowarp
+void aim_astro(Astro& a, const Selection& place, int speed);
+// 0x46566 pressed by the program (an autowarp's poll): true when the ship set off
+bool astro_engage(Astro& a, int clock);
 // The turning (0x437d3) and redraws.
 void astro_tick(Astro& a, int clock);
 void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts);

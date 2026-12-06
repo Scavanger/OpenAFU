@@ -379,6 +379,7 @@ void ScriptHost::load_save(const SaveGame& s) {
   save_ = s;
   computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
+  autowarp_pending = s.autowarp;
   world_[0] = s.world_flag;
   w32(world_, 0x18, s.phaser_setting);
   w32(world_, 0x04, s.world4);
@@ -1179,13 +1180,40 @@ void ScriptHost::select(std::int32_t who) {
   w32(world_, 0x10, who);
 }
 
+void ScriptHost::set_time(std::int32_t code) {
+  // 0x4f7ec: table 0x159f38 (23 records of 0x10 bytes: the code, then 5 shorts)
+  static constexpr std::int32_t kCodes[23] = {92076056, 106084099, 55050101, 88045105, 31067130, 51069131, 43128052, 69034076,
+                                              139074145, 153099136, 152098134, 100085061, 111090065, 115083076, 70091075, 103098073,
+                                              97073051, 77094066, 90090090, 131074086, 89090094, 0, 1};
+  static constexpr std::int16_t kPlaces[23][5] = {
+      {156, 3, 3, 33, -1}, {293, 3, 2, 33, -1}, {338, 4, 1, 33, -1}, {340, 4, 5, 33, -1}, {409, 3, 2, 33, -1}, {410, 4, -1, 32, -1},
+      {178, 5, 2, 33, -1}, {203, -1, -1, 72, 1}, {478, -1, -1, 72, 2}, {423, -1, -1, 72, 0}, {423, 0, -1, 32, -1}, {229, 6, 1, 132, 0},
+      {229, -1, -1, 129, 0}, {229, 3, -1, 32, -1}, {227, 2, -1, 32, -1}, {229, 4, -1, 32, 0}, {156, -1, -1, 73, 3}, {227, -1, -1, 73, 2},
+      {292, -1, -1, -1, -1}, {286, 3, 3, 132, -1}, {292, 5, -1, 32, -1}, {89, 0, 0, 131, 0}, {352, 0, 0, 131, 0}};
+  for (int k = 0; k < 23; ++k)
+    if (kCodes[k] == code) {
+      for (int j = 0; j < 5; ++j) autowarp_target[std::size_t(j)] = kPlaces[k][j];
+      return;
+    }
+}
+
 void ScriptHost::tick() {
   if (!runner.busy()) unloaded_.clear();
   if (!runner.busy()) team_tick();
   if (ship_side) {
-    if (!ship_hold && ++bridge_ticks % 25 == 0 && !runner.busy()) {
-      if (bridge_ticks == 0) trigger_tick(0);
-      trigger_tick(0);
+    if (in_astro) {  // 0x437d3: every 16 passes the triggers, then the autowarp or the bridge's events
+      if (++astro_ticks % 16 == 0 && !runner.busy()) {
+        trigger_tick(0);
+        astro_poll = true;
+      }
+    } else if (!ship_hold && ++bridge_ticks % 25 == 0 && !runner.busy()) {  // 0x61ae7
+      if (autowarp_pending == 0) {
+        if (bridge_ticks == 0) trigger_tick(0);
+        trigger_tick(0);
+        if (r32(world_, 0x20) == 0xfe) ship_result = r32(world_, 0x28) << 8 | 0xfe;
+      } else {
+        ship_result = 0x104;
+      }
     }
   } else if (!runner.busy()) {
     trigger_tick();
@@ -2220,6 +2248,17 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
     if (o && r32(o->m, 0x104) != 0) flush_object(*o);
   std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
   if (sensor_block) blocks[5] = *sensor_block;
+  {  // the loader block (0x9e025): id 3 is the autowarp asked for (0x210350)
+    std::vector<std::uint8_t>& l = blocks[8];
+    for (std::size_t at = 0; at + 4 <= l.size();) {
+      std::int32_t id;
+      std::memcpy(&id, &l[at], 4);
+      if (id == -1) break;
+      const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
+      if (id == 3 && at + 8 <= l.size()) std::memcpy(&l[at + 4], &autowarp_pending, 4);
+      at += 4 + n;
+    }
+  }
   if (!movie_seen.empty() && movie_seen.size() == blocks[2].size()) blocks[2] = movie_seen;
   // block 6 (0xad94e)
   std::vector<std::uint8_t> b;
