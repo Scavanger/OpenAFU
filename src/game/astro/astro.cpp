@@ -805,9 +805,35 @@ void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   if (k == -1) return;
   const int kind = system_pick_kind(a, a.sel);
   blit_centred(c, a, 28, a.list[std::size_t(k)].x, 0x92);
-  if (kind == 0x83) blit(c, a, 52, 0x62, 0x7f);
-  else if (kind == 0x84) blit(c, a, 81, 0x62, 0x7f);
-  // (else 0x4a23f: the planet's fractal picture, not native yet)
+  if (kind == 0x83 || kind == 0x84) {
+    blit(c, a, kind == 0x83 ? 52 : 81, 0x62, 0x7f);
+    a.planet.type = a.planet.seed = -1;  // 0x210748 = -1: made again when picked again
+    return;
+  }
+  // 0x4a23f: the planet's or moon's picture, made when another is picked (0x58a35, palette entries
+  // 1..0x7f) and drawn with the outside 0x80; then turned every tick (0x437d3: 0x5af40, 0x5abf4(0))
+  if (a.sel.planet < 0 || std::size_t(a.sel.planet) >= planets.size()) return;
+  const Planet& pl = planets[std::size_t(a.sel.planet)];
+  int type = pl.type, seed = pl.seed;
+  if (a.sel.moon != -1 && std::size_t(a.sel.moon) < pl.moons.size()) {
+    type = pl.moons[std::size_t(a.sel.moon)].type;
+    seed = pl.moons[std::size_t(a.sel.moon)].seed;
+  }
+  if (type != a.planet.type || seed != a.planet.seed) {
+    make_planet_picture(a.planet, type, seed);
+    draw_planet_picture(a.planet, 0x80);
+    a.planet_palette = true;
+  }
+  a.planet.turn = std::int16_t(a.turn_override >= 0 ? a.turn_override : a.clock >> 4);
+  draw_planet_picture(a.planet, 0);
+  // 0x32b99 skips colour 13: the original leaves the screen as it was there (the chart is only
+  // cleared when it is drawn again after an action), so turning leaves trails in those pixels
+  if (a.chart_redrawn || a.planet_screen.size() != 120 * 120) a.planet_screen.assign(120 * 120, 0x80);
+  a.chart_redrawn = false;
+  for (std::size_t k = 0; k < a.planet_screen.size(); ++k)
+    if (a.planet.image[k] != 13) a.planet_screen[k] = a.planet.image[k];
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 120; ++x) put(c, 0x8c + x, 0xb0 + y, a.planet_screen[std::size_t(y * 120 + x)]);
 }
 
 // 0x5c901: a Federation unit (a special place)
@@ -1357,6 +1383,7 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
 }
 
 void astro_tick(Astro& a, int clock) {
+  a.clock = clock;
   if (!a.open || !a.turning) return;
   // 0x437d3: the view turns 1 degree every 0x13 ticks
   const int n = ((clock - a.turn_clock) / 0x13) % 0x168;
@@ -1380,6 +1407,7 @@ void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts) {
 
 int astro_press(Astro& a, int x, int y, int clock) {
   if (!a.open) return 0;
+  a.chart_redrawn = true;
   auto in = [&](int x0, int y0, int x1, int y1) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; };
   // the view buttons (0x43a75)
   for (int k = 0; k < 3; ++k)

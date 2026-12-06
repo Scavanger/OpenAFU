@@ -1075,6 +1075,7 @@ static int session(int argc, char** argv) {
     astro.draw_engine = [&](afu::sprite::Canvas& c) {
       for (afu::away::Actor& a : astro_stage.actors) afu::sprite::draw_sprite(c, a.s, *r.bank);
     };
+    if (const char* t = SDL_getenv("AFU_PLANET_TURN")) astro.turn_override = std::atoi(t);
     if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
       astro.turning = false;
       astro.angle_a = std::atoi(t);
@@ -1972,6 +1973,13 @@ static int session(int argc, char** argv) {
         if (astro.engine_start != astro_engine_set && !astro_stage.actors.empty()) {  // 0x45952: warp (0) or impulse (2)
           afu::away::start_animation(*r.bank, astro_stage.actors[0], astro.mode == 0 ? 0 : 2);
           astro_engine_set = astro.engine_start;
+        }
+        if (astro.planet_palette) {  // 0x14874(colours + 3, 0x7f, 1): the planet's colours
+          for (int k = 1; k < 0x80; ++k)
+            r.palette[std::size_t(k)] = {std::uint8_t(astro.planet.palette[std::size_t(k) * 3] << 2),
+                                         std::uint8_t(astro.planet.palette[std::size_t(k) * 3 + 1] << 2),
+                                         std::uint8_t(astro.planet.palette[std::size_t(k) * 3 + 2] << 2)};
+          astro.planet_palette = false;
         }
         astro_stage.clock = r.room.clock;
         afu::away::update(astro_stage, *r.bank);

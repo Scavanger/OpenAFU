@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/astro/fractal.h"
 #include "afu/astro/planets.h"
 #include "afu/astro/universe.h"
 #include "afu/bitmaps.h"
@@ -85,6 +86,12 @@ struct Astro {
   int speed_interval = 100;              // 0x15a0f8: ticks between steps while a speed button is held
   std::string film;                      // a film to play now (the warp-out after ENGAGE)
   std::function<void(sprite::Canvas&)> draw_engine;  // engine.spr, drawn under the COURSE tab's buttons
+  PlanetPicture planet;                  // 0x21035c: the selected planet's or moon's picture
+  std::vector<std::uint8_t> planet_screen;  // what the screen holds under it (transparent pixels keep it)
+  bool chart_redrawn = true;             // 0x4d80b ran since: the chart is cleared to 0x80
+  bool planet_palette = false;           // its colours are new: they go to palette entries 1..0x7f
+  int clock = 0;                         // the last tick's clock
+  int turn_override = -1;                // tests: the planet picture's turn
   int engine_start = 0;                  // counts restarts of engine.spr's pictures (set 0 warp, 2 impulse; 0x45952)
   struct Record { std::string title, text; std::array<std::int16_t, 5> place{}; int kind = 0; };
   std::vector<Record> records;           // new sensor records (0x652ec) for the bridge's list
