@@ -198,6 +198,14 @@ int panel_at(const BridgeScreen& b, int x, int y) {
   return -1;
 }
 
+namespace {
+// 0x16824: letters come off the end until the writing fits in the width
+std::string fit(const Font& f, std::string s, int width) {
+  while (!s.empty() && away::text_width(f, s) > width) s.pop_back();
+  return s;
+}
+}  // namespace
+
 void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t clock) {
   (void)r;
   const bool held = b.pressed >= 0 && clock < b.pressed_until;
@@ -222,14 +230,15 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
   if (b.ship.travelling || !b.ship.destination.empty()) {
     if (b.ship.travelling || b.dest_seen) {
       const std::string d = std::string(b.ship.travelling ? "DEST: " : "ARR: ") + b.ship.destination;
-      away::draw_text(c, *b.font, kTextX + 0xfb, 0x187 + kTextY, d);
+      away::draw_text(c, *b.font, kTextX + 0xfb, 0x187 + kTextY, fit(*b.font, d, 0xd0));
     }
   }
-  // the three record rows (0x608f1)
+  // the three record rows (0x608f1): each written at the top left corner of its row window,
+  // (0xab, 0x1a7), (0xab, 0x1bb), (0xab, 0x1cf) (made at 0x61469..0x615c3), cut to 0x122 wide
   for (int k = 0; k < 3; ++k) {
     const int i = b.list_offset + k;
     if (i >= n) break;
-    away::draw_text(c, *b.font, 0xab + kRowX, 0x1a7 + 0x14 * k + kRowY, b.records[std::size_t(i)].title);
+    away::draw_text(c, *b.font, 0xab + kRowX, 0x1a7 + 0x14 * k + kRowY, fit(*b.font, b.records[std::size_t(i)].title, 0x122));
   }
   // the name of the place under the pointer, centred in (0x1ec,0x188)-(0x251,0x197) (0x5f459)
   if (!b.status.empty()) {

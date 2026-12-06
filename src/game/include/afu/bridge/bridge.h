@@ -86,7 +86,7 @@ struct BridgeScreen {
 };
 
 // writing positions found against the original's screens
-inline constexpr int kTextX = 4, kTextY = 4, kRowX = 4, kRowY = 4, kStatusX = 0, kStatusY = 0;
+inline constexpr int kTextX = 4, kTextY = 4, kRowX = 0, kRowY = 0, kStatusX = 0, kStatusY = 0;
 inline constexpr int kMenuTextDx = 4, kMenuTextDy = 0;  // the writing inside a menu row
 
 // Sets up the bridge in a ship room (load_ship_room("bridge.rm")): crew, doors, advice sprite, panel art.
