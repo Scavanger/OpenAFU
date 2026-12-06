@@ -166,6 +166,7 @@ class Shadow {
     double callee_ms = 0;  // game time spent in recorded callees (not counted toward the 2 s limit)
     bool spoiled = false;  // something made this call impossible to compare (counted as outside world)
     std::vector<uint32_t> clock_reads;  // the game clock as the original read it, in order (not in callees)
+    std::vector<uint32_t> clock_eips;   // where (AFU_SHADOW_ALL only)
   };
   std::vector<std::unique_ptr<Frame>> frames_;
   uint64_t compare_limit_ = 0;

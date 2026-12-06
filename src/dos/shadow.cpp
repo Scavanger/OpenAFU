@@ -139,8 +139,12 @@ Shadow::Shadow(DosMachine& machine) : m_(machine) {
   m_.cpu().on_watch_read = [this] {
     if (irq_depth_ != 0 || frames_.empty() || m_.cpu().watch_address != clock_) return;
     const uint32_t v = m_.memory().read32(clock_);
+    static const bool where = std::getenv("AFU_SHADOW_ALL") != nullptr;
     for (auto& f : frames_)
-      if (!(in_callee_ && callee_frame_ == f->id)) f->clock_reads.push_back(v);
+      if (!(in_callee_ && callee_frame_ == f->id)) {
+        f->clock_reads.push_back(v);
+        if (where) f->clock_eips.push_back(m_.cpu().eip - DosMachine::kProgramShift);
+      }
   };
 }
 
@@ -389,9 +393,11 @@ void Shadow::compare(Frame& f) {
   // replay: the native's reads of the game clock give the values the original read, in order
   // (the timer ticked during the call).
   uint32_t native_reads = 0;
+  std::string call_trace;
   const auto run = [&](bool replay) -> Outcome {
     diffs.clear();
     problem.clear();
+    call_trace.clear();
     ScratchGuest g(mem, f.journal);
     g.fixed_at = clock_;
     if (replay) g.sequence = &f.clock_reads;
@@ -407,6 +413,8 @@ void Shadow::compare(Frame& f) {
     const auto& callee_calls = f.callee_calls;
     call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
       char b[200];
+      std::snprintf(b, sizeof b, " %x@%u", fn, g.clock_reads);
+      call_trace += b;
       if (next_call >= callee_calls.size()) {
         std::snprintf(b, sizeof b, "native called %x, the original made no more calls", fn);
         throw CallMismatch{b};
@@ -421,7 +429,10 @@ void Shadow::compare(Frame& f) {
         std::snprintf(b, sizeof b, "call %zu: native called %x(", next_call, fn);
         throw CallMismatch{b + got + std::string(" ), the original ") + [&] { char t[16]; std::snprintf(t, sizeof t, "%x(", rec.address); return std::string(t); }() + want + " )"};
       }
-      for (const auto& [a, v] : rec.writes) g.w8(a, v);
+      // Not the interrupt handlers' writes during the callee (the timer's tick of the game clock):
+      // those are the outside world's, which the native's reads see by the clock replay.
+      for (const auto& [a, v] : rec.writes)
+        if (!f.irq_written.count(a)) g.w8(a, v);
       return rec.eax;
     };
     std::string call_problem;
@@ -505,15 +516,27 @@ void Shadow::compare(Frame& f) {
     const std::vector<std::string> first_diffs = diffs;
     const std::string first_problem = problem;
     if (run(true) == Outcome::Compared && diffs.empty()) {
+      if (native_reads != f.clock_reads.size() && std::getenv("AFU_SHADOW_ALL") && log_) {
+        std::string line = "replay count: " + e.name + " original " + std::to_string(f.clock_reads.size()) + ", native " + std::to_string(native_reads) + ":";
+        char t[32];
+        for (size_t i = 0; i < f.clock_reads.size(); ++i) {
+          std::snprintf(t, sizeof t, " %x", i < f.clock_eips.size() ? f.clock_eips[i] : 0);
+          line += t;
+        }
+        log_(line);
+      }
       ++e.stats.timer;
       return;
     }
     if (std::getenv("AFU_SHADOW_ALL") && log_) {
       std::string line = "replay: original read the clock " + std::to_string(f.clock_reads.size()) + " times, native " +
                          std::to_string(native_reads) + ":";
-      char t[16];
-      for (uint32_t v : f.clock_reads) { std::snprintf(t, sizeof t, " %x", v); line += t; }
-      log_(line + " | " + (diffs.empty() ? problem : diffs[0]));
+      char t[32];
+      for (size_t i = 0; i < f.clock_reads.size(); ++i) {
+        std::snprintf(t, sizeof t, " %x@%x", f.clock_reads[i], i < f.clock_eips.size() ? f.clock_eips[i] : 0);
+        line += t;
+      }
+      log_(line + " | native calls:" + call_trace + " | " + (diffs.empty() ? problem : diffs[0]));
     }
     diffs = first_diffs;
     problem = first_problem;
