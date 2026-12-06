@@ -619,4 +619,19 @@ uint64_t native_ship_frame(NativeCall& c) {  // 0x94c83 (ship)
   return 0;
 }
 
+uint64_t native_shield_effect(NativeCall& c) {  // 0x93831 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  // The original's uninitialised local -0x20(%ebp): 0x30 below the stack pointer at entry.
+  space::shield_effect(m, fallback, c.arg(0), c.mem.r32(c.esp - 0x30));
+  return 0;
+}
+
+uint64_t native_explosion_effect(NativeCall& c) {  // 0x7a826 (object)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::explosion_effect(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

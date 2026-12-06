@@ -23,4 +23,28 @@ void effect_ends(Mem& m, Fallback& fallback, std::uint32_t object);
 // systems get random working parts 0..20.
 void effect_timer(Mem& m, Fallback& fallback, std::uint32_t ship);
 
+// 0xbb658: a render object's position (+0) from a game position: (x, -z, y).
+void place_object(Mem& m, std::uint32_t object, std::uint32_t position);
+// 0xbb69c: a render object's angles (+0xc..+0x14), masked to a turn.
+void turn_object(Mem& m, std::uint32_t object, std::uint32_t a, std::uint32_t b, std::uint32_t c);
+// 0x8c4b1: the yaw and pitch (1/0x4000 turns) of the line from (x2, y2, z2) to (x1, y1, z1).
+void angles_between(const float* p1, const float* p2, std::int32_t out[2]);
+// 0x89302: an animated texture's frame for now (record: +0 animation (+4 frame time, +0xc
+// frames, +0x14/+0x18 size, +0x1c frames' pixels), +4 slot, +8 texture, +0x10 last step,
+// +0x14 frame, +0x18 buffer, +0x1c compressed (333ad, fallback)); returns the frame. No record:
+// a MonoPrint and 0.
+std::int32_t animate_texture(Mem& m, Fallback& fallback, std::uint32_t record);
+// 0x93831: a ship's shield flash (+0x70c): turned and placed on the ship's surface towards the
+// hit (+0x70c +0x1c), animated, drawn in tactical view; when its animation ends it is freed
+// (8941b, fallback) and +0x710 cleared. `stale_roll`: the original passes an uninitialised local
+// as the flash's roll (the dword 0x30 below its stack pointer at entry).
+void shield_effect(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t stale_roll);
+
+// 0x8c45b: an effect drifts: position (+4) += velocity (+0x10), its render object (+0xb0) placed.
+void drift_effect(Mem& m, std::uint32_t effect);
+// 0x7a826: an object's explosion (+0x704): animated; at its last frame a random texture swap
+// (7b030, fallback); drifts; drawn in tactical view; freed (8941b) when the animation ends
+// (+0x708 cleared). Without an animation: a MonoPrint and +0x708 cleared.
+void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object);
+
 }  // namespace afu::space

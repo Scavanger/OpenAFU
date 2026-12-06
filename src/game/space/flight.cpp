@@ -416,7 +416,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
   } else if (m.r32(ship + 0x110) == 0x4000) {
     effect_timer(m, fallback, ship);
   }
-  if (m.r8(ship + 0x708) != 0) fallback.call(0x7a826, {ship});
+  if (m.r8(ship + 0x708) != 0) explosion_effect(m, fallback, ship);
   if (m.r8(ship + 0x710) != 0) fallback.call(0x93831, {ship});
   if (m.r32(ship + 0x594) != 0) fallback.call(0x87b0c, {ship});
 }
