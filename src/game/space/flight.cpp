@@ -390,7 +390,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
     if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && m.r8(m.g(0x210d95)) != 0) {
       ship_tactics(m, fallback, ship);
     } else {
-      if (m.r32(ship + 0x548) == 0) fallback.call(0x78440, {ship});
+      if (m.r32(ship + 0x548) == 0) acquire_target(m, fallback, ship);
       if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) fallback.call(0x7d458, {m.r32(ship + 0x550)});
     }
   } else {

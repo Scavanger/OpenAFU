@@ -68,6 +68,8 @@ uint64_t native_detonation_countdown(NativeCall& c);
 uint64_t native_draw_phasers(NativeCall& c);
 uint64_t native_torpedo_damage(NativeCall& c);
 uint64_t native_shield_damage(NativeCall& c);
+uint64_t native_choose_target(NativeCall& c);
+uint64_t native_acquire_target(NativeCall& c);
 uint64_t native_strongest_shield(NativeCall& c);
 uint64_t native_weakest_shield(NativeCall& c);
 uint64_t native_face_strong_shield(NativeCall& c);

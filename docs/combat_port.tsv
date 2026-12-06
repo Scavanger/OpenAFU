@@ -102,7 +102,7 @@ address	size	module	name	callees	status
 078137	230	engineer/ai.cpp or space/anim.cpp		2	done (shadow, combat states with firing)
 07821d	256	engineer/ai.cpp or space/anim.cpp		1	done (shadow, combat states with firing)
 07831d	291	engineer/ai.cpp or space/anim.cpp		4	done (shadow, combat states with firing)
-078440	423	engineer/ai.cpp or space/anim.cpp		3	to do
+078440	423	engineer/ai.cpp or space/anim.cpp		3	done (shadow, combat states with firing)
 0785e7	118	engineer/ai.cpp or space/anim.cpp		2	ported, not called in this fight
 07865d	80	engineer/ai.cpp or space/anim.cpp		2	done (shadow, combat states with firing)
 0786bc	372	space/anim.cpp		6	to do
@@ -290,7 +290,7 @@ address	size	module	name	callees	status
 094bc4	109	space/geoload.cpp		1	to do
 094c31	82	space/geoload.cpp		1	to do
 094c83	982	space/geoload.cpp		21	done (shadow 130 + 317)
-095059	307	space/geoload.cpp		2	to do
+095059	307	space/geoload.cpp		2	done (shadow, combat states with firing)
 09518c	53	space/geoload.cpp		0	to do
 0951c1	215	space/geoload.cpp		1	to do
 095298	616	space/geoload.cpp		11	to do

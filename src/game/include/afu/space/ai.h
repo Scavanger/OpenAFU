@@ -71,4 +71,14 @@ void alert_off(Mem& m, Fallback& fallback);
 // 826a4 / 6d13c by 0x210df4, a redraw if it was on; 0x210dc0 = 1.
 void alert_on(Mem& m, Fallback& fallback);
 
+// 0x95059: the player's target becomes object `index` of the scene (not the player's ship, not
+// gone, hittable): the old one's mark (+0xc8) back to 1, the new one's 2, the target box
+// (91368), the player's ship's target; returns it (or 0).
+std::uint32_t choose_target(Mem& m, Fallback& fallback, std::uint32_t index);
+// 0x78440: a ship looks for a target: the first object (not its target or itself) that is not
+// cloaked, within 0xf8ff8 when the ship can look (+0x28 bit 4), hittable, and over 0x28 stronger
+// (+0x44) than its target; else, with no target and others about, the last one seen (for the
+// computer's ships the player's ship). Its target's log number becomes the player's target (95059).
+void acquire_target(Mem& m, Fallback& fallback, std::uint32_t ship);
+
 }  // namespace afu::space

@@ -729,6 +729,18 @@ uint64_t native_alert_on(NativeCall& c) {  // 0x785e7
   return 0;
 }
 
+uint64_t native_choose_target(NativeCall& c) {  // 0x95059 (index)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::choose_target(m, fallback, c.arg(0));
+}
+uint64_t native_acquire_target(NativeCall& c) {  // 0x78440 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::acquire_target(m, fallback, c.arg(0));
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

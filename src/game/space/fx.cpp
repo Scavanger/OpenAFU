@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "afu/space/ai.h"
 #include "afu/space/camera.h"
 #include "afu/space/damage.h"
 #include "afu/space/math3d.h"
@@ -188,7 +189,7 @@ void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
     m.w32(object + 0x110, 0);
     m.w32(object + 0x7c0, 0);
     select_target(m, fallback, object);
-    fallback.call(0x78440, {m.r32(m.r32(m.g(0x211380)) + 0xc)});
+    acquire_target(m, fallback, m.r32(m.r32(m.g(0x211380)) + 0xc));
   }
   std::uint32_t material = first_material(m, object);
   for (std::int32_t k = 0; k < std::int32_t(m.r32(object + 0x118)); ++k) {

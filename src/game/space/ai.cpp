@@ -52,7 +52,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
         break;
       }
     }
-    if (m.r32(ship + 0x548) == 0) fallback.call(0x78440, {ship});
+    if (m.r32(ship + 0x548) == 0) acquire_target(m, fallback, ship);
     if (m.r32(ship + 0x548) != 0) select_target(m, fallback, m.r32(ship + 0x548));
   }
   const std::uint32_t target = m.r32(ship + 0x548);
@@ -494,6 +494,45 @@ void alert_on(Mem& m, Fallback& fallback) {
   if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d13c, {});
   if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
   m.w32(m.g(0x210dc0), 1);
+}
+
+std::uint32_t choose_target(Mem& m, Fallback& fallback, std::uint32_t index) {
+  const std::uint32_t list = m.r32(m.g(0x211380));
+  if (index >= m.r32(list)) return 0;
+  const std::uint32_t object = m.r32(list + 0x10 + 4 * index);
+  if (std::int32_t(m.r32(object + 0x15)) >> 24 == 2) return 0;
+  if (m.r32(object + 0x24) != 0) return 0;
+  if (heavy_impact(m, object)) return 0;
+  if (m.r32(list + 4) != 0) m.w32(m.r32(list + 4) + 0xc8, 1);
+  m.w32(list + 8, index);
+  m.w32(list + 4, object);
+  m.w32(m.r32(list + 4) + 0xc8, 2);
+  select_target(m, fallback, m.r32(list + 4));
+  if (m.r32(list + 0xc) != 0) m.w32(m.r32(list + 0xc) + 0x548, m.r32(list + 4));
+  return m.r32(list + 4);
+}
+
+void acquire_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  std::uint32_t seen = 0;
+  const bool players = std::int32_t(m.r32(ship + 0x15)) >> 24 == 2;
+  for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
+    const std::uint32_t other = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
+    if (other == 0 || other == m.r32(ship + 0x548) || other == ship) continue;
+    seen = players ? other : m.r32(m.r32(m.g(0x211380)) + 0xc);
+    if (m.r8(other + 0x2b) & 8) continue;
+    if (!(m.r8(ship + 0x28) & 4)) continue;
+    float a[3], b[3];
+    m.rfv(ship + 0x12c, a, 3);
+    m.rfv(other + 0x12c, b, 3);
+    const float d = distance(a, b);
+    if (double(d) > double(m.rf(m.g(0xf8ff8)))) continue;
+    if (heavy_impact(m, other)) continue;
+    if (m.r32(ship + 0x548) != 0 && !(ri(m, other + 0x44) - ri(m, m.r32(ship + 0x548) + 0x44) > 0x28)) continue;
+    m.w32(ship + 0x548, other);
+    break;
+  }
+  if (m.r32(ship + 0x548) == 0 && m.r32(m.r32(m.g(0x211380))) > 1) m.w32(ship + 0x548, seen);
+  if (m.r32(ship + 0x548) != 0) choose_target(m, fallback, m.r32(m.r32(ship + 0x548) + 0x1c));
 }
 
 }  // namespace afu::space
