@@ -238,6 +238,254 @@ struct Tri {
 
 }  // namespace
 
+namespace {
+
+// The edge walkers' attribute steps (0xbe5c8..0xbe9ec), by what they step.
+enum Steps : unsigned { kShade = 1, kFog = 2, kTex = 4, kRestart = 8 };
+unsigned helper_steps(std::uint32_t original) {
+  switch (original) {
+    case 0xbe9ec: return 0;
+    case 0xbe82c: return kShade | kFog | kTex;
+    case 0xbe984: return kFog | kShade;
+    case 0xbe9c8: return kShade;
+    case 0xbe8a0: return kShade | kTex;
+    case 0xbe8f4: return kFog | kTex;
+    case 0xbe94c: return kTex;
+    case 0xbe820: return kRestart;
+    case 0xbe5c8: return kRestart | kTex | kShade | kFog;
+    case 0xbe7b8: return kRestart | kShade | kFog;
+    case 0xbe7fc: return kRestart | kShade;
+    case 0xbe660: return kRestart | kTex | kShade;
+    case 0xbe6d8: return kRestart | kTex | kFog;
+    case 0xbe758: return kRestart | kTex;
+    default: return ~0u;
+  }
+}
+
+struct Spans {
+  Mem& m;
+  std::uint32_t d;  // the descriptor
+  std::int32_t at(std::uint32_t o) { return std::int32_t(m.r32(d + o)); }
+  void put(std::uint32_t o, std::int32_t v) { m.w32(d + o, std::uint32_t(v)); }
+  void add(std::uint32_t o, std::int32_t v) { put(o, std::int32_t(std::uint32_t(at(o)) + std::uint32_t(v))); }
+  std::uint32_t gv(std::uint32_t original) { return m.r32(m.g(original)); }
+  void sv(std::uint32_t original, std::uint32_t v) { m.w32(m.g(original), v); }
+
+  // A row table pointer stepped by a 32-bit fraction: carry adds one row (0x100).
+  void level_step(std::uint32_t frac, std::uint32_t step, std::uint32_t row, std::uint32_t whole) {
+    const std::uint32_t f = std::uint32_t(at(frac)), s = std::uint32_t(at(step));
+    const std::uint32_t sum = f + s;
+    put(frac, std::int32_t(sum));
+    add(row, std::int32_t(std::uint32_t(at(whole)) + (sum < f ? 0x100u : 0u)));
+  }
+  void tex_step() {
+    const std::uint32_t u = std::uint32_t(at(0x90)), us = std::uint32_t(at(0xac));
+    const std::uint32_t un = u + us;
+    std::uint32_t inc = std::uint32_t(at(0xd4)) + (un < u ? 1u : 0u);
+    put(0x90, std::int32_t(un));
+    const std::uint32_t v = std::uint32_t(at(0x94)), vs = std::uint32_t(at(0xd0));
+    const std::uint32_t vn = v + vs;
+    put(0x94, std::int32_t(vn));
+    if (vn < v) inc += std::uint32_t(at(0xd8));
+    add(0xe8, std::int32_t(inc));
+  }
+  bool run_helper(std::uint32_t pointer) {
+    const unsigned st = helper_steps(pointer - m.shift);
+    if (st == ~0u) return false;
+    if (st & kRestart) {
+      put(0x14, at(0x20));
+      if (st & kTex) {
+        put(0xac, at(0xb8)); put(0xd0, at(0xdc)); put(0xd4, at(0xe0)); put(0xd8, at(0xe4));
+        put(0x90, at(0x98)); put(0x94, at(0x9c)); put(0xe8, at(0xec));
+      }
+      if (st & kShade) { put(0x50, at(0x48)); put(0x54, at(0x4c)); put(0x40, at(0x44)); put(0x60, at(0x64)); }
+      if (st & kFog) { put(0x78, at(0x70)); put(0x7c, at(0x74)); put(0x68, at(0x6c)); put(0x88, at(0x8c)); }
+      return true;
+    }
+    if (st & kShade) level_step(0x40, 0x50, 0x60, 0x54);
+    if (st & kFog) level_step(0x68, 0x78, 0x88, 0x7c);
+    if (st & kTex) tex_step();
+    return true;
+  }
+  // 0xbe43c (flipped: the long edge on the left) / 0xbe504: the next row's edges. False: done.
+  bool edge_step() {
+    const bool flipped = gv(0x2370b0) - m.shift == 0xbe43c;
+    const std::uint32_t a4 = gv(0x2370a4), a8 = gv(0x2370a8);
+    std::int32_t upper = at(0xc);
+    if (upper != 0) {
+      put(0xc, --upper);
+      if (upper != 0) {
+        if (flipped) { add(0x18, at(0x24)); add(0x14, at(0x1c)); }
+        else { add(0x18, at(0x1c)); add(0x14, at(0x24)); }
+        add(0x2c, at(0x38));
+        run_helper(a4);
+        return true;
+      }
+      if (at(0x10) == 0) return false;
+      if (flipped) {
+        put(0x18, at(0x20));
+        add(0x14, at(0x1c));
+        add(0x2c, at(0x38));
+        run_helper(a4);
+      } else {
+        add(0x18, at(0x1c));
+        put(0x2c, at(0x30));
+        put(0x38, at(0x34));
+        run_helper(a8);
+      }
+      return true;
+    }
+    std::int32_t lower = at(0x10);
+    if (lower == 0) return false;
+    put(0x10, --lower);
+    if (lower == 0) return false;
+    if (flipped) { add(0x14, at(0x1c)); add(0x18, at(0x28)); }
+    else { add(0x18, at(0x1c)); add(0x14, at(0x28)); }
+    add(0x2c, at(0x38));
+    run_helper(a4);
+    return true;
+  }
+};
+
+// The span fillers native so far, by how they draw a pixel.
+struct Filler {
+  bool tex, shade_var, fixed_colour, zero_skip, raw, translucent;
+};
+bool filler_of(std::uint32_t original, Filler& f) {
+  switch (original) {
+    case 0xd5b0c: f = {true, false, false, false, false, false}; return true;   // textured, lit
+    case 0xd5c34: f = {true, true, false, false, false, false}; return true;    // textured, lit, light varies
+    case 0xd63b8: f = {false, false, true, false, false, false}; return true;   // one colour, lit
+    case 0xd64c8: f = {false, true, true, false, false, false}; return true;    // one colour, light varies
+    case 0xd3c10: f = {true, false, false, true, true, false}; return true;     // textured unlit, 0 see-through
+    case 0xd2134: f = {true, false, false, false, false, true}; return true;    // translucent textured, lit
+    case 0xd22c8: f = {true, true, false, false, false, true}; return true;     // ... light varies
+    case 0xd14e8: f = {true, false, false, true, true, true}; return true;      // translucent textured unlit
+    default: return false;
+  }
+}
+
+void run_filler(Mem& m, const Filler& f) {
+  Spans s{m, m.r32(m.g(0x236f50))};
+  const std::uint32_t colour = f.fixed_colour ? m.r8(m.g(0x23db84) + std::uint32_t(s.at(4))) : 0;
+  const std::uint32_t blend = m.g(0x23db84);
+  for (;;) {
+    s.d = m.r32(m.g(0x236f50));
+    const std::int32_t xl = s.at(0x14) >> 16;
+    const std::int32_t w = (s.at(0x18) >> 16) - xl;
+    if (w > 0) {
+      const std::uint32_t mark = s.gv(0x236f5c);
+      if (m.r8(mark) == 0) {
+        const std::uint32_t n = s.gv(0x211eec), zrow = s.gv(0x236f58);
+        m.w8(mark, 1);
+        for (std::uint32_t k = 0; k < n; ++k) m.w32(zrow + 4 * k, 0);
+      }
+      std::uint32_t scr = s.gv(0x236f54) + std::uint32_t(xl);
+      std::uint32_t zp = s.gv(0x236f58) + std::uint32_t(xl) * 4;
+      std::uint32_t z = std::uint32_t(s.at(0x2c));
+      const std::uint32_t zstep = std::uint32_t(s.at(0x3c));
+      std::uint32_t row = std::uint32_t(s.at(0x60));
+      std::uint32_t lfrac = std::uint32_t(s.at(0x40));
+      const std::uint32_t lstep = s.gv(0x2370c4), lfstep = s.gv(0x2370cc);
+      std::uint32_t tp = std::uint32_t(s.at(0xe8)), uf = std::uint32_t(s.at(0x90)), vf = std::uint32_t(s.at(0x94));
+      const std::uint32_t us = s.gv(0x2370ac), vs = s.gv(0x2370b8), whole = s.gv(0x2370d8), width = s.gv(0x2370b4);
+      const std::uint32_t row_colour = f.fixed_colour && !f.shade_var ? m.r8(row + colour) : 0;
+      for (std::int32_t k = 0; k < w; ++k) {
+        const std::uint32_t src = f.tex ? m.r8(tp) : colour;
+        if (!(f.zero_skip && src == 0) && z > m.r32(zp)) {
+          m.w32(zp, z);
+          std::uint32_t v = f.raw ? src : (f.fixed_colour && !f.shade_var) ? row_colour : m.r8(row + src);
+          if (f.translucent) {
+            const std::int32_t dst = std::int8_t(m.r8(scr));
+            const std::uint32_t a = m.r16(std::uint32_t(s.at(0xf0)) + std::uint32_t(dst * 2));
+            const std::uint32_t b = m.r16(std::uint32_t(s.at(0xf4)) + v * 2);
+            v = m.r8(blend + a + b);
+          }
+          m.w8(scr, std::uint8_t(v));
+        }
+        zp += 4;
+        ++scr;
+        z += zstep;
+        if (f.shade_var) {
+          row += lstep;
+          const std::uint32_t n = lfrac + lfstep;
+          if (n < lfrac) row += 0x100;
+          lfrac = n;
+        }
+        if (f.tex) {
+          const std::uint32_t un = uf + us;
+          std::uint32_t inc = whole + (un < uf ? 1u : 0u);
+          uf = un;
+          const std::uint32_t vn = vf + vs;
+          if (vn < vf) inc += width;
+          vf = vn;
+          tp += inc;
+        }
+      }
+      if (f.tex) {
+        s.sv(0x2370c0, uf);
+        s.sv(0x2370bc, vf);
+      }
+      if (f.shade_var) s.sv(0x2370e0, lfrac);
+    }
+    if (!s.edge_step()) break;
+    s.sv(0x236f54, s.gv(0x236f54) + s.gv(0x211f14));
+    s.sv(0x236f58, s.gv(0x236f58) + s.gv(0x211ed4) * 4);
+    s.sv(0x236f5c, s.gv(0x236f5c) + 1);
+    const std::uint32_t left = s.gv(0x2370e4) - 1;
+    s.sv(0x2370e4, left);
+    if (left == 0) break;
+  }
+}
+
+}  // namespace
+
+void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows) {
+  const std::uint32_t d = m.r32(m.g(0x236f50));
+  Spans s{m, d};
+  const std::uint32_t kind = m.r32(d + 8) & 0x1f;
+  std::uint32_t index = kind * 4, flags = 0;
+  auto shade = [&]() {
+    s.sv(0x2370c4, std::uint32_t(s.at(0x5c)));
+    s.sv(0x2370cc, std::uint32_t(s.at(0x58)));
+    if (s.at(0x58) != 0 || s.at(0x5c) != 0) index += 2;
+  };
+  auto fog = [&]() {
+    s.sv(0x2370c8, std::uint32_t(s.at(0x84)));
+    s.sv(0x2370d0, std::uint32_t(s.at(0x80)));
+    if (s.at(0x80) != 0 || s.at(0x84) != 0) index += 1;
+  };
+  auto tex = [&]() {
+    s.sv(0x2370ac, std::uint32_t(s.at(0xa0)));
+    s.sv(0x2370b4, std::uint32_t(s.at(0xcc)));
+    s.sv(0x2370b8, std::uint32_t(s.at(0xc4)));
+    s.sv(0x2370d8, std::uint32_t(s.at(0xc8)));
+    if (s.gv(0x2370ac) != 0) flags += 1;
+    if (s.gv(0x2370b8) != 0) flags += 2;
+  };
+  switch (kind) {
+    case 1: case 2: shade(); fog(); tex(); break;
+    case 3: fog(); shade(); break;
+    case 5: case 6: shade(); tex(); break;
+    case 7: shade(); break;
+    case 8: case 9: fog(); tex(); break;
+    case 10: case 11: tex(); break;
+    default: break;
+  }
+  s.sv(0x2370a4, m.r32(m.g(0x16cbb8) + kind * 4));
+  s.sv(0x2370a8, m.r32(m.g(0x16cb88) + kind * 4));
+  s.sv(0x2370b0, m.g((m.r8(d + 8) & 0x40) ? 0xbe43c : 0xbe504));
+  s.sv(0x2370e4, std::uint32_t(rows));
+  s.sv(0x2370dc, flags);
+  s.sv(0x236f50, d);
+  const bool translucent = m.r8(d + 8) & 0x20;
+  const std::uint32_t table = s.gv(0x16cad0) == 1 ? (translucent ? 0x1888ac : 0x18896c) : (translucent ? 0x188a2c : 0x188aec);
+  const std::uint32_t target = m.r32(m.g(table) + index * 4) - m.shift;
+  Filler f;
+  if (filler_of(target, f)) run_filler(m, f);
+  else host.filler(target);
+}
+
 void begin_frame(Mem& m) {
   m.w32(m.g(0x2369c8), 0);
   m.w32(m.g(0x2369c4), 0);

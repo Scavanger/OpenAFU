@@ -318,6 +318,7 @@ class GuestRasterHost final : public space::RasterHost {
  public:
   explicit GuestRasterHost(NativeCall& c) : c_(c) {}
   void spans(bool two_pass, int32_t rows) override { c_.call(two_pass ? 0xbe0ac : 0xbde24, {uint32_t(rows)}); }
+  void filler(uint32_t original) override { c_.call(original, {}); }
 
  private:
   NativeCall& c_;
@@ -335,6 +336,13 @@ uint64_t native_draw_polygon_2(NativeCall& c) { return draw_polygon(c, true); } 
 uint64_t native_begin_frame(NativeCall& c) {                                      // 0xbcd34
   GuestMem m(c);
   space::begin_frame(m);
+  return 0;
+}
+
+uint64_t native_fill_triangle(NativeCall& c) {  // 0xbde24 (rows)
+  GuestMem m(c);
+  GuestRasterHost host(c);
+  space::fill_triangle(m, host, int32_t(c.arg(0)));
   return 0;
 }
 
