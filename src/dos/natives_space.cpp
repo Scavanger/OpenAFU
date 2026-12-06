@@ -676,6 +676,59 @@ uint64_t native_damage_voice(NativeCall& c) {  // 0x6f793 (part)
   return 0;
 }
 
+uint64_t native_strongest_shield(NativeCall& c) {  // 0x7821d (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::strongest_shield(m, fallback, c.arg(0)));
+}
+uint64_t native_weakest_shield(NativeCall& c) {  // 0x78046 (record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::weakest_shield(m, fallback, c.arg(0)));
+}
+uint64_t native_face_strong_shield(NativeCall& c) {  // 0x78137 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::face_strong_shield(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_flank_weak_shield(NativeCall& c) {  // 0x77ee9 (ship, distance)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::flank_weak_shield(m, fallback, c.arg(0), std::int32_t(c.arg(1)));
+  return 0;
+}
+uint64_t native_sudden_impact(NativeCall& c) {  // 0x7831d (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sudden_impact(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_warp_away(NativeCall& c) {  // 0x77eaf (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::warp_away(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_delegate_script(NativeCall& c) {  // 0x7d55e (script)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::delegate_script(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_alert_off(NativeCall& c) {  // 0x7865d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::alert_off(m, fallback);
+  return 0;
+}
+uint64_t native_alert_on(NativeCall& c) {  // 0x785e7
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::alert_on(m, fallback);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

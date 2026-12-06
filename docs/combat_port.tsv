@@ -96,15 +96,15 @@ address	size	module	name	callees	status
 0771a6	191	engineer/ai.cpp		3	to do
 077265	191	engineer/ai.cpp or space/anim.cpp		5	to do
 077324	2955	engineer/ai.cpp or space/anim.cpp		25	done (shadow 445/445 compared)
-077eaf	58	engineer/ai.cpp or space/anim.cpp		1	to do
-077ee9	349	engineer/ai.cpp or space/anim.cpp		4	to do
-078046	241	engineer/ai.cpp or space/anim.cpp		1	to do
-078137	230	engineer/ai.cpp or space/anim.cpp		2	to do
-07821d	256	engineer/ai.cpp or space/anim.cpp		1	to do
-07831d	291	engineer/ai.cpp or space/anim.cpp		4	to do
+077eaf	58	engineer/ai.cpp or space/anim.cpp		1	ported, not called in this fight
+077ee9	349	engineer/ai.cpp or space/anim.cpp		4	ported, not called in this fight
+078046	241	engineer/ai.cpp or space/anim.cpp		1	ported, not called in this fight
+078137	230	engineer/ai.cpp or space/anim.cpp		2	done (shadow, combat states with firing)
+07821d	256	engineer/ai.cpp or space/anim.cpp		1	done (shadow, combat states with firing)
+07831d	291	engineer/ai.cpp or space/anim.cpp		4	done (shadow, combat states with firing)
 078440	423	engineer/ai.cpp or space/anim.cpp		3	to do
-0785e7	118	engineer/ai.cpp or space/anim.cpp		2	to do
-07865d	80	engineer/ai.cpp or space/anim.cpp		2	to do
+0785e7	118	engineer/ai.cpp or space/anim.cpp		2	ported, not called in this fight
+07865d	80	engineer/ai.cpp or space/anim.cpp		2	done (shadow, combat states with firing)
 0786bc	372	space/anim.cpp		6	to do
 078830	347	space/anim.cpp		3	to do
 0789b4	257	space/anim.cpp		5	to do
@@ -147,7 +147,7 @@ address	size	module	name	callees	status
 07d070	81	space/tactics.cpp		2	to do
 07d0c1	919	space/tactics.cpp		9	to do
 07d458	262	space/tactics.cpp		3	to do
-07d55e	64	space/tactics.cpp		1	to do
+07d55e	64	space/tactics.cpp		1	done (shadow, combat states with firing)
 07d59e	1028	space/tactics.cpp		14	to do
 07d9b2	957	space/tactics.cpp		13	to do
 07dd74	872	space/tactics.cpp		14	to do

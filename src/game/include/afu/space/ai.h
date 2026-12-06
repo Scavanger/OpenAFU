@@ -44,4 +44,31 @@ std::int32_t enemy_condition(Mem& m, Fallback& fallback, std::uint32_t record);
 // `esp`: the original's stack pointer at entry.
 void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32_t esp);
 
+// 0x7821d: a ship's strongest shield (the player's 8, others 2; by +0x30): its index, with a
+// MonoPrint; none: 0; no record: -1.
+std::int32_t strongest_shield(Mem& m, Fallback& fallback, std::uint32_t record);
+// 0x78046: its weakest shield (below 0x270f), with a MonoPrint (-1 if none; no record: -1).
+std::int32_t weakest_shield(Mem& m, Fallback& fallback, std::uint32_t record);
+// 0x78137: against a target that can be hit, the ship turns (+0x160..+0x168 at 75 or 0) to face
+// its strongest shield (7821d) towards the side the target is on (8aac1).
+void face_strong_shield(Mem& m, Fallback& fallback, std::uint32_t ship);
+// 0x77ee9: the ship heads for a point `distance` off the target on the side of its weakest shield
+// (78046), turned with the target (+0x1b8 course, +0x1c4 set).
+void flank_weak_shield(Mem& m, Fallback& fallback, std::uint32_t ship, std::int32_t distance);
+// 0x7831d: "sudden impact": the ship heads straight for its target; near (under 0xf8ff4) it
+// stops pushing and, unless the target is cloaked, fires all (85e1a) and phasers (8743d); far it
+// pushes at 500 and fires (85e1a).
+void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship);
+// 0x77eaf: warp away (8e8c1, fallback) while the target is there.
+void warp_away(Mem& m, Fallback& fallback, std::uint32_t ship);
+// 0x7d55e: a tactics script hands over to its next page (+0x14 to +0xc, +0x58 set), or a
+// MonoPrint without one.
+void delegate_script(Mem& m, Fallback& fallback, std::uint32_t script);
+// 0x7865d: red alert off (unless 0x210d54): 826ff / 6d1b4 by the alert flags 0x210df4, a redraw
+// (0x210e04) if it was on (0x210dc0 cleared).
+void alert_off(Mem& m, Fallback& fallback);
+// 0x785e7: red alert on (unless 0x210d54, or a two-object scene with a kind-8 second object):
+// 826a4 / 6d13c by 0x210df4, a redraw if it was on; 0x210dc0 = 1.
+void alert_on(Mem& m, Fallback& fallback);
+
 }  // namespace afu::space

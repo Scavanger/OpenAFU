@@ -9,6 +9,7 @@
 #include "afu/space/math3d.h"
 #include "afu/space/scanner.h"
 #include "afu/space/stars.h"
+#include "afu/space/weapons.h"
 
 namespace afu::space {
 
@@ -133,9 +134,9 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
     }
   };
   if (double(d) > double(m.rf(m.g(0xf8f35))) && ri(m, m.g(0x210dc0)) != 0) {
-    fallback.call(0x7865d, {});
+    alert_off(m, fallback);
   } else if (!(double(d) >= double(m.rf(m.g(0xf8f39)))) && !cloaked) {
-    if (ri(m, m.g(0x210dc0)) == 0) fallback.call(0x785e7, {});
+    if (ri(m, m.g(0x210dc0)) == 0) alert_on(m, fallback);
   } else {
     wi(m, ship + 0x7bc, clock() + 0x16bc);
     set_course();
@@ -150,7 +151,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
     m.rfv(ship + 0x12c, pa, 3);
     m.rfv(target + 0x12c, pb, 3);
     if (!(double(distance(pa, pb)) >= double(m.rf(m.g(0xf8f3d))))) {
-      if (players && !cloaked) fallback.call(0x77eaf, {ship});
+      if (players && !cloaked) warp_away(m, fallback, ship);
       else fallback.call(0x27eac, {m.g(0xf8f41)});  // "Get me outa here.\n"
       wi(m, ship + 0x7bc, clock() + 0x2223);
       return;
@@ -159,10 +160,10 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
   if (m.r32(target + 0x7a8) != 0) {
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     if (!cloaked && ri(m, target + 0x7a8) - clock() > 0x5af) {
-      fallback.call(0x7831d, {ship});
+      sudden_impact(m, fallback, ship);
       fallback.call(0x85e1a, {ship, 1, 0x38e});
     } else if (players) {
-      fallback.call(0x77eaf, {ship});
+      warp_away(m, fallback, ship);
     } else {
       fallback.call(0x27eac, {m.g(0xf8f54)});  // "Get me outa here.\n"
     }
@@ -170,20 +171,20 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
   }
   if ((m.r8(ship + 0x2a) & 0x10) && !cloaked) {
     fallback.call(0x27eac, {m.g(0xf8f67), ship});  // "%s is gonna be nuked.\n"
-    fallback.call(0x78137, {ship});
+    face_strong_shield(m, fallback, ship);
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     return;
   }
   if ((m.r8(target + 0x2a) & 0x10) && !cloaked) {
     fallback.call(0x27eac, {m.g(0xf8f7e), target});  // "%s is lame.\n"
-    fallback.call(0x7831d, {ship});
+    sudden_impact(m, fallback, ship);
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     return;
   }
   if (m.r8(ship + 0x554) != 0) {
     script_step();
   } else if (players && m.r32(ship + 0x550) != 0 && m.r8(m.g(0x210d95)) != 0) {
-    fallback.call(0x7d55e, {m.r32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x550)});
+    delegate_script(m, fallback, m.r32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x550));
   }
   if (double(d) > double(m.rf(m.g(0xf8f8b)))) {
     wi(m, ship + 0x7bc, clock() + 0xb5e);
@@ -191,7 +192,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
     m.w32(ship + 0x190, 0x442f0000);  // 700.0
   } else if (double(d) > double(m.rf(m.g(0xf8f8f))) && !cloaked) {
     m.w32(ship + 0x190, 0x43fa0000);  // 500.0
-    fallback.call(0x77ee9, {ship, std::uint32_t(truncate_to_int(d))});
+    flank_weak_shield(m, fallback, ship, truncate_to_int(d));
   }
 }
 
@@ -386,6 +387,113 @@ void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::ui
   }
   wi(m, ship + 0x44, condition);
   wi(m, record + 0xf4, condition);
+}
+
+std::int32_t strongest_shield(Mem& m, Fallback& fallback, std::uint32_t record) {
+  std::int32_t best = 0, index = -1;
+  if (record == 0) return -1;
+  const std::int32_t count = record == m.r32(m.g(0x1896a8)) ? 8 : 2;
+  for (std::int32_t k = 0; k < count; ++k) {
+    const std::uint32_t s = m.r32(record + 0x20) + std::uint32_t(k) * 0x9c;
+    if (ri(m, s + 0x30) > best) {
+      best = ri(m, s + 0x30);
+      index = k;
+    }
+  }
+  if (index == -1) return 0;
+  fallback.call(0x27eac, {m.g(0xf8fb3), record, m.r32(record + 0x20) + std::uint32_t(index) * 0x9c});  // "%s is projecting strong shield %s\n"
+  return index;
+}
+
+std::int32_t weakest_shield(Mem& m, Fallback& fallback, std::uint32_t record) {
+  std::int32_t least = 0x270f, index = -1;
+  if (record == 0) return -1;
+  const std::int32_t count = record == m.r32(m.g(0x1896a8)) ? 8 : 2;
+  for (std::int32_t k = 0; k < count; ++k) {
+    const std::uint32_t s = m.r32(record + 0x20) + std::uint32_t(k) * 0x9c;
+    if (ri(m, s + 0x30) < least) {
+      least = ri(m, s + 0x30);
+      index = k;
+    }
+  }
+  fallback.call(0x27eac, {m.g(0xf8f93), record, m.r32(record + 0x20) + std::uint32_t(index * 0x9c)});
+  return index;
+}
+
+void face_strong_shield(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  const std::uint32_t target = m.r32(ship + 0x548);
+  if (target == 0 || m.r32(target + 0x24) != 0 || (m.r8(target + 0x28) & 0x80)) return;
+  std::uint32_t x = std::uint32_t(strongest_shield(m, fallback, m.r32(ship + 0x564)));
+  x ^= hit_side(m, ship, target + 0x12c);
+  m.w32(ship + 0x164, (x & 1) ? 0x42960000u : 0u);
+  m.w32(ship + 0x168, (x & 2) ? 0x42960000u : 0u);
+  m.w32(ship + 0x160, (x & 4) ? 0x42960000u : 0u);
+}
+
+void flank_weak_shield(Mem& m, Fallback& fallback, std::uint32_t ship, std::int32_t distance) {
+  const std::uint32_t target = m.r32(ship + 0x548);
+  if (target == 0 || m.r32(target + 0x24) != 0 || (m.r8(target + 0x28) & 0x80) || heavy_impact(m, target)) return;
+  const std::uint32_t side = std::uint32_t(weakest_shield(m, fallback, m.r32(target + 0x564)));
+  const float off[3] = {float((side & 1) ? distance : -distance), float((side & 2) ? distance : -distance),
+                        float((side & 4) ? distance : -distance)};
+  float turn[12], out[3];
+  rotation_matrix(ri(m, target + 0x150), ri(m, target + 0x154), ri(m, target + 0x158), turn);
+  transform(out, off, turn);
+  m.wf(ship + 0x1b8, float(double(m.rf(target + 0x12c)) + double(out[0])));
+  m.wf(ship + 0x1bc, float(double(m.rf(target + 0x130)) + double(out[2])));
+  m.wf(ship + 0x1c0, float(double(m.rf(target + 0x134)) - double(out[1])));
+  m.w8(ship + 0x1c4, 1);
+}
+
+void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  fallback.call(0x27eac, {m.g(0xf8fd6), ship});  // "%s performing sudden impact.\n"
+  float a[3], b[3];
+  m.rfv(ship + 0x12c, a, 3);
+  m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+  const float d = distance(a, b);
+  for (std::uint32_t k = 0; k < 3; ++k) m.w32(ship + 0x1b8 + 4 * k, m.r32(m.r32(ship + 0x548) + 0x12c + 4 * k));
+  m.w8(ship + 0x1c4, 1);
+  if (!(double(d) > double(m.rf(m.g(0xf8ff4))))) {
+    m.w32(ship + 0x190, 0);
+    if (!(m.r8(m.r32(ship + 0x548) + 0x2b) & 8)) {
+      fallback.call(0x85e1a, {ship, 1, 0});
+      fallback.call(0x8743d, {ship});
+    }
+  } else {
+    m.w32(ship + 0x190, 0x43fa0000);
+    fallback.call(0x85e1a, {ship, 1, 0});
+  }
+}
+
+void warp_away(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  if (m.r32(ship + 0x548) != 0 && m.r32(m.r32(ship + 0x548) + 0x24) == 0) fallback.call(0x8e8c1, {ship});
+}
+
+void delegate_script(Mem& m, Fallback& fallback, std::uint32_t script) {
+  if (m.r32(script + 0x14) == 0) {
+    fallback.call(0x27eac, {m.g(0xf9e2d)});  // "No kernel page for delegation\n"
+    return;
+  }
+  m.w32(script + 0xc, m.r32(script + 0x14));
+  m.w32(script + 0x58, 1);
+}
+
+void alert_off(Mem& m, Fallback& fallback) {
+  if (m.r8(m.g(0x210d54)) != 0) return;
+  if (m.r8(m.g(0x210df4)) & 4) fallback.call(0x826ff, {});
+  if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d1b4, {});
+  if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
+  m.w32(m.g(0x210dc0), 0);
+}
+
+void alert_on(Mem& m, Fallback& fallback) {
+  if (m.r8(m.g(0x210d54)) != 0) return;
+  const std::uint32_t objects = m.r32(m.g(0x211380));
+  if (objects != 0 && m.r32(objects) == 2 && std::int32_t(m.r32(m.r32(objects + 0x14) + 0x15)) >> 24 == 8) return;
+  if (m.r8(m.g(0x210df4)) & 4) fallback.call(0x826a4, {});
+  if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d13c, {});
+  if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
+  m.w32(m.g(0x210dc0), 1);
 }
 
 }  // namespace afu::space
