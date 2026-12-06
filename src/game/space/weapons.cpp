@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/weapons.h"
 
+#include <cstring>
+
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/math3d.h"
@@ -12,6 +14,30 @@ namespace {
 std::int32_t ri(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
 void wi(Mem& m, std::uint32_t a, std::int32_t v) { m.w32(a, std::uint32_t(v)); }
 }  // namespace
+
+std::uint32_t hit_side(Mem& m, std::uint32_t ship, std::uint32_t point) {
+  float mat[9];
+  rotation_matrix(ri(m, ship + 0x150), ri(m, ship + 0x154), ri(m, ship + 0x158), mat);
+  auto bits = [](std::uint32_t b) {
+    float f;
+    std::memcpy(&f, &b, 4);
+    return f;
+  };
+  const float axes[9] = {bits(0xbf3504f3), 0.0f, bits(0x3f3504f3), 0.5f, bits(0xbf3504f3), 0.5f, -0.5f, bits(0xbf3504f3), -0.5f};
+  float planes[3][3];
+  for (int k = 0; k < 3; ++k) transform(planes[k], axes + 3 * k, mat);
+  float d[3];
+  d[0] = m.rf(ship + 0x12c) - m.rf(point);
+  const float dy = m.rf(ship + 0x130) - m.rf(point + 4);
+  const float dz = m.rf(ship + 0x134) - m.rf(point + 8);
+  d[1] = -dz;
+  d[2] = dy;
+  std::uint32_t side = 0;
+  if (plane_side(planes[0], d) == 1) side |= 4;
+  if (plane_side(planes[1], d) == 1) side |= 2;
+  if (plane_side(planes[2], d) == 1) side |= 1;
+  return side;
+}
 
 std::int32_t homing_step(std::int32_t a) {
   bool negative = false;
@@ -53,7 +79,7 @@ void torpedoes(Mem& m, Fallback& fallback) {
       if (double(length(v)) > double(reach)) {
         if (m.r8(target + 0x708) == 0) fallback.call(0x7a6e0, {target});
         if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) fallback.call(0x75090, {0x21, 0});
-        std::uint32_t where = fallback.call(0x8aac1, {m.r32(t + 0x4c), m.r32(t + 0x50) + 0x12c});
+        std::uint32_t where = hit_side(m, m.r32(t + 0x4c), m.r32(t + 0x50) + 0x12c);
         if (ri(m, m.r32(t + 0x50) + 0x1c) != 2) {
           if (where == 6) where = 5;
           else if (where == 7) where = 1;

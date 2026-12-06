@@ -719,4 +719,9 @@ uint64_t native_scanner_status(NativeCall& c) {  // 0x9268d
   return 0;
 }
 
+uint64_t native_hit_side(NativeCall& c) {  // 0x8aac1 (ship, point)
+  GuestMem m(c);
+  return space::hit_side(m, c.arg(0), c.arg(1));
+}
+
 }  // namespace afu::dos

@@ -185,4 +185,12 @@ int box_in_view(const float* c, const float* h, double left, double right, doubl
   return 1;
 }
 
+int plane_side(const float* n, const float* p) {
+  const double d = (double(n[1]) * double(p[1]) + double(n[0]) * double(p[0])) + double(n[2]) * double(p[2]);
+  if (0.0 > d) return -1;
+  std::uint64_t b;
+  std::memcpy(&b, &d, 8);
+  return (b & 0x7fffffffffffffffull) != 0 ? 1 : 0;
+}
+
 }  // namespace afu::space

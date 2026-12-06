@@ -5,6 +5,7 @@
 
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
+#include "afu/space/weapons.h"
 
 namespace afu::space {
 
@@ -39,7 +40,7 @@ std::uint32_t shield_facing(Mem& m, Fallback& fallback) {
   const std::uint32_t list = m.r32(m.g(0x211380));
   const std::uint32_t target = m.r32(list + 4) != 0 ? m.r32(m.r32(m.g(0x211380)) + 4) + 0x12c : 0;
   const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc) != 0 ? m.r32(m.r32(m.g(0x211380)) + 0xc) : 0;
-  const std::uint32_t facing = fallback.call(0x8aac1, {player, target});
+  const std::uint32_t facing = hit_side(m, player, target);
   if (m.r32(m.g(0x167ee8)) != facing) fallback.call(0x27eac, {m.g(0xfc7b6), facing});  // "<%d>\n"
   m.w32(m.g(0x167ee8), facing);
   for (std::uint32_t k = 0; k < 8; ++k) m.w32(lights(m) + 0x3c + 0x40 * k, 2);
