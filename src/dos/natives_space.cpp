@@ -634,4 +634,11 @@ uint64_t native_explosion_effect(NativeCall& c) {  // 0x7a826 (object)
   return 0;
 }
 
+uint64_t native_fade_effect(NativeCall& c) {  // 0x7c614 (object)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::fade_effect(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

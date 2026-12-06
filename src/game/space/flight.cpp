@@ -388,7 +388,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship) {
     ship_tactics(m, fallback, ship);
   }
   ship_motion(m, fallback, ship);
-  if (m.r32(ship + 0x114) != 0) fallback.call(0x7c614, {ship});
+  if (m.r32(ship + 0x114) != 0) fade_effect(m, fallback, ship);
   if (m.r32(ship + 0x110) != 0x4000 && std::int32_t(m.r32(m.g(0x167744))) == 7) {
     object_effects_on(m, fallback, ship);
     NativePipeline pipeline(m, fallback);

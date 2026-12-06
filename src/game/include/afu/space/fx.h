@@ -47,4 +47,9 @@ void drift_effect(Mem& m, std::uint32_t effect);
 // (+0x708 cleared). Without an animation: a MonoPrint and +0x708 cleared.
 void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object);
 
+// 0x7c614: an object's translucency fades by +0x114 per frame: fully faded in (0x4000) it holds
+// for 0x16bc ticks (+0x7c0); fully clear it stops and the targets are refreshed (91368, 78440 for
+// the player's ship; fallback); its first +0x118 materials follow.
+void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object);
+
 }  // namespace afu::space

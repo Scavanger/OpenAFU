@@ -170,4 +170,25 @@ void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
   }
 }
 
+void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
+  m.w32(object + 0x110, m.r32(object + 0x110) + m.r32(object + 0x114));
+  if (std::int32_t(m.r32(object + 0x110)) >= 0x4000) {
+    m.w32(object + 0x114, 0);
+    m.w32(object + 0x110, 0x4000);
+    m.w32(object + 0x7c0, m.r32(m.g(0x159554)) + 0x16bc);
+  }
+  if (std::int32_t(m.r32(object + 0x110)) <= 0) {
+    m.w32(object + 0x114, 0);
+    m.w32(object + 0x110, 0);
+    m.w32(object + 0x7c0, 0);
+    fallback.call(0x91368, {object});
+    fallback.call(0x78440, {m.r32(m.r32(m.g(0x211380)) + 0xc)});
+  }
+  std::uint32_t material = first_material(m, object);
+  for (std::int32_t k = 0; k < std::int32_t(m.r32(object + 0x118)); ++k) {
+    if (material != 0) m.w32(material + 4, m.r32(object + 0x110));
+    material += 0x24;
+  }
+}
+
 }  // namespace afu::space
