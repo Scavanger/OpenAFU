@@ -501,12 +501,16 @@ static int session(int argc, char** argv) {
           p = q + 1;
         }
       }
-      bool go = true, keeping = false;
+      bool go = true, keeping = false, hurry_set1 = false;
       while (go && running && !(set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped))) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
           if (e.type == SDL_EVENT_QUIT) running = false;
           if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) go = false;  // 0x13c99: GetKeyAscii() == 0x1b
+          // the wait for the file to load (native has nothing to load): a click or another key ends it
+          if (!set1 && (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                        (e.type == SDL_EVENT_KEY_DOWN && e.key.key != SDLK_ESCAPE && e.key.key != SDLK_F11)))
+            hurry_set1 = true;
           if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11)
             SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
         }
@@ -517,7 +521,7 @@ static int session(int argc, char** argv) {
           show.clock += 4;
           // set 0 shows the logo, then (4.3 s later) the logo with the legal text, and stops; set 1 starts
           // once the start of the file is read: in the original that is about 8 s after the logo
-          if (!set1 && done * 1000 / 73 >= 7900) {
+          if (!set1 && (hurry_set1 || done * 1000 / 73 >= 7900)) {
             set1 = true;
             start_animation(*r.bank, show.actors[0], 1);
           }
