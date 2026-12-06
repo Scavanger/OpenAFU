@@ -3109,6 +3109,7 @@ static int session(int argc, char** argv) {
 
 int main(int argc, char** argv) {
   if (const char* d = SDL_getenv("AFU_DIFFICULTY")) g.difficulty = std::atoi(d);  // tests
+  if (SDL_getenv("AFU_BEAMIN")) g.beam_down = true;  // tests: AFU_SAVE is a game saved as the team beams down
   int rc;
   do rc = session(argc, argv);
   while (rc == kReload);

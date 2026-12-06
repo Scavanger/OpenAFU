@@ -645,7 +645,13 @@ void transporter_tick(Transporter& t, away::LoadedRoom& r, const TransporterIo& 
         }
     t.auto_last = -3;
   }
-  if (t.auto_energize && t.auto_last == -3 && (!t.map || (t.blip >= 0 && visible(t.stage.actors[std::size_t(t.blip)])))) {
+  // 0x69ae4: before the sliders go up, everyone on the pads has stopped walking (the last one may
+  // still be on the way when 0x6a559 lets the next one go)
+  bool still_walking = !t.walk_queue.empty();
+  for (const auto& p : t.pads)
+    if (p.actor >= 0 && walking(t.stage.actors[std::size_t(p.actor)])) still_walking = true;
+  if (t.auto_energize && t.auto_last == -3 && !still_walking &&
+      (!t.map || (t.blip >= 0 && visible(t.stage.actors[std::size_t(t.blip)])))) {
     t.auto_energize = false;
     bool anyone = false;
     for (const auto& p : t.pads) anyone |= p.on != -1;

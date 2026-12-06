@@ -1101,6 +1101,16 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
   beam_rand_.seed(std::uint32_t(sprites.size()));
   struct One { std::uint32_t person = 0; std::size_t fx = SIZE_MAX; std::int32_t list = -1; std::vector<std::uint8_t> picture; int w = 0, h = 0; };
   std::vector<One> people;
+  // people just put in the room have no picture yet until their animation has run once (the
+  // original's screen has been drawn by then): let it run, still unseen, so there is something to
+  // dissolve in
+  for (int guard = 0; guard < 4 && !runner.auto_answer; ++guard) {
+    bool none = false;
+    for (std::uint32_t h : sprites)
+      if (Actor* a = actor(h); a && r32(a->s, spr::kFrame) == 0) none = true;
+    if (!none) break;
+    runner.wait_frame();
+  }
   if (!out)
     for (std::uint32_t h : sprites)
       if (Actor* a = actor(h)) a->s[spr::kFlags] |= spr::kVisible;
