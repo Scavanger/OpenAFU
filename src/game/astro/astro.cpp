@@ -8,6 +8,7 @@
 
 #include "afu/away/panel.h"
 #include "afu/away/speech.h"
+#include "afu/sprite/render.h"
 
 namespace afu::astro {
 namespace {
@@ -93,10 +94,22 @@ void place_selection(Astro& a) {
   } else if (const SpaceThing* t = thing_of(a, a.sel); t && a.sel.thing != -1) {
     a.lx = t->x % 20; a.ly = t->y % 20; a.lz = t->z % 20;
   }
+  if (a.sel.system == -1 && a.sel.special == -1 && a.sel.thing != -1) {
+    if (const SpaceThing* t = thing_of(a, a.sel); t && (known(a, t->id) & 1)) {
+      switch (t->kind) {  // Data names the hazard
+        case 0x41: a.sounds.push_back("fe090070.vac"); break;
+        case 0x42: a.sounds.push_back("fe09006e.vac"); break;
+        case 0x44: a.sounds.push_back("fe090071.vac"); break;
+        case 0x45: a.sounds.push_back("fe09006f.vac"); break;
+        default: break;
+      }
+    }
+  }
   const int s = a.sel.sector;
   a.sx = s & 7;
   a.sy = s >> 3 & 7;
   a.sz = s >> 6 & 7;
+  a.sector_now = s;
 }
 
 // 0x49e6a: how far the ship is from the selection
@@ -159,6 +172,251 @@ void build_galaxy_list(Astro& a) {
   }
   place_selection(a);
   measure(a);
+}
+
+// 0x520c9: forget all but the sector
+void clear_but_sector(Selection& s) {
+  const std::int16_t sector = s.sector;
+  s = Selection{};
+  s.sector = sector;
+}
+
+// 0x4dba6: the list entry for a selection (-1 none). Systems match by number (in the system view
+// also the planet, moon and place); otherwise the place or the thing.
+int find_entry(const Astro& a, const Selection& s) {
+  for (std::size_t k = 0; k < a.list.size(); ++k) {
+    const Selection& e = a.list[k].s;
+    if (s.system == -1) {
+      if (s.special == -1) {
+        if (s.thing != -1 && s.thing == e.thing) return int(k);
+      } else if (s.special == e.special) {
+        return int(k);
+      }
+    } else if (s.system == e.system) {
+      if (a.view != 2 || (s.planet == e.planet && s.moon == e.moon && s.special == e.special)) return int(k);
+    }
+  }
+  return -1;
+}
+
+// 0x49b40: what is charted at a place of the galaxy (in the selection's sector)
+void find_at(const Astro& a, int x, int y, int z, Selection& s) {
+  if (s.sector < 0 || s.sector >= 0x200) return;
+  const Sector& sec = a.u->sectors[std::size_t(s.sector)];
+  for (std::size_t k = 0; k < sec.systems.size(); ++k) {
+    const StarSystem& st = sec.systems[k];
+    if (st.x == x && st.y == y && st.z == z && (known(a, st.id) & 1)) { s.system = std::int16_t(k); return; }
+  }
+  for (std::size_t k = 0; k < sec.things.size(); ++k) {
+    const SpaceThing& t = sec.things[k];
+    if (t.x == x && t.y == y && t.z == z && (known(a, t.id) & 1)) { s.thing = std::int16_t(k); return; }
+  }
+  for (std::size_t k = 0; k < sec.specials.size(); ++k) {
+    const SpecialPlace& p = a.u->places_a[std::size_t(sec.specials[k])];
+    if (p.x == x && p.y == y && p.z == z && (known(a, r16(p.raw, 4)) & 1)) { s.special = std::int16_t(k); return; }
+  }
+}
+
+// 0x4ebee: the sector's list: its charted systems (boxes sized by star class), charted things and
+// all its special places
+void build_sector_list(Astro& a) {
+  static constexpr std::int16_t kBox[7] = {0x16, 0x12, 8, 0x10, 0xe, 0x18, 0x1c};
+  a.list.clear();
+  if (a.sector_now < 0 || a.sector_now >= 0x200) return;
+  const Sector& sec = a.u->sectors[std::size_t(a.sector_now)];
+  for (std::size_t k = 0; k < sec.systems.size(); ++k) {
+    const StarSystem& st = sec.systems[k];
+    if (!(known(a, st.id) & 1)) continue;
+    ViewEntry e;
+    e.s.sector = std::int16_t(sec.index);
+    e.s.system = std::int16_t(k);
+    const int c = st.star_class / 10;
+    if (c >= 0 && c < 7) e.w = e.h = kBox[c];
+    a.list.push_back(e);
+  }
+  for (std::size_t k = 0; k < sec.things.size(); ++k) {
+    if (!(known(a, sec.things[k].id) & 1)) continue;
+    ViewEntry e;
+    e.s.sector = std::int16_t(sec.index);
+    e.s.thing = std::int16_t(k);
+    e.w = e.h = 0x12;
+    a.list.push_back(e);
+  }
+  for (std::size_t k = 0; k < sec.specials.size(); ++k) {
+    ViewEntry e;
+    e.s.sector = std::int16_t(sec.index);
+    e.s.special = std::int16_t(k);
+    e.w = e.h = 0x12;
+    a.list.push_back(e);
+  }
+  if (a.list.empty()) {
+    clear_but_sector(a.sel);
+    place_selection(a);
+    measure(a);
+    return;
+  }
+  int k = 0;
+  if (a.sel.sector == sec.index) {
+    k = find_entry(a, a.sel);
+  } else {
+    a.sel = a.list[0].s;
+    place_selection(a);
+    measure(a);
+  }
+  if (k == -1) {
+    clear_but_sector(a.sel);
+    place_selection(a);
+    measure(a);
+  }
+}
+
+// 0x43fdc: the coordinates were changed with their arrows
+void coordinates_changed(Astro& a) {
+  a.sector_now = sector_index(a.sx, a.sy, a.sz);
+  if (a.view == 0) {
+    a.sel = Selection{};
+    a.sel.sector = std::int16_t(a.sector_now);
+    place_selection(a);
+  } else {
+    clear_but_sector(a.sel);
+    find_at(a, a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20, a.sel);
+  }
+  if (a.view == 2) a.sel.system = -1;
+  measure(a);
+}
+
+void build_system_list(Astro& a);
+
+// 0x43a75: a view button
+void set_view(Astro& a, int v) {
+  a.view = v;
+  if (v == 0) build_galaxy_list(a);
+  else if (v == 1) build_sector_list(a);
+  else build_system_list(a);
+}
+
+// 0x4f6f4: the list entry whose box holds a point
+int entry_at(const Astro& a, int x, int y) {
+  for (std::size_t k = 0; k < a.list.size(); ++k) {
+    const ViewEntry& e = a.list[k];
+    const int x0 = e.x - e.w / 2, y0 = e.y - e.h / 2;
+    if (x >= x0 && x <= x0 + e.w && y >= y0 && y <= y0 + e.h) return int(k);
+  }
+  return -1;
+}
+
+// 0x443fd: a click on the chart
+void chart_click(Astro& a, int x, int y) {
+  if (a.list.empty()) return;
+  if (a.view == 0) {
+    const int cx = std::clamp(x - 100, 0, 199), cy = std::clamp(y - 0x5a, 0, 0xb3);
+    a.sy = std::int16_t(7 - (cy << 3) / 0xb4);
+    a.sx = std::int16_t((cx << 3) / 200);
+    a.sel = Selection{};
+    a.sel.sector = std::int16_t(sector_index(a.sx, a.sy, a.sz));
+    if (const int k = entry_at(a, x, y); k != -1) a.sel = a.list[std::size_t(k)].s;
+    place_selection(a);
+    measure(a);
+    return;
+  }
+  const int k = entry_at(a, x, y);
+  if (k == -1) return;
+  if (a.view == 2) {
+    if (a.list[std::size_t(k)].s.thing == -1) a.sel = a.list[std::size_t(k)].s;
+  } else {
+    a.sel = a.list[std::size_t(k)].s;
+    place_selection(a);
+  }
+  measure(a);
+}
+
+// sizes by planet type: 0x159ef8 (room) and 0x159ef6 (radius on the system view)
+constexpr int kPlanetRoom[16] = {4, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4, 6, 6};
+constexpr int kPlanetRadius[16] = {14, 14, 11, 11, 11, 11, 11, 6, 4, 6, 6, 6, 11, 11, 21, 21};
+
+// 0x4f116: the system's list: each planet on the line y = 0x4c spaced by its orbit, its moons above
+// it, the system's special place by its planet and the asteroid belt
+void build_system_list(Astro& a) {
+  a.list.clear();
+  const StarSystem* st = system_of(a, a.sel);
+  if (!st || !(known(a, st->id) & 8)) return;
+  const std::vector<Planet> planets = make_planets(*st, known(a, st->id));
+  int along = 0, half = 0, previous = -1;
+  for (const Planet& p : planets) {
+    const int t = p.type & 15;
+    const int room = kPlanetRoom[t];
+    along = room / 2 + along + half + (p.ordinal - previous - 1) * room;
+    half = room / 2;
+    previous = p.ordinal;
+    const int x10 = along * 10;
+    std::int16_t f = 0;
+    if (p.state & 2) f = 2;
+    if (p.flags & 0x10) f |= 1;
+    if (st->flags & 8) f |= 4;
+    if ((f & a.known_filter) != a.known_filter) continue;
+    ViewEntry e;
+    e.s.sector = a.sel.sector;
+    e.s.system = a.sel.system;
+    e.s.planet = std::int16_t(p.index);
+    e.x = std::int16_t(x10 + 0x2f);
+    e.y = 0x4c;
+    e.w = e.h = std::int16_t(kPlanetRadius[t] * 2);
+    a.list.push_back(e);
+    int mx = x10 + 0x2c, my = 0x4c - kPlanetRadius[t];
+    for (std::size_t j = 0; j < p.moons.size(); ++j) {
+      my -= 9;
+      ViewEntry m;
+      m.s = e.s;
+      m.s.moon = std::int16_t(j);
+      m.x = std::int16_t(mx);
+      m.y = std::int16_t(my);
+      m.w = m.h = 6;
+      a.list.push_back(m);
+      mx -= 3;
+    }
+    my -= 9;
+    if ((st->flags & 4) && std::int8_t(st->place_byte) == std::int8_t(p.index)) {
+      ViewEntry q;
+      q.s = e.s;
+      q.s.special = 0;
+      q.x = std::int16_t(mx);
+      q.y = std::int16_t(my);
+      q.w = q.h = 0x12;
+      if (st->place_kind > 0x82 && st->place_kind < 0x85) {
+        q.x = std::int16_t(x10 + 0x3c);
+        q.y = std::int16_t(0x3a - kPlanetRadius[t]);
+        q.w = 0xd;
+        q.h = 0x12;
+      }
+      a.list.push_back(q);
+    }
+    if (p.flags & 1) {
+      ViewEntry b;
+      b.s = e.s;
+      b.s.thing = 0;
+      b.x = std::int16_t(x10 + 0x2f + kPlanetRadius[t] + 4);
+      b.y = 0x4c;
+      b.w = 4;
+      b.h = 100;
+      a.list.push_back(b);
+    }
+  }
+  if (a.list.empty() || find_entry(a, a.sel) == -1) {  // 0x5213e: keep the sector and the system
+    const std::int16_t sector = a.sel.sector, system = a.sel.system;
+    a.sel = Selection{};
+    a.sel.sector = sector;
+    a.sel.system = system;
+  }
+}
+
+// 0x4dd14: what is picked in the system view: 0x21 a planet, 0x22 a moon, 0x47 the belt, else the
+// kind of the system's place (-1 no system)
+int system_pick_kind(const Astro& a, const Selection& s) {
+  if (s.system == -1) return -1;
+  if (s.moon != -1) return 0x22;
+  if (s.special == -1) return s.thing == -1 ? 0x21 : 0x47;
+  const StarSystem* st = system_of(a, s);
+  return st ? st->place_kind : -1;
 }
 
 // the position of a list entry (0x4d05f)
@@ -294,26 +552,321 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   }
 }
 
-// 0x49335: the info panel (SEE INFO)
+void blit_scaled(sprite::Canvas& c, const Astro& a, int pic, int x, int y, int scale) {  // 0x32c44
+  if (pic < 0 || std::size_t(pic) >= a.pics.size()) return;
+  const IndexedBitmap& b = a.pics[std::size_t(pic)];
+  sprite::Picture p;
+  p.width = int(b.width);
+  p.height = int(b.height);
+  p.pixels = b.pixels;
+  sprite::draw_scaled(c, p, x, y, scale);
+}
+void hline(sprite::Canvas& c, int y, int x0, int x1, std::uint8_t v) {  // 0x35106
+  if (x0 > x1) std::swap(x0, x1);
+  for (int x = x0; x <= x1; ++x) put(c, x, y, v);
+}
+void vline(sprite::Canvas& c, int x, int y0, int y1, std::uint8_t v) {  // 0x350ce
+  if (y0 > y1) std::swap(y0, y1);
+  for (int y = y0; y <= y1; ++y) put(c, x, y, v);
+}
+
+// 0x4af4e: nothing picked in the sector: three small crossed squares at the coordinates
+void draw_place_marker(sprite::Canvas& c, const Astro& a, const Projection& p) {
+  const int X = a.sx * 20 + a.lx, Y = a.sy * 20 + a.ly, Z = a.sz * 20 + a.lz;
+  auto square = [&](std::array<std::array<int, 3>, 4> q, std::uint8_t colour, bool cross) {
+    std::array<std::array<int, 2>, 4> s;
+    for (int k = 0; k < 4; ++k) s[std::size_t(k)] = p.point(q[std::size_t(k)][0], q[std::size_t(k)][1], q[std::size_t(k)][2]);
+    for (int k = 0; k < 4; ++k) draw_line(c, s[std::size_t(k)][0], s[std::size_t(k)][1], s[std::size_t((k + 1) & 3)][0], s[std::size_t((k + 1) & 3)][1], colour);
+    if (!cross) return;
+    draw_line(c, (s[1][0] + s[0][0]) >> 1, (s[1][1] + s[0][1]) >> 1, (s[3][0] + s[2][0]) >> 1, (s[3][1] + s[2][1]) >> 1, colour);
+    draw_line(c, (s[3][0] + s[0][0]) >> 1, (s[3][1] + s[0][1]) >> 1, (s[2][0] + s[1][0]) >> 1, (s[2][1] + s[1][1]) >> 1, colour);
+  };
+  square({{{X - 1, Y + 1, Z}, {X + 1, Y + 1, Z}, {X + 1, Y - 1, Z}, {X - 1, Y - 1, Z}}}, 0xae, false);
+  square({{{X, Y + 1, Z - 1}, {X, Y + 1, Z + 1}, {X, Y - 1, Z + 1}, {X, Y - 1, Z - 1}}}, 0xa6, true);
+  square({{{X - 1, Y, Z + 1}, {X + 1, Y, Z + 1}, {X + 1, Y, Z - 1}, {X - 1, Y, Z - 1}}}, 0xc6, true);
+}
+
+// 0x4b746: the sector: its floor grid, its systems, things and places as pictures (stars scaled by
+// their magnitude) on stalks down to the floor, drawn far to near, and a box round the selection
+void draw_sector(sprite::Canvas& c, Astro& a) {
+  Projection p;
+  const int X = a.sx * 20, Y = a.sy * 20, Z = a.sz * 20;
+  p.set(a.angle_a, a.angle_b, X + 10, Y + 10, Z + 10, 0xc2, 0xb8, 0xd2);
+  // is the floor seen from above? (then its grid goes under the pictures)
+  const auto pa = p.point(X, Y, Z), pb = p.point(X + 20, Y, Z), pc = p.point(X + 20, Y, Z + 20);
+  bool above;
+  {
+    const float ax = float(pa[0]), ay = float(pa[1]), bx = float(pb[0]), by = float(pb[1]), cx = float(pc[0]), cy = float(pc[1]);
+    if (pb[0] < pc[0]) above = ay < (cy - by) * ((ax - bx) / (cx - bx)) + by;
+    else if (pc[0] < pb[0]) above = (by - cy) * ((ax - cx) / (bx - cx)) + cy < ay;
+    else above = ax > bx;
+  }
+  const int planes = (a.display & 1) ? 4 : 0;
+  if (planes && above) draw_grid(c, p, planes, 5, 5, 5, 4, X, Y, Z);
+  struct Item { int pic, x, y, fx, fy, scale, depth; };
+  std::vector<Item> items;
+  const Sector& sec = a.u->sectors[std::size_t(a.sector_now)];
+  for (ViewEntry& e : a.list) {
+    int scale = 0x100, pic = -1;
+    std::int32_t x = 0, y = 0, z = 0;
+    if (const StarSystem* st = system_of(a, e.s); st && e.s.system != -1) {
+      x = st->x; y = st->y; z = st->z;
+      pic = 32 + st->star_class / 10;
+      scale = std::clamp(0xe0 - st->size, 0x40, 0x100);
+    } else if (const SpecialPlace* q = special_of(a, e.s); q && e.s.special != -1) {
+      x = q->x; y = q->y; z = q->z;
+      pic = int(q->kind) - 0x51;
+    } else if (const SpaceThing* t = thing_of(a, e.s); t && e.s.thing != -1) {
+      x = t->x; y = t->y; z = t->z;
+      pic = int(t->kind) - 25;
+    }
+    float depth = 0;
+    const auto s = p.point(x, y, z, depth);
+    e.x = std::int16_t(s[0]);
+    e.y = std::int16_t(s[1]);
+    Item it{pic, e.x, e.y, 0, 0, scale, int(depth)};
+    if (a.display & 1) {
+      const auto f = p.point(x, Y, z);
+      e.bx = std::int16_t(f[0]);
+      e.by = std::int16_t(f[1]);
+      it.fx = e.bx;
+      it.fy = e.by;
+    }
+    if (kind_of(a, e.s) != 0x49) items.push_back(it);
+  }
+  (void)sec;
+  if (a.state) {
+    const std::int32_t x = r32(*a.state, 0x14), y = r32(*a.state, 0x18), z = r32(*a.state, 0x1c);
+    if (x / 20 == a.sx && y / 20 == a.sy && z / 20 == a.sz) {
+      float depth = 0;
+      const auto s = p.point(x, y, z, depth);
+      Item it{46, s[0], s[1], 0, 0, 0x100, int(depth)};
+      if (a.display & 1) {
+        const auto f = p.point(x, Y, z);
+        it.fx = f[0];
+        it.fy = f[1];
+      }
+      items.push_back(it);
+    }
+  }
+  std::stable_sort(items.begin(), items.end(), [](const Item& l, const Item& r) { return l.depth > r.depth; });
+  for (const Item& it : items) {
+    if (a.display & 1) draw_line(c, it.fx, it.fy, it.x, it.y, 0x86);
+    if (it.scale == 0x100) {
+      blit_centred(c, a, it.pic, it.x, it.y);
+    } else {
+      const int half = (it.scale * 0xe) >> 8;
+      blit_scaled(c, a, it.pic, it.x - half, it.y - half, it.scale);
+    }
+  }
+  const int k = a.list.empty() ? -1 : find_entry(a, a.sel);
+  if (k == -1 || kind_of(a, a.list[std::size_t(k)].s) == 0x49) {
+    draw_place_marker(c, a, p);
+  } else {
+    const int x = a.list[std::size_t(k)].x, y = a.list[std::size_t(k)].y;
+    hline(c, y - 0x10, x - 0x10, x + 0x10, 0xac);
+    hline(c, y + 0x10, x - 0x10, x + 0x10, 0xac);
+    vline(c, x - 0x10, y - 0x10, y + 0x10, 0xac);
+    vline(c, x + 0x10, y - 0x10, y + 0x10, 0xac);
+  }
+  if (planes && !above) draw_grid(c, p, planes, 5, 5, 5, 4, X, Y, Z);
+}
+
+// 0x4c29a: the star system: the star (and its sister) with class and magnitude, the planets on a
+// line with their class letters and moons, the selection's mark and its picture
+void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
+  const StarSystem* st = system_of(a, a.sel);
+  if (!st) {  // (the original reads the record before the sector's first system; it says NO PLANETS)
+    text(c, f.f4, 0xc3 - width(f.f4, "NO PLANETS") / 2, 0xb9, "NO PLANETS");
+    return;
+  }
+  fill(c, 10, 0x158, 0x183, 0x16c, 0x80);
+  static const char* kLetters = "OBAFGKM";
+  int cls = st->star_class, mag = st->size, x = 10, pic = 30;
+  for (int n = 0;; ++n) {
+    const int t = std::int16_t(cls) / 10;
+    blit(c, a, pic, x, 0x4c - 51);
+    std::string s(1, kLetters[std::clamp(t, 0, 6)]);
+    s += std::to_string(std::int16_t(cls) % 10);
+    text(c, f.f2, x + 3, 0x83, s);
+    text(c, f.f2, x + 3, 0x93, magnitude_text(mag));
+    if (n != 0 || !(st->flags & 2)) break;
+    Random r;  // 0x5cc31: the sister star
+    r.seed(std::uint32_t(st->seed));
+    if (r.upto(99) >= 0x23) cls = r.upto(9) + 0x3c;
+    else if (r.upto(99) >= 0x55) cls = r.upto(9) + 0x32;
+    else if (r.upto(99) >= 0x5c) cls = r.upto(9) + 0x28;
+    else if (r.upto(99) >= 0x62) cls = r.upto(9) + 0x1e;
+    else cls = r.upto(0x1d);
+    static constexpr std::int16_t kMag[70] = {
+        -70, -67, -64, -61, -58, -55, -53, -50, -47, -44, -40, -33, -27, -20, -13, -10, 0,  3,  7,  10, 11, 14, 17, 20,
+        21,  22,  23,  25,  27,  29,  30,  31,  32,  33,  35,  37,  39,  40,  41,  43,  44, 46, 48, 50, 52, 53, 54, 55,
+        57,  59,  60,  62,  65,  67,  70,  74,  77,  80,  84,  87,  90,  96,  100, 106, 110, 117, 120, 140, 160, 180};
+    mag = cls >= 0 && cls < 70 ? kMag[cls] : 0;
+    pic = 31;
+    x = 0x15e;
+  }
+  if (!(known(a, st->id) & 1)) text(c, f.f4, 0x92, 0x83, "UNCHARTED");
+  if (a.list.empty()) {
+    const std::string s = (known(a, st->id) & 4) ? "NO PLANETS" : "UNSCANNED STAR SYSTEM";
+    text(c, f.f4, 0xc3 - width(f.f4, s) / 2, 0xb9, s);  // 0x54b5c: centred
+    return;
+  }
+  const std::vector<Planet> planets = make_planets(*st, known(a, st->id));
+  int left = 0;
+  for (const ViewEntry& e : a.list)
+    if (e.s.moon == -1 && e.s.special == -1 && e.s.thing == -1) ++left;
+  int from = 0x26;
+  for (const ViewEntry& e : a.list) {
+    if (e.s.planet < 0 || std::size_t(e.s.planet) >= planets.size()) continue;
+    const Planet& pl = planets[std::size_t(e.s.planet)];
+    if (e.s.moon != -1) { blit_centred(c, a, 29, e.x, e.y); continue; }
+    if (e.s.special != -1) {
+      if (st->place_kind == 0x83) blit_centred(c, a, 27, e.x, e.y);
+      else if (st->place_kind == 0x84) blit_centred(c, a, 51, e.x, e.y);
+      continue;
+    }
+    if (e.s.thing != -1) { blit_centred(c, a, 26, e.x, e.y); continue; }
+    const int t = pl.type & 15;
+    if (--left != 0) {
+      hline(c, 0x4c, from, e.x + kPlanetRadius[t], 0x86);
+      from = e.x + kPlanetRadius[t];
+    } else {
+      hline(c, 0x4c, from, e.x, 0x86);
+    }
+    blit_centred(c, a, 53 + t, e.x, e.y);
+    static const char* kTypeLetters = "ABCDEFGHIJKLMNST";
+    text(c, f.f2, e.x, 0x66, std::string(1, kTypeLetters[t]));
+    const int n = int(pl.moons.size());
+    if (n != 0) draw_line(c, e.x, e.y - kPlanetRadius[t], e.x - n * 3, 0x4c - kPlanetRadius[t] - n * 9, 0x86);
+  }
+  const int k = find_entry(a, a.sel);
+  if (k == -1) return;
+  const int kind = system_pick_kind(a, a.sel);
+  blit_centred(c, a, 28, a.list[std::size_t(k)].x, 0x92);
+  if (kind == 0x83) blit(c, a, 52, 0x62, 0x7f);
+  else if (kind == 0x84) blit(c, a, 81, 0x62, 0x7f);
+  // (else 0x4a23f: the planet's fractal picture, not native yet)
+}
+
+// 0x5c901: a Federation unit (a special place)
+std::string unit_text(const Astro& a, const SpecialPlace& q, const StarSystem* st) {
+  const std::uint16_t kn = known(a, r16(q.raw, 4));
+  if (st && !st->text[2].empty() && st->text[2][0] == 'm' && (known(a, st->id) & 0x10)) return st->text[2].size() > 2 ? st->text[2].substr(2) : "";
+  static const char* kUnits[5] = {"Deepspace Station", "subspace communications relay", "navigational & scanning buoy", "Starbase", "Outpost"};
+  const int u = int(q.kind) - 0x80;
+  std::string t = "This is a Federation ";
+  t += u >= 0 && u < 5 ? kUnits[u] : "";
+  t += ".  ";
+  if (!(kn & 0x10)) {
+    if (q.kind == 0x83 || q.kind == 0x84 || q.kind == 0x80) {
+      t += "Current status of this unit is: Fully Operational.  ";
+    } else {
+      t += "Current status of this unit is: ";
+      Random r;
+      r.seed(std::uint32_t(r32(q.raw, 8)));
+      static const char* kStatus[5] = {"Fully Operational.  ", "Operational -- Awaiting Resupply.  ", "Partially Operational.  ", "Non-operational.  ",
+                                       "Unknown -- contact lost.  stardate 46254.5.  "};
+      t += kStatus[std::min(r.upto(4), 4)];
+    }
+  } else if (q.kind == 0x84) {
+    t += r16(q.raw, 4) == 0xf4a ? "Federation Outpost destroyed by alien invasion force." : "Outpost destroyed by Romulan fleet.";
+  } else if (q.kind == 0x81) {
+    t += "Relay destroyed by Romulan fleet.";
+  }
+  return t;
+}
+
+// 0x5bfaa: a hazard (a thing in space)
+std::string thing_text(const SpaceThing& t) {
+  std::string s = t.name;
+  switch (t.kind) {
+    case 'C': {
+      Random r;
+      r.seed(std::uint32_t(r32(t.raw, 8)));
+      s += r.upto(99) < 0xf ? "I " : "L ";
+      break;
+    }
+    case 'D': s += ": Gravity, Radiation, & Subspace Distortion danger -- avoid!  "; break;
+    case 'A': s += ": Reduced sensor range, Hull Erosion danger -- use caution -- possible systems damage in high-gradient areas.  "; break;
+    case 'E': s += ": Subspace Distortion danger -- use warp drive with care -- strong warp drive stress, possible coil failure.  "; break;
+    case 'B': s += ": Extreme Radiation & Subspace Distortion danger -- avoid !  "; break;
+    default: break;
+  }
+  const int zone = r16(t.raw, 0x20);
+  s += "Known zone of influence: " + std::to_string(zone) + (zone == 1 ? " light-year" : " light-years");
+  return s;
+}
+
+// 0x49335: the info panel (SEE INFO): a title and the selection's text
 void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
   fill(c, 399, 0x62, 0x275, 0x161, 0x80);
-  std::string title;
-  std::vector<std::string> lines;
+  std::string title, sub, body;
+  int wrap_width = 0xdf;
+  bool any = false;
   const int kind = kind_of(a, a.sel);
-  if (kind == -1 && a.view == 0 && a.sel.sector >= 0) {
-    const Sector& s = a.u->sectors[std::size_t(a.sel.sector)];
-    title = "Sector " + a.u->sector_name(a.sel.sector);
-    static const char* kText[5] = {"This sector is aligned with the Federation.", "This sector is aligned with the Romulans.",
-                                   "This sector is in the neutral zone.", "This sector is in the Z'Tarnis Nebula.",
-                                   "This sector is nonaligned."};
-    std::string t = s.alignment >= 0 && s.alignment < 5 ? kText[s.alignment] : "";
-    if (!s.text.empty()) t += "  " + s.text;
-    if (f.f2) lines = away::wrap(*f.f2, t, 0xe7);
+  if (kind == -1) {
+    if (a.view == 0 && a.sel.sector >= 0) {
+      const Sector& s = a.u->sectors[std::size_t(a.sel.sector)];
+      title = "Sector " + a.u->sector_name(a.sel.sector);
+      static const char* kText[5] = {"This sector is aligned with the Federation.", "This sector is aligned with the Romulans.",
+                                     "This sector is in the neutral zone.", "This sector is in the Z'Tarnis Nebula.",
+                                     "This sector is nonaligned."};
+      body = s.alignment >= 0 && s.alignment < 5 ? kText[s.alignment] : "";
+      if (!s.text.empty()) body += "  " + s.text;
+      wrap_width = 0xe7;
+      any = true;
+    }
+  } else if (kind & 0x20) {
+    const StarSystem* st = system_of(a, a.sel);
+    if (st && a.view == 2) {
+      const int k2 = system_pick_kind(a, a.sel);
+      if (k2 != -1) {
+        const std::vector<Planet> planets = make_planets(*st, known(a, st->id));
+        const Planet* pl = a.sel.planet >= 0 && std::size_t(a.sel.planet) < planets.size() ? &planets[std::size_t(a.sel.planet)] : nullptr;
+        if (k2 == 0x21 && pl) {
+          title = pl->name;
+          body = planet_text(*st, *pl, known(a, st->id));
+          any = !body.empty();
+        } else if (k2 == 0x22 && pl && a.sel.moon >= 0 && std::size_t(a.sel.moon) < pl->moons.size()) {
+          const Moon& m = pl->moons[std::size_t(a.sel.moon)];
+          title = m.name;
+          body = moon_text(m);
+          any = true;
+        } else if ((k2 & 0x90) == 0x80 && st->place >= 0) {
+          const SpecialPlace& q = a.u->places_b[std::size_t(st->place)];
+          title = q.name;
+          body = unit_text(a, q, st);
+          any = true;
+        }
+      }
+    } else if (st) {
+      title = st->name;
+      sub = st->text[0];
+      body = star_text(*st, known(a, st->id), st->place >= 0 ? a.u->places_b[std::size_t(st->place)].name : "");
+      any = true;
+    }
+  } else if ((kind & 0x90) == 0x80) {
+    if (const SpecialPlace* q = special_of(a, a.sel)) {
+      title = q->name;
+      body = unit_text(a, *q, nullptr);
+      any = true;
+    }
+  } else if (kind & 0x40) {
+    if (const SpaceThing* t = thing_of(a, a.sel); t && kind != 0x49 && (known(a, t->id) & 1)) {
+      title = t->name;
+      body = thing_text(*t);
+      any = true;
+    }
   }
+  if (!any) return;
+  if (!sub.empty()) title += " ( " + sub + " )";
   text(c, f.f2, 399, 0x62, title);
+  if (!f.f2) return;
   int y = 0x62 + 0x24;
-  for (const std::string& l : lines) {
-    if (l == "\x02") break;
+  int n = 0;
+  for (const std::string& l : away::wrap(*f.f2, body, wrap_width)) {
+    if (l == "\x02" || ++n > 0x14) break;
     text(c, f.f2, 399, y, l);
     y += 0x12;
   }
@@ -328,6 +881,12 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   for (char& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));  // 0x167ea
   std::snprintf(buf, sizeof buf, "%s %d-%d-%d", name.c_str(), a.sx, a.sy, a.sz);
   text(c, f.f4, 0x65, 1, buf);
+  if (a.sel.sector != -1 && a.view != 2) {  // 0x4e329: the selection's name, roughly centred
+    std::string sel_name;
+    if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) sel_name = !st->text[0].empty() ? st->text[0] : st->name;
+    else if (const SpecialPlace* q = special_of(a, a.sel); q && a.sel.special != -1) sel_name = q->name;
+    text(c, f.f2, 0xc7 - int(sel_name.size() >> 1) * 4, 0x1e, sel_name);
+  }
   fill(c, 0x29, 0x158, 0x43, 0x16b, 0x80);
   std::snprintf(buf, sizeof buf, "@E: %03d", a.angle_b);
   text(c, f.f4, 0x10, 0x158, buf);
@@ -335,6 +894,8 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   std::snprintf(buf, sizeof buf, "@A: %03d", a.angle_a);
   text(c, f.f4, 0x145, 0x158, buf);
   if (a.view == 0) draw_galaxy(c, a, f);
+  else if (a.view == 1) draw_sector(c, a);
+  else draw_system(c, a, f);
   // 0x4df8b: the selection's coordinates; 0x4e115: the ship's
   fill(c, 0xc1, 0x19d, 0x119, 0x1b2, 0x80);
   const std::array<int, 3> sel = a.view == 0 ? std::array<int, 3>{a.sx, a.sy, a.sz} : std::array<int, 3>{a.lx, a.ly, a.lz};
@@ -497,8 +1058,8 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
   a.sel.special = r16(state, 0x64);
   a.sel.thing = r16(state, 0x66);
   if (a.sel.sector < 0 || a.sel.sector >= 0x200) a.sel.sector = std::int16_t(sector_index(r32(state, 0x14) / 20, r32(state, 0x18) / 20, r32(state, 0x1c) / 20));
-  a.view = 0;  // (the sector and system views are not native yet)
-  build_galaxy_list(a);
+  place_selection(a);
+  set_view(a, a.view);
   a.open = true;
   return true;
 }
@@ -526,9 +1087,54 @@ void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts) {
 }
 
 int astro_press(Astro& a, int x, int y, int clock) {
-  (void)clock;
   if (!a.open) return 0;
   auto in = [&](int x0, int y0, int x1, int y1) { return x >= x0 && x <= x1 && y >= y0 && y <= y1; };
+  // the view buttons (0x43a75)
+  for (int k = 0; k < 3; ++k)
+    if (in(0x7c, 0x178 + 0x20 * k, 0xab, 0x197 + 0x20 * k)) { set_view(a, k); return 0; }
+  // the five arrows (0x43cf0): a second press soon after the last starts the view turning
+  static constexpr int kArrows[5][4] = {{9, 374, 99, 28}, {9, 445, 99, 28}, {9, 374, 28, 99}, {80, 374, 28, 99}, {37, 402, 43, 43}};
+  for (int k = 0; k < 5; ++k) {
+    if (!in(kArrows[k][0], kArrows[k][1], kArrows[k][0] + kArrows[k][2] - 1, kArrows[k][1] + kArrows[k][3] - 1)) continue;
+    const bool twice = clock < a.last_arrow + 0x3c;
+    a.sounds.push_back("softbop.mac");
+    auto step = [](int& v, int d) {
+      v += d;
+      if (v > 0x167) v -= 0x168;
+      if (v < 0) v += 0x168;
+    };
+    switch (k) {
+      case 0: if (twice) { a.turning = true; a.turn_dir_b = 3; } else { a.turning = false; step(a.angle_b, 3); a.turn_dir_b = 0; } break;
+      case 1: if (twice) { a.turning = true; a.turn_dir_b = -3; } else { a.turning = false; step(a.angle_b, -3); a.turn_dir_b = 0; } break;
+      case 2: if (twice) { a.turning = true; a.turn_dir_a = 3; } else { a.turning = false; step(a.angle_a, 3); a.turn_dir_a = 0; } break;
+      case 3: if (twice) { a.turning = true; a.turn_dir_a = -3; } else { a.turning = false; step(a.angle_a, -3); a.turn_dir_a = 0; } break;
+      default:
+        if (!a.turning) { a.angle_b = 6; a.angle_a = 3; }
+        else { a.turning = false; a.turn_dir_a = 0; a.turn_dir_b = 0; }
+        break;
+    }
+    a.turn_clock = clock;
+    a.turn_start_a = a.angle_a;
+    a.turn_start_b = a.angle_b;
+    a.last_arrow = clock;
+    return 0;
+  }
+  // the coordinates' arrows (0x440d7 ...): the sector in the galaxy, else the place in the sector
+  for (int k = 0; k < 3; ++k) {
+    const int x0 = 0xbf + 0x20 * k;
+    const bool up = in(x0, 0x174, x0 + 0x1c, 0x191), down = in(x0, 0x1bd, x0 + 0x1c, 0x1da);
+    if (!up && !down) continue;
+    if (a.view == 2) return 0;
+    a.sounds.push_back("beep14.mac");
+    std::int32_t& v = a.view == 0 ? (k == 0 ? a.sx : k == 1 ? a.sy : a.sz) : (k == 0 ? a.lx : k == 1 ? a.ly : a.lz);
+    const int top = a.view == 0 ? 7 : 0x13;
+    v += up ? 1 : -1;
+    if (v > top) v -= top + 1;
+    if (v < 0) v += top + 1;
+    coordinates_changed(a);
+    return 0;
+  }
+  if (in(10, 0x13, 0x17f, 0x16e)) { chart_click(a, x, y); return 0; }
   if (in(0x1ea, 0x171, 0x260, 0x191)) return 1;
   if (in(0x1ea, 0x191, 0x260, 0x1b0)) return 2;
   if (in(0x1ea, 0x1b0, 0x260, 0x1d4)) return 3;

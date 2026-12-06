@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/astro/planets.h"
 #include "afu/astro/universe.h"
 #include "afu/bitmaps.h"
 #include "afu/sprite/render.h"
@@ -78,6 +79,9 @@ struct Astro {
   std::int32_t tx = 0, ty = 0, tz = 0;   // 0x2102b0
   double travel = 0, distance = 0;       // 0x210280, 0x210288 (light years)
   std::vector<ViewEntry> list;           // 0x2102ec
+  int sector_now = 0;                    // 0x2102d8: the sector the views are about
+  int last_arrow = -100000;              // 0x210234: when an arrow was last pressed
+  std::vector<std::string> sounds;       // sounds and voices to play (the caller empties it)
   sprite::Canvas screen;                 // what the original leaves on the screen between redraws
 };
 

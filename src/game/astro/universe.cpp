@@ -81,6 +81,7 @@ std::optional<Universe> load_universe(const std::vector<std::uint8_t>& d, const 
       st.raw.assign(d.begin() + std::ptrdiff_t(sys), d.begin() + std::ptrdiff_t(sys + 0x44));
       st.id = i16(d, sys + 4);
       st.kind = d[sys + 6];
+      st.seed = i32(d, sys + 8);
       st.x = i32(d, sys + 0xc);
       st.y = i32(d, sys + 0x10);
       st.z = i32(d, sys + 0x14);

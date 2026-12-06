@@ -16,9 +16,10 @@ namespace afu::astro {
 struct StarSystem {
   std::int16_t id = 0;
   std::uint8_t kind = 0;
+  std::int32_t seed = 0;        // +8: srand seed of its planets and texts
   std::int32_t x = 0, y = 0, z = 0;
   std::string name;
-  std::uint8_t flags = 0;       // 1, 4 has a place of list B, 8 that place is kind 0x83, 0x10 ...
+  std::uint8_t flags = 0;       // 1 white dwarf, 2 binary, 4 has a place of list B, 8 that place is kind 0x83, 0x10 ...
   std::int16_t star_class = 0;  // +0x24
   std::int16_t size = 0;        // +0x26
   std::string text[3];          // +0x30, +0x34, +0x38 ("" for none)

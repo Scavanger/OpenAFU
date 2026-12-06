@@ -1922,7 +1922,11 @@ static int session(int argc, char** argv) {
         reload = true;
         running = false;
       }
-      if (ship && astro.open) afu::astro::astro_tick(astro, r.room.clock);
+      if (ship && astro.open) {
+        afu::astro::astro_tick(astro, r.room.clock);
+        for (const std::string& name : astro.sounds) play_sound(name.c_str());
+        astro.sounds.clear();
+      }
       if (ship && tp.open) {
         afu::bridge::transporter_tick(tp, r, tp_io);
         if (tp.door_menu == 2 && !bmenu) {  // 0x68036: the door's menu at (0, 0x6f)
