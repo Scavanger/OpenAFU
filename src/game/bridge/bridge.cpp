@@ -8,6 +8,7 @@
 
 #include "afu/away/panel.h"
 #include "afu/away/speech.h"
+#include "afu/palette.h"
 
 namespace afu::bridge {
 
@@ -99,6 +100,7 @@ std::vector<SensorRecord> parse_sensor_records(const std::vector<std::uint8_t>& 
     r.kind = std::uint16_t(i16(r.raw, 0xa));
     for (int k = 0; k < 5; ++k) r.place[std::size_t(k)] = i16(r.raw, 0x1c + 2 * std::size_t(k));
     const std::size_t head = r.kind == 0x10 ? 0x58 : 0x28;
+    r.has_text = i32(r.raw, 4) != 0;
     if (head < n) {
       const char* p = reinterpret_cast<const char*>(&r.raw[head]);
       r.title = std::string(p, strnlen(p, n - head));
@@ -107,6 +109,29 @@ std::vector<SensorRecord> parse_sensor_records(const std::vector<std::uint8_t>& 
     }
     out.push_back(std::move(r));
     at += n;
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> build_sensor_block(const std::vector<SensorRecord>& records) {
+  std::vector<std::uint8_t> out{0};
+  for (const SensorRecord& rec : records) {
+    const std::size_t head = rec.kind == 0x10 ? 0x58 : 0x28;
+    std::vector<std::uint8_t> h(head, 0);
+    std::copy_n(rec.raw.begin(), std::min(head, rec.raw.size()), h.begin());
+    const std::int32_t has_text = rec.has_text ? 1 : 0;  // +4: the text's pointer (0 for none)
+    if (!has_text) std::memset(&h[4], 0, 4);
+    else if (h[4] == 0 && h[5] == 0 && h[6] == 0 && h[7] == 0) std::memcpy(&h[4], &has_text, 4);
+    std::memcpy(&h[0xa], &rec.kind, 2);
+    const std::uint32_t n = std::uint32_t(head + rec.title.size() + 1 + (has_text ? rec.text.size() + 1 : 0));
+    for (int k = 0; k < 4; ++k) out.push_back(std::uint8_t(n >> (8 * k)));
+    out.insert(out.end(), h.begin(), h.end());
+    out.insert(out.end(), rec.title.begin(), rec.title.end());
+    out.push_back(0);
+    if (has_text) {
+      out.insert(out.end(), rec.text.begin(), rec.text.end());
+      out.push_back(0);
+    }
   }
   return out;
 }
@@ -243,6 +268,56 @@ void toggle_viewscreen(BridgeScreen& b, LoadedRoom& r, std::int32_t ship_frame) 
     if (!b.saved_background.empty()) r.room.background = b.saved_background;
     b.viewscreen = false;
   }
+}
+
+bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame) {
+  auto pal_file = away::find_game_file(r.folders, "standard.pal");
+  auto file = away::find_game_file(r.folders, "viewscr.rm");
+  if (!pal_file || !file || file->size() < 384 + 640 * 480) return false;
+  auto global = parse_half_palette(*pal_file);
+  auto local = parse_half_palette(std::span<const std::uint8_t>(file->data(), 384));
+  if (!global || !local) return false;
+  auto& t = b.talk;
+  t.on = true;
+  t.object = object;
+  t.palette = r.palette;
+  t.background = r.room.background;
+  r.palette = combine_palettes(*local, *global);
+  r.room.background.assign(file->begin() + 384, file->begin() + 384 + 640 * 480);
+  for (int y = 0x18a; y <= 0x1bc; ++y)  // ClearRows(9, 0x18a, 0x38, 0x1bc): the head's place, black
+    for (int x = 9; x <= 0x38; ++x) r.room.background[std::size_t(y * 640 + x)] = 0;
+  t.hidden.clear();
+  for (int a = 0; a < int(r.room.actors.size()); ++a)
+    if (r.room.actors[std::size_t(a)].s[sprite::spr::kFlags] & sprite::spr::kVisible) {
+      show(r, a, false);
+      t.hidden.push_back(a);
+    }
+  if (t.scan < 0) t.scan = add_sprite(r, "viewscan.spr", 0, 0, 0, 0);
+  else show(r, t.scan, true);
+  // 0x634ee: the one called, else the ship's own picture, VWWARPED at warp or VWSPACE
+  // (the object's world position becomes (320, 240); the sprite keeps its own place)
+  const int x = 0, y = 0;
+  if (picture == -1 || picture == -2) {
+    if (ship_frame != -1) picture = ship_frame;
+    else picture = b.ship.travelling && b.ship.at_warp_picture ? 0x30b : 0x30f;
+  }
+  if (t.target >= 0) show(r, t.target, false);
+  t.target = -1;
+  if (picture >= 0 && picture < int(r.sprite_names.size()))
+    t.target = add_sprite(r, r.sprite_names[std::size_t(picture)] + ".SPR", x, y, 1000, 0);
+  return true;
+}
+
+void close_view_talk(BridgeScreen& b, LoadedRoom& r) {
+  auto& t = b.talk;
+  if (!t.on) return;
+  show(r, t.scan, false);
+  show(r, t.target, false);
+  for (int a : t.hidden) show(r, a, true);
+  r.palette = t.palette;
+  r.room.background = t.background;
+  t.on = false;
+  t.object = -1;
 }
 
 void draw_style_frame(sprite::Canvas& c, const away::SpeechArt& art, int x0, int y0, int x1, int y1) {

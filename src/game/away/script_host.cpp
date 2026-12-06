@@ -109,7 +109,7 @@ void ScriptRunner::frame() {
 }
 
 void ScriptRunner::answer(int pick) {
-  if (!line_ && menu_.empty()) return;
+  if (!line_ && menu_.empty() && !ask_) return;
   answer_ = pick;
   answered_ = true;
 }
@@ -142,6 +142,21 @@ int ScriptRunner::choose(std::vector<std::string> options) {
   answered_ = false;
   while (!answered_) wait_frame();
   menu_.clear();
+  answered_ = false;
+  return answer_;
+}
+
+int ScriptRunner::request(Ask a) {
+  if (auto_answer) {
+    Speech s;
+    s.text = "(request) " + a.text;
+    said.push_back(s);
+    return 0;
+  }
+  ask_ = std::move(a);
+  answered_ = false;
+  while (!answered_) wait_frame();
+  ask_.reset();
   answered_ = false;
   return answer_;
 }
@@ -1104,7 +1119,14 @@ void ScriptHost::select(std::int32_t who) {
 void ScriptHost::tick() {
   if (!runner.busy()) unloaded_.clear();
   if (!runner.busy()) team_tick();
-  if (!runner.busy()) trigger_tick();
+  if (ship_side) {
+    if (++bridge_ticks % 25 == 0 && !runner.busy()) {
+      if (bridge_ticks == 0) trigger_tick(0);
+      trigger_tick(0);
+    }
+  } else if (!runner.busy()) {
+    trigger_tick();
+  }
   // events waiting for the next opportunity (queue 1)
   if (!runner.busy() && !events_.queue1.empty())
     runner.post([this] {
@@ -1582,6 +1604,7 @@ void ScriptHost::load_triggers() {
     if (!n || p + n > f->size()) break;
     Trigger t;
     std::copy_n(f->begin() + std::ptrdiff_t(p), std::min<std::size_t>(n, 0x20), t.d.begin());
+    if (n > 0x20) std::copy_n(f->begin() + std::ptrdiff_t(p + 0x20), n - 0x20, t.more.begin());
     t.d[4] = t.d[5] = 0;
     triggers_.push_back(t);
     p += n;
@@ -1620,17 +1643,88 @@ std::array<std::uint8_t, 0x20>* ScriptHost::trigger_find(std::int32_t id) {
   return nullptr;
 }
 
-void ScriptHost::trigger_tick() {
-  // 0xa64e4(1): the first enabled away trigger whose test passes runs its object's use list
-  // (type 0 always, 1 timer: every +0x14 seconds, 2 distance in space, 3 never)
+bool ScriptHost::ship_travelling() const {
+  return save_ && save_->blocks[1].size() > 0xc && save_->blocks[1][0xc] != 0;
+}
+
+bool ScriptHost::ship_at_planet(std::int32_t x, std::int32_t y, std::int32_t z) const {
+  // 0x5060d with the planet table at 0x159f38 (23 x 0x10: x*1000000 + y*1000 + z, ..., +8 the planet's
+  // number): a place with no planet passes; a planet passes when the ship orbits it (astro +0x60)
+  struct P { std::int32_t at; std::int16_t planet; };
+  static constexpr P kPlanets[] = {
+      {92076056, 3},  {106084099, 2}, {55050101, 1},  {88045105, 5},  {31067130, 2},  {51069131, -1},
+      {43128052, 2},  {69034076, -1}, {139074145, -1}, {153099136, -1}, {152098134, -1}, {100085061, 1},
+      {111090065, -1}, {115083076, -1}, {70091075, -1}, {103098073, -1}, {97073051, -1}, {77094066, -1},
+      {90090090, -1}, {131074086, 3}, {89090094, -1}, {0, 0},          {1, 0}};
+  const std::int32_t at = x * 1000000 + y * 1000 + z;
+  for (const P& p : kPlanets)
+    if (p.at == at && p.planet != -1) {
+      std::int16_t orbit = -2;
+      if (save_ && save_->blocks[1].size() >= 0x62) std::memcpy(&orbit, &save_->blocks[1][0x60], 2);
+      return orbit == p.planet;
+    }
+  return true;
+}
+
+bool ScriptHost::distance_test(const Trigger& t) {
+  // 0xa663c: object +0x1c against object +0x20 (or the point +0x10/+0x12/+0x14), radius +0x16;
+  // +0x24 set: fire inside the radius, clear: fire outside it. With an object to reach and radius 0
+  // the ship must also be at its planet (0x5060d) and, firing inside, not travelling.
+  auto rd = [&](std::size_t at) {
+    std::int32_t v;
+    if (at + 4 <= 0x20) std::memcpy(&v, &t.d[at], 4);
+    else std::memcpy(&v, &t.more[at - 0x20], 4);
+    return v;
+  };
+  auto rd16 = [&](std::size_t at) { std::int16_t v; std::memcpy(&v, &t.d[at], 2); return std::int32_t(v); };
+  Object* a = object_find(rd(0x1c));
+  if (!a) return false;
+  Object* b = rd(0x20) != -1 ? object_find(rd(0x20)) : nullptr;
+  const std::int32_t ax = r32(a->m, 0x1c), ay = r32(a->m, 0x20), az = r32(a->m, 0x24);
+  const std::int32_t dx = ax - (b ? r32(b->m, 0x1c) : rd16(0x10)), dy = ay - (b ? r32(b->m, 0x20) : rd16(0x12)),
+                     dz = az - (b ? r32(b->m, 0x24) : rd16(0x14));
+  const std::int32_t d2 = dx * dx + dy * dy + dz * dz, r = rd16(0x16), r2 = r * r;
+  const bool inside_wanted = t.more[4] != 0;
+  bool at_planet = true;
+  if (b) at_planet = ship_at_planet(r32(b->m, 0x1c), r32(b->m, 0x20), r32(b->m, 0x24));
+  if (r2 < d2 || !inside_wanted) {
+    if ((r2 < d2 || (b && !at_planet && r2 == 0)) && !inside_wanted) return !b || !at_planet || r2 != 0;
+    return false;
+  }
+  if (r2 == 0 && ship_travelling()) return false;
+  if (!b || r2 != 0) return true;
+  return at_planet;
+}
+
+void ScriptHost::trigger_tick(int mode) {
+  // 0xa64e4(mode): the first enabled trigger of this side (1 away, 0 ship) whose test passes runs its
+  // object's use list (type 0 always, 1 timer: every +0x14 seconds, 2 distance in space, 3 never)
   if (!triggers_loaded_) load_triggers();
+  if (mode != trigger_mode_) {  // 0xa7611: the ship's timers stand still while the team is away
+    if (mode == 0) {
+      const std::int32_t gone = r_.room.clock - trigger_paused_;
+      for (auto& t : triggers_) {
+        std::int32_t type, due;
+        std::memcpy(&type, &t.d[8], 4);
+        std::memcpy(&due, &t.d[0x1c], 4);
+        if (t.d[0x10] && t.d[6] == 0 && type == 1 && due != 0) {
+          due += gone;
+          std::memcpy(&t.d[0x1c], &due, 4);
+        }
+      }
+    } else {
+      trigger_paused_ = r_.room.clock;
+    }
+    trigger_mode_ = mode;
+  }
   for (std::size_t k = 0; k < triggers_.size(); ++k) {
     auto& d = triggers_[k].d;
-    if (!d[0x10] || d[6] != 1) continue;
+    if (!d[0x10] || d[6] != mode) continue;
     std::int32_t type;
     std::memcpy(&type, &d[8], 4);
     bool fire = false;
     if (type == 0) fire = true;
+    else if (type == 2) fire = distance_test(triggers_[k]);
     else if (type == 1) {  // 0xa68f1
       std::int32_t secs, start, due;
       std::memcpy(&secs, &d[0x14], 4);
@@ -1652,6 +1746,11 @@ void ScriptHost::trigger_tick() {
     if (d[4] == 0) {
       std::int32_t id;
       std::memcpy(&id, &d[0xc], 4);
+      if (tracing) {
+        std::int32_t tid;
+        std::memcpy(&tid, &d[0], 4);
+        trace.push_back(std::to_string(r_.room.clock) + " trigger " + std::to_string(tid) + " (type " + std::to_string(type) + ")");
+      }
       runner.post([this, id] {
         if (Object* o = object_find(id)) {
           try {
@@ -1665,6 +1764,41 @@ void ScriptHost::trigger_tick() {
     }
     triggers_.erase(triggers_.begin() + std::ptrdiff_t(k));  // a one-off trigger goes
     --k;
+  }
+}
+
+void ScriptHost::f659b0() {
+  // 0x659b0 (bridge/speeches.cpp) with comm_globals (0x21157c object, 0x211580 conversation and
+  // situation, 0x211584 kind): kinds 0..3 ask the captain (the box at 0x80,0x80 with icon 4) and log a
+  // "Received Hail" sensor record; 6 runs the conversation now; the rest wait for the bridge (0x616d9)
+  const int kind = comm_[8];
+  if (kind < 4) {
+    static const char* kAsk[4] = {"Captain, we are being hailed.",
+                                  "Captain, we are picking up something on a subspace frequency.",
+                                  "Captain, we are being hailed by the planet.",
+                                  "Captain, we are picking up something from a beacon."};
+    static const char* kYes[4] = {"On Screen", "Open Channels", "On Screen", "Open Channels"};
+    static const char* kLog[4] = {"The Enterprise received a hail on stardate ",
+                                  "The Enterprise picked up something on a subspace frequency on stardate ",
+                                  "The Enterprise was hailed by a planet on stardate ",
+                                  "The Enterprise detected a hail from a beacon on stardate "};
+    if (tracing) trace.push_back(std::string("hail: ") + kAsk[kind]);
+    ScriptRunner::Ask a;
+    a.text = kAsk[kind];
+    a.buttons = {kYes[kind], "Ignore That"};
+    a.x = a.y = 0x80;
+    a.icon = 4;
+    runner.request(a);
+    new_records.push_back({"Received Hail", std::string(kLog[kind]) + ".", 1});  // kind 1 adds the full stop
+    return;
+  }
+  if (kind == 6) {
+    std::int16_t conv, sit;
+    std::memcpy(&conv, &comm_[4], 2);
+    std::memcpy(&sit, &comm_[6], 2);
+    const std::int16_t none = -1;
+    std::memcpy(&comm_[4], &none, 2);
+    run_conversation(0x5f, conv, sit, 0);  // 0x9d0fc(0x5f, conversation, situation, 0, 1)
   }
 }
 
@@ -2022,6 +2156,7 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
   for (auto& [id, o] : objects_)
     if (o && r32(o->m, 0x104) != 0) flush_object(*o);
   std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
+  if (sensor_block) blocks[5] = *sensor_block;
   // block 6 (0xad94e)
   std::vector<std::uint8_t> b;
   put32(b, 0x01010101);  // 0xabf14: the diff list

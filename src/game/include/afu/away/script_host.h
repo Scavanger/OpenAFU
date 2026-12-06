@@ -53,11 +53,20 @@ class ScriptRunner {
   // what the script waits for
   const Speech* line() const { return line_ ? &*line_ : nullptr; }
   const std::vector<std::string>* menu() const { return menu_.empty() ? nullptr : &menu_; }
+  // a question box with buttons (0x1ffb2) the script waits on
+  struct Ask {
+    std::string text;
+    std::vector<std::string> buttons;
+    int x = 320, y = 200;
+    std::int32_t icon = 0;  // icon.map id of the picture beside the text
+  };
+  const Ask* asked() const { return ask_ ? &*ask_ : nullptr; }
   void answer(int pick);                    // the player clicked the box / picked a choice
   // script side
   void wait_frame();
   void say(Speech s);
   int choose(std::vector<std::string> options);
+  int request(Ask a);
   bool auto_answer = false;                 // tools: lines are recorded and the first choice is taken
   std::vector<Speech> said;                 // every line, oldest first (tools)
 
@@ -67,6 +76,7 @@ class ScriptRunner {
   bool active_ = false;
   std::optional<Speech> line_;
   std::vector<std::string> menu_;
+  std::optional<Ask> ask_;
   int answer_ = -1;
   bool answered_ = false;
 };
@@ -134,6 +144,9 @@ class ScriptHost : public script::EventHost {
   int phaser_bar_slot = 0;  // 0x20fdc8, saved in block 8
   // Call every tick after the room's update: walks that ended run the events waiting for them.
   void tick();
+  // On the ship (the bridge 0x61ae7) the ship side's triggers run every 25 ticks, the away side's never.
+  bool ship_side = false;
+  int bridge_ticks = 0;  // 0x160a8c
 
   ScriptRunner runner;
   bool tracing = false;
@@ -184,7 +197,8 @@ class ScriptHost : public script::EventHost {
   bool timed_contains(script::Object& o) override { return list_contains(0xa8, o); }
   void timed_add(script::Object& o) override { list_append(0xa8, o); }
   void timed_remove(script::Object& o) override { list_remove(0xa8, o); }
-  void f5fcf2() override { note("f5fcf2"); }
+  void f5fcf2() override { ship_picture_changed = true; }  // 0x5fcf2: the bridge redraws the viewer
+  bool ship_picture_changed = false;
   void f24090(std::uint32_t sprite) override;
   void f20d30(std::uint32_t sprite) override;
   void f24492(std::uint32_t sprite, std::int32_t value) override;
@@ -241,6 +255,7 @@ class ScriptHost : public script::EventHost {
   // The save file as the original writes it now (block 6 by 0xad94e, 3 by 0x3ff9c, 4 by 0x9d98f,
   // 8 by 0x9e025; the others as loaded).
   std::vector<std::uint8_t> save_file();
+  std::optional<std::vector<std::uint8_t>> sensor_block;  // the bridge's sensor records (block 5) when it has them
   // 0xa8ae4: an object of the screen being left (not carried) keeps its changes as diffs and is
   // forgotten; it is read again from its file (with the diffs) when needed. Kept alive until no
   // script runs (a running script may still hold it, as in the original, which frees it anyway).
@@ -276,7 +291,10 @@ class ScriptHost : public script::EventHost {
   void f572c9(std::int32_t, std::int32_t) override { note("f572c9"); }
   std::span<std::uint8_t> comm_globals() override { return comm_; }
   void fb09df(const char*, std::int32_t& a, std::int32_t& b) override { note("fb09df"); a = b = -1; }
-  void f659b0() override { note("f659b0 (hail)"); }
+  void f659b0() override;  // bridge/speeches.cpp: the hail box
+  // sensor records added since the screen last looked (0x652ec: title, text, kind)
+  struct NewRecord { std::string title, text; int kind = 1; };
+  std::vector<NewRecord> new_records;
   std::int16_t choice_dialog(std::int32_t, std::int32_t, const char*, const char*, const char*, std::int32_t) override { note("choice_dialog"); return 0; }
   void f1be4d_after_choice() override {}
   bool list_contains(std::size_t list, script::Object& o) override;
@@ -329,11 +347,19 @@ class ScriptHost : public script::EventHost {
   void team_tick();                                           // 0x37263 (states, stun recovery) and 0x3d1f6
   // triggers (newobj/trigger.cpp): TRIGGER.DAT records (first 0x20 bytes kept), states from the save;
   // the away screen checks those of context 1 every tick (0x3bc6a -> 0xa64e4(1))
-  struct Trigger { std::array<std::uint8_t, 0x20> d{}; };
+  struct Trigger {
+    std::array<std::uint8_t, 0x20> d{};
+    std::array<std::uint8_t, 8> more{};  // +0x20..+0x27 of a distance trigger (type 2)
+  };
   std::vector<Trigger> triggers_;
   bool triggers_loaded_ = false;
   void load_triggers();
-  void trigger_tick();
+  void trigger_tick(int mode = 1);
+  bool distance_test(const Trigger& t);
+  bool ship_travelling() const;                                  // astro +0xc
+  bool ship_at_planet(std::int32_t x, std::int32_t y, std::int32_t z) const;  // 0x5060d
+  int trigger_mode_ = 1;            // 0xa7611: the side whose timers run (1 away, 0 ship)
+  std::int32_t trigger_paused_ = 0;  // when the other side's timers stopped
   void apply_screen_advice();
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);

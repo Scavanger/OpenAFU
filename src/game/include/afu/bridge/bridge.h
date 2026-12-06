@@ -41,11 +41,14 @@ inline int sector_of(const ShipState& s) { return s.x / 20 + (s.y / 20) * 8 + (s
 // A sensor record (bridge/sensor.cpp 0x652ec, save block 5): the panel's list.
 struct SensorRecord {
   std::string title, text;
+  bool has_text = true;                // +4 set: a text follows the title (it may be empty)
   std::uint16_t kind = 0;              // +0xa: 0x10 with a place
   std::array<std::int16_t, 5> place{}; // +0x1c..+0x24
   std::vector<std::uint8_t> raw;       // as saved
 };
 std::vector<SensorRecord> parse_sensor_records(const std::vector<std::uint8_t>& block);
+// 0x65544 writing: a 0 byte, then for each record its size, header, title and text (each ending in 0)
+std::vector<std::uint8_t> build_sensor_block(const std::vector<SensorRecord>& records);
 
 struct BridgeScreen {
   std::vector<IndexedBitmap> transp, sensor;      // transp.mrg, sensor.mrg
@@ -66,6 +69,16 @@ struct BridgeScreen {
   bool show_ly = false;                           // the status line shows LY instead of WARP (0x625c7)
   bool dest_seen = false;                         // 0x21096a: the destination has been shown
   std::vector<std::uint8_t> saved_background;     // bridge.rm while the viewer is on
+  // a conversation on the viewscreen (bridge/viewscr.cpp 0x63278): viewscr.rm, viewscan.spr and the
+  // one called; the bridge's picture, colours and sprites come back afterwards
+  struct ViewTalk {
+    bool on = false;
+    std::int32_t object = -1;    // who is on the screen (0x102f68)
+    int target = -1, scan = -1;  // their sprite, viewscan.spr
+    FullPalette palette;
+    std::vector<std::uint8_t> background;
+    std::vector<int> hidden;     // the bridge sprites put away
+  } talk;
 };
 
 // writing positions found against the original's screens
@@ -82,6 +95,10 @@ int panel_at(const BridgeScreen& b, int x, int y);
 void draw_panel(sprite::Canvas& c, BridgeScreen& b, away::LoadedRoom& r, std::int32_t clock);
 // 0x5f5b1: the main viewer on or off.
 void toggle_viewscreen(BridgeScreen& b, away::LoadedRoom& r, std::int32_t ship_frame);
+// 0x63278: the viewscreen for a conversation with `object`; `picture` is its sprite.lst index (object
+// i16 +0xe) or, for none (-1 / -2), the space picture (0x634ee)
+bool open_view_talk(BridgeScreen& b, away::LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame);
+void close_view_talk(BridgeScreen& b, away::LoadedRoom& r);
 // A menu (0x1da38: a framed list at (x, y)); returns the rows' boxes.
 std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechArt& art, const Font* lit, int x, int y,
                                           const std::vector<std::string>& items, int hover);

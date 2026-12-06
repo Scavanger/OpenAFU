@@ -124,7 +124,10 @@ bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, 
   if (w == 0 || h == 0 || !(flags & spr::kVisible) || r32(s, spr::kFrame) == 0) return true;
   if (flags & 0x08) return false;  // 0x329bc, not ported
   const bool secondary = flags & spr::kSecondary;
-  if (!secondary || !(flags & spr::kSameBox)) {
+  // With kSameBox the original draws only the small picture: the marked one is still on the screen
+  // from before (it redraws only what changed). This draws every frame whole, so the marked picture
+  // goes under the small one each time.
+  {
     const std::uint32_t data = std::uint32_t(r32(s, secondary ? spr::kMarkFrame : spr::kFrame));
     const Picture* p = pictures.picture(data);
     if (!(flags & spr::kScaled)) {
