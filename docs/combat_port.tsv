@@ -183,11 +183,11 @@ address	size	module	name	callees	status
 085210	140	space/stars.cpp		6	to do
 08529c	31	space/stars.cpp or space/weapons.cpp		1	to do
 0852bb	155	space/stars.cpp or space/weapons.cpp		1	to do
-085356	85	space/stars.cpp or space/weapons.cpp		3	to do
-0853ab	625	space/stars.cpp or space/weapons.cpp		3	to do
-08561c	620	space/stars.cpp or space/weapons.cpp		2	to do
-0858a6	172	space/stars.cpp or space/weapons.cpp		4	to do
-085952	287	space/stars.cpp or space/weapons.cpp		4	to do
+085356	85	space/stars.cpp or space/weapons.cpp	UpdateStars	3	done (shadow 224/224)
+0853ab	625	space/stars.cpp or space/weapons.cpp	MoveStars	3	done (shadow 224/224)
+08561c	620	space/stars.cpp or space/weapons.cpp	DrawStar	2	done (inside MoveStars)
+0858a6	172	space/stars.cpp or space/weapons.cpp	CameraTurn	4	done (shadow 224/224, with 85952)
+085952	287	space/stars.cpp or space/weapons.cpp	TurnAngles	4	done (inside CameraTurn)
 085a80	143	space/weapons.cpp		5	to do
 085b0f	41	space/weapons.cpp		1	to do
 085b38	548	space/weapons.cpp		10	to do
@@ -250,18 +250,18 @@ address	size	module	name	callees	status
 08f210	62	space/flight.cpp or space/camera.cpp		1	to do
 08f250	285	space/camera.cpp		7	to do
 08f36d	105	space/camera.cpp		1	to do
-08f3d6	134	space/camera.cpp or space/scanner.cpp		1	to do
+08f3d6	134	space/camera.cpp or space/scanner.cpp	RequestCamera	1	ported (with 8f5ed)
 08f45c	401	space/camera.cpp or space/scanner.cpp		1	to do
 08f5ed	44	space/camera.cpp or space/scanner.cpp		1	to do
 08f619	121	space/camera.cpp or space/scanner.cpp		1	to do
-08f692	314	space/camera.cpp or space/scanner.cpp		0	to do
-08f7cc	162	space/camera.cpp or space/scanner.cpp		4	to do
+08f692	314	space/camera.cpp or space/scanner.cpp	PickCameraRequest	0	done (shadow 224/224)
+08f7cc	162	space/camera.cpp or space/scanner.cpp	UpdateCamera	4	done (shadow 224/224; modes 8fef1, 90eaa, 8fc4d native, other 16 modes fall back)
 08f86e	182	space/camera.cpp or space/scanner.cpp		4	to do
 08f924	288	space/camera.cpp or space/scanner.cpp		1	to do
-08fa44	180	space/camera.cpp or space/scanner.cpp		1	to do
+08fa44	180	space/camera.cpp or space/scanner.cpp	ShipAtCamera	1	done (shadow 224/224)
 08faf8	154	space/camera.cpp or space/scanner.cpp		3	to do
 08fb92	152	space/camera.cpp or space/scanner.cpp		0	to do
-08fc4d	439	space/camera.cpp or space/scanner.cpp		6	to do
+08fc4d	439	space/camera.cpp or space/scanner.cpp	FreeCamera	6	ported, not called in this fight
 091368	991	space/camera.cpp or space/scanner.cpp		4	to do
 091889	542	space/camera.cpp or space/scanner.cpp		1	to do
 091aa7	465	space/camera.cpp or space/scanner.cpp		1	to do
@@ -508,3 +508,16 @@ address	size	module	name	callees	status
 0b8228	37	lib/3d-math	Length	0	done (shadow: 1576/1576 same)
 0b8250	112	lib/3d-math	Normalize	0	ported, not called in the combat window yet
 0bb6c8		lib/3d	TransformAllVertices		ported, not called in combat
+03508c		space	PutPixel		done (shadow 20370/20370)
+08fef1		space	CameraChase		done (shadow 106/106)
+090c97		space	CameraBehind		done (shadow 106/106)
+090eaa		space	CameraOverShoulder		done (shadow 118/118)
+0b77d0		space	LookAlong		done (shadow 51/51)
+0b79a8		space	AnglesOf		done (shadow 157/157)
+0b7bf0		space	BasisFrom		done (shadow 157/157)
+0b80bc		space	AngleOf		done (shadow 3311/3311, with b7f60)
+0b94d8		space	CameraAngles		done (shadow 157/157)
+0b96b0		space	CameraPosition		done (shadow 157/157)
+0b96f8		space	CameraAnglesMatrix		ported, not called in this fight
+0c7c46		space	asin (runtime)		done (inside LookAlong/AnglesOf)
+0c7c7e		space	acos (runtime)		done (inside LookAlong/AnglesOf)
