@@ -30,6 +30,14 @@ std::int32_t ship_condition(Mem& m, std::uint32_t record);
 // 0x6f793: the crew's voice for a damaged part of this kind (75090, fallback).
 void damage_voice(Mem& m, Fallback& fallback, std::uint32_t part);
 
+// 0x6e650: damage through to the ship's core (with `chance`: only sometimes, by frame rate).
+// Each by its own roll: shields offline (20%; each may lose up to its size), phasers offline
+// (20%; texture swaps), all major systems offline (15%; drives and the like at random up to
+// half, the rest fully), warp reactor down (20%), fusion reactor down (20%) — the reactors at
+// +0x14b8 / +0x141c for kind 2 (+0x50), else +0xb94 / +0xaf8 — with log messages, cameras and
+// the player's voices; 15%: destroyed (7b1c7). Then the ship's status (76b95). `esp`: the
+// original's entry esp.
+void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, std::uint32_t esp);
 // 0x6d830: `amount` of weapon damage on shield `which` (the which-th shield system). The player's
 // ship hears it (75090 0x12 / 0x13 by the clock's low bit). A shield of 0x28 or more, or more than
 // half the amount, takes it: holding, it loses the amount ("Shield %s holding at %4.2f", sound

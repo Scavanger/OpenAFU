@@ -4,6 +4,7 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 
 #include "afu/space/camera.h"
 #include "afu/space/ai.h"
@@ -122,6 +123,98 @@ void damage_voice(Mem& m, Fallback& fallback, std::uint32_t part) {
   if (kind < 14 && voice[kind] != 0) fallback.call(0x75090, {voice[kind], 0});
 }
 
+void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, std::uint32_t esp) {
+  const std::uint32_t ship = m.r32(record + 0x4c);
+  const bool players = record == m.r32(m.g(0x1896a8));
+  const std::uint32_t callee = esp - 0x10 - 0x1c - 8;  // 4 registers, 0x1c of locals, argument, return
+  auto log = [&](std::uint32_t text) { log_message(m, fallback, m.r32(m.g(0x162a24)), m.g(text)); };
+  auto camera = [&] { push_camera_request(m, fallback, m.r32(record + 0x4c), 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000)); };
+  auto clear_gauge = [&](std::uint32_t s) {
+    if (m.r32(s + 0x88) != 0) {
+      m.w32(m.r32(s + 0x88), 0);
+      m.w32(m.r32(s + 0x88) + 4, 0);
+    }
+  };
+  auto swap = [&] {
+    const std::uint32_t k = random_below(m, m.r32(m.r32(ship + 0x11c)) - 1);
+    swap_texture(m, fallback, ship, std::int32_t(k));
+  };
+  if (chance) {
+    std::int32_t steady = 0x123 / si(m, m.g(0x210e10));
+    if (steady < 1) steady = 1;
+    steady = steady > 0x1e ? 0x1e : steady;
+    if (std::int32_t(random_below(m, 0x1e)) > 0x28 - steady) return;
+  }
+  if (std::int32_t(random_below(m, 100)) < 0x14) {
+    log(0xf7fa2);  // "Shields temporarily offline"
+    camera();
+    fallback.call(0x75090, {players ? 0x32u : 0x37u, 0});
+    for (std::uint32_t i = 0; i < m.r32(record + 0x24); ++i) {
+      const std::uint32_t s = m.r32(record + 0x20) + i * 0x9c;
+      if (si(m, s + 0x20) != 7) continue;
+      m.w32(s + 0x30, 0);
+      m.w32(s + 0x34, 0);
+      if (random_below(m, 8) == 3) m.w32(s + 0x60, random_below(m, m.r32(s + 0x70)));
+      clear_gauge(s);
+    }
+  }
+  if (std::int32_t(random_below(m, 100)) < 0x14) {
+    log(0xf7fbe);  // "Phasers offline"
+    for (std::uint32_t i = 0; i < m.r32(record + 0x24); ++i) {
+      const std::uint32_t s = m.r32(record + 0x20) + i * 0x9c;
+      if (si(m, s + 0x20) != 1) continue;
+      m.w32(s + 0x30, 0);
+      m.w32(s + 0x34, 0);
+      m.w32(s + 0x60, m.r32(s + 0x70));
+      if (m.r32(ship + 0x11c) != 0) swap();
+      clear_gauge(s);
+    }
+    if (players) fallback.call(0x75383, {0x29, 0});
+  }
+  if (std::int32_t(random_below(m, 100)) < 0xf) {
+    log(0xf7fce);  // "All major systems offline"
+    camera();
+    if (players) {
+      fallback.call(0x75090, {0x33, 1});
+      fallback.call(0x75383, {0x34, 1});
+    } else {
+      fallback.call(0x75090, {0x36, 0});
+    }
+    for (std::uint32_t i = 0; i < m.r32(record + 0x24); ++i) {
+      const std::uint32_t s = m.r32(record + 0x20) + i * 0x9c;
+      if (m.r32(ship + 0x11c) != 0) {
+        swap();
+        swap();
+      }
+      const std::int32_t kind = si(m, s + 0x20);
+      m.w32(s + 0x30, 0);
+      m.w32(s + 0x34, 0);
+      if (kind == 0xd || kind == 6 || kind == 5 || kind == 3 || kind == 10 || kind == 4)
+        m.w32(s + 0x60, random_below(m, std::uint32_t(si(m, s + 0x70) >> 1)));
+      else
+        m.w32(s + 0x60, m.r32(s + 0x70));
+      clear_gauge(s);
+    }
+  }
+  for (const auto& [text, kind2, other] : {std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>{0xf7fe8, 0x14b8, 0xb94},
+                                           {0xf7ffa, 0x141c, 0xaf8}}) {
+    if (!(std::int32_t(random_below(m, 100)) < 0x14)) continue;
+    log(text);  // "Warp reactor down" / "Fusion reactor down"
+    camera();
+    const std::uint32_t r = m.r32(record + 0x20) + (si(m, record + 0x50) == 2 ? kind2 : other);
+    m.w32(r + 0x30, 0);
+    m.w32(r + 0x34, 0);
+    m.w32(r + 0x60, m.r32(r + 0x70));
+    if (players) fallback.call(0x75090, {0x49, 0});
+    clear_gauge(r);
+  }
+  if (std::int32_t(random_below(m, 100)) < 0xf) {
+    push_camera_request(m, fallback, ship, 2, std::int32_t(m.r32(ship + 0xc8) | 0x40000));
+    destroy_ship(m, fallback, ship, callee - 0x10);
+  }
+  ship_status(m, fallback, ship, callee);
+}
+
 void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_t which, std::int32_t amount,
                    std::uint32_t frame) {
   auto clock = [&] { return si(m, m.g(0x159554)); };
@@ -225,7 +318,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
     ++k;
     if (amount <= 0 || k >= 4) break;
   }
-  if (amount > 0) fallback.call(0x6e650, {record, 1});
+  if (amount > 0) core_damage(m, fallback, record, true, frame - 0x8c - 8 - 4);
   ship_status(m, fallback, ship, frame - 0x8c - 8);
 }
 
@@ -312,7 +405,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
       hurt_deck(deck);
     } else if (roll > 0x4b) {
       say(m.g(0xf7f04));  // "Photon penetration of ship core."
-      fallback.call(0x6e650, {record, 0});
+      core_damage(m, fallback, record, false, frame - 0x84 - 8 - 4);
     }
   }
   const std::uint32_t list = parts(deck);

@@ -583,13 +583,22 @@ void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t ev
   fallback.call(0x76ca6, {});
 }
 
+void hurt_entries(Mem& m, Fallback& fallback, std::uint32_t event) {
+  const std::uint32_t object = m.r32(event + 4);
+  if (m.r32(m.r32(object + 0x44) + 0x10) == 0 || (m.r8(object + 4) & 0x80)) return;
+  fallback.call(0xa26ec, {event, m.r32(m.r32(m.r32(event + 4) + 0x44) + 0x10)});  // RunEntries
+  m.w8(m.r32(event + 4) + 4, m.r8(m.r32(event + 4) + 4) | 0x80);
+  m.w8(m.r32(m.r32(event + 4) + 0x44) + 0xa, 1);
+  fallback.call(0x76ca6, {});
+}
+
 void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
   const std::uint32_t frame = esp - 0x10;
   if (ship == 0 || m.r32(ship + 0xcc) == 0 || m.r32(m.r32(ship + 0xcc) + 0x44) == 0 || m.r32(ship + 0x564) == 0) return;
   event_record(m, frame - 0x18, 6, m.r32(ship + 0xcc));
   if (m.r32(ship + 0x24) == 0 && ri(m, ship + 0x44) > 0 && ri(m, ship + 0x44) < ri(m, ship + 0x40) &&
       m.r8(m.r32(m.r32(ship + 0xcc) + 0x44) + 0xa) == 0)
-    fallback.call(0x7703a, {frame - 0x18});
+    hurt_entries(m, fallback, frame - 0x18);
   const std::int32_t standing = fight_standing(m, ship);
   ship_event(m, fallback, ship, std::uint32_t(standing), frame - 0x18 - 8 - 4);  // locals, 2 arguments, return
   fallback.call(0x76ca6, {});

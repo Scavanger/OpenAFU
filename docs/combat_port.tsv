@@ -18,7 +18,7 @@ address	size	module	name	callees	status
 06d830	1735	engineer/mech.cpp or engineer/damage.cpp		18	done (shadow, combat states with firing)
 06def7	1659	engineer/mech.cpp or engineer/damage.cpp		15	done (shadow, combat states with firing)
 06e572	222	engineer/mech.cpp or engineer/damage.cpp		4	done (shadow, combat states with firing)
-06e650	1617	engineer/mech.cpp or engineer/damage.cpp		8	to do
+06e650	1617	engineer/mech.cpp or engineer/damage.cpp		8	done (shadow, combat states with firing)
 06eca1	161	engineer/mech.cpp or engineer/damage.cpp		1	ported, not called in this fight
 06ed42	463	engineer/mech.cpp or engineer/damage.cpp		2	to do
 06f1f1	50	engineer/damage.cpp or engineer/gl.cpp		1	to do
@@ -91,7 +91,7 @@ address	size	module	name	callees	status
 076c68	62	engineer/ai.cpp		0	to do
 076ca6	746	engineer/ai.cpp		8	to do
 076fb9	129	engineer/ai.cpp		2	to do
-07703a	120	engineer/ai.cpp		2	to do
+07703a	120	engineer/ai.cpp		2	done (shadow, combat states with firing)
 0770b2	244	engineer/ai.cpp		3	done (shadow, combat states with firing)
 0771a6	191	engineer/ai.cpp		3	to do
 077265	191	engineer/ai.cpp or space/anim.cpp		5	to do

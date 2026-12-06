@@ -818,6 +818,20 @@ uint64_t native_attach_anim_texture(NativeCall& c) {  // 0x8927c (object, textur
   return space::attach_anim_texture(m, c.arg(0), c.arg(1), c.arg(2)) ? 1 : 0;
 }
 
+uint64_t native_hurt_entries(NativeCall& c) {  // 0x7703a (event record)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::hurt_entries(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_core_damage(NativeCall& c) {  // 0x6e650 (record, chance)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::core_damage(m, fallback, c.arg(0), c.arg(1) != 0, c.esp);
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

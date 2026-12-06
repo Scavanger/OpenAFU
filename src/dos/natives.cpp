@@ -773,14 +773,16 @@ const Known kNatives[] = {
     {0x85e1a, "FireTorpedoes", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0x27eac, 1}, {0x7515c, 3}, {0x74bb4, 5}}}, native_fire_torpedoes, {"AlertOn", "FirePhasers", "ShipEvent", "PushCameraRequest"}},
     {0x768b7, "FightStanding", {1, Signature::Returns::Eax, false}, native_fight_standing},
     {0x770b2, "ShipEvent", {2, Signature::Returns::Nothing, false, {{0xa5939, 2}, {0xa27a7, 2}, {0x76ca6, 0}}}, native_ship_event},
-    {0x76b95, "ShipStatus", {1, Signature::Returns::Nothing, false, {{0x7703a, 1}, {0x76ca6, 0}}}, native_ship_status, {"FightStanding", "ShipEvent"}},
+    {0x76b95, "ShipStatus", {1, Signature::Returns::Nothing, false, {{0x76ca6, 0}}}, native_ship_status, {"FightStanding", "ShipEvent", "HurtEntries"}},
     {0x8f45c, "PushCameraRequest", {3, Signature::Returns::Nothing, false, {{0x27eac, 1}}}, native_push_camera_request},
     {0x890c0, "NewAnimTexture", {2, Signature::Returns::Eax, false, {{0x27eac, 4}, {0x276ec, 4}, {0x27714, 3}}}, native_new_anim_texture},
     {0x8941b, "FreeAnimTexture", {1, Signature::Returns::Nothing, false, {{0x27eac, 1}, {0x27714, 3}}}, native_free_anim_texture},
     {0x88fa4, "FindMaterial", {2, Signature::Returns::Eax, false}, native_find_material},
     {0x8927c, "AttachAnimTexture", {3, Signature::Returns::Al, false}, native_attach_anim_texture},
-    {0x6d830, "ShieldDamage", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 5}, {0x13b74, 0}, {0x74bb4, 5}, {0x2b5fd, 2}, {0x6e650, 2}}}, native_shield_damage, {"StartExplosion", "SwapTexture", "LogMessage", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest"}},
-    {0x6def7, "TorpedoDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 4}, {0x13b74, 0}, {0x74bb4, 5}, {0x6e650, 2}}}, native_torpedo_damage, {"SwapTexture", "LogMessage", "DestroyShip", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest"}},
+    {0x7703a, "HurtEntries", {1, Signature::Returns::Nothing, false, {{0xa26ec, 2}, {0x76ca6, 0}}}, native_hurt_entries},
+    {0x6e650, "CoreDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0x75383, 2}}}, native_core_damage, {"LogMessage", "PushCameraRequest", "SwapTexture", "DestroyShip", "ShipStatus"}},
+    {0x6d830, "ShieldDamage", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 5}, {0x13b74, 0}, {0x74bb4, 5}, {0x2b5fd, 2}}}, native_shield_damage, {"StartExplosion", "SwapTexture", "LogMessage", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
+    {0x6def7, "TorpedoDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 4}, {0x13b74, 0}, {0x74bb4, 5}}}, native_torpedo_damage, {"SwapTexture", "LogMessage", "DestroyShip", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
     {0x7ca4d, "DetonationCountdown", {1, Signature::Returns::Nothing, false, {}}, native_detonation_countdown, {"LogMessage", "DestroyShip"}},
     {0x7a6e0, "StartExplosion", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x13b74, 0}, {0x74bb4, 5}}}, native_start_explosion, {"NewAnimTexture", "AttachAnimTexture"}},
     {0x93642, "ShieldHit", {3, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x13b74, 0}, {0x74bb4, 5}, {0x33bda, 3}}}, native_shield_hit, {"PushCameraRequest", "NewAnimTexture", "AttachAnimTexture"}},
@@ -825,7 +827,12 @@ void add_natives(Shadow& shadow, const std::map<std::string, Shadow::Mode>& mode
   for (const Known& k : kNatives)
     if (modes.count(k.name)) ++named[k.address];
   // A native's callees with those of the natives it runs (and theirs).
+  // (Natives may run each other in a cycle — destruction and damage — so each is gathered once.)
+  std::vector<const Known*> seen;
   std::function<void(const Known&, Signature&)> gather = [&](const Known& k, Signature& sig) {
+    for (const Known* v : seen)
+      if (v == &k) return;
+    seen.push_back(&k);
     for (const Signature::Callee& c : k.sig.callees) {
       bool have = false;
       for (Signature::Callee& d : sig.callees)
@@ -847,6 +854,7 @@ void add_natives(Shadow& shadow, const std::map<std::string, Shadow::Mode>& mode
     }
     Signature sig = k.sig;
     sig.callees.clear();
+    seen.clear();
     gather(k, sig);
     shadow.add(k.address, k.name, sig, k.fn, it == modes.end() ? Shadow::Mode::Off : it->second);
   }

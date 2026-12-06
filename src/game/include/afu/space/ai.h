@@ -90,6 +90,9 @@ std::int32_t fight_standing(Mem& m, std::uint32_t ship);
 // the condition (a5939) and results (a27a7) with an event record (event 2, the ship's script
 // object +0xcc) at frame - 0x28, then 76ca6. `esp`: the original's entry esp.
 void ship_event(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t event, std::uint32_t esp);
+// 0x7703a: an object's "hurt" script entries (+4 object, its +0x44 script +0x10) run once
+// (RunEntries a26ec, fallback; object +4 bit 0x80, script +0xa set), then 76ca6.
+void hurt_entries(Mem& m, Fallback& fallback, std::uint32_t event);
 // 0x76b95: a ship's script status: an object with a script (+0xcc +0x44) and a record: hurt but
 // alive (0 < +0x44 < +0x40) its "hurt" entries run once (7703a, event 6 record at frame - 0x18);
 // then the standing event (768b7, 770b2) and 76ca6. `esp`: the original's entry esp.
