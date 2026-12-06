@@ -51,6 +51,25 @@ std::int32_t homing_step(std::int32_t a) {
   return negative ? -step : step;
 }
 
+std::uint32_t retarget_torpedo(Mem& m, Fallback& fallback, std::uint32_t t) {
+  const std::uint32_t list = m.r32(m.g(0x211380));
+  for (std::uint32_t k = 0; k < m.r32(m.r32(m.g(0x211380))); ++k) {
+    const std::uint32_t s = m.r32(list + 0x10 + 4 * k);
+    if (std::int32_t(m.r32(s + 0x15)) >> 24 == 2) continue;
+    float sp[3], tp[3];
+    m.rfv(s + 0x12c, sp, 3);
+    m.rfv(t + 0x24, tp, 3);
+    std::int32_t a[2];
+    angles_between(sp, tp, a);
+    const std::int32_t dx = (a[0] - ri(m, t + 0x3c)) & 0x3fff, dy = (a[1] - ri(m, t + 0x40)) & 0x3fff;
+    if ((dx < 0x564 || dx > 0x3b4c) && (dy < 0x564 || dy > 0x3b4c)) {
+      if (ri(m, m.r32(t + 0x4c) + 0x1c) == 2) fallback.call(0x75090, {0x26, 0});
+      return s;
+    }
+  }
+  return 0;
+}
+
 void torpedoes(Mem& m, Fallback& fallback) {
   auto clock = [&] { return ri(m, m.g(0x159554)); };
   std::uint32_t seen = 0;
@@ -141,7 +160,7 @@ void torpedoes(Mem& m, Fallback& fallback) {
           auto wide = [](std::int32_t d) { return d > 0x564 && d < 0x3b4c; };
           if (double(range) > double(m.rf(m.r32(t + 0x50) + 0x2c)) * double(m.rf(m.g(0xfbce4))) &&
               m.r8(m.g(0x210d60)) != 0 && (wide(da) || wide(db)) && m.r8(m.g(0x210d60)) != 0) {
-            const std::uint32_t next = fallback.call(0x87185, {t});
+            const std::uint32_t next = retarget_torpedo(m, fallback, t);
             if (next != 0) m.w32(t + 0x50, next);
             else m.w8(t, 0);
           }

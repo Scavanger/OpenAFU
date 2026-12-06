@@ -731,4 +731,24 @@ uint64_t native_select_target(NativeCall& c) {  // 0x91368 (ship)
   return 0;
 }
 
+uint64_t native_log_message(NativeCall& c) {  // 0x92bc8 (log, text)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::log_message(m, fallback, c.arg(0), c.arg(1));
+  return 0;
+}
+
+uint64_t native_retarget_torpedo(NativeCall& c) {  // 0x87185 (torpedo)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::retarget_torpedo(m, fallback, c.arg(0));
+}
+
+uint64_t native_swap_texture(NativeCall& c) {  // 0x7b030 (object, k)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::swap_texture(m, fallback, c.arg(0), int32_t(c.arg(1)));
+  return 0;
+}
+
 }  // namespace afu::dos

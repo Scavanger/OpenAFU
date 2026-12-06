@@ -30,4 +30,9 @@ void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer);
 // view mode 5 the panel is redrawn (3143f). The original's calls stay for sound and UI.
 void select_target(Mem& m, Fallback& fallback, std::uint32_t ship);
 
+// 0x92bc8: a line into a ship class's message log ([0x211370] + class × 0x30c: 15 lines of
+// 0x33 bytes, +0x304 next, +0x308 oldest; made by 92b4e, fallback, when missing) unless that
+// log is muted ([0x21137c] bit). The text is copied as strncpy 0x32 (b2daa).
+void log_message(Mem& m, Fallback& fallback, std::uint32_t log, std::uint32_t text);
+
 }  // namespace afu::space

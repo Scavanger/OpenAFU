@@ -10,6 +10,7 @@
 #include "afu/space/math3d.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/render3d.h"
+#include "afu/space/scanner.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -338,7 +339,7 @@ void ship_motion(Mem& m, Fallback& fallback, std::uint32_t ship) {
       m.rfv(other + 0x12c, pb, 3);
       const float d = distance(pa, pb);
       if (touch > d) {
-        fallback.call(0x92bc8, {m.r32(ship + 0x1c), m.g(0xfc234)});  // "Collision Imminent"
+        log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xfc234));  // "Collision Imminent"
         for (const std::uint32_t s : {ship, other}) {
           std::uint32_t amount, system;
           if (heavy_impact(m, s)) {

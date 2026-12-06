@@ -52,4 +52,9 @@ void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object);
 // the player's ship; fallback); its first +0x118 materials follow.
 void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object);
 
+// 0x7b030: a damaged object (+0x29 bit 8) shows texture swap `k` (+0x11c): material k's texture
+// goes to the "off" list and the "on" texture into the material, once. Missing lists or index:
+// MonoPrint; no material: the original's fatal error (fallback).
+void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t k);
+
 }  // namespace afu::space

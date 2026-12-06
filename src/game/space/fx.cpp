@@ -163,7 +163,7 @@ void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
     return;
   }
   if (m.r32(m.r32(anim()) + 0xc) - 1 == m.r32(anim() + 0x14) && m.r32(object + 0x11c) != 0)
-    fallback.call(0x7b030, {object, random_below(m, m.r32(m.r32(object + 0x11c)) - 1)});
+    swap_texture(m, fallback, object, std::int32_t(random_below(m, m.r32(m.r32(object + 0x11c)) - 1)));
   drift_effect(m, m.r32(object + 0x704));
   if (std::int32_t(m.r32(m.g(0x167744))) == 7) {
     NativePipeline pipeline(m, fallback);
@@ -190,6 +190,33 @@ void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
     if (material != 0) m.w32(material + 4, m.r32(object + 0x110));
     material += 0x24;
   }
+}
+
+void swap_texture(Mem& m, Fallback& fallback, std::uint32_t object, std::int32_t k) {
+  if ((m.r8(object + 0x29) & 8) == 0) return;
+  const std::uint32_t swaps = m.r32(object + 0x11c);
+  if (swaps == 0) {
+    fallback.call(0x27eac, {m.g(0xf98c1), m.g(0xf98a3), m.g(0xf9893), 0x1df});
+    return;
+  }
+  if (!(k < std::int32_t(m.r32(swaps)))) {
+    fallback.call(0x27eac, {m.g(0xf990c), m.g(0xf98ee), m.g(0xf98de), 0x1e5});
+    return;
+  }
+  const std::uint32_t material = first_material(m, object);
+  if (material == 0) {  // "No material."
+    fallback.call(0x27eac, {m.g(0xf9936), m.g(0xf9929)});
+    fallback.call(0x27eac, {m.g(0xf994a), m.g(0xf993a), 0x1eb});
+    const std::uint32_t r = fallback.call(0x12e60, {});
+    fallback.call(0x1422c, {0, m.g(0xf996e), r});
+  }
+  const std::uint32_t uk = std::uint32_t(k);
+  if (m.r32(m.r32(swaps + 4) + 4 * uk) == 0 || m.r32(m.r32(swaps + 8) + 4 * uk) != 0) return;
+  m.w32(m.r32(swaps + 8) + 4 * uk, m.r32(material + uk * 0x24 + 0xc));
+  m.w32(material + uk * 0x24 + 0xc, m.r32(m.r32(swaps + 4) + 4 * uk));
+  m.w32(m.r32(swaps + 0xc) + 4 * uk, material + uk * 0x24 + 0xc);
+  fallback.call(0x279a4, {});
+  fallback.call(0x27eac, {m.g(0xf997b), material + uk * 0x24 + 0x10});  // "Swapped %s\n"
 }
 
 }  // namespace afu::space
