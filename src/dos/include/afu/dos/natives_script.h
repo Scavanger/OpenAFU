@@ -69,6 +69,7 @@ uint64_t native_sensor_trail(NativeCall& c);
 uint64_t native_sensor_marks(NativeCall& c);
 uint64_t native_sensor_display(NativeCall& c);
 uint64_t native_weapon_readouts(NativeCall& c);
+uint64_t native_scanner_status(NativeCall& c);
 uint64_t native_system_gauges(NativeCall& c);
 uint64_t native_sensor_torpedoes(NativeCall& c);
 uint64_t native_draw_line(NativeCall& c);

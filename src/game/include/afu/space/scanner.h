@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The status display beside the tactical view (space/scanner.cpp, space/shields.cpp boundary).
+#pragma once
+#include <cstdint>
+
+#include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
+
+namespace afu::space {
+
+// 0xb7f00: an angle in 1/0x4000 turns in degrees (× 360/0x4000).
+float degrees(Mem& m, std::int32_t angle);
+// 0x92f63: a text box (x0, y0, x1, y1 at `box`) cleared to `colour`, the text (if any) drawn
+// (33e04, fallback), its rows marked dirty.
+void text_box(Mem& m, Fallback& fallback, std::uint32_t box, std::uint32_t text, std::uint32_t colour);
+// 0x92ec0: the same with a number printed into the box's buffer (+0x10, "%d").
+void number_box(Mem& m, Fallback& fallback, std::uint32_t box, std::int32_t value, std::uint32_t colour);
+// 0x92fe9: which shield of the player's ship faces the target (8aac1, fallback); the shield
+// lights ([0x1896a4] +0x94, 8 × 0x40) set: 2 all, 0 for the facing ones.
+std::uint32_t shield_facing(Mem& m, Fallback& fallback);
+// 0x9268d: the status display: shield lights (none without a target; 1 for damaged shields
+// when [0x167eec]), the facing shield's name and strength ("%4.2f" MW), the player's two angles
+// in degrees and its speed ("%.2f" c). `buffer`: 52 bytes for the printed numbers (the
+// original's stack). UI library calls are the original's (fallback).
+void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer);
+
+}  // namespace afu::space

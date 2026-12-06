@@ -725,6 +725,7 @@ const Known kNatives[] = {
     {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75adc, 1}, {0x75d5e, 2}, {0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x7435b, 3}}}, native_engineering_update},
     {0x94c83, "ShipFrame", {1, Signature::Returns::Nothing, false, {{0x9677d, 1}, {0x7ca4d, 1}, {0x7b1c7, 1}, {0x78440, 1}, {0x7d458, 1}, {0x7cb69, 2}, {0x91368, 1}, {0x9694c, 0}, {0x93831, 1}, {0x87b0c, 1}}}, native_ship_frame,
      {"EngineeringUpdate", "ShipTactics", "ShipMotion", "ObjectEffectsOn", "ObjectChain", "EffectTimer", "ExplosionEffect"}},
+    {0x9268d, "ScannerStatus", {0, Signature::Returns::Nothing, false, {{0x314cc, 1}, {0x315c7, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x8aac1, 2}, {0x27eac, 2}, {0xb0b03, 4}, {0x33e04, 3}, {0x33db1, 0}}}, native_scanner_status},
     {0x86fac, "WeaponReadouts", {1, Signature::Returns::Nothing, false, {{0x3228c, 1}, {0xb0b03, 3}, {0x328f5, 3}}}, native_weapon_readouts},
     {0x88919, "SystemGauges", {1, Signature::Returns::Nothing, false, {{0xb0b03, 3}, {0x318a5, 1}, {0x3228c, 1}}}, native_system_gauges},
     {0x895f9, "SensorDisplay", {0, Signature::Returns::Nothing, false, {{0x794f3, 1}}}, native_sensor_display},

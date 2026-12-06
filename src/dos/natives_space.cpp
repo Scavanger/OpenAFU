@@ -16,6 +16,7 @@
 #include "afu/space/weapons.h"
 #include "afu/space/sensors.h"
 #include "afu/space/panels.h"
+#include "afu/space/scanner.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -707,6 +708,14 @@ uint64_t native_system_gauges(NativeCall& c) {  // 0x88919 (reset)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::system_gauges(m, fallback, c.arg(0) != 0);
+  return 0;
+}
+
+uint64_t native_scanner_status(NativeCall& c) {  // 0x9268d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  // The original prints into a local buffer at -0x48(%ebp): 0x58 below the stack pointer at entry.
+  space::scanner_status(m, fallback, c.esp - 0x58);
   return 0;
 }
 
