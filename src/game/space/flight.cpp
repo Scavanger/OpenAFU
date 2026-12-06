@@ -555,7 +555,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           repeat(0x2112a8, 0x2112a8, [&] { fallback.call(0x79bf4, {0}); });
           break;
         case 12:
-          fallback.call(0x8f924, {});
+          cycle_camera(m);  // 0x8f924
           break;
         case 13:
           fallback.call(0x951c1, {(m.r8(input + 4) & 3) ? 0xffffffffu : 1u});

@@ -41,10 +41,30 @@ std::uint8_t camera_turned_behind(Mem& m);
 // 0x9031e: from the requested ship's saved view (+0x498 position, +0x4a4 angles), backed off by
 // its size · 0xfc6e0 and tilted 0x170.
 std::uint8_t camera_saved_view(Mem& m);
-// 0x906a2: straight down from where the camera is (after 91175, fallback); the request's +0x14
-// set (returns whether it is clear: never).
-std::uint8_t camera_top_view(Mem& m, Fallback& fallback);
+// 0x91175: the camera above the ships (one ship: 5 sizes above it; more: above the middle of
+// their box by 3 times its larger half side).
+void camera_above_ships(Mem& m);
+// 0x8f924 (the Delete key): every 0x48 ticks, the next ship, and after the last the next shot.
+void cycle_camera(Mem& m);
+// 0x906a2: straight down from above the ships; the request's +0x14 set (returns whether it is
+// clear: never).
+std::uint8_t camera_top_view(Mem& m);
+// 0x90537: from the object's point +0x1b8 towards the point +0xc4 points at (jumping there once
+// within 1000); 1 when the object has no such view (+0x1c4).
+std::uint8_t camera_look_at_point(Mem& m);
+// 0x907ae: from above the ships, flying in on the object over 300 frames; then shot 0x10.
+std::uint8_t camera_fly_in(Mem& m);
 // 0x8fe75: the saved view now, then a fresh request (shot 0x10) on the same object for 0x16bc ticks.
 std::uint8_t camera_saved_view_request(Mem& m);
+// 0x9014c: beside obj, rolled by turn, at dist (mirror flips the side vector).
+void camera_beside(Mem& m, std::uint32_t obj, std::uint32_t turn, float dist, bool mirror);
+// 0x8ff60 / 0x8ffdb / 0x90059 / 0x900d1: camera_beside at a fixed turn.
+std::uint8_t camera_beside_mode(Mem& m, std::uint32_t turn, bool mirror);
+// 0x90a80 / 0x90b67: a full turn round the object in 0x3f frames (beside / behind).
+std::uint8_t camera_circle(Mem& m, bool behind);
+// 0x90e5f / 0x910df / 0x9112a: keep the camera where it is.
+std::uint8_t camera_hold(Mem& m);
+// 0x8fe04: in front of the object looking back (size · 0xfc6dc).
+std::uint8_t camera_front(Mem& m);
 
 }  // namespace afu::space

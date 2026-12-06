@@ -255,9 +255,9 @@ address	size	module	name	callees	status
 08f5ed	44	space/camera.cpp or space/scanner.cpp		1	to do
 08f619	121	space/camera.cpp or space/scanner.cpp		1	to do
 08f692	314	space/camera.cpp or space/scanner.cpp	PickCameraRequest	0	done (shadow 224/224)
-08f7cc	162	space/camera.cpp or space/scanner.cpp	UpdateCamera	4	done (shadow 224/224; modes 8fef1, 90eaa, 8fc4d native, other 16 modes fall back)
+08f7cc	162	space/camera.cpp or space/scanner.cpp	UpdateCamera	4	done (shadow 2447/2447 with CAMS; every shot native)
 08f86e	182	space/camera.cpp or space/scanner.cpp		4	to do
-08f924	288	space/camera.cpp or space/scanner.cpp		1	to do
+08f924	288	space/camera.cpp or space/scanner.cpp	CycleCamera	1	done (shadow, KEYS/CAMS)
 08fa44	180	space/camera.cpp or space/scanner.cpp	ShipAtCamera	1	done (shadow 224/224)
 08faf8	154	space/camera.cpp or space/scanner.cpp		3	to do
 08fb92	152	space/camera.cpp or space/scanner.cpp		0	to do
@@ -521,3 +521,21 @@ address	size	module	name	callees	status
 0b96f8		space	CameraAnglesMatrix		ported, not called in this fight
 0c7c46		space	asin (runtime)		done (inside LookAlong/AnglesOf)
 0c7c7e		space	acos (runtime)		done (inside LookAlong/AnglesOf)
+090c4b		space	CameraTurnedBehind		done (shadow, KEYS/CAMS)
+09031e		space	CameraSavedView		done (shadow, KEYS/CAMS)
+0906a2		space	CameraTopView		done (shadow, KEYS/CAMS)
+08fe75		space	CameraSavedViewRequest		done (shadow, KEYS/CAMS)
+09014c		space	CameraBeside		done (shadow, KEYS/CAMS)
+08ff60		space	CameraBesideLeft		done (shadow, KEYS/CAMS)
+08ffdb		space	CameraBesideRight		done (shadow, KEYS/CAMS)
+090059		space	CameraBesideTop		done (shadow, KEYS/CAMS)
+0900d1		space	CameraBesideBottom		done (shadow, KEYS/CAMS)
+090a80		space	CameraCircleBeside		done (shadow, KEYS/CAMS)
+090b67		space	CameraCircleBehind		done (shadow, KEYS/CAMS)
+090e5f		space	CameraHold		done (shadow, KEYS/CAMS)
+0910df		space	CameraHold2		done (shadow, KEYS/CAMS)
+09112a		space	CameraHold3		done (shadow, KEYS/CAMS)
+08fe04		space	CameraFront		done (shadow, KEYS/CAMS)
+091175		space	CameraAboveShips		done (shadow, KEYS/CAMS)
+090537		space	CameraLookAtPoint		done (shadow, KEYS/CAMS)
+0907ae		space	CameraFlyIn		done (shadow, KEYS/CAMS)

@@ -857,6 +857,48 @@ uint64_t native_flight_keys(NativeCall& c) {  // 0x8c86c (steering record)
   return 0;
 }
 
+uint64_t native_camera_beside(NativeCall& c) {  // 0x9014c
+  GuestMem m(c);
+  std::uint32_t d = c.arg(2);
+  float dist;
+  std::memcpy(&dist, &d, 4);
+  space::camera_beside(m, c.arg(0), c.arg(1), dist, std::uint8_t(c.arg(3)) != 0);
+  return 0;
+}
+uint64_t native_camera_beside_mode(NativeCall& c, std::uint32_t turn, bool mirror) {
+  GuestMem m(c);
+  return space::camera_beside_mode(m, turn, mirror);
+}
+uint64_t native_camera_circle(NativeCall& c, bool behind) {  // 0x90a80 / 0x90b67
+  GuestMem m(c);
+  return space::camera_circle(m, behind);
+}
+uint64_t native_cycle_camera(NativeCall& c) {  // 0x8f924
+  GuestMem m(c);
+  space::cycle_camera(m);
+  return 0;
+}
+uint64_t native_camera_above_ships(NativeCall& c) {  // 0x91175
+  GuestMem m(c);
+  space::camera_above_ships(m);
+  return 0;
+}
+uint64_t native_camera_look_at_point(NativeCall& c) {  // 0x90537
+  GuestMem m(c);
+  return space::camera_look_at_point(m);
+}
+uint64_t native_camera_fly_in(NativeCall& c) {  // 0x907ae
+  GuestMem m(c);
+  return space::camera_fly_in(m);
+}
+uint64_t native_camera_hold(NativeCall& c) {  // 0x90e5f / 0x910df / 0x9112a
+  GuestMem m(c);
+  return space::camera_hold(m);
+}
+uint64_t native_camera_front(NativeCall& c) {  // 0x8fe04
+  GuestMem m(c);
+  return space::camera_front(m);
+}
 uint64_t native_camera_turned_behind(NativeCall& c) {  // 0x90c4b
   GuestMem m(c);
   return space::camera_turned_behind(m);
@@ -867,8 +909,7 @@ uint64_t native_camera_saved_view(NativeCall& c) {  // 0x9031e
 }
 uint64_t native_camera_top_view(NativeCall& c) {  // 0x906a2
   GuestMem m(c);
-  GuestFallback fallback(c);
-  return space::camera_top_view(m, fallback);
+  return space::camera_top_view(m);
 }
 uint64_t native_camera_saved_view_request(NativeCall& c) {  // 0x8fe75
   GuestMem m(c);

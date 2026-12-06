@@ -245,10 +245,146 @@ std::uint8_t camera_saved_view(Mem& m) {
   return 0;
 }
 
-std::uint8_t camera_top_view(Mem& m, Fallback& fallback) {
+void cycle_camera(Mem& m) {
+  const std::uint32_t next = m.g(0x211308), ship = m.g(0x21130c), shot = m.g(0x211310);
+  if (std::int32_t(m.r32(next)) > clock(m)) {
+    std::int32_t d = std::int32_t(m.r32(next)) - clock(m);
+    if (d > 0)
+      d = std::int32_t(m.r32(next)) - clock(m);
+    else
+      d = -(std::int32_t(m.r32(next)) - clock(m));
+    if (d > 0x110d) m.w32(next, std::uint32_t(clock(m)));
+    return;
+  }
+  m.w32(next, std::uint32_t(clock(m) + 0x48));
+  const std::uint32_t ships = m.r32(m.g(kShips));
+  std::uint32_t obj = 0, tries = 0;
+  do {
+    m.w32(ship, m.r32(ship) + 1);
+    if (m.r32(ship) >= m.r32(ships)) {
+      m.w32(shot, m.r32(shot) + 1);
+      if (std::int32_t(m.r32(shot)) > 0x13) m.w32(shot, 0);
+      m.w32(ship, 0);
+    }
+    obj = m.r32(ships + 0x10 + 4 * m.r32(ship));
+    if (obj != 0 && m.r32(obj + 0x24) != 0) obj = 0;
+    ++tries;
+  } while (obj == 0 && tries <= m.r32(ships));
+  if (obj != 0) request_camera(m, obj, std::int32_t(m.r32(shot)));
+}
+
+void camera_above_ships(Mem& m) {
+  const std::uint32_t c = cam(m);
+  const std::uint32_t ships = m.r32(m.g(kShips));
+  if (m.r32(ships) <= 1) {
+    const std::uint32_t s = m.r32(ships + 0xc);
+    m.w32(c + 0x1c, m.r32(s + 0x12c));
+    m.w32(c + 0x20, m.r32(s + 0x130));
+    m.wf(c + 0x24, float(double(m.rf(s + 0x2c)) * double(m.rf(m.g(0xfc708))) + double(m.rf(s + 0x134))));
+    return;
+  }
+  const std::uint32_t first = m.r32(ships + 0x10);
+  float lo[3], hi[3];
+  m.rfv(first + 0x12c, lo, 3);
+  m.rfv(first + 0x12c, hi, 3);
+  for (std::uint32_t i = 1; i < m.r32(ships); ++i) {
+    float p[3];
+    m.rfv(m.r32(ships + 0x10 + 4 * i) + 0x12c, p, 3);
+    for (int k = 0; k < 3; ++k)
+      if (!(p[k] >= lo[k])) lo[k] = p[k];
+    for (int k = 0; k < 3; ++k)
+      if (p[k] > hi[k]) hi[k] = p[k];
+  }
+  const float half = m.rf(m.g(0xfc700));
+  const float hx = float((double(hi[0]) - double(lo[0])) * double(half));
+  const float hy = float((double(hi[1]) - double(lo[1])) * double(half));
+  float h = hx > hy ? hx : hy;
+  h = float(double(h) * double(m.rf(m.g(0xfc704))));
+  m.wf(c + 0x1c, float(double(hx) + double(lo[0])));
+  m.wf(c + 0x20, float(double(hy) + double(lo[1])));
+  m.wf(c + 0x24, float(double(h) + double(hi[2])));
+}
+
+namespace {
+// The camera turned along d (game axes) as 90537 / 907ae do it (b94d0, b77d0, b79a8, b94d8, masks).
+void camera_along(Mem& m, const float* d) {
+  const std::uint32_t c = cam(m);
+  Scratch s(m, kScratch);
+  for (int k = 0; k < 3; ++k) s.wf(kScratch + 4 * std::uint32_t(k), d[k]);
+  look_along(s, kScratch, m.g(kCameraMatrix));
+  angles_of(m, m.g(kCameraMatrix), c + 4, c + 8, c + 0xc);
+  set_camera_angles(m, m.r32(c + 4), m.r32(c + 8), m.r32(c + 0xc), false);
+  mask_angles(m, c);
+}
+}  // namespace
+
+std::uint8_t camera_look_at_point(Mem& m) {
+  const std::uint32_t obj = m.r32(m.r32(cam(m) + 0x28) + 4);
+  if (m.r8(obj + 0x1c4) == 0) return 1;
+  set_camera_position(m, obj + 0x1b8);
+  const float p[3] = {m.rf(m.g(0x211f2c)), m.rf(m.g(0x211f34)), -m.rf(m.g(0x211f30))};  // b968c
+  const std::uint32_t src = m.r32(obj + 0xc4);
+  const float t[3] = {m.rf(src), m.rf(src + 8), -m.rf(src + 4)};  // bb638
+  float d[3] = {t[0] - p[0], p[2] - t[2], t[1] - p[1]};
+  if (zero(d[0]) && zero(d[1]) && zero(d[2])) d[1] = 1.0f;
+  camera_along(m, d);
+  if (!(length(d) >= m.rf(m.g(0xfc6e8)))) {
+    Scratch s(m, kScratch);
+    for (int k = 0; k < 3; ++k) s.wf(kScratch + 4 * std::uint32_t(k), t[k]);
+    set_camera_position(s, kScratch);
+  }
+  return 0;
+}
+
+std::uint8_t camera_fly_in(Mem& m) {
+  const std::uint32_t c = cam(m);
+  const std::uint32_t obj = m.r32(m.r32(c + 0x28) + 4);
+  const std::uint32_t flag = m.r32(c + 0x28) + 0x14;
+  const std::uint32_t count = m.g(0x211320), last = m.g(0x21131c);
+  auto dist = [&] {
+    float a[3], b[3];
+    m.rfv(c + 0x1c, a, 3);
+    m.rfv(obj + 0x12c, b, 3);
+    return distance(a, b);
+  };
+  if (m.r32(flag) == 0) {
+    m.w32(flag, 1);
+    m.w32(count, 0);
+    camera_above_ships(m);
+    m.wf(last, dist());
+  }
+  const float now = dist();
+  if (now > m.rf(last) || !(double(now) >= m.rd(m.g(0xfc6ec)))) {
+    m.w32(flag, 0);
+    request_camera(m, m.r32(m.r32(m.g(kShips)) + 0xc), 0x10);
+    return m.r32(flag) == 0 ? 1 : 0;
+  }
+  m.wf(last, now);
+  set_camera_position(m, c + 0x1c);
+  float d[3] = {m.rf(obj + 0x12c) - m.rf(c + 0x1c), m.rf(c + 0x24) - m.rf(obj + 0x134),
+                m.rf(obj + 0x130) - m.rf(c + 0x20)};
+  if (zero(d[0]) && zero(d[1]) && zero(d[2])) d[1] = 1.0f;
+  camera_along(m, d);
+  m.w32(count, m.r32(count) + 1);
+  const std::int32_t n = std::int32_t(m.r32(count));
+  if (n < 300) {
+    float speed = length(d);
+    const std::uint32_t k = n > 0xc8 ? 0xfc6f4 : (n > 0x64 ? 0xfc6f8 : 0xfc6fc);
+    speed = float(double(speed) * double(m.rf(m.g(k))));
+    vector_along(d, speed, std::int32_t(m.r32(c + 4)), std::int32_t(m.r32(c + 8)));
+    m.wf(c + 0x1c, float(double(m.rf(c + 0x1c)) + double(d[0])));
+    m.wf(c + 0x20, float(double(m.rf(c + 0x20)) + double(d[1])));
+    m.wf(c + 0x24, float(double(m.rf(c + 0x24)) + double(d[2])));
+  } else {
+    m.w32(flag, 0);
+  }
+  return m.r32(flag) == 0 ? 1 : 0;
+}
+
+std::uint8_t camera_top_view(Mem& m) {
   const std::uint32_t c = cam(m);
   const std::uint32_t flag = m.r32(c + 0x28) + 0x14;
-  fallback.call(0x91175, {});
+  camera_above_ships(m);
   set_camera_position(m, c + 0x1c);
   m.w32(flag, 1);
   Scratch s(m, kScratch);
@@ -278,6 +414,82 @@ std::uint8_t camera_saved_view_request(Mem& m) {
   return 0;
 }
 
+void camera_beside(Mem& m, std::uint32_t obj, std::uint32_t turn, float dist, bool mirror) {
+  const std::uint32_t c = cam(m);
+  float r1[9], r2[9], mat[9];
+  rotation_matrix(0, 0, std::int32_t(turn & 0x3fff), r1);
+  rotation_matrix(std::int32_t(m.r32(obj + 0x150)), std::int32_t(m.r32(obj + 0x154)), std::int32_t(m.r32(obj + 0x158)), r2);
+  multiply(mat, r1, r2);
+  for (int k = 0; k < 9; ++k) m.wf(m.g(kCameraMatrix) + 4 * std::uint32_t(k), mat[k]);
+  float v[3] = {0.0f, -dist, 0.0f}, o[3];
+  transform(o, v, mat);
+  m.wf(c + 0x1c, m.rf(obj + 0x12c) + o[0]);
+  m.wf(c + 0x20, m.rf(obj + 0x130) + o[2]);
+  m.wf(c + 0x24, m.rf(obj + 0x134) - o[1]);
+  set_camera_position(m, c + 0x1c);
+  float fwd[3] = {0.0f, 1.0f, 0.0f}, side[3] = {mirror ? -1.0f : 1.0f, 0.0f, 0.0f}, dir[3], sv[3];
+  transform(dir, fwd, mat);
+  transform(sv, side, mat);
+  Scratch s(m, kScratch);
+  for (int k = 0; k < 3; ++k) {
+    s.wf(kScratch + 4 * std::uint32_t(k), dir[k]);
+    s.wf(kScratch + 0xc + 4 * std::uint32_t(k), sv[k]);
+  }
+  basis_from(s, kScratch, kScratch + 0xc, m.g(kCameraMatrix));
+  angles_of(m, m.g(kCameraMatrix), c + 4, c + 8, c + 0xc);
+  mask_angles(m, c);
+  set_camera_angles(m, m.r32(c + 4), m.r32(c + 8), m.r32(c + 0xc), false);
+}
+
+namespace {
+std::uint32_t masked_camera_object(Mem& m) {
+  const std::uint32_t obj = m.r32(m.r32(cam(m) + 0x28) + 4);
+  for (std::uint32_t o : {0x150u, 0x154u, 0x158u}) m.w32(obj + o, m.r32(obj + o) & 0x3fff);
+  return obj;
+}
+}  // namespace
+
+std::uint8_t camera_beside_mode(Mem& m, std::uint32_t turn, bool mirror) {
+  const std::uint32_t obj = masked_camera_object(m);
+  camera_beside(m, obj, turn, m.rf(m.g(0x167ee4)) * m.rf(obj + 0x2c), mirror);
+  return 0;
+}
+
+std::uint8_t camera_circle(Mem& m, bool behind) {
+  const std::uint32_t obj = masked_camera_object(m);
+  const std::uint32_t flag = m.r32(cam(m) + 0x28) + 0x14;
+  const std::uint32_t turn = m.g(behind ? 0x211334 : 0x211324), count = m.g(behind ? 0x211338 : 0x211328),
+                      dist = m.g(behind ? 0x211330 : 0x21132c);
+  if (m.r32(flag) == 0) {
+    m.w32(count, 0);
+    m.w32(flag, 1);
+    m.wf(dist, m.rf(m.g(0x167ee4)) * m.rf(obj + 0x2c));
+    m.w32(turn, 0);
+  } else {
+    m.w32(turn, m.r32(turn) + 0x100);
+    m.w32(count, m.r32(count) + 1);
+    if (std::int32_t(m.r32(count)) > 0x3e) m.w32(flag, 0);
+  }
+  if (behind)
+    camera_behind(m, obj, m.r32(turn), m.rf(dist));
+  else
+    camera_beside(m, obj, m.r32(turn), m.rf(dist), false);
+  return m.r32(flag) == 0 ? 1 : 0;
+}
+
+std::uint8_t camera_hold(Mem& m) {
+  const std::uint32_t c = cam(m);
+  set_camera_position(m, c + 0x1c);
+  set_camera_angles(m, m.r32(c + 4), m.r32(c + 8), m.r32(c + 0xc), true);
+  return 0;
+}
+
+std::uint8_t camera_front(Mem& m) {
+  const std::uint32_t obj = masked_camera_object(m);
+  camera_behind(m, obj, 0, -(m.rf(obj + 0x2c) * m.rf(m.g(0xfc6dc))));
+  return 0;
+}
+
 void update_camera(Mem& m, Fallback& fallback) {
   const std::uint32_t c = cam(m);
   const std::uint32_t req = m.r32(c + 0x28);
@@ -299,8 +511,18 @@ void update_camera(Mem& m, Fallback& fallback) {
     case 0x8fc4d: free_camera(m); break;
     case 0x90c4b: camera_turned_behind(m); break;
     case 0x9031e: camera_saved_view(m); break;
-    case 0x906a2: camera_top_view(m, fallback); break;
+    case 0x906a2: camera_top_view(m); break;
+    case 0x90537: camera_look_at_point(m); break;
+    case 0x907ae: camera_fly_in(m); break;
     case 0x8fe75: camera_saved_view_request(m); break;
+    case 0x8ff60: camera_beside_mode(m, 0x1000, false); break;
+    case 0x8ffdb: camera_beside_mode(m, 0x3000, true); break;
+    case 0x90059: camera_beside_mode(m, 0, false); break;
+    case 0x900d1: camera_beside_mode(m, 0x2000, false); break;
+    case 0x90a80: camera_circle(m, false); break;
+    case 0x90b67: camera_circle(m, true); break;
+    case 0x90e5f: case 0x910df: case 0x9112a: camera_hold(m); break;
+    case 0x8fe04: camera_front(m); break;
     default: fallback.call(mode - m.shift, {}); break;
   }
   if (locked) {
