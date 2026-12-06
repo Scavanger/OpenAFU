@@ -19,4 +19,9 @@ void engine_load(Mem& m, std::uint32_t ship);
 // 0x8e3f7: a turn (+0x18..+0x20) added to the ship's orientation (+0x24..+0x2c).
 void apply_turn(Mem& m, std::uint32_t object);
 
+// 0x8bc67: the ship moves for the time since its last move: turn rates from its helm (+0x160)
+// or, when `steered` (autopilot), from its course; speed eased towards the throttle; position,
+// velocity, the render object (+0xc4) and the track history (+0x1c8, 0x2d0 bytes) updated.
+void move_ship(Mem& m, std::uint32_t ship, bool steered);
+
 }  // namespace afu::space

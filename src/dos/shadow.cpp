@@ -352,6 +352,7 @@ void Shadow::compare(Frame& f) {
   Entry& e = entries_[f.fn];
   ScratchGuest g(mem, f.journal);
   NativeCall call{g, f.entry_esp, f.regs[0], f.regs[1], f.regs[2], f.regs[3], DosMachine::kProgramShift};
+  call.live32 = [this](uint32_t a) { return m_.memory().read32(a); };
   call.esi = f.regs[4];
   call.edi = f.regs[5];
   call.ebp = f.regs[6];

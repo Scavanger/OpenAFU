@@ -35,6 +35,8 @@ std::int32_t truncate_to_int(double x);
 // table-free approximation; 0xb80bc: the full-circle angle of (a, b).
 std::int32_t angle_first_octants(float a, float b);
 std::int32_t angle_of(float a, float b);
+// 0xb8190: a vector of a length along two angles: (A0·(d·B1), (d·B1)·B0, A1·d), A/B = sin_cos outputs.
+void vector_along(float* out, float length, std::int32_t a0, std::int32_t a1);
 // 0xc86c0: a sphere-ish box (centre c, half sizes h) touches the view (the four slopes); 1 or 0.
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom);
 

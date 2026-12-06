@@ -45,6 +45,7 @@ uint64_t native_update_stars(NativeCall& c);
 uint64_t native_clear_rows(NativeCall& c);
 uint64_t native_vline(NativeCall& c);
 uint64_t native_engine_speed(NativeCall& c);
+uint64_t native_move_ship(NativeCall& c);
 uint64_t native_push_speed_sample(NativeCall& c);
 uint64_t native_engine_load(NativeCall& c);
 uint64_t native_apply_turn(NativeCall& c);

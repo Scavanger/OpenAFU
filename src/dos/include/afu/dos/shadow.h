@@ -62,6 +62,11 @@ struct NativeCall {
     if (!guest_call) throw NotHandled{"no calls to original functions here"};
     return guest_call(original, args);
   }
+  // Shadow mode: the game's memory as it is now (at the original's return), for values an interrupt
+  // handler changes during the call that the original reads again late (the game clock). Unset:
+  // read `mem`.
+  std::function<uint32_t(uint32_t)> live32;
+  uint32_t read_live32(uint32_t a) { return live32 ? live32(a) : mem.r32(a); }
   // Replace mode only: true while the native's changes go into the game.
   bool replacing = false;
   // Replace mode: set by a native that did the first part of the work itself and lets the

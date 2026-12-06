@@ -2,6 +2,7 @@
 #include "afu/space/flight.h"
 
 #include <cstring>
+#include <initializer_list>
 
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
@@ -91,6 +92,94 @@ void apply_turn(Mem& m, std::uint32_t o) {
   m.w32(o + 0x24, std::uint32_t(a[0]));
   m.w32(o + 0x28, std::uint32_t(a[1]));
   m.w32(o + 0x2c, std::uint32_t(a[2]));
+}
+
+void move_ship(Mem& m, std::uint32_t ship, bool steered) {
+  const std::uint32_t P = ship + 0x12c, T = P + 0x30, V = P + 0x34;
+  const std::int32_t clk = std::int32_t(m.r32(m.g(0x159554)));
+  std::int32_t dt = std::int32_t(std::uint32_t(clk) - m.r32(P + 0x88));
+  if (dt > 0x246) dt = 0x246;
+  const float tf = float(double(dt) / m.rd(m.g(0xfc24f)));
+  float x = 0.0f, y = 0.0f, z = 0.0f;
+  auto sign_of = [](std::int32_t k) { return k > 0 ? 1 : (k < 0 ? -1 : 0); };
+  auto abs_of = [](std::int32_t k) { return k > 0 ? k : -k; };
+  auto abs_f = [](float f) { return (0.0 >= double(f)) ? -f : f; };
+  if (steered) {
+    const float top = m.rf(m.g(0x167d28));
+    float s = m.rf(P + 0x68);
+    x = m.rf(V);
+    y = m.rf(V + 4);
+    z = m.rf(V + 8);
+    if (double(s) >= double(top)) s = top;
+    const std::int32_t k = truncate_to_int(double(s) / double(top) * double(m.rf(m.g(0xfc257))));
+    const std::int32_t idx = abs_of(k >> 1);
+    float f = m.rf(m.g(0x167d2c) + std::uint32_t(idx) * 4);
+    if (double(m.rf(ship + 0x2c)) < double(m.rf(m.g(0xfc25b)))) {
+      f = float(double(f) * m.rd(m.g(0xfc25f)));
+      if (!(1.0 > double(f))) f = 1.0f;
+    }
+    x = x * f;
+    y = y * f;
+    z = z * f;
+  } else {
+    const std::uint32_t mode = m.r32(T + 0x14);
+    if (mode == 1 || mode == 2) {
+      m.wf(T + 0x10, float(double(m.rf(T + 0x10)) - double(m.rf(T + 0x10)) * double(tf)));
+      const float a = abs_f(m.rf(T + 0x10));
+      if (!(double(a) >= m.rd(m.g(mode == 1 ? 0xfc267 : 0xfc26f)))) {
+        m.w32(T + 0x10, 0);
+        m.w32(T + 0x14, 0);
+      }
+    }
+    auto rate = [&](std::uint32_t at) {
+      const std::int32_t k = truncate_to_int(double(m.rf(at)) / m.rd(m.g(0xfc277)) * m.rd(m.g(0xfc27f)));
+      const std::int32_t v = std::int32_t(std::uint32_t(sign_of(k)) * m.r32(m.g(0x167b3c) + std::uint32_t(abs_of(k)) * 4));
+      return float(v);
+    };
+    y = rate(V + 4);
+    x = rate(V);
+    z = rate(V + 8);
+    std::uint32_t tbits = m.r32(T + 0x10);
+    if (tbits & 0x7fffffff) {
+      const float t10 = m.rf(T + 0x10);
+      const std::int32_t k = truncate_to_int(double(t10) / m.rd(m.g(0xfc287)) * m.rd(m.g(0xfc28f)));
+      const float sg = float(sign_of(k));
+      float w = sg * m.rf(m.g(0x167c8c) + std::uint32_t(abs_of(k)) * 4);
+      const float a = abs_f(m.rf(P + 0x64));
+      const float b = abs_f(w);
+      if (double(b) > double(a)) w = float(double(w) - double(w) * double(tf));
+      else w = float(double(w) * double(tf) + double(w));
+      if (!(double(w) >= double(m.rf(m.g(0xfc297))))) w = -500.0f;
+      m.wf(P + 0x64, w);
+      const std::int32_t k2 = truncate_to_int(double(t10) / m.rd(m.g(0xfc29b)) * m.rd(m.g(0xfc2a3)));
+      const float g = m.rf(m.g(0x167d2c) + std::uint32_t(abs_of(k2)) * 4);
+      x = x * g;
+      y = y * g;
+      z = z * g;
+    }
+  }
+  m.w32(P + 0x18, std::uint32_t(truncate_to_int(x)));
+  m.w32(P + 0x1c, std::uint32_t(truncate_to_int(y)));
+  m.w32(P + 0x20, std::uint32_t(truncate_to_int(z)));
+  apply_turn(m, P);
+  for (std::uint32_t o : {0x24u, 0x28u, 0x2cu}) m.w32(P + o, m.r32(P + o) & 0x3fff);
+  if (push_speed_sample(m, P + 0x68, m.rf(P + 0x7c), m.rf(P + 0x64))) engine_load(m, ship);
+  const float step = m.rf(P + 0x68) * tf;
+  float v[3];
+  vector_along(v, step, std::int32_t(m.r32(P + 0x24)), std::int32_t(m.r32(P + 0x28)));
+  for (int k = 0; k < 3; ++k) m.wf(P + 4 * std::uint32_t(k), m.rf(P + 4 * std::uint32_t(k)) + v[k]);
+  vector_along(v, m.rf(P + 0x68), std::int32_t(m.r32(P + 0x24)), std::int32_t(m.r32(P + 0x28)));
+  for (int k = 0; k < 3; ++k) m.wf(P + 0xc + 4 * std::uint32_t(k), v[k]);
+  const std::uint32_t ro = m.r32(ship + 0xc4);
+  m.w32(ro, m.r32(P));                 // 0xbb658: (x, -z, y)
+  m.wf(ro + 4, -m.rf(P + 8));
+  m.w32(ro + 8, m.r32(P + 4));
+  m.w32(ro + 0xc, m.r32(P + 0x24) & 0x3fff);  // 0xbb69c
+  m.w32(ro + 0x10, m.r32(P + 0x28) & 0x3fff);
+  m.w32(ro + 0x14, m.r32(P + 0x2c) & 0x3fff);
+  m.w32(P + 0x88, m.live32(m.g(0x159554)));  // read again here: the timer may have ticked
+  for (std::uint32_t k = 0x2d0; k-- > 0;) m.w8(ship + 0x1e0 + k, m.r8(ship + 0x1c8 + k));  // memmove
+  for (std::uint32_t o = 0; o < 0x18; o += 4) m.w32(ship + 0x1c8 + o, m.r32(ship + 0x12c + o + (o >= 0xc ? 0x18 : 0)));
 }
 
 }  // namespace afu::space

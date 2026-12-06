@@ -162,6 +162,17 @@ std::int32_t angle_of(float a, float b) {
   return nb ? 0x2000 - r : r;
 }
 
+void vector_along(float* out, float len, std::int32_t a0, std::int32_t a1) {
+  float A0, B0, A1, B1;
+  sin_cos(&A0, &B0, a0);
+  sin_cos(&A1, &B1, a1);
+  const double d = len;
+  out[2] = float(double(A1) * d);
+  const double db = d * double(B1);
+  out[0] = float(double(A0) * db);
+  out[1] = float(db * double(B0));
+}
+
 int box_in_view(const float* c, const float* h, double left, double right, double top, double bottom) {
   const double z = d(c[2]) + std::fabs(d(h[2]));
   if (1.0 > z) return 0;

@@ -208,6 +208,7 @@ class GuestMem final : public space::Mem {
   uint16_t r16(uint32_t a) override { return c_.mem.r16(a); }
   uint32_t r32(uint32_t a) override { return c_.mem.r32(a); }
   void w32(uint32_t a, uint32_t v) override { c_.mem.w32(a, v); }
+  uint32_t live32(uint32_t a) override { return c_.read_live32(a); }
 
  private:
   NativeCall& c_;
@@ -505,6 +506,12 @@ uint64_t native_engine_load(NativeCall& c) {  // 0x8dcb5 (ship)
 uint64_t native_apply_turn(NativeCall& c) {  // 0x8e3f7 (object)
   GuestMem m(c);
   space::apply_turn(m, c.arg(0));
+  return 0;
+}
+
+uint64_t native_move_ship(NativeCall& c) {  // 0x8bc67 (ship, steered)
+  GuestMem m(c);
+  space::move_ship(m, c.arg(0), uint8_t(c.arg(1)) != 0);
   return 0;
 }
 

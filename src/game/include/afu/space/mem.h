@@ -42,6 +42,9 @@ class Mem {
   void rfv(std::uint32_t a, float* f, int n) {
     for (int k = 0; k < n; ++k) f[k] = rf(a + 4 * std::uint32_t(k));
   }
+  // A value read again late in a routine that an interrupt may have changed meanwhile (the game
+  // clock): the current value.
+  virtual std::uint32_t live32(std::uint32_t a) { return r32(a); }
   // A program address (a global of the original) in this memory.
   std::uint32_t g(std::uint32_t original) const { return original + shift; }
   std::uint32_t shift = 0;
