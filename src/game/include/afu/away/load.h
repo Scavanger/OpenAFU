@@ -38,6 +38,10 @@ std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::f
 std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
                                     const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active = {}, bool objects = true);
 
+// A ship room (bridge.rm, transp.rm, viewscr.rm, holodeck.rm: 0x1499c): its palette half and picture,
+// sprite.lst and icon.map; no walk regions or objects.
+std::optional<LoadedRoom> load_ship_room(const std::vector<std::filesystem::path>& folders, const std::string& rm);
+
 // Adds a crew member standing at (x, y) (size from the region there, standing animation 0x4e).
 void add_crew(LoadedRoom& r, int who, int x, int y);
 

@@ -37,8 +37,9 @@ void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string
 // A framed box (dialog.mrg frame) at (left, top) of the given size, filled.
 void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int width, int height);
 // The speech box with these lines; `portrait`: the speaker's head (already placed at the anchor above).
+// `left`, `top`: where the box was last left (loader id 1); `bottom`: the lowest its bottom may reach.
 void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
-                 SpriteBank& bank);
+                 SpriteBank& bank, int left = 181, int top = 54, int bottom = 211);
 inline std::vector<std::string> speech_lines(const SpeechArt& art, const std::string& text) { return wrap(art.font, text, 300); }  // 0x5efac wraps at 320 with the box's margins
 inline constexpr int kSpeechHeadX = 186, kSpeechHeadY = 125;
 void draw_status(sprite::Canvas& c, const SpeechArt& art, const std::string& text);

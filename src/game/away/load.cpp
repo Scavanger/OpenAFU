@@ -144,4 +144,38 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
   return r;
 }
 
+std::optional<LoadedRoom> load_ship_room(const std::vector<std::filesystem::path>& folders, const std::string& rm) {
+  // 0x1499c(name, 0x23): 128 colours (6-bit) for entries 0..127, then the 640x480 picture
+  auto pal_file = find_game_file(folders, "standard.pal");
+  auto file = find_game_file(folders, rm);
+  if (!pal_file || !file || file->size() < 384 + 640 * 480) return std::nullopt;
+  auto global = parse_half_palette(*pal_file);
+  auto local = parse_half_palette(std::span<const std::uint8_t>(file->data(), 384));
+  if (!global || !local) return std::nullopt;
+  LoadedRoom r;
+  r.folders = folders;
+  r.palette = combine_palettes(*local, *global);
+  r.room.background.assign(file->begin() + 384, file->begin() + 384 + 640 * 480);
+  if (auto f = find_game_file(folders, "sprite.lst"); f && f->size() >= 4) {
+    const std::uint32_t count = std::uint32_t(i32(*f, 0));
+    std::string cur;
+    for (std::size_t k = 4; k < f->size() && r.sprite_names.size() < count; ++k) {
+      if ((*f)[k] == 0) { r.sprite_names.push_back(cur); cur.clear(); }
+      else cur += char((*f)[k]);
+    }
+  }
+  r.bank = std::make_unique<SpriteBank>(folders);
+  if (auto f = find_game_file(folders, "icon.map")) {
+    std::string text(f->begin(), f->end()), line;
+    for (std::size_t p = 0; p <= text.size(); ++p) {
+      if (p < text.size() && text[p] != '\n') { line += text[p]; continue; }
+      char name[64] = {};
+      unsigned id = 0;
+      if (std::sscanf(line.c_str(), "%x %63s", &id, name) == 2 && name[0] != '#') r.icons.emplace(std::int32_t(id), name);
+      line.clear();
+    }
+  }
+  return r;
+}
+
 }  // namespace afu::away

@@ -35,6 +35,8 @@
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
 #include "film_player.h"
+#include "afu/bridge/bridge.h"
+#include "afu/worldfiles.h"
 
 namespace fs = std::filesystem;
 
@@ -191,6 +193,12 @@ class SdlSounds : public afu::away::SoundPlayer {
 
 }  // namespace
 
+std::int32_t r32o(const std::vector<std::uint8_t>& m, std::size_t at) {
+  std::int32_t v = 0;
+  if (at + 4 <= m.size()) std::memcpy(&v, &m[at], 4);
+  return v;
+}
+
 // What stays from one game to the next when the pause menu loads a save: the window, the sound
 // devices and the menu's settings.
 struct Shared {
@@ -262,11 +270,16 @@ static int session(int argc, char** argv) {
         std::memcpy(&y, &rec[0x20], 4);
         crew.push_back({id, x, y});
       }
+    } else if (save && save->sector == 0x5f) {  // on the ship (world +0x24 = 0x5f): the bridge
+      world = 0x5f;
+      screen = -1;
+      crew.clear();
     } else {
       save.reset();  // not an away mission save
     }
   }
-  auto loaded = load_room(folders, world, screen, crew, {}, false);
+  const bool ship = world == 0x5f;
+  auto loaded = ship ? load_ship_room(folders, "bridge.rm") : load_room(folders, world, screen, crew, {}, false);
   if (!g.sdl) {
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     g.sdl = true;
@@ -298,11 +311,18 @@ static int session(int argc, char** argv) {
   }
   LoadedRoom& r = *loaded;
   r.room.sounds = sounds.get();
-  bool music_pending = !save;
+  bool music_pending = !save && !ship;
   std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
   if (save) host.load_save(*save);
-  host.setup_screen();
+  if (!ship) host.setup_screen();
+  // ---- the bridge (bridge/bridge.cpp 0x61d75)
+  afu::bridge::BridgeScreen bridge;
+  if (ship) {
+    const afu::bridge::ShipState state = save ? afu::bridge::parse_ship_state(save->blocks[1]) : afu::bridge::ShipState{};
+    afu::bridge::open_bridge(bridge, r, state, save ? afu::bridge::parse_sensor_records(save->blocks[5]) : std::vector<afu::bridge::SensorRecord>{});
+    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+  }
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
   bool line_spoken = false;                 // its voice (or time) is over
@@ -313,7 +333,7 @@ static int session(int argc, char** argv) {
   std::optional<Actor> head;                // the speaker's head in the speech box
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
-  std::optional<Panel> panel = load_panel(r);
+  std::optional<Panel> panel = ship ? std::nullopt : load_panel(r);
   // cursor.dat (0x3d483): 12 pictures of 37x23, each u16 width, u16 height, pixels (0x0d blank)
   auto read_pointers = [&](const char* name, std::size_t count) {  // cursor.dat / waitcurs.dat: w, h, pixels
     std::vector<afu::sprite::Picture> out;
@@ -346,6 +366,7 @@ static int session(int argc, char** argv) {
   // the away team and what they carry
   std::vector<int> crew_ids;
   for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
+  if (ship) crew_ids = {kPicard};  // on the bridge the captain speaks (0x601a9: world +8 = 0)
   // 0x3bcf1 -> 0xab0f9: entering the screen, the current person is the first of Picard, Riker, Data,
   // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team, else the first one
   int selected = 0;
@@ -366,6 +387,9 @@ static int session(int argc, char** argv) {
   std::int32_t using_item = -1;        // the item being used while its script runs
   std::string status;                  // the status line (bottom left)
   int phaser_slot = save ? save->phaser_slot : 0;
+  // where the speech box was last left (the original lets the player drag it; loader id 1)
+  const int speech_left = save && save->speech_x != -1 ? save->speech_x : 181;
+  const int speech_top = save && save->speech_y != -1 ? save->speech_y : 54;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
@@ -822,7 +846,141 @@ static int session(int argc, char** argv) {
     return -1;
   };
   // the button comes up (0x37f93 event 4 / 0x3928c event 4)
+  // ---- the bridge's places and panel (0x601a9, 0x60725, 0x5f5b1, 0x6076d/0x607c8)
+  struct BridgeMenu { int kind = 0; int x = 0, y = 0; std::vector<std::string> items; std::vector<std::int32_t> values; };
+  std::optional<BridgeMenu> bmenu;           // a menu window (0x1da38) waiting for a choice
+  std::vector<std::array<int, 4>> bmenu_boxes;
+  std::string notice;                        // a part of the ship that is not native yet
+  std::int32_t notice_until = 0;
+  int door_closing = -1;                     // a door that closes when the menu or line ends
+  auto play_sound = [&](const char* name) {
+    if (sounds) if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
+  };
+  auto say = [&](const char* text, int a, int b, int c) {  // 0x65d6d / 0xafd5f(0x5f, none, 4 (Worf), text, voice)
+    std::string t = text;
+    host.runner.post([&host, t, a, b, c] {
+      if (afu::script::Object* self = host.object_find(0)) host.talk(0x5f, *self, 4, t.c_str(), a, b, c);
+    });
+  };
+  auto show_notice = [&](const std::string& what) {
+    notice = what + " is not in the native engine yet.";
+    notice_until = r.room.clock + 0x123 * 3;
+  };
+  auto screen_objects = [&](int screen_id) {  // 0x5fe31: active objects of world 0x5f screen n (names +0x48)
+    std::vector<std::int32_t> out;
+    if (auto list = afu::load_screen_list(0x5f, [&](const std::string& n) { return find_game_file(folders, n); }))
+      for (const auto& sc : list->screens)
+        if (sc.id == screen_id)
+          for (std::int32_t id : sc.objects)
+            if (afu::script::Object* o = host.object_find(id); o && (o->m[4] & 0x20) && out.size() < 10) out.push_back(id);
+    if (auto it = std::find(out.begin(), out.end(), 0x5f0401); it != out.end()) std::iter_swap(out.begin(), it);
+    return out;
+  };
+  auto door = [&](int actor, int set) {
+    if (actor >= 0) start_animation(*r.bank, r.room.actors[std::size_t(actor)], set);
+  };
+  auto bridge_talk = [&](std::int32_t object) {  // ObjectExecute(object, talk, Picard)
+    host.click(afu::script::kTalkArrived, object, kPicard, -1, -1);
+  };
+  auto bridge_press = [&](int x, int y) {
+    if (bmenu) {  // a row, or anywhere else to close it (-3)
+      int pick = -1;
+      for (std::size_t k = 0; k < bmenu_boxes.size(); ++k)
+        if (x >= bmenu_boxes[k][0] && x <= bmenu_boxes[k][2] && y >= bmenu_boxes[k][1] && y <= bmenu_boxes[k][3]) pick = int(k);
+      const BridgeMenu m = *bmenu;
+      bmenu.reset();
+      if (door_closing >= 0) { door(door_closing, 3); play_sound("doorclos.mac"); door_closing = -1; }
+      if (pick < 0) return;
+      const std::int32_t v = m.values[std::size_t(pick)];
+      if (m.kind == 1) {  // turbolift: Transporter 1, Engineering 9, Holodeck 10, None
+        if (v == 1) show_notice("The transporter room");
+        else if (v == 9) show_notice("Engineering");
+        else if (v == 10) show_notice("The holodeck");
+      } else if (m.kind == 2) {  // comms: the chosen one on the viewscreen (0x6372c)
+        host.runner.post([&host, v] {
+          afu::script::Object* o = host.object_find(v);
+          if (!o) return;
+          host.talk(0x5f, *o, 0, reinterpret_cast<const char*>(&o->m[0x5c]), r32o(o->m, 0x38), std::int16_t(r32o(o->m, 0x3a) >> 16), r32o(o->m, 0x34));
+        });
+      } else if (m.kind == 3) {  // the conference lounge: talk to the one chosen
+        bridge_talk(v);
+      }
+      return;
+    }
+    if (const int p = afu::bridge::panel_at(bridge, x, y); p >= 0) {
+      if (p == 0) {  // the computer button: the pause menu (0x60725)
+        bridge.pressed = 0;
+        bridge.pressed_until = r.room.clock + 0x123 / 10;
+        open_menu();
+        menu_sync();
+      } else if (p == 1) {  // VIEWSCREEN
+        afu::script::Object* ship_object = host.object_find(0x5f0100);
+        std::int16_t frame = -1;
+        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0e], 2);
+        play_sound("beep7.mac");
+        afu::bridge::toggle_viewscreen(bridge, r, frame);
+      } else if (p == 2 && bridge.list_offset > 0) {
+        play_sound("softbop.mac");
+        --bridge.list_offset;
+      } else if (p == 3 && bridge.list_offset + 3 < int(bridge.records.size())) {
+        play_sound("softbop.mac");
+        ++bridge.list_offset;
+      } else if (p >= 10) {  // a record with a place: astrogation with that target (0x60823)
+        const int i = bridge.list_offset + p - 10;
+        if (i < int(bridge.records.size())) {
+          play_sound("beep7.mac");
+          if (bridge.records[std::size_t(i)].kind == 0x10) show_notice("Astrogation");
+        }
+      }
+      return;
+    }
+    const int h = afu::bridge::hotspot_at(bridge, x, y);
+    if (h < 0) return;
+    const afu::bridge::Hotspot& spot = afu::bridge::kHotspots[std::size_t(h)];
+    switch (spot.code) {
+      case 2: {  // Comms (0x5fe31 screen 1)
+        play_sound("beep7.mac");
+        const auto ids = screen_objects(1);
+        if (ids.empty()) { say("There is no response to our hail", 0xfe, 2, 0xa8); break; }
+        BridgeMenu m{2, 300, 0x96, {}, ids};
+        for (std::int32_t id : ids) m.items.push_back(host.object_name(id));
+        bmenu = m;
+        break;
+      }
+      case 4: play_sound("beep7.mac"); show_notice("Astrogation"); break;
+      case 5: play_sound("beep7.mac"); show_notice("The computer"); break;
+      case 7: play_sound("tactical.mac"); show_notice("Tactical"); break;
+      case 0x30: {  // the conference lounge (0x5fe31 screen 4)
+        play_sound("dooropen.rac");
+        door(bridge.lounge_door, 1);
+        const auto ids = screen_objects(4);
+        door_closing = bridge.lounge_door;
+        if (ids.empty()) {
+          say("The room is empty.", 0xfe, 0, 0xa4);
+          break;
+        }
+        BridgeMenu m{3, 10, 100, {}, ids};
+        for (std::int32_t id : ids) m.items.push_back(host.object_name(id));
+        bmenu = m;
+        break;
+      }
+      case 0x31:  // the turbolift: Transporter, Engineering, Holodeck (table 0x160c98)
+        play_sound("dooropen.rac");
+        door(bridge.lift_door, 1);
+        door_closing = bridge.lift_door;
+        bmenu = BridgeMenu{1, 0x1bf, 0x55, {"Transporter", "Engineering", "Holodeck"}, {1, 9, 10}};
+        break;
+      case 0x32:  // replay a conversation (0x60d19)
+        play_sound("advice.mac");
+        say("No records", -1, -1, -1);
+        break;
+      default:  // talk to a crew member
+        if (spot.object) bridge_talk(spot.object);
+        break;
+    }
+  };
   auto any_release = [&](int x, int y) {
+    if (ship) return;
     if (tric.open) { tricorder_release(tric); return; }
     if (computer_down) {
       computer_down = false;
@@ -854,6 +1012,11 @@ static int session(int argc, char** argv) {
   };
   auto any_click = [&](int x, int y) {
     if (host.runner.line()) { end_line(); return; }
+    if (ship) {
+      if (host.runner.menu()) return;
+      if (!host.runner.busy()) bridge_press(x, y);
+      return;
+    }
     if (tric.open) {
       std::string sound;
       if (!tricorder_press(tric, host.computer, computer_db, x, y, sound)) host.tricorder_pending = false;
@@ -1182,7 +1345,7 @@ static int session(int argc, char** argv) {
         update(scratch, *r.bank);
         tric.device = std::move(scratch.actors[0]);
       }
-      if (!host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
+      if (!ship && !host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
         afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
         if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(crew_ids[std::size_t(selected)])) next_crew();  // also another screen
       }
@@ -1213,7 +1376,7 @@ static int session(int argc, char** argv) {
         const SoundBed m = mission_music(host.current_sector(), unsigned(SDL_GetTicks()));
         if (!m.file.empty()) sounds->set_bed(m.file, m.volume, false);
         music_pending = false;
-      } else {
+      } else if (!ship) {
         afu::script::Object* probe = host.object_find_loaded(0x40603);
         const SoundBed a = ambient_sound(host.current_sector(), host.current_screen(), probe && (probe->m[4] & 0x20));
         const bool music_on = sounds->bed_playing() && sounds->bed_name().find("int") != std::string::npos;
@@ -1288,6 +1451,7 @@ static int session(int argc, char** argv) {
       line_shown_at = -1;
     }
     draw(r.room, *r.bank, canvas);
+    if (ship) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
     if (!host.runner.busy()) using_item = -1;
     if (panel) {  // health of the selected crew member, phaser marker (blinks every 0x32 ticks)
       panel->show_health = false;
@@ -1361,9 +1525,35 @@ static int session(int argc, char** argv) {
           }
         }
       }
-      if (!status.empty()) draw_status(canvas, *art, status);
+      if (ship && pointer_moved && !host.runner.busy() && !bmenu) {  // 0x5f459: the place's name; 7: cleared
+        status_mouse_x = mouse_x;
+        status_mouse_y = mouse_y;
+        bridge.hover = afu::bridge::hotspot_at(bridge, mouse_x, mouse_y);
+        bridge.status = bridge.hover >= 0 ? afu::bridge::kHotspots[std::size_t(bridge.hover)].name : "";
+      }
+      if (ship && bmenu) {
+        int lit = -1;
+        for (std::size_t k = 0; k < bmenu_boxes.size(); ++k)
+          if (mouse_x >= bmenu_boxes[k][0] && mouse_x <= bmenu_boxes[k][2] && mouse_y >= bmenu_boxes[k][1] &&
+              mouse_y <= bmenu_boxes[k][3])
+            lit = int(k);
+        bmenu_boxes = afu::bridge::draw_menu(canvas, *art, bridge.lit ? &*bridge.lit : nullptr, bmenu->x, bmenu->y,
+                                             bmenu->items, lit);
+      }
+      if (ship && !notice.empty() && r.room.clock < notice_until) {
+        const int w = text_width(art->font, notice) + 48;
+        draw_frame(canvas, *art, 320 - w / 2, 170, w, 56);
+        draw_text(canvas, art->font, 320 - w / 2 + 24, 190, notice);
+      }
+      if (ship && !bmenu && !host.runner.busy() && door_closing >= 0) {  // the lounge's door closes after the line
+        door(door_closing, 3);
+        play_sound("doorclos.mac");
+        door_closing = -1;
+      }
+      if (!ship && !status.empty()) draw_status(canvas, *art, status);
       if (host.runner.line()) {
-        draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank);
+        draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank, speech_left, speech_top,
+                    ship ? 480 : 211);
       } else if (const auto* menu = host.runner.menu()) {
         menu_boxes = draw_choices(canvas, *art, *menu);
       }
@@ -1404,7 +1594,7 @@ static int session(int argc, char** argv) {
       // the phaser bar when a phaser is carried; over the item slots the mode's pointer, lit (0x37a0a)
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
-      const bool arrow = menu_open || asking_ship || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = menu_open || (ship && (bridge.hover < 0 || bmenu)) || asking_ship || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4);
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
@@ -1439,9 +1629,14 @@ static int session(int argc, char** argv) {
                                         {33, 22}, {33, 22}, {36, 22}, {36, 22}, {36, 22}, {36, 22}};
         const Mode mode = panel ? panel->mode : Mode::Walk;
         int index = mode == Mode::Look ? 0 : mode == Mode::Use ? 2 : mode == Mode::Talk ? 4 : 6;
-        const std::int32_t id = mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
+        if (ship) {  // 0x5f459: the talk pointer lit for the crew and the replay, else the use pointer lit
+          const int code = bridge.hover >= 0 ? afu::bridge::kHotspots[std::size_t(bridge.hover)].code : 0;
+          index = code >= 0x32 && code <= 0x36 ? 5 : 3;
+        }
+        const std::int32_t id = !ship && mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
         afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
-        if (mouse_y >= 400) {
+        if (ship) {
+        } else if (mouse_y >= 400) {
           // 0x37a0a: over an item, lit in look mode (and use mode with nothing in hand); elsewhere
           // on the panel the pointer stays as it was
           if (over_items && slot_at(mouse_x, mouse_y) >= 0 && (mode == Mode::Look || mode == Mode::Use)) index += 1;

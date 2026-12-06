@@ -97,25 +97,27 @@ void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int 
 }
 
 void draw_speech(sprite::Canvas& c, const SpeechArt& art, const std::vector<std::string>& lines, Actor* portrait,
-                 SpriteBank& bank) {
+                 SpriteBank& bank, int left, int top_at, int bottom) {
   int w = 0;
   for (const auto& l : lines) w = std::max(w, text_width(art.font, l));
   const int n = std::max<int>(1, int(lines.size()));
   // one or two lines: 64 + 24 per line with the text centred (the minimum size of 0x1e3d0);
   // three or more: 26 above the text, 24 below (measured with five lines); the bottom stays above 211
-  const int left = 181, width = (w + 53 + 7) / 8 * 8;
+  const int width = (w + 53 + 7) / 8 * 8;
+  left = std::min(left, 640 - width);
   const int height = n <= 2 ? 64 + 24 * n : 24 * n + 42;
-  const int top = std::min(54, 211 - height);
+  const int top = std::min(top_at, bottom - height);
   const int text_top = n <= 2 ? top + 35 - 8 * (n - 1) : top + 26;
   draw_frame(c, art, left, top, width, height);
   for (int k = 0; k < int(lines.size()); ++k) draw_text(c, art.font, left + 37, text_top + 24 * k, lines[std::size_t(k)]);
   // the head's frame sits at half the box's height (0x1e3d0: window at -25, height / 2 - 19), the head
   // 54 below the frame's top
   const int frame_y = top + height / 2 - 27;
-  blit(c, art.dialog[8], 158, frame_y);
+  blit(c, art.dialog[8], left - 23, frame_y);
   if (portrait) {
     Actor a = *portrait;
-    const std::int16_t y = std::int16_t(frame_y + 54);
+    const std::int16_t x = std::int16_t(left + kSpeechHeadX - 181), y = std::int16_t(frame_y + 54);
+    std::memcpy(&a.s[sprite::spr::kX], &x, 2);
     std::memcpy(&a.s[sprite::spr::kY], &y, 2);
     sprite::draw_sprite(c, a.s, bank);
   }

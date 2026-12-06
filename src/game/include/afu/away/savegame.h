@@ -35,6 +35,7 @@ struct SaveGame {
   std::array<std::vector<std::vector<std::uint8_t>>, 3> objects;
   std::vector<std::pair<std::int32_t, std::int32_t>> listed;
   // loader block (0x9e025): (id, data) until -1; id 5 = the phaser bar's slot (0x20fdc8)
+  std::int16_t speech_x = -1, speech_y = -1;  // loader id 1 (0x102f18): where the speech box was last left
   std::int32_t phaser_slot = 0;  // (list kind, object id): 3 inventory, 5 action squares, ...
   // the diff block after the lists' end (kind 0x11): world +0x60 (1), +0x64 (4), +0x68 (12), +0xb8 (1),
   // the object at +0xbc (id or -1), +0xc4, +0xc0 (4 each), +0xc8 (8), +0xe4 (4), then the triggers

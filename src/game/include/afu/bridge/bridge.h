@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The bridge (bridge/bridge.cpp 0x61d75 and its window handlers): bridge.rm, the crew at their stations,
+// the doors, the panel (status line, sensor records, VIEWSCREEN, the computer button) and the places to
+// click (stations, crew, doors). The ship's position comes from the astro save block (0x42ffe).
+#pragma once
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "afu/away/load.h"
+#include "afu/away/room.h"
+#include "afu/away/speech.h"
+#include "afu/bitmaps.h"
+#include "afu/sprite/render.h"
+
+namespace afu::bridge {
+
+// A place to click (table 0x160a94: name, object, x, y, w, h, code, window, depth).
+struct Hotspot {
+  const char* name;
+  std::int32_t object;
+  int x, y, w, h;
+  int code;  // 2 comms, 4 astrogation, 5 computer, 7 tactical, 0x30 lounge, 0x31 turbolift, 0x32 replay, 0x33.. talk
+};
+extern const std::array<Hotspot, 11> kHotspots;
+
+// The ship's travel state (the astro save block, 0x210764).
+struct ShipState {
+  bool travelling = false;             // +0xc
+  std::int32_t warp = 0;               // +0x10
+  std::int32_t x = 0, y = 0, z = 0;    // +0x14
+  std::string destination;             // +0x7c
+  bool at_warp_picture = false;        // +0x23e == 0 while travelling: the warp picture (0x30b)
+  std::int16_t orbit = -1;             // +0x5c
+};
+ShipState parse_ship_state(const std::vector<std::uint8_t>& astro_block);
+inline int sector_of(const ShipState& s) { return s.x / 20 + (s.y / 20) * 8 + (s.z / 20) * 64; }  // 0x625c7
+
+// A sensor record (bridge/sensor.cpp 0x652ec, save block 5): the panel's list.
+struct SensorRecord {
+  std::string title, text;
+  std::uint16_t kind = 0;              // +0xa: 0x10 with a place
+  std::array<std::int16_t, 5> place{}; // +0x1c..+0x24
+  std::vector<std::uint8_t> raw;       // as saved
+};
+std::vector<SensorRecord> parse_sensor_records(const std::vector<std::uint8_t>& block);
+
+struct BridgeScreen {
+  std::vector<IndexedBitmap> transp, sensor;      // transp.mrg, sensor.mrg
+  std::optional<Font> font;                       // font2.fon (the panel's blue writing)
+  std::optional<Font> lit;                        // font3.fon (a menu row under the pointer)
+  std::vector<std::string> sectors;               // sector.ast
+  ShipState ship;
+  std::vector<SensorRecord> records;
+  int list_offset = 0;                            // 0x2109bc
+  int hover = -1;                                 // the place under the pointer
+  std::string status;                             // 0x5f459: its name
+  bool viewscreen = false;                        // the main viewer fills the screen (0x5f5b1)
+  int pressed = -1;                               // panel button held: 0 computer, 1 viewscreen, 2 up, 3 down
+  std::int32_t pressed_until = 0;
+  int crew_actor[5] = {-1, -1, -1, -1, -1};       // index in room.actors
+  int lounge_door = -1, lift_door = -1, advice = -1;
+  int view_frame = -1, view_scan = -1, view_space = -1;
+  bool show_ly = false;                           // the status line shows LY instead of WARP (0x625c7)
+  bool dest_seen = false;                         // 0x21096a: the destination has been shown
+  std::vector<std::uint8_t> saved_background;     // bridge.rm while the viewer is on
+};
+
+// writing positions found against the original's screens
+inline constexpr int kTextX = 4, kTextY = 4, kRowX = 4, kRowY = 4, kStatusX = 0, kStatusY = 0;
+inline constexpr int kMenuTextDx = 4, kMenuTextDy = 0;  // the writing inside a menu row
+
+// Sets up the bridge in a ship room (load_ship_room("bridge.rm")): crew, doors, advice sprite, panel art.
+bool open_bridge(BridgeScreen& b, away::LoadedRoom& r, const ShipState& ship, std::vector<SensorRecord> records);
+// The place under (x, y) (bridge shown only), or -1.
+int hotspot_at(const BridgeScreen& b, int x, int y);
+// The panel button under (x, y): 0 computer, 1 viewscreen, 2 list up, 3 list down, 10..12 list rows; -1.
+int panel_at(const BridgeScreen& b, int x, int y);
+// Draws the panel's pictures and writing over the room.
+void draw_panel(sprite::Canvas& c, BridgeScreen& b, away::LoadedRoom& r, std::int32_t clock);
+// 0x5f5b1: the main viewer on or off.
+void toggle_viewscreen(BridgeScreen& b, away::LoadedRoom& r, std::int32_t ship_frame);
+// A menu (0x1da38: a framed list at (x, y)); returns the rows' boxes.
+std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechArt& art, const Font* lit, int x, int y,
+                                          const std::vector<std::string>& items, int hover);
+
+}  // namespace afu::bridge
