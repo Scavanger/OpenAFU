@@ -466,7 +466,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
     const float d = distance(a, b);
     const std::int32_t half = truncate_to_int(double(d)) >> 1;
-    const std::uint32_t strength = fallback.call(0x6ff5f, {m.r32(ship + 0x564)});
+    const std::uint32_t strength = std::uint32_t(ship_condition(m, m.r32(ship + 0x564)));
     const std::uint32_t amount = std::uint32_t(range_damage(m, half, std::int32_t(strength << 6)));
     // 6d830's frame: below 0xac of locals, 3 arguments, the return address and 4 registers.
     for (int k = 0; k < 3; ++k) shield_damage(m, fallback, target, std::int32_t(side), std::int32_t(amount), frame - 0xac - 0x10 - 0x10);

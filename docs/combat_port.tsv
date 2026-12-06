@@ -17,13 +17,13 @@ address	size	module	name	callees	status
 06d22c	1396	engineer/mech.cpp or engineer/damage.cpp		10	to do
 06d830	1735	engineer/mech.cpp or engineer/damage.cpp		18	done (shadow, combat states with firing)
 06def7	1659	engineer/mech.cpp or engineer/damage.cpp		15	done (shadow, combat states with firing)
-06e572	222	engineer/mech.cpp or engineer/damage.cpp		4	to do
+06e572	222	engineer/mech.cpp or engineer/damage.cpp		4	done (shadow, combat states with firing)
 06e650	1617	engineer/mech.cpp or engineer/damage.cpp		8	to do
-06eca1	161	engineer/mech.cpp or engineer/damage.cpp		1	to do
+06eca1	161	engineer/mech.cpp or engineer/damage.cpp		1	ported, not called in this fight
 06ed42	463	engineer/mech.cpp or engineer/damage.cpp		2	to do
 06f1f1	50	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06f508	177	engineer/damage.cpp or engineer/gl.cpp		1	to do
-06f793	263	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06f793	263	engineer/damage.cpp or engineer/gl.cpp		1	ported, not called in this fight
 06f8d1	206	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06f99f	140	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06fa2b	164	engineer/damage.cpp or engineer/gl.cpp		1	to do
@@ -33,7 +33,7 @@ address	size	module	name	callees	status
 06fce9	226	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06fdcb	202	engineer/damage.cpp or engineer/gl.cpp		1	to do
 06fe95	202	engineer/damage.cpp or engineer/gl.cpp		1	done (shadow)
-06ff5f	156	engineer/damage.cpp or engineer/gl.cpp		1	to do
+06ff5f	156	engineer/damage.cpp or engineer/gl.cpp		1	ported, not called in this fight
 070220	528	engineer/damage.cpp or engineer/gl.cpp		3	to do
 070430	227	engineer/damage.cpp or engineer/gl.cpp		2	to do
 070513	935	engineer/gl.cpp		8	to do
@@ -63,8 +63,8 @@ address	size	module	name	callees	status
 07435b	760	engineer/gl.cpp or engineer/audio.cpp		2	to do
 074653	176	engineer/gl.cpp or engineer/audio.cpp		1	done (inside SystemRepair)
 074703	176	engineer/gl.cpp or engineer/audio.cpp		1	done (inside SystemRepair)
-074897	275	engineer/gl.cpp or engineer/audio.cpp		2	to do
-0749e7	98	engineer/gl.cpp or engineer/audio.cpp		1	to do
+074897	275	engineer/gl.cpp or engineer/audio.cpp		2	done (shadow, combat states with firing)
+0749e7	98	engineer/gl.cpp or engineer/audio.cpp		1	done (shadow, combat states with firing)
 074bb4	1215	engineer/gl.cpp or engineer/audio.cpp		8	to do
 075090	204	engineer/gl.cpp or engineer/audio.cpp		3	to do
 07515c	132	engineer/audio.cpp		2	to do

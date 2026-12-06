@@ -11,6 +11,25 @@
 
 namespace afu::space {
 
+// 0x749e7: a new list (ListPushFront 2b4c5, fallback) of the parts in a parts list (+0 part,
+// +8 next) on deck `deck` (part +0x28).
+std::uint32_t parts_on_deck(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t deck);
+// 0x74897: a part of a list picked at random by size (+0x84) among the undamaged (+0x60 = 0):
+// a roll over 1.5 × their sizes past all the sizes is a dud (MonoPrint, 0).
+std::uint32_t pick_part(Mem& m, Fallback& fallback, std::uint32_t list);
+// 0x6e572: a concussion damages a part picked from the list (74897; not kind 10) by its least
+// damage plus a random share of it, at most its size ("Unit %s damaged by concussion."); returns
+// the part or 0. `frame`: the original's frame pointer (message buffer at frame - 0x5c).
+std::uint32_t concussion(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t frame);
+// 0x6eca1: the chance (percent) that a hit gets through a shield of this strength, by curve
+// `kind` (0..2); any other kind returns the original's uninitialised local (`frame` - 0xc).
+std::int32_t shield_leak(Mem& m, std::uint32_t kind, std::int32_t strength, std::uint32_t frame);
+// 0x6ff5f: how damaged a ship is in percent: its systems' working (+0x30) over whole (+0x38)
+// times 0xf81cb (record 0: the player's, [0x1896a8]).
+std::int32_t ship_condition(Mem& m, std::uint32_t record);
+// 0x6f793: the crew's voice for a damaged part of this kind (75090, fallback).
+void damage_voice(Mem& m, Fallback& fallback, std::uint32_t part);
+
 // 0x6d830: `amount` of weapon damage on shield `which` (the which-th shield system). The player's
 // ship hears it (75090 0x12 / 0x13 by the clock's low bit). A shield of 0x28 or more, or more than
 // half the amount, takes it: holding, it loses the amount ("Shield %s holding at %4.2f", sound

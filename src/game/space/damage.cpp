@@ -39,6 +39,87 @@ std::uint32_t find_shield(Mem& m, std::uint32_t record, std::int32_t which, std:
 
 }  // namespace
 
+std::uint32_t parts_on_deck(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t deck) {
+  std::uint32_t found = 0;
+  for (std::uint32_t p = list; p != 0; p = m.r32(p + 8))
+    if (m.r32(m.r32(p) + 0x28) == deck) found = fallback.call(0x2b4c5, {found, m.r32(p)});  // ListPushFront
+  return found;
+}
+
+std::uint32_t pick_part(Mem& m, Fallback& fallback, std::uint32_t list) {
+  std::int32_t whole = 0, all = 0;
+  for (std::uint32_t p = list; p != 0; p = m.r32(p + 8)) {
+    const std::uint32_t part = m.r32(p);
+    all += si(m, part + 0x84);
+    if (m.r32(part + 0x60) == 0) whole += si(m, part + 0x84);
+  }
+  const std::int32_t roll = std::int32_t(random_below(m, std::uint32_t((whole >> 1) + whole)));
+  if (roll > all) {
+    fallback.call(0x27eac, {m.g(0xf86f6)});  // MonoPrint "Dud.\n"
+    return 0;
+  }
+  std::int32_t below = 0, upto = 0;
+  for (std::uint32_t p = list; p != 0; p = m.r32(p + 8)) {
+    const std::uint32_t part = m.r32(p);
+    if (m.r32(part + 0x60) == 0) upto += si(m, part + 0x84);
+    if (roll < upto && roll > below) return part;
+    below = upto;
+  }
+  return 0;
+}
+
+std::uint32_t concussion(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t frame) {
+  const std::uint32_t part = pick_part(m, fallback, list);
+  if (part == 0 || si(m, part + 0x20) == 10) return 0;
+  std::int32_t hurt = si(m, part + 0x6c);
+  hurt += std::int32_t(random_below(m, std::uint32_t(hurt)));
+  m.w32(part + 0x60, std::uint32_t(si(m, part + 0x60) + hurt));
+  m.w32(part + 0x30, 0);
+  if (m.r32(part + 0x88) != 0) {
+    m.w32(m.r32(part + 0x88), 0);
+    m.w32(m.r32(part + 0x88) + 4, 0);
+  }
+  fallback.call(0xb0b03, {frame - 0x5c, m.g(0xf7f83), part});  // "Unit %s damaged by concussion."
+  log_message(m, fallback, m.r32(m.g(0x162a24)), frame - 0x5c);
+  if (si(m, part + 0x60) > si(m, part + 0x70)) m.w32(part + 0x60, m.r32(part + 0x70));
+  return part;
+}
+
+std::int32_t shield_leak(Mem& m, std::uint32_t kind, std::int32_t strength, std::uint32_t frame) {
+  const float s = float(strength);
+  float v;
+  if (kind == 0) {
+    v = float((m.rd(m.g(0xf800e)) - double(s)) * m.rd(m.g(0xf8016)));
+    v = float(double(v) + double(m.rf(m.g(0xf801e))));
+  } else if (kind == 1) {
+    v = float((m.rd(m.g(0xf8022)) - double(s)) * m.rd(m.g(0xf802a)));
+    v = float(double(v) + double(m.rf(m.g(0xf8032))));
+  } else if (kind == 2) {
+    v = float((m.rd(m.g(0xf8036)) - double(s)) * m.rd(m.g(0xf803e)));
+  } else {
+    v = m.rf(frame - 0xc);
+  }
+  return chop(double(v));
+}
+
+std::int32_t ship_condition(Mem& m, std::uint32_t record) {
+  std::int32_t working = 0, whole = 0;
+  if (record == 0) record = m.r32(m.g(0x1896a8));
+  for (std::int32_t i = 0; i < si(m, record + 0x24); ++i) {
+    working += si(m, std::uint32_t(i) * 0x9c + m.r32(record + 0x20) + 0x30);
+    whole += si(m, std::uint32_t(i) * 0x9c + m.r32(record + 0x20) + 0x38);
+  }
+  if (working == 0) return 0;
+  return chop(double(working) / double(whole) * m.rd(m.g(0xf81cb)));
+}
+
+void damage_voice(Mem& m, Fallback& fallback, std::uint32_t part) {
+  if (part == 0) return;
+  static const std::uint8_t voice[14] = {0, 0x47, 0x2f, 0x2b, 0x30, 0x49, 0x49, 0x32, 0x2e, 0, 0, 0x2d, 0x47, 0x2a};
+  const std::uint32_t kind = m.r32(part + 0x20);
+  if (kind < 14 && voice[kind] != 0) fallback.call(0x75090, {voice[kind], 0});
+}
+
 void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_t which, std::int32_t amount,
                    std::uint32_t frame) {
   auto clock = [&] { return si(m, m.g(0x159554)); };
@@ -72,10 +153,10 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
       m.w32(said_at(), std::uint32_t(clock() + 0x369));
     }
     const std::int32_t roll = std::int32_t(random_below(m, 100));
-    if (roll < std::int32_t(fallback.call(0x6eca1, {0, m.r32(shield + 0x30)}))) {
-      const std::uint32_t parts = fallback.call(0x749e7, {m.r32(record + 0x28 + index * 4), 0});
-      const std::uint32_t hurt = fallback.call(0x6e572, {parts});
-      if (hurt != 0 && players) fallback.call(0x6f793, {hurt});
+    if (roll < shield_leak(m, 0, si(m, shield + 0x30), frame - 0x8c - 8 - 4 - 0x10)) {
+      const std::uint32_t parts = parts_on_deck(m, fallback, m.r32(record + 0x28 + index * 4), 0);
+      const std::uint32_t hurt = concussion(m, fallback, parts, frame - 0x8c - 4 - 4 - 0x10);
+      if (hurt != 0 && players) damage_voice(m, fallback, hurt);
       fallback.call(0x8f45c, {ship, 3, m.r32(ship + 0xc8) | 0x8000});
     } else if (players) {
       fallback.call(0x75090, {0x31, 0});
@@ -102,7 +183,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
     m.w32(said_at(), std::uint32_t(clock() + 0x246));
   }
   for (std::int32_t k = 0;;) {
-    const std::uint32_t parts = fallback.call(0x749e7, {m.r32(record + 0x28 + index * 4), std::uint32_t(k)});
+    const std::uint32_t parts = parts_on_deck(m, fallback, m.r32(record + 0x28 + index * 4), std::uint32_t(k));
     if (parts != 0) {
       const std::int32_t rate = si(m, m.g(0x210e10));
       std::int32_t steady = 0x123 / rate > 0x1e ? 0x1e : 0x123 / rate;
@@ -113,7 +194,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
       sum += std::int32_t(random_below(m, range));
       amount -= sum / 3;
       if (amount <= 0) break;
-      const std::uint32_t unit = fallback.call(0x74897, {parts});
+      const std::uint32_t unit = pick_part(m, fallback, parts);
       if (unit != 0) {
         std::int32_t r = std::int32_t(random_below(m, m.r32(unit + 0x70)));
         r += std::int32_t(random_below(m, m.r32(unit + 0x70)));
@@ -135,7 +216,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
           m.w32(m.r32(unit + 0x88), 0);
           m.w32(m.r32(unit + 0x88) + 4, 0);
         }
-        if (players) fallback.call(0x6f793, {unit});
+        if (players) damage_voice(m, fallback, unit);
       }
       fallback.call(0x2b5fd, {parts, 0});  // ListFreeAll
     }
@@ -163,10 +244,10 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   std::uint32_t index = 0;
   const std::uint32_t shield = find_shield(m, record, which, index);
   if (shield == 0) return;
-  auto parts = [&](std::uint32_t d) { return fallback.call(0x749e7, {m.r32(record + 0x28 + index * 4), d}); };
+  auto parts = [&](std::uint32_t d) { return parts_on_deck(m, fallback, m.r32(record + 0x28 + index * 4), d); };
   auto hurt_deck = [&](std::uint32_t d) {
-    const std::uint32_t hurt = fallback.call(0x6e572, {parts(d)});
-    if (hurt != 0 && players) fallback.call(0x6f793, {hurt});
+    const std::uint32_t hurt = concussion(m, fallback, parts(d), frame - 0x84 - 4 - 4 - 0x10);
+    if (hurt != 0 && players) damage_voice(m, fallback, hurt);
   };
   (void)log;
   if (si(m, shield + 0x30) >= 0x14) {
@@ -237,7 +318,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
     fallback.call(0x76b95, {ship});
     return;
   }
-  const std::uint32_t unit = fallback.call(0x74897, {list});
+  const std::uint32_t unit = pick_part(m, fallback, list);
   if (unit == 0) {
     fallback.call(0x76b95, {ship});
     return;

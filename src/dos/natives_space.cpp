@@ -646,6 +646,36 @@ uint64_t native_destroy_ship(NativeCall& c) {  // 0x7b1c7 (ship)
   return 0;
 }
 
+uint64_t native_parts_on_deck(NativeCall& c) {  // 0x749e7 (list, deck)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::parts_on_deck(m, fallback, c.arg(0), c.arg(1));
+}
+uint64_t native_pick_part(NativeCall& c) {  // 0x74897 (list)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::pick_part(m, fallback, c.arg(0));
+}
+uint64_t native_concussion(NativeCall& c) {  // 0x6e572 (list)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::concussion(m, fallback, c.arg(0), c.esp - 0x10);
+}
+uint64_t native_shield_leak(NativeCall& c) {  // 0x6eca1 (kind, strength)
+  GuestMem m(c);
+  return uint32_t(space::shield_leak(m, c.arg(0), std::int32_t(c.arg(1)), c.esp - 0x10));
+}
+uint64_t native_ship_condition(NativeCall& c) {  // 0x6ff5f (record)
+  GuestMem m(c);
+  return uint32_t(space::ship_condition(m, c.arg(0)));
+}
+uint64_t native_damage_voice(NativeCall& c) {  // 0x6f793 (part)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::damage_voice(m, fallback, c.arg(0));
+  return 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);
