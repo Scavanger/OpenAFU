@@ -1234,8 +1234,9 @@ static int session(int argc, char** argv) {
         if (afu::script::Object* ob = host.object_find(std::int32_t(v[0]))) {
           std::memcpy(&ob->m[afu::script::obj::kUnivX], &from[0], 12);
           host.queue_travel(std::int32_t(v[0]), r.room.clock, std::int32_t(v[7]), from, to);
-          sync_travellers();
         }
+      }
+    }
     sync_travellers();
     std::vector<std::uint8_t>* block = host.astro_block();
     if (!block) return;
@@ -1261,8 +1262,6 @@ static int session(int argc, char** argv) {
       for (afu::away::Actor& a : astro_stage.actors) afu::sprite::draw_sprite(c, a.s, *r.bank);
     };
     if (const char* t = SDL_getenv("AFU_PLANET_TURN")) astro.turn_override = std::atoi(t);
-      }
-    }
     if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
       astro.turning = false;
       astro.angle_a = std::atoi(t);
@@ -1955,6 +1954,13 @@ static int session(int argc, char** argv) {
   std::vector<std::uint32_t> last_dump;
   if (start_room == 1) open_transporter();  // 0x1319a: the room of the ship world +0x20 names
   if (const char* e = SDL_getenv("AFU_ENDGAME"); e && ship) end_game(std::atoi(e));  // tests: the end of the game n
+  if (const char* e = SDL_getenv("AFU_AUTOWARP"); e && ship) {  // tests: "code,speed" as a script's autowarp
+    long code = 0, speed = 0;
+    std::sscanf(e, "%ld,%ld", &code, &speed);
+    host.set_time(std::int32_t(code));
+    host.set_global_210350(1);
+    host.set_global_210354(std::int32_t(speed));
+  }
   else if (start_room == 9) show_notice("Engineering");
   else if (start_room == 10) {
     holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
