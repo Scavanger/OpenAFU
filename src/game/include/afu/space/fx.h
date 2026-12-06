@@ -85,4 +85,18 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
 // pointer - 0x10), whose locals hold the event record and the file names.
 void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t frame);
 
+// 0x890c0: a new animated texture for an animation ("TRPS" header; +0x14/+0x18 size, +0x1c
+// frames, +0x84 compressed: then a frame buffer): 0x20 bytes (+0 animation, +8 its 0x1c-byte
+// texture, +0x18 buffer, +0x1c compressed) allocated (276ec, fallback, `file` the caller's
+// name); errors: MonoPrint and 0.
+std::uint32_t new_anim_texture(Mem& m, Fallback& fallback, std::uint32_t animation, std::uint32_t file);
+// 0x8941b: an animated texture freed (27714) with its buffer and texture; null: MonoPrint.
+void free_anim_texture(Mem& m, Fallback& fallback, std::uint32_t texture);
+// 0x88fa4: the material of a material list (+0xc, 0x24 each, until one without a texture)
+// named `name` (at +0x10), or 0.
+std::uint32_t find_material(Mem& m, std::uint32_t list, std::uint32_t name);
+// 0x8927c: an animated texture takes over a render object's material `name` (8fa4): it shows
+// in that material (+0xc texture, material +0xc = the texture's +8).
+bool attach_anim_texture(Mem& m, std::uint32_t object, std::uint32_t texture, std::uint32_t name);
+
 }  // namespace afu::space

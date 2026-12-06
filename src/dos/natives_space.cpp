@@ -798,6 +798,26 @@ uint64_t native_push_camera_request(NativeCall& c) {  // 0x8f45c (object, shot, 
   return 0;
 }
 
+uint64_t native_new_anim_texture(NativeCall& c) {  // 0x890c0 (animation, file)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::new_anim_texture(m, fallback, c.arg(0), c.arg(1));
+}
+uint64_t native_free_anim_texture(NativeCall& c) {  // 0x8941b (texture)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_anim_texture(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_find_material(NativeCall& c) {  // 0x88fa4 (list, name)
+  GuestMem m(c);
+  return space::find_material(m, c.arg(0), c.arg(1));
+}
+uint64_t native_attach_anim_texture(NativeCall& c) {  // 0x8927c (object, texture, name)
+  GuestMem m(c);
+  return space::attach_anim_texture(m, c.arg(0), c.arg(1), c.arg(2)) ? 1 : 0;
+}
+
 uint64_t native_shield_damage(NativeCall& c) {  // 0x6d830 (record, which, amount)
   GuestMem m(c);
   GuestFallback fallback(c);

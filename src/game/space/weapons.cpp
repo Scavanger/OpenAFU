@@ -193,7 +193,7 @@ void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   auto clock = [&] { return std::int32_t(m.r32(m.g(0x159554))); };
   auto si = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
   auto drop = [&](std::uint32_t beam) {
-    fallback.call(0x8941b, {m.r32(beam + 8)});
+    free_anim_texture(m, fallback, m.r32(beam + 8));
     m.w32(beam + 8, 0);
     m.w32(ship + 0x594, m.r32(ship + 0x594) - 1);
   };
@@ -202,7 +202,7 @@ void phaser_beams(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
       const std::uint32_t beam = ship + 0x59c + i * 0x3c;
       if (m.r32(beam + 0x38) == 0) continue;
-      if (m.r32(beam + 8) != 0) fallback.call(0x8941b, {m.r32(beam + 8)});
+      if (m.r32(beam + 8) != 0) free_anim_texture(m, fallback, m.r32(beam + 8));
       m.w32(beam + 8, 0);
       m.w32(ship + 0x594, m.r32(ship + 0x594) - 1);
     }
@@ -436,8 +436,8 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       const std::uint32_t at = clock() + 0x369;
       m.w32(beam + 0x30, at + random_below(m, m.r32(m.g(0x18955c)) * 0x246));
     }
-    m.w32(beam + 8, fallback.call(0x890c0, {m.r32(ship + 0x598), m.g(0xfbd12)}));
-    if (m.r32(beam + 8) != 0) fallback.call(0x8927c, {m.r32(beam), m.r32(beam + 8), m.g(0xfbd1a)});  // "PHASER1.LBM"
+    m.w32(beam + 8, new_anim_texture(m, fallback, m.r32(ship + 0x598), m.g(0xfbd12)));
+    if (m.r32(beam + 8) != 0) attach_anim_texture(m, m.r32(beam), m.r32(beam + 8), m.g(0xfbd1a));  // "PHASER1.LBM"
     m.w32(ship + 0x594, m.r32(ship + 0x594) + 1);
     if (std::int32_t(random_below(m, 100)) < accuracy) {
       m.w8(beam + 0x1c, 0);

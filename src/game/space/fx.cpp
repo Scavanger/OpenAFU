@@ -139,7 +139,7 @@ void shield_effect(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t
   m.wf(f + 0xc, v[2] + m.rf(ship + 0x134));
   place_object(m, m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(ship + 0x70c) + 4);
   if (animate_texture(m, fallback, m.r32(m.r32(ship + 0x70c) + 0x30)) == 0) {
-    fallback.call(0x8941b, {m.r32(m.r32(ship + 0x70c) + 0x30)});
+    free_anim_texture(m, fallback, m.r32(m.r32(ship + 0x70c) + 0x30));
     m.w32(m.r32(ship + 0x70c) + 0x30, 0);
     m.w8(ship + 0x710, 0);
   } else if (std::int32_t(m.r32(m.g(0x167744))) == 7) {
@@ -163,7 +163,7 @@ void explosion_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
     return;
   }
   if (animate_texture(m, fallback, anim()) == 0) {
-    fallback.call(0x8941b, {anim()});
+    free_anim_texture(m, fallback, anim());
     m.w32(m.r32(object + 0x704) + 0x30, 0);
     m.w8(object + 0x708, 0);
     return;
@@ -245,14 +245,14 @@ void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object) {
   m.w8(object + 0x28, m.r8(object + 0x28) | 8);
   m.w8(object + 0x28, m.r8(object + 0x28) | 0x10);
   const std::uint32_t pick = random_below(m, 3);
-  const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9570)});
+  const std::uint32_t anim = new_anim_texture(m, fallback, m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9570));
   m.w32(m.r32(object + 0x704) + 0x30, anim);
   if (m.r32(m.r32(object + 0x704) + 0x30) == 0) {
     fallback.call(0x27eac, {m.g(0xf95b0), m.g(0xf958d), m.g(0xf957d), 0xc3});  // MonoPrint "ERROR: ..."
     m.w8(object + 0x708, 0);
     return;
   }
-  fallback.call(0x8927c, {m.r32(m.r32(object + 0x704) + 0xb0), m.r32(m.r32(object + 0x704) + 0x30), m.g(0xf95cd)});  // "BOOM.LBM"
+  attach_anim_texture(m, m.r32(m.r32(object + 0x704) + 0xb0), m.r32(m.r32(object + 0x704) + 0x30), m.g(0xf95cd));  // "BOOM.LBM"
   const std::uint32_t n = random_below(m, 4);
   m.w8(m.g(0xf9564), std::uint8_t(n + 0x30));  // "nEXPLO.MAC"
   const std::uint32_t volume = fallback.call(0x13b74, {});
@@ -267,7 +267,7 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
   const std::uint32_t record = m.r32(ship + 0x564);
   for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(ship + 0x70c) + 4 + 4 * k, m.r32(ship + 0x12c + 4 * k));
   if (std::int32_t(m.r32(m.r32(record + 0x20) + std::uint32_t(shield * 0x9c) + 0x30)) <= 0) return;
-  const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.r32(ship + 0x70c) + 0x2c), m.g(0xfc90c)});
+  const std::uint32_t anim = new_anim_texture(m, fallback, m.r32(m.r32(ship + 0x70c) + 0x2c), m.g(0xfc90c));
   m.w32(m.r32(ship + 0x70c) + 0x30, anim);
   if (m.r32(m.r32(ship + 0x70c) + 0x30) == 0) {
     fallback.call(0x27eac, {m.g(0xfc949), m.g(0xfc928), m.g(0xfc913), 0x92});  // MonoPrint "ERROR: ..."
@@ -276,7 +276,7 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
   const std::uint32_t volume = fallback.call(0x13b74, {});
   fallback.call(0x74bb4, {m.g(0xfc966), 2, 8, 1, volume});  // "SHELDHT2.MAC"
   push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
-  fallback.call(0x8927c, {m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973)});  // "SHIELD.LBM"
+  attach_anim_texture(m, m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973));  // "SHIELD.LBM"
   if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2 && std::int32_t(game_rand(m)) < 0x4000) {
     m.w8(m.g(0x20f6e8), 0x20);
     m.w8(m.g(0x20f6e9), 0x10);
@@ -437,12 +437,12 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     const std::uint32_t slot = debris + i * 4 + 0x2e8;
     m.w32(slot, fallback.call(0x95298, {m.g(0xf9a8e)}));  // "bboard"
     const std::uint32_t pick = random_below(m, 3);
-    const std::uint32_t anim = fallback.call(0x890c0, {m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9a95)});
+    const std::uint32_t anim = new_anim_texture(m, fallback, m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9a95));
     m.w32(m.r32(slot) + 0x30, anim);
     m.w8(m.r32(slot) + 1, 0);
     const std::uint32_t r = random_below(m, 0x246);
     m.w32(m.r32(slot) + 0x28, clock() + r);
-    fallback.call(0x8927c, {m.r32(m.r32(slot) + 0xb0), m.r32(m.r32(slot) + 0x30), m.g(0xf9a9f)});  // "BOOM.LBM"
+    attach_anim_texture(m, m.r32(m.r32(slot) + 0xb0), m.r32(m.r32(slot) + 0x30), m.g(0xf9a9f));  // "BOOM.LBM"
     for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(slot) + 4 + 4 * k, m.r32(v + 0x300 + 4 * k));
   }
   m.w32(debris + 0x424, clock() + 0x246);
@@ -474,6 +474,71 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   }
   log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf9aa8));  // "SHIP DESTROYED"
   fallback.call(0x92c7f, {m.r32(ship + 0x1c)});
+}
+
+std::uint32_t new_anim_texture(Mem& m, Fallback& fallback, std::uint32_t animation, std::uint32_t file) {
+  if (m.r32(animation) != 0x53505254) {
+    fallback.call(0x27eac, {m.g(0xfc053), m.g(0xfc039), m.g(0xfc024), 0x165});  // MonoPrint "ERROR: ..."
+    return 0;
+  }
+  const std::uint32_t t = fallback.call(0x276ec, {0x20, file, m.g(0xfc070), 0x16a});  // AllocZeroed
+  if (m.r8(animation + 0x84) != 0) {
+    m.w32(t + 0x18, fallback.call(0x276ec, {m.r32(animation + 0x14) * m.r32(animation + 0x18) + 0x14, m.g(0xfc09a), m.g(0xfc085), 0x16e}));
+    m.w8(t + 0x1c, 1);
+  } else {
+    m.w32(t + 0x18, 0);
+    m.w8(t + 0x1c, 0);
+  }
+  if (t == 0) {
+    fallback.call(0x27eac, {m.g(0xfc0a1)});  // "Could not create ANIMTEXTURE struct!"
+    return 0;
+  }
+  m.w32(t + 8, fallback.call(0x276ec, {0x1c, file, m.g(0xfc0c8), 0x17d}));
+  if (m.r32(t + 8) == 0) {
+    fallback.call(0x27eac, {m.g(0xfc0dd)});
+    fallback.call(0x27714, {t, m.g(0xfc104), 0x182});  // Free
+    return 0;
+  }
+  m.w32(t, animation);
+  m.w32(t + 0xc, 0);
+  m.w32(t + 0x14, 0);
+  m.w32(t + 0x10, 0);
+  m.w32(m.r32(t + 8), 0);
+  m.w32(m.r32(t + 8) + 4, 0);
+  m.w32(m.r32(t + 8) + 8, 0);
+  m.w32(m.r32(t + 8) + 0xc, m.r32(animation + 0x14));
+  m.w32(m.r32(t + 8) + 0x10, m.r32(animation + 0x18));
+  m.w32(m.r32(t + 8) + 0x14, m.r32(m.r32(t) + 0x1c));
+  return t;
+}
+
+void free_anim_texture(Mem& m, Fallback& fallback, std::uint32_t texture) {
+  if (texture == 0) {
+    fallback.call(0x27eac, {m.g(0xfc166)});  // "Tried to free a null texture!"
+    return;
+  }
+  if (m.r32(texture + 0x18) != 0) fallback.call(0x27714, {m.r32(texture + 0x18), m.g(0xfc185), 0x1eb});
+  if (m.r32(texture + 8) != 0) fallback.call(0x27714, {m.r32(texture + 8), m.g(0xfc19a), 0x1ee});
+  m.w32(texture + 8, 0);
+  fallback.call(0x27714, {texture, m.g(0xfc1af), 0x1f2});
+}
+
+std::uint32_t find_material(Mem& m, std::uint32_t list, std::uint32_t name) {
+  for (std::uint32_t mat = m.r32(list + 0xc); m.r32(mat + 0xc) != 0; mat += 0x24) {
+    std::uint32_t k = 0;
+    while (m.r8(mat + 0x10 + k) == m.r8(name + k) && m.r8(name + k) != 0) ++k;
+    if (m.r8(mat + 0x10 + k) == m.r8(name + k)) return mat;
+  }
+  return 0;
+}
+
+bool attach_anim_texture(Mem& m, std::uint32_t object, std::uint32_t texture, std::uint32_t name) {
+  const std::uint32_t mat = find_material(m, m.r32(m.r32(object + 0x18) + 8), name);
+  if (mat == 0) return false;
+  m.w32(texture + 0xc, m.r32(mat + 0xc));
+  m.w32(texture + 4, mat + 0xc);
+  m.w32(m.r32(texture + 4), m.r32(texture + 8));
+  return true;
 }
 
 }  // namespace afu::space
