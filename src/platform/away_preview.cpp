@@ -38,6 +38,7 @@
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
 #include "afu/bridge/transporter.h"
+#include "afu/script/layout.h"
 #include "afu/worldfiles.h"
 
 namespace fs = std::filesystem;
@@ -226,6 +227,7 @@ struct Shared {
   bool text_on = true;    // 0x102abc
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   int difficulty = 0;     // 0x18955c
+  bool beam_down = false; // the next session starts with the away team beaming in (0x1319a after 0x696db = 0xb)
   bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
@@ -335,6 +337,8 @@ static int session(int argc, char** argv) {
   };
   if (save) host.load_save(*save);
   if (!ship) host.setup_screen();
+  const bool beam_in = g.beam_down && save && !ship;
+  g.beam_down = false;
   // ---- the bridge (bridge/bridge.cpp 0x61d75)
   afu::bridge::BridgeScreen bridge;
   if (ship) {
@@ -457,6 +461,7 @@ static int session(int argc, char** argv) {
   bool tp_drag_drawn = false;
   int tp_mouse_x = -1, tp_mouse_y = -1;
   bool tp_button = false;
+  int tp_beam = 0;  // 1 the beam-out running, 2 done: on to the away mission
   // the library computer (astro/computer.cpp 0x55723)
   afu::bridge::Computer comp;
   afu::bridge::ShipRoom comp_room;
@@ -989,7 +994,13 @@ static int session(int argc, char** argv) {
   };
   auto open_transporter = [&] {
     int mission = host.world_i32(0x34);
-    if (const char* m = SDL_getenv("AFU_MISSION")) mission = std::atoi(m);  // tests: a beam-down place
+    if (const char* m = SDL_getenv("AFU_MISSION")) {  // tests: "mission,screen" as a beam-down result sets them
+      int screen_no = 1;
+      std::sscanf(m, "%d,%d", &mission, &screen_no);
+      host.set_world_i32(0x34, mission);
+      host.set_world_i32(0x30, screen_no);
+      host.set_world_i32(0x38, 0);
+    }
     // 0x696db: the phaser (0x7003) is ship's equipment (not on mission 3)
     if (afu::script::Object* ph = host.object_find(0x7003)) {
       ph->m[4] |= 0x20;
@@ -1047,6 +1058,61 @@ static int session(int argc, char** argv) {
         holo.phase = 1;
       }
     }
+  };
+  // 0x696db = 0xb, then 0x1319a: the lists as the transporter leaves them, the mission's world and
+  // screen, the team at the beam-down entrance; the away screen starts from that state
+  auto beam_down = [&] {
+    const afu::bridge::TransporterLists l = afu::bridge::close_transporter(tp, r);
+    set_list(0x74, l.crew);
+    set_list(0x7c, l.team);
+    std::vector<std::int32_t> kit = l.kit;
+    kit.push_back(0x7002);  // 0x6a7fe: the communicator goes too
+    set_list(0x80, kit);
+    for (std::int32_t id : kit)
+      if (afu::script::Object* o = host.object_find(id)) o->m[4] |= 0x40;
+    set_list(0x84, l.equipment);
+    for (std::int32_t id : l.equipment)
+      if (afu::script::Object* o = host.object_find(id)) o->m[4] &= 0xbf;
+    if (!l.team.empty()) host.select(l.team.front());
+    const int mission = host.world_i32(0x34);
+    // +0xe4: difficulty 1 counts as 0 when the whole recommended crew went (table 0x16119c)
+    int level = g.difficulty;
+    if (level == 1) {
+      static const std::vector<std::int32_t> kCrew[8] = {{}, {0, 2, 6, 7}, {2, 4, 3, 5}, {1, 4, 5, 6}, {1, 2, 3, 6}, {0, 2, 4, 8}, {0, 2, 6, 3}, {0, 2, 4, 3}};
+      level = 0;
+      if (mission >= 1 && mission <= 8)
+        for (std::int32_t id : kCrew[mission - 1])
+          if (std::find(l.team.begin(), l.team.end(), id) == l.team.end()) { level = 2; break; }
+    }
+    host.set_world_i32(0xe4, level);
+    const int world_no = mission == 8 ? 5 : mission;  // ScreenLoadWorld
+    const int screen_no = host.world_i32(0x30);
+    host.set_world_i32(0x24, world_no);
+    host.set_world_i32(0x20, screen_no);
+    host.set_world_i32(0x28, host.world_i32(0x38));
+    host.set_phaser_slot(0);  // 0x3bcf1(1): phaser setting 0
+    for (std::size_t k = 0; k < l.team.size(); ++k) {  // 0xa1c49(member, 0, 1, pad): the entrance's places
+      afu::script::Object* o = host.object_find(l.team[k]);
+      if (!o) continue;
+      const int pad = k < l.team_pads.size() && l.team_pads[k] >= 0 ? l.team_pads[k] : int(k);
+      std::int32_t x = -1, y = -1;
+      host.f3f7b5(screen_no, host.world_i32(0x28), (4 - pad) % 4, x, y);
+      std::memcpy(&o->m[afu::script::obj::kWorldX], &x, 4);
+      std::memcpy(&o->m[afu::script::obj::kWorldY], &y, 4);
+      o->m[afu::script::obj::kScreen] = std::uint8_t(screen_no);
+      o->m[4] |= 0x20;
+      if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "beam down: %x pad %d at %d,%d screen %d\n", unsigned(l.team[k]), pad, int(x), int(y), screen_no);
+    }
+    afu::bridge::end_ship_room(tp_room, r);
+    host.ship_hold = false;
+    const auto bytes = host.save_file();
+    std::error_code ec;
+    const fs::path p = fs::temp_directory_path(ec) / "openafu-beamdown.sav";
+    if (std::ofstream out(p, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    g.next_save = p;
+    g.beam_down = true;
+    reload = true;
+    running = false;
   };
   // 0x5fe31: active objects of world 0x5f screen n (names +0x48); `hail`: only those with a picture
   // to show on the viewscreen (i16 +0xe not -1)
@@ -1558,6 +1624,23 @@ static int session(int argc, char** argv) {
   const char* fx_dump = SDL_getenv("AFU_FXDUMP");
   std::int32_t fx_clock = -1;
   std::vector<std::uint32_t> last_dump;
+  if (beam_in) {  // 0x3bcf1(1): the team beams in (0x62be4), then the mission music (0x3b3d4)
+    music_pending = false;
+    oneshots.clear();
+    std::vector<std::uint32_t> sprites;
+    for (afu::script::Object* o : host.list_objects(0x7c)) {
+      std::uint32_t h;
+      std::memcpy(&h, &o->m[0xe8], 4);
+      if (h) sprites.push_back(h);
+    }
+    const int arrival = host.current_screen();
+    const bool effect = host.current_sector() != 6;  // 0x3bcf1(world +0x24 != 6)
+    host.runner.post([&host, &music_pending, sprites, arrival, effect] {
+      if (effect) host.f62be4(sprites, 0, 0);
+      host.screen_startup_event(arrival);
+      music_pending = true;
+    });
+  }
   while (running) {
     const int now_ms = int(test_ticks() - g.test_start);
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
@@ -1769,7 +1852,23 @@ static int session(int argc, char** argv) {
           bmenu = BridgeMenu{5, 0, 0x6f, {"Bridge", "Engineering", "Holodeck"}, {0, 9, 10}};
           tp.door_menu = 4;  // up (answered through transporter_menu_done)
         }
-        if (tp.result >= 0) leave_transporter(tp.result);
+        if (tp.result == 0xb) {
+          if (tp_beam == 0) {  // 0x694db: those on the pads dissolve (0x62be4, out)
+            tp_beam = 1;
+            std::vector<std::uint32_t> handles;
+            for (Actor& a : afu::bridge::transporter_pad_sprites(tp)) {
+              r.room.actors.push_back(std::move(a));
+              handles.push_back(ScriptHost::sprite_handle(r.room.actors.size() - 1));
+            }
+            if (tp.mission == 6 || handles.empty()) tp_beam = 2;
+            else host.runner.post([&host, &tp_beam, handles] { host.f62be4(handles, 1, 0); tp_beam = 2; });
+          } else if (tp_beam == 2 && !host.runner.busy()) {
+            tp_beam = 0;
+            beam_down();
+          }
+        } else if (tp.result >= 0) {
+          leave_transporter(tp.result);
+        }
       }
       if (SDL_getenv("AFU_SPRTRACE"))  // tests: the current person's sprite whenever it changes
         for (const Actor& a : r.room.actors)
@@ -2264,6 +2363,7 @@ static int session(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  if (const char* d = SDL_getenv("AFU_DIFFICULTY")) g.difficulty = std::atoi(d);  // tests
   int rc;
   do rc = session(argc, argv);
   while (rc == kReload);

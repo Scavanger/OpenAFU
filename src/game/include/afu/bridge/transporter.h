@@ -106,7 +106,10 @@ void transporter_menu_done(Transporter& t, away::LoadedRoom& r, int value);
 // +0x7c the team and +0x80 the kit).
 struct TransporterLists {
   std::vector<std::int32_t> crew, team, kit, equipment;
+  std::vector<int> team_pads;  // the pad each of the team stood on (-1 none)
 };
+// 0x694db: copies of the sprites of those on the pads (pad order) for the beam-out, hidden in the room
+std::vector<away::Actor> transporter_pad_sprites(Transporter& t);
 TransporterLists close_transporter(Transporter& t, away::LoadedRoom& r);
 
 }  // namespace afu::bridge

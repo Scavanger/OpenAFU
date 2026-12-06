@@ -732,25 +732,28 @@ void ScriptHost::change_screen(int screen, int flag) {
   }
   setup_screen();
   // the screen's start-up event (w_XXstrt.bst)
-  if (flag == 0) {
-    auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
-    if (list)
-      for (const ScreenEntry& e : list->screens) {
-        if (e.id != screen || e.f0c == -1 || std::int16_t(e.f08) == -1) continue;
-        static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
-        if (Object* o = object_find(e.f0c); o && e.f10 < 6) {
-          script::ConditionContext ctx;
-          ctx.self = o;
-          ctx.event = kEvents[e.f10];
-          ctx.who = e.f18;
-          ctx.other = e.f14;
-          ctx.x = e.f1c;
-          ctx.y = e.f20;
-          script::delay_event(*this, ctx, 1);
-        }
-      }
-  }
+  if (flag == 0) screen_startup_event(screen);
   screen_changed = true;
+}
+
+void ScriptHost::screen_startup_event(int screen) {
+  const int sector = r32(world_, 0x24);
+  auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
+  if (list)
+    for (const ScreenEntry& e : list->screens) {
+      if (e.id != screen || e.f0c == -1 || std::int16_t(e.f08) == -1) continue;
+      static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
+      if (Object* o = object_find(e.f0c); o && e.f10 < 6) {
+        script::ConditionContext ctx;
+        ctx.self = o;
+        ctx.event = kEvents[e.f10];
+        ctx.who = e.f18;
+        ctx.other = e.f14;
+        ctx.x = e.f1c;
+        ctx.y = e.f20;
+        script::delay_event(*this, ctx, 1);
+      }
+    }
 }
 
 bool ScriptHost::entrance_place(int screen, int slot, int pos, int& x, int& y) {

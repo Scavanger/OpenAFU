@@ -118,6 +118,10 @@ class ScriptHost : public script::EventHost {
   // placed at the entrance (world +0x28) or where they are, the screen's objects set up, and the
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
+  // the screen's start-up event (w_XXstrt.bst), delayed one tick (part of 0xa139a with flag 0)
+  void screen_startup_event(int screen);
+  // the handle the scripts use for actor `index` of the room
+  static std::uint32_t sprite_handle(std::size_t index) { return 0x1000000u | std::uint32_t(index); }
   bool screen_changed = false;
   // the computer's readings (save block 0) and a tricorder screen a script asked for ("~n"):
   // the front end opens it and clears tricorder_pending when it is closed

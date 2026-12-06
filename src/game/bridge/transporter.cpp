@@ -365,10 +365,26 @@ bool open_transporter(Transporter& t, away::LoadedRoom& r, const std::vector<std
   return true;
 }
 
+std::vector<away::Actor> transporter_pad_sprites(Transporter& t) {
+  std::vector<away::Actor> out;
+  for (const auto& p : t.pads)
+    if (p.on != -1 && p.actor >= 0) {
+      out.push_back(t.stage.actors[std::size_t(p.actor)]);
+      away::hide(t.stage.actors[std::size_t(p.actor)]);
+    }
+  return out;
+}
+
 TransporterLists close_transporter(Transporter& t, away::LoadedRoom& r) {
   TransporterLists out;
   for (const auto& i : t.crew) out.crew.push_back(i.id);
-  for (const auto& i : t.team) out.team.push_back(i.id);
+  for (const auto& i : t.team) {
+    out.team.push_back(i.id);
+    int pad = -1;
+    for (int k = 0; k < 4; ++k)
+      if (t.pads[std::size_t(k)].on == i.id && t.pads[std::size_t(k)].actor >= 0) pad = k;
+    out.team_pads.push_back(pad);
+  }
   for (const auto& i : t.kit) out.kit.push_back(i.id);
   for (const auto& i : t.equip) out.equipment.push_back(i.id);
   if (r.room.sounds) {
