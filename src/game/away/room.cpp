@@ -395,6 +395,7 @@ void walk_step(Room& room, SpriteBank& bank, Actor& a, Host& host) {
       }
     } else {
       a.path.reset();  // arrived
+      a.arrived = true;
     }
   }
 }

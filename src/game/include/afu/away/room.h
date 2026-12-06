@@ -89,6 +89,8 @@ struct Actor {
   int height = 0;            // object +0x40: height on screen (kept by the sprite)
   int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
   bool crew = false;         // in the away team (others walk around it)
+  bool arrived = false;      // its path ended since the team was last looked at (a walk can start and
+                             // end in between while a script runs: its arrival must not be missed)
   // 0x24ab5: a picture of its own (w x h, 0x0d blank) shown in the sprite's box instead (the
   // transporter dissolve); empty: the sprite's own picture
   std::vector<std::uint8_t> custom;

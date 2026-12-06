@@ -1327,7 +1327,10 @@ void ScriptHost::tick() {
     Object* o = object_find_loaded(a.object);
     if (!o) continue;
     const bool walking = a.path.has_value();
-    const bool was = (o->m[0xc8] & 0x80) != 0;  // our own mark: was walking at the last tick
+    // our own mark: was walking at the last tick; or a walk began and ended since (the arrival 0xa9237
+    // comes from the sprite update in the original, so even a one-step walk gets it)
+    const bool was = (o->m[0xc8] & 0x80) != 0 || (a.arrived && !walking);
+    a.arrived = false;
     const bool moved = r32(o->m, script::obj::kWorldX) != a.obj_x || r32(o->m, script::obj::kWorldY) != a.obj_y;
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
