@@ -62,6 +62,8 @@ uint64_t native_ship_frame(NativeCall& c);
 uint64_t native_shield_effect(NativeCall& c);
 uint64_t native_explosion_effect(NativeCall& c);
 uint64_t native_fade_effect(NativeCall& c);
+uint64_t native_torpedoes(NativeCall& c);
+uint64_t native_homing_step(NativeCall& c);
 uint64_t native_engineering_update(NativeCall& c);
 
 uint64_t native_ship_motion(NativeCall& c);

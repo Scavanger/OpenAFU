@@ -725,6 +725,8 @@ const Known kNatives[] = {
     {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75adc, 1}, {0x75d5e, 2}, {0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x33e04, 3}, {0x7435b, 3}}}, native_engineering_update},
     {0x94c83, "ShipFrame", {1, Signature::Returns::Nothing, false, {{0x9677d, 1}, {0x7ca4d, 1}, {0x7b1c7, 1}, {0x78440, 1}, {0x7d458, 1}, {0x7cb69, 2}, {0x91368, 1}, {0x9694c, 0}, {0x93831, 1}, {0x87b0c, 1}}}, native_ship_frame,
      {"EngineeringUpdate", "ShipTactics", "ShipMotion", "ObjectEffectsOn", "ObjectChain", "EffectTimer", "ExplosionEffect"}},
+    {0x868ee, "Torpedoes", {0, Signature::Returns::Nothing, false, {{0x7a6e0, 1}, {0x75090, 2}, {0x8aac1, 2}, {0x93642, 3}, {0x6def7, 3}, {0x87185, 1}, {0x333ad, 4}, {0x27eac, 4}}}, native_torpedoes, {"ObjectChain"}},
+    {0x86e55, "HomingStep", {1, Signature::Returns::Eax, false}, native_homing_step},
     {0x7c614, "FadeEffect", {1, Signature::Returns::Nothing, false, {{0x91368, 1}, {0x78440, 1}}}, native_fade_effect},
     {0x7a826, "ExplosionEffect", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x333ad, 4}, {0x8941b, 1}, {0x7b030, 2}}}, native_explosion_effect, {"ObjectChain"}},
     {0x93831, "ShieldEffect", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x333ad, 4}, {0x8941b, 1}}}, native_shield_effect, {"ObjectChain"}},

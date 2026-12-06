@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Weapons in combat (space/weapons.cpp).
+#pragma once
+#include <cstdint>
+
+#include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
+
+namespace afu::space {
+
+// 0x86e55: a homing turn step (1/0x4000 turns) towards an angle difference: the difference itself
+// under 0x170, else 0x2b2 (up to a quarter turn) or 0x422, in its direction.
+std::int32_t homing_step(std::int32_t difference);
+// 0x868ee: the torpedoes in flight (100 slots of 0x58 bytes at [0x210e98], [0x210e90] live) for
+// this frame: each moves by its speed (+8) × dt along its angles; a hit (nearer than one step,
+// against the target's motion and size) explodes (7a6e0), damages (8aac1 where, 93642 shield
+// flash, 6def7 damage) and ends it; out of time (+0x20) or target gone it ends; otherwise it
+// animates and draws, and a homing torpedo (+0) speeds up and turns towards its target, finding a
+// new one (87185) when it has overshot. Not native yet (fallback): the steps named, sounds 75090.
+void torpedoes(Mem& m, Fallback& fallback);
+
+}  // namespace afu::space

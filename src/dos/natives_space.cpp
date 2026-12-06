@@ -13,6 +13,7 @@
 #include "afu/space/engineering.h"
 #include "afu/space/fx.h"
 #include "afu/space/ai.h"
+#include "afu/space/weapons.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -639,6 +640,16 @@ uint64_t native_fade_effect(NativeCall& c) {  // 0x7c614 (object)
   GuestFallback fallback(c);
   space::fade_effect(m, fallback, c.arg(0));
   return 0;
+}
+
+uint64_t native_torpedoes(NativeCall& c) {  // 0x868ee
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::torpedoes(m, fallback);
+  return 0;
+}
+uint64_t native_homing_step(NativeCall& c) {  // 0x86e55 (difference)
+  return uint32_t(space::homing_step(int32_t(c.arg(0))));
 }
 
 }  // namespace afu::dos
