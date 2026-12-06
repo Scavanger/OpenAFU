@@ -5,6 +5,7 @@
 
 #include "afu/dos/natives_script.h"
 #include "afu/space/math3d.h"
+#include "afu/space/clip.h"
 #include "afu/space/emit.h"
 #include "afu/space/render3d.h"
 #include "afu/space/view3d.h"
@@ -283,6 +284,32 @@ uint64_t native_render_object(NativeCall& c) {
   GuestEmitHost host(c, c.esp - 0x2c - 0x18);
   space::render_object(m, host, c.arg(0));
   return 0;
+}
+
+uint64_t native_shade_colour(NativeCall& c) {  // 0xbdac4 (normal, colour)
+  GuestMem m(c);
+  float n[3];
+  m.rfv(c.arg(0), n, 3);
+  return space::shade_colour(m, n, c.arg(1));
+}
+
+uint64_t native_fog_colour(NativeCall& c) {  // 0xc0154 (fog, colour)
+  GuestMem m(c);
+  return space::fog_colour(m, int32_t(c.arg(0)), c.arg(1));
+}
+
+uint64_t native_grow_screen_box(NativeCall& c) {  // 0xb9bb0 (list, count)
+  GuestMem m(c);
+  space::grow_screen_box(m, c.arg(0), int32_t(c.arg(1)));
+  return 0;
+}
+
+uint64_t native_clip_polygon(NativeCall& c) {  // 0xc8fb8 (style, &count): the clipped list or 0
+  GuestMem m(c);
+  int32_t n = int32_t(c.mem.r32(c.arg(1)));
+  const uint32_t list = space::clip_polygon(m, c.arg(0), n);
+  if (list) c.mem.w32(c.arg(1), uint32_t(n));
+  return list;
 }
 
 }  // namespace afu::dos

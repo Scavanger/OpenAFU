@@ -23,6 +23,59 @@ std::int32_t fog_level(Mem& m, float distance) {
   return truncate_to_int(f * 65536.0);  // 0x102283
 }
 
+std::uint32_t shade_colour(Mem& m, const float* n, std::uint32_t colour) {
+  const std::uint32_t count = m.r32(m.g(0x23707c));
+  if (count == 0) return colour;
+  float sum = m.rf(m.g(0x237088));
+  for (std::uint32_t i = 0; i < count; ++i) {
+    float l[3];
+    m.rfv(m.g(0x236f64) + 0x1c * i + 0x10, l, 3);
+    const float dot = float((double(l[1]) * double(n[1]) + double(l[0]) * double(n[0])) + double(l[2]) * double(n[2]));
+    if (!(0.0 >= double(dot))) sum = float(double(sum) + double(dot));
+  }
+  const std::int32_t c = std::int32_t(colour);
+  std::int32_t r = truncate_to_int(double(c >> 10) * double(sum));
+  std::int32_t g = truncate_to_int(double((c >> 5) & 0x1f) * double(sum));
+  std::int32_t b = truncate_to_int(double(c & 0x1f) * double(sum));
+  const std::int32_t rmax = std::int32_t(m.r32(m.g(0x23708c))), gmax = std::int32_t(m.r32(m.g(0x237084))),
+                     bmax = std::int32_t(m.r32(m.g(0x237080)));
+  if (r > rmax) r = rmax;
+  if (g > gmax) g = gmax;
+  if (b > bmax) b = bmax;
+  return std::uint32_t((r << 10) + (g << 5) + b);
+}
+
+std::uint32_t fog_colour(Mem& m, std::int32_t fog, std::uint32_t colour) {
+  if (fog == 0) return colour;
+  if (fog == 0x10000) return m.r32(m.g(0x260490));
+  const std::int32_t c = std::int32_t(colour);
+  std::int32_t r = (c >> 10) << 3;
+  r += std::int32_t((std::int32_t(m.r32(m.g(0x26048c))) - r) * fog) >> 16;
+  std::int32_t g = ((c >> 5) & 0x1f) << 3;
+  g += std::int32_t((std::int32_t(m.r32(m.g(0x260494))) - g) * fog) >> 16;
+  std::int32_t b = (c & 0x1f) << 3;
+  b += std::int32_t(fog * (std::int32_t(m.r32(m.g(0x260484))) - b)) >> 16;
+  return std::uint32_t(m.r16(m.g(0x23c584) + std::uint32_t(r * 2))) + m.r16(m.g(0x245d84) + std::uint32_t(g * 2)) +
+         m.r16(m.g(0x245b84) + std::uint32_t(b * 2));
+}
+
+void grow_screen_box(Mem& m, std::uint32_t list, std::int32_t count) {
+  std::int32_t x0 = std::int32_t(m.r32(m.g(0x2369fc))), y0 = std::int32_t(m.r32(m.g(0x236a04)));
+  std::int32_t y1 = std::int32_t(m.r32(m.g(0x2369f8))), x1 = std::int32_t(m.r32(m.g(0x236a00)));
+  m.w32(m.g(0x236a08), 1);
+  for (std::uint32_t n = std::uint32_t(count); n != 0; --n, list += 0x1c) {
+    const std::int32_t x = std::int32_t(m.r32(list)), y = std::int32_t(m.r32(list + 4));
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  m.w32(m.g(0x236a00), std::uint32_t(x1));
+  m.w32(m.g(0x2369f8), std::uint32_t(y1));
+  m.w32(m.g(0x236a04), std::uint32_t(y0));
+  m.w32(m.g(0x2369fc), std::uint32_t(x0));
+}
+
 namespace {
 
 constexpr std::uint32_t kListA = 0x26184c;  // screen corners, 0x1c bytes: sx sy depth fog shade u v
