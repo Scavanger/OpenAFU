@@ -613,7 +613,7 @@ uint64_t native_effect_timer(NativeCall& c) {  // 0x7c78b (ship)
 uint64_t native_ship_tactics(NativeCall& c) {  // 0x77324 (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::ship_tactics(m, fallback, c.arg(0));
+  space::ship_tactics(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 
@@ -701,7 +701,7 @@ uint64_t native_flank_weak_shield(NativeCall& c) {  // 0x77ee9 (ship, distance)
 uint64_t native_sudden_impact(NativeCall& c) {  // 0x7831d (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::sudden_impact(m, fallback, c.arg(0));
+  space::sudden_impact(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_warp_away(NativeCall& c) {  // 0x77eaf (ship)
@@ -738,6 +738,21 @@ uint64_t native_acquire_target(NativeCall& c) {  // 0x78440 (ship)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::acquire_target(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_can_fire(NativeCall& c) {  // 0x87374 (ship, index)
+  GuestMem m(c);
+  return space::can_fire(m, c.arg(0), c.arg(1)) ? 1 : 0;
+}
+uint64_t native_phaser_accuracy(NativeCall& c) {  // 0x88bfa (ship)
+  GuestMem m(c);
+  return uint32_t(space::phaser_accuracy(m, c.arg(0)));
+}
+uint64_t native_fire_phasers(NativeCall& c) {  // 0x8743d (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::fire_phasers(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 

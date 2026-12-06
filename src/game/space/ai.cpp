@@ -18,7 +18,8 @@ std::int32_t ri(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
 void wi(Mem& m, std::uint32_t a, std::int32_t v) { m.w32(a, std::uint32_t(v)); }
 }  // namespace
 
-void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  const std::uint32_t callee_esp = esp - 0x10 - 0xb8 - 8;  // 4 registers, 0xb8 of locals, one argument, return
   auto clock = [&] { return ri(m, m.g(0x159554)); };
   auto kind = [&](std::uint32_t s) { return std::int32_t(m.r32(s + 0x15)) >> 24; };
   auto script_step = [&] {  // 0x7d458 every 0x12 ticks, when the ship follows its script
@@ -71,7 +72,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
   };
   if (ri(m, ship + 0x7b8) < clock() && !cloaked) {
     wi(m, ship + 0x7b8, clock() + 0x5af);
-    if (!(double(d) >= double(m.rf(m.g(0xf8f20))))) maybe([&] { fallback.call(0x8743d, {ship}); });
+    if (!(double(d) >= double(m.rf(m.g(0xf8f20))))) maybe([&] { fire_phasers(m, fallback, ship, callee_esp); });
     const std::uint32_t pos = ship + 0x12c;
     float a[3], b[3], c[3], e[3], mat[9];
     a[0] = m.rf(target + 0x12c) - m.rf(pos);
@@ -160,7 +161,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
   if (m.r32(target + 0x7a8) != 0) {
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     if (!cloaked && ri(m, target + 0x7a8) - clock() > 0x5af) {
-      sudden_impact(m, fallback, ship);
+      sudden_impact(m, fallback, ship, callee_esp);
       fallback.call(0x85e1a, {ship, 1, 0x38e});
     } else if (players) {
       warp_away(m, fallback, ship);
@@ -177,7 +178,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
   }
   if ((m.r8(target + 0x2a) & 0x10) && !cloaked) {
     fallback.call(0x27eac, {m.g(0xf8f7e), target});  // "%s is lame.\n"
-    sudden_impact(m, fallback, ship);
+    sudden_impact(m, fallback, ship, callee_esp);
     wi(m, ship + 0x7bc, clock() + 0xb5e);
     return;
   }
@@ -445,7 +446,7 @@ void flank_weak_shield(Mem& m, Fallback& fallback, std::uint32_t ship, std::int3
   m.w8(ship + 0x1c4, 1);
 }
 
-void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship) {
+void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
   fallback.call(0x27eac, {m.g(0xf8fd6), ship});  // "%s performing sudden impact.\n"
   float a[3], b[3];
   m.rfv(ship + 0x12c, a, 3);
@@ -457,7 +458,7 @@ void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship) {
     m.w32(ship + 0x190, 0);
     if (!(m.r8(m.r32(ship + 0x548) + 0x2b) & 8)) {
       fallback.call(0x85e1a, {ship, 1, 0});
-      fallback.call(0x8743d, {ship});
+      fire_phasers(m, fallback, ship, esp - 0x10 - 0xc - 8);
     }
   } else {
     m.w32(ship + 0x190, 0x43fa0000);

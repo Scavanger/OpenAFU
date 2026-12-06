@@ -51,4 +51,25 @@ std::int32_t range_damage(Mem& m, std::int32_t range, std::int32_t power);
 // tactical view; each beam's last time (+0x34) is now. `esp`: the original's entry esp.
 void draw_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
+// 0x87374: whether beam `index` may fire: the player's by its button (+0x94 of [0x1896a4],
+// 0x40 each, +0x3c clear); a computer ship's front beam (0) at targets on sides 0, 1, 4, 5,
+// its other (1) at the rest.
+bool can_fire(Mem& m, std::uint32_t ship, std::uint32_t index);
+// 0x88bfa: a ship's phaser accuracy (percent) against its target: |1 - |speed/0xfbf6c| ·
+// |1 - size·range terms||, times 0xfbfa4.
+std::int32_t phaser_accuracy(Mem& m, std::uint32_t ship);
+// 0x8743d: a ship fires its phasers at its target (when it can be hit, the ship is not faded
+// out, has phasers (+0x29 bit 2) and none are live). The player's against a kind-6 ship also
+// sets off that ship's auto-defences (+0x7c4) and has its target fire back (recursion); a
+// kind-6 computer ship says "Engaging auto-defenses."; with manual weapons on the player's
+// bridge (+0x75) the weapons panel comes up (794f3, 79164, 7a2cc). Red alert (785e7). Out of
+// range (0xfbd0e) only kind 6 fires (the player hears 0x28). Each beam that may fire (87374;
+// computer's: its weapon over 0x19; player's: its button's shield) goes live with an animation
+// "PHASER1.LBM" (890c0/8927c), timed (+0x30) for the computer, its shield to restore for the
+// player; a roll over the accuracy (88bfa) misses with a random wobble (b8190 by the target's
+// size) for 0x123 ticks. Then sounds and status (770b2 kinds 2/3, 7515c, 75090, the ship's
+// own phaser sound by the camera's distance), the ships' flags and records (+0xc0 1 / 2), and
+// 8f45c. `esp`: the original's entry esp (its locals at esp - 0x10 - …).
+void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
+
 }  // namespace afu::space

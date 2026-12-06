@@ -201,8 +201,8 @@ address	size	module	name	callees	status
 087185	267	space/weapons.cpp		2	to do
 087290	88	space/weapons.cpp		1	to do
 0872ea	138	space/weapons.cpp		0	to do
-087374	199	space/weapons.cpp		1	to do
-08743d	1743	space/weapons.cpp		21	to do
+087374	199	space/weapons.cpp		1	done (shadow, combat states with firing)
+08743d	1743	space/weapons.cpp		21	done (shadow, combat states with firing)
 087b0c	955	space/weapons.cpp		4	done (shadow, all combat states, firing)
 087ec7	905	space/weapons.cpp		11	done (shadow, combat states with firing)
 088250	81	space/weapons.cpp		2	done (shadow, combat states with firing)
@@ -212,7 +212,7 @@ address	size	module	name	callees	status
 088919	473	space/weapons.cpp or space/texture.cpp		4	done (shadow 223/223)
 088af2	139	space/weapons.cpp or space/texture.cpp		2	done (shadow, combat states with firing)
 088b7d	125	space/weapons.cpp or space/texture.cpp		1	done (shadow, combat states with firing)
-088bfa	407	space/weapons.cpp or space/texture.cpp		2	to do
+088bfa	407	space/weapons.cpp or space/texture.cpp		2	done (shadow, combat states with firing)
 088da0	432	space/texture.cpp		10	to do
 088f50	84	space/texture.cpp		1	to do
 088fa4	100	space/texture.cpp		1	to do

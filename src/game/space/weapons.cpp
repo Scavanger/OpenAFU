@@ -5,11 +5,13 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/ai.h"
 #include "afu/space/damage.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
+#include "afu/space/scanner.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -343,6 +345,159 @@ void draw_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     }
     m.w32(beam + 0x34, std::uint32_t(clock()));
   }
+}
+
+bool can_fire(Mem& m, std::uint32_t ship, std::uint32_t index) {
+  if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2) return m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x94) + index * 0x40 + 0x3c) == 0;
+  if (m.r32(ship + 0x548) == 0) return false;
+  const std::uint32_t side = hit_side(m, ship, m.r32(ship + 0x548) + 0x12c);
+  const std::uint32_t beam = (side < 2 || (side > 3 && side < 6)) ? 0 : 1;
+  return index == beam;
+}
+
+std::int32_t phaser_accuracy(Mem& m, std::uint32_t ship) {
+  const std::uint32_t target = m.r32(ship + 0x548);
+  float a[3], b[3];
+  m.rfv(ship + 0x12c, a, 3);
+  m.rfv(target + 0x12c, b, 3);
+  const float range = distance(a, b);
+  const float size = m.rf(target + 0x2c);
+  const float moving = float(double(m.rf(target + 0x194)) / m.rd(m.g(0xfbf6c)));
+  const float by_size = float(double(size) / m.rd(m.g(0xfbf74)) * m.rd(m.g(0xfbf7c)) + m.rd(m.g(0xfbf84)));
+  const double c8c = m.rd(m.g(0xfbf8c));
+  const float by_range = float((c8c - double(range)) / c8c * m.rd(m.g(0xfbf94)) + m.rd(m.g(0xfbf9c)));
+  const float speed = (0.0f >= moving) ? -moving : moving;  // NaN: as it is
+  const double p = 1.0 - double(by_size) * double(by_range);
+  const float t = (0.0 >= p) ? float(-p) : float(p);
+  const double q = 1.0 - double(speed) * double(t);
+  const float r = (0.0 >= q) ? float(-q) : float(q);
+  return chop(double(r) * m.rd(m.g(0xfbfa4)));
+}
+
+void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp) {
+  auto clock = [&] { return m.r32(m.g(0x159554)); };
+  auto kind = [&](std::uint32_t o) { return std::int32_t(m.r32(o + 0x15)) >> 24; };
+  const std::uint32_t frame = esp - 0x10;
+  std::uint32_t panel = 0;  // -0x28
+  bool missed = false;
+  if (ship == 0 || m.r32(ship + 0x548) == 0 || m.r32(m.r32(ship + 0x548) + 0x24) != 0) return;
+  if (heavy_impact(m, m.r32(ship + 0x548)) || m.r32(ship + 0x110) == 0x4000) return;
+  if (!(m.r8(ship + 0x29) & 2) || m.r32(ship + 0x594) != 0) return;
+  bool players = false;
+  if (kind(ship) == 2) {
+    players = true;
+    if (kind(m.r32(ship + 0x548)) == 6) {
+      const std::uint32_t me = m.r32(m.r32(m.g(0x211380)) + 0xc);
+      if (m.r32(me + 0x7c4) == 0) {
+        const std::uint32_t r = random_below(m, 0x369) + 0x5af;
+        m.w32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x7c4, clock() + r);
+      }
+      fire_phasers(m, fallback, m.r32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x548), frame - 0x5c - 8);  // locals, argument, return
+    }
+  } else {
+    if (kind(ship) == 6) log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xfbcf6));  // "Engaging auto-defenses."
+    if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && (m.r32(m.g(0x210d5c)) != 4 || m.r8(m.g(0x210d60)) == 0)) {
+      m.w8(m.g(0x210d60), 1);
+      fallback.call(0x794f3, {m.r8(m.g(0x210d60))});
+      fallback.call(0x79164, {});
+      panel = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe3c);
+      m.w32(panel + 4, 100);
+      panel = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe90);
+      m.w32(panel + 4, 100);
+      if (m.r32(m.g(0x210d5c)) != 4) fallback.call(0x7a2cc, {4});
+    }
+  }
+  const std::int32_t accuracy = phaser_accuracy(m, ship);
+  const float size = m.rf(m.r32(ship + 0x548) + 0x2c);
+  if (m.r32(m.g(0x210dc0)) == 0) alert_on(m, fallback);
+  float a[3], b[3];
+  m.rfv(ship + 0x12c, a, 3);
+  m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
+  const float d = distance(a, b);
+  if (double(d) > double(m.rf(m.g(0xfbd0e)))) {
+    if (players) fallback.call(0x75090, {0x28, 0});
+    if (kind(ship) != 6) return;
+  }
+  for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+    if (players) panel = m.r32(m.r32(m.g(0x1896a4)) + 0x88) + i * 0x30;
+    const std::uint32_t beam = ship + 0x59c + i * 0x3c;
+    if (m.r32(beam + 0x38) != 0) continue;
+    m.w32(beam + 0x34, clock());
+    if (m.r32(beam + 4) != 0) {
+      if (ri(m, m.r32(beam + 4)) > 0 && ri(m, m.r32(beam + 4) + 4) > 0 && can_fire(m, ship, i)) m.w32(beam + 0x38, 1);
+    } else {
+      if (can_fire(m, ship, i) && m.r32(beam + 0xc) != 0 && ri(m, m.r32(beam + 0xc) + 0x30) > 0x19) m.w32(beam + 0x38, 1);
+    }
+    if (m.r32(beam + 0x38) == 0) continue;
+    if (players) {
+      m.w32(beam + 0x2c, m.r32(panel + 4));
+    } else {
+      const std::uint32_t at = clock() + 0x369;
+      m.w32(beam + 0x30, at + random_below(m, m.r32(m.g(0x18955c)) * 0x246));
+    }
+    m.w32(beam + 8, fallback.call(0x890c0, {m.r32(ship + 0x598), m.g(0xfbd12)}));
+    if (m.r32(beam + 8) != 0) fallback.call(0x8927c, {m.r32(beam), m.r32(beam + 8), m.g(0xfbd1a)});  // "PHASER1.LBM"
+    m.w32(ship + 0x594, m.r32(ship + 0x594) + 1);
+    if (std::int32_t(random_below(m, 100)) < accuracy) {
+      m.w8(beam + 0x1c, 0);
+      continue;
+    }
+    missed = true;
+    m.w8(beam + 0x1c, 1);
+    std::uint32_t yaw = 0x564 - random_below(m, 0xa80);
+    std::uint32_t pitch = 0x2b2 - random_below(m, 0x564);
+    yaw &= 0x3fff;
+    pitch &= 0x3fff;
+    float wobble[3];
+    vector_along(wobble, float(double(size) * m.rd(m.g(0xfbd26))), std::int32_t(yaw), std::int32_t(pitch));
+    m.wf(beam + 0x20, wobble[0]);
+    m.wf(beam + 0x24, wobble[1]);
+    m.wf(beam + 0x28, wobble[2]);
+    const std::uint32_t y = m.r32(beam + 0x24);
+    m.wf(beam + 0x24, -m.rf(beam + 0x28));
+    m.w32(beam + 0x28, y);
+    m.w32(beam + 0x30, clock() + 0x123);
+  }
+  if (missed && players) fallback.call(0x7515c, {0x1c, 0x91, 0});
+  if (m.r32(ship + 0x594) == 0) return;
+  if (!(m.r8(ship + 0x28) & 4)) {
+    const std::uint32_t k = players ? 2 : 3;
+    fallback.call(0x770b2, {ship, k});
+    fallback.call(0x770b2, {m.r32(ship + 0x548), k});
+    m.w8(ship + 0x28, m.r8(ship + 0x28) | 4);
+  }
+  m.w32(m.r32(ship + 0x564) + 0xc0, 1);
+  m.w32(m.r32(m.r32(ship + 0x548) + 0x564) + 0xc0, 2);
+  if (m.r8(ship + 0x2b) & 8) m.w8(ship + 0x2b, m.r8(ship + 0x2b) & 0xf7);
+  const std::uint32_t target = m.r32(ship + 0x548);
+  if (!(m.r8(target + 0x28) & 1)) {
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) | 2);
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) | 1);
+  } else {
+    m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) & 0xfd);
+  }
+  fallback.call(0x75090, {players ? 0x1eu : 0x1au, 0});
+  if (m.r32(ship + 0x120) != 0) {
+    const double loud = double(ri(m, m.g(0x102ac4)));
+    float volume = float(loud);
+    // The camera's position in game axes (b968c), in the original's frame at -0x58.
+    const std::uint32_t at = frame - 0x58;
+    m.w32(at, m.r32(m.g(0x211f2c)));
+    m.w32(at + 4, m.r32(m.g(0x211f34)));
+    m.wf(at + 8, -m.rf(m.g(0x211f30)));
+    float cam[3], here[3];
+    m.rfv(at, cam, 3);
+    m.rfv(ship + 0x12c, here, 3);
+    const float far = distance(here, cam);
+    if (!(double(far) <= m.rd(m.g(0xfbd2e)) || std::isnan(far))) {
+      volume = 0.0f;
+    } else {
+      const double c = m.rd(m.g(0xfbd36));
+      volume = float((c - double(far)) / c * loud);
+    }
+    fallback.call(0x74bb4, {m.r32(ship + 0x120), 1, 8, 0, std::uint32_t(chop(double(volume)))});
+  }
+  fallback.call(0x8f45c, {ship, 0, m.r32(ship + 0xc8) | 0x4000});
 }
 
 }  // namespace afu::space

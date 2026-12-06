@@ -388,14 +388,14 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
   if (std::int32_t(m.r32(ship + 0x54c)) >= 100) m.w32(ship + 0x54c, 0);
   if (kind() == 2) {
     if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && m.r8(m.g(0x210d95)) != 0) {
-      ship_tactics(m, fallback, ship);
+      ship_tactics(m, fallback, ship, callee_esp);
     } else {
       if (m.r32(ship + 0x548) == 0) acquire_target(m, fallback, ship);
       if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) fallback.call(0x7d458, {m.r32(ship + 0x550)});
     }
   } else {
     if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) fallback.call(0x7cb69, {ship, 0});
-    ship_tactics(m, fallback, ship);
+    ship_tactics(m, fallback, ship, callee_esp);
   }
   ship_motion(m, fallback, ship, callee_esp);
   if (m.r32(ship + 0x114) != 0) fade_effect(m, fallback, ship);

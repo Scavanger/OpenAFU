@@ -16,7 +16,8 @@ namespace afu::space {
 // closes in (course to the target, speed 1000) or hangs back (7865d / 785e7); every 0x5af ticks
 // (+0x7b4) it decides: flee from a much stronger target, retreat (7831d), nuke (78137), follow
 // its script, or close in (speed 700 beyond 15000). Not native yet (fallback): the steps named.
-void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship);
+// `esp`: the original's stack pointer at entry.
+void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 
 // System health in %: working / whole over a group of systems (0x6fb43 0..7, 0x6fc4f 32..34,
 // 0x6fce9 13..18, 0x6fdcb 27..31; enemies: 0x6f8d1 0..5, 0x6f99f 17..19, 0x6fa2b 8..11,
@@ -58,7 +59,7 @@ void flank_weak_shield(Mem& m, Fallback& fallback, std::uint32_t ship, std::int3
 // 0x7831d: "sudden impact": the ship heads straight for its target; near (under 0xf8ff4) it
 // stops pushing and, unless the target is cloaked, fires all (85e1a) and phasers (8743d); far it
 // pushes at 500 and fires (85e1a).
-void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship);
+void sudden_impact(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
 // 0x77eaf: warp away (8e8c1, fallback) while the target is there.
 void warp_away(Mem& m, Fallback& fallback, std::uint32_t ship);
 // 0x7d55e: a tactics script hands over to its next page (+0x14 to +0xc, +0x58 set), or a
