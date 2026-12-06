@@ -480,6 +480,8 @@ static int session(int argc, char** argv) {
   struct Holodeck {
     int phase = 0;              // 0 off, 1 the door opening (holodoor.mac), 2 the list, 3 the door closing
     std::uint32_t door = 0;     // the door sound
+    std::vector<std::uint8_t> frozen;          // from the transporter room: its last picture stays
+    afu::FullPalette frozen_palette{};         // while the door sound plays (0x1319a goes straight on to 0x64d14)
     int waited_phase = -1;      // the step being waited on, and since when (a sound that never ends must
     std::int32_t waited_since = 0;  // not leave the screen stuck: at most 6 s per step)
     afu::bridge::ShipRoom room;
@@ -502,6 +504,8 @@ static int session(int argc, char** argv) {
   std::optional<afu::Font> font0, font4;
   // engineering (engineer/mech.cpp 0x6abeb)
   afu::engineering::Screen eng;
+  std::vector<std::uint8_t> tp_last_frame;
+  afu::FullPalette tp_last_palette{};
   std::uint8_t eng_white = 0xff;  // the pointer's colours in eng00a.pic's palette
   // the transporter room (bridge/transprm.cpp 0x696db)
   afu::bridge::Transporter tp;
@@ -1415,6 +1419,8 @@ static int session(int argc, char** argv) {
     } else if (result == 10) {  // the holodeck, as from the turbolift
       if (ship_systems() < 0x50) play_voice("fe090098.vac");
       else {
+        holo.frozen = tp_last_frame;
+        holo.frozen_palette = tp_last_palette;
         holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
         holo.phase = 1;
       }
@@ -2918,6 +2924,12 @@ static int session(int argc, char** argv) {
       }
     }
     if (eng.open) canvas.pixels = eng.canvas.pixels;
+    if (tp.open) {  // what the transporter room last showed (kept for the holodeck's door, above)
+      tp_last_frame = canvas.pixels;
+      tp_last_palette = r.palette;
+    }
+    if (holo.phase == 1 && !holo.frozen.empty()) canvas.pixels = holo.frozen;
+    else holo.frozen.clear();
     if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
@@ -3013,7 +3025,7 @@ static int session(int argc, char** argv) {
     if (sounds) sounds->bed_fade(std::clamp(host.music_fade, 0, 17));
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
     for (std::size_t i = 0; i < rgb.size(); ++i) {
-      const afu::Rgb& c = (eng.open ? eng.palette : r.palette)[canvas.pixels[i]];
+      const afu::Rgb& c = (eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : r.palette)[canvas.pixels[i]];
       // the VGA's 6-bit levels shown at full range (63 -> 255), as the DAC does: v * 4 + v / 16
       auto full = [](int v) { return std::uint32_t(v | v >> 6); };
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
