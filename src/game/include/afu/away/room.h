@@ -81,6 +81,7 @@ struct Actor {
   std::optional<Path> path;  // walking
   std::int32_t last_region = -1;  // sprite +0xac: region of the last path point passed
   int width = 0;             // object +0x3e: width on screen (kept by the sprite, used to walk around it)
+  int height = 0;            // object +0x40: height on screen (kept by the sprite)
   int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
   bool crew = false;         // in the away team (others walk around it)
   // 0x24ab5: a picture of its own (w x h, 0x0d blank) shown in the sprite's box instead (the

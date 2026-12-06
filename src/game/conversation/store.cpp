@@ -181,7 +181,9 @@ std::vector<std::uint8_t> ConversationStore::save() const {
     put16(o, static_cast<std::uint16_t>(e.situation_count()));
     put16(o, static_cast<std::uint16_t>(e.pool_index));
     put16(o, 0);
-    put32(o, 0);
+    // +8 is a pointer the original fixes up when loading before the pool exists (0x9d98f), so after
+    // a load it holds index * 12; that is what a save made after a load contains
+    put32(o, static_cast<std::uint32_t>(e.pool_index) * 0xc);
   }
   for (const auto& s : situation_pool_) {
     put16(o, static_cast<std::uint16_t>(s.count));

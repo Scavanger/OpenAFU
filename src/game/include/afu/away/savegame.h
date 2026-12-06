@@ -36,14 +36,24 @@ struct SaveGame {
   std::vector<std::pair<std::int32_t, std::int32_t>> listed;
   // loader block (0x9e025): (id, data) until -1; id 5 = the phaser bar's slot (0x20fdc8)
   std::int32_t phaser_slot = 0;  // (list kind, object id): 3 inventory, 5 action squares, ...
+  // the diff block after the lists' end (kind 0x11): world +0x60 (1), +0x64 (4), +0x68 (12), +0xb8 (1),
+  // the object at +0xbc (id or -1), +0xc4, +0xc0 (4 each), +0xc8 (8), +0xe4 (4), then the triggers
+  // (0xa6a29) and the strings of world +0xe8 (length, text; -1)
+  std::vector<std::uint8_t> tail;
 };
 
 // The regions block (0x3ff9c): the walk regions' states per screen (world +0xd8 records: sector,
 // screen, count, one state byte per region in file order; 0x3fbb7 makes one on the first visit).
-struct RegionRecord { std::int32_t sector = 0, screen = 0; std::vector<std::uint8_t> states; };
+struct RegionRecord {
+  std::int32_t sector = 0, screen = 0;
+  std::vector<std::uint8_t> states;
+  std::vector<std::uint8_t> extra;  // the 3 bytes after the states that the original writes with them
+};
 std::vector<RegionRecord> parse_region_records(const SaveGame& s);
 
 std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file);
+// The bytes of a save file from its 9 blocks (0x10265: "STTNG_GAME\0", then type, size, data).
+std::vector<std::uint8_t> build_savegame(const std::array<std::vector<std::uint8_t>, 9>& blocks);
 // The diff of this type for this object (DiffFind); types 8 and 0x10 also need the sector to match.
 const SaveDiff* find_diff(const SaveGame& s, std::int32_t id, std::uint32_t type, std::int32_t sector);
 

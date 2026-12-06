@@ -603,6 +603,9 @@ int main(int argc, char** argv) {
   int shot_ms = -1;
   char shot_file[256] = {};
   if (const char* c = SDL_getenv("AFU_SHOT")) std::sscanf(c, "%d,%255s", &shot_ms, shot_file);
+  int save_at_ms = -1;
+  char save_at_file[256] = {};
+  if (const char* c = SDL_getenv("AFU_SAVEAT")) std::sscanf(c, "%d,%255s", &save_at_ms, save_at_file);
   // AFU_SHOTS="prefix:ms,ms,...": pictures prefix_<ms>.bmp at those times, quits after the last
   std::vector<int> shots_at;
   std::string shots_prefix;
@@ -669,6 +672,11 @@ int main(int argc, char** argv) {
         else if (pl.x < 1000) { any_click(pl.x, pl.y); any_release(pl.x, pl.y); }
         pl.ms = -1;
       }
+    if (save_at_ms >= 0 && now_ms >= save_at_ms && !host.runner.busy()) {  // tests: AFU_SAVEAT="ms,file"
+      save_at_ms = -1;
+      const auto bytes = host.save_file();
+      if (std::FILE* f = std::fopen(save_at_file, "wb")) { std::fwrite(bytes.data(), 1, bytes.size(), f); std::fclose(f); }
+    }
     while (!shots_at.empty() && now_ms >= shots_at.front()) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, (shots_prefix + "_" + std::to_string(shots_at.front()) + ".bmp").c_str());

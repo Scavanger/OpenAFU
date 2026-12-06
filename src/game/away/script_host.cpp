@@ -397,6 +397,24 @@ void ScriptHost::load_save(const SaveGame& s) {
       w32(o->m, script::obj::kWorldY, -1);
     }
   }
+  // the waiting events (0xae294 reads them back in order)
+  events_.queue0.clear();
+  events_.queue1.clear();
+  for (auto [from, to] : {std::pair{&s.queue0, &events_.queue0}, std::pair{&s.queue1, &events_.queue1}})
+    for (const auto& e : *from) {
+      script::QueuedEvent q;
+      q.ctx.event = e[0];
+      std::int32_t v;
+      std::memcpy(&v, &e[4], 4);
+      q.ctx.self = v != -1 ? object_find(v) : nullptr;
+      std::memcpy(&q.ctx.other, &e[8], 4);
+      std::memcpy(&q.ctx.who, &e[0xc], 4);
+      std::memcpy(&q.ctx.x, &e[0x10], 4);
+      std::memcpy(&q.ctx.y, &e[0x14], 4);
+      q.serial = events_.next_serial++;
+      to->push_back(q);
+    }
+  phaser_bar_slot = s.phaser_slot;
   // conversation states, walk region states
   if (!conversations_.load(s.blocks[4])) note("save: conversation block not read");
   for (std::size_t k = 0; k < 3; ++k) {  // the last voices, saved with the conversations
@@ -446,9 +464,22 @@ void ScriptHost::setup_screen() {
   std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world_number_, screen_);
   auto list = find_game_file(r_.folders, name);
   if (!list) return;
+  // 0xa1953: the file's objects not moved to another screen (0xad7e4), then those moved here (0xad1e7)
+  std::vector<std::int32_t> ids;
   for (std::size_t at = 0; at + 0x128 <= list->size(); at += 0x128) {
-    Object* o = object_find(r32(*list, at + 2));
+    const std::int32_t id = r32(*list, at + 2);
+    const std::int32_t moved = fad7e4(id);
+    if (moved == -1 || moved == screen_) ids.push_back(id);
+  }
+  if (save_)
+    for (const SaveDiff& d : save_->diffs)
+      if (d.type == 8 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == screen_ && r32(d.rec, 0x10) == world_number_ &&
+          std::find(ids.begin(), ids.end(), d.id) == ids.end())
+        ids.push_back(d.id);
+  for (std::int32_t id : ids) {
+    Object* o = object_find(id);
     if (!o) continue;
+    o->m[script::obj::kScreen] = std::uint8_t(screen_);
     if (!list_contains(0x78, *o)) list_append(0x78, *o);
     script::object_setup_impl(*this, *o);
   }
@@ -495,8 +526,7 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
         depth = pri == -1 ? -r32(o->m, script::obj::kWorldY) : -pri;
       }
       if (best.o && best.depth <= depth) continue;
-      best = {o, depth, r16(o->m, 0x3e) * r16(o->m, 0x40)};
-      if (a) best.area = r16(a->s, spr::kShownW) * r16(a->s, spr::kShownH);
+      best = {o, depth, r16(o->m, 0x3e) * r16(o->m, 0x40)};  // 0x37778: the object's own width x height
     }
     return best;
   };
@@ -561,6 +591,18 @@ void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::i
   });
 }
 
+void ScriptHost::unload_object(Object& o) {
+  if (list_contains(0x80, o) || list_contains(0x84, o) || list_contains(0x8c, o)) return;  // carried along
+  if (r32(o.m, 0x104) != 0 || (o.phaser && o.phaser->size() >= 0x28 && r32(*o.phaser, 0x24) != 0)) flush_object(o);
+  for (std::size_t list : {0x90, 0x94, 0x98, 0x9c, 0xa0, 0xa4, 0x8c, 0xac, 0xa8, 0x78, 0x88}) list_remove(list, o);
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  auto it = objects_.find(id);
+  if (it != objects_.end() && it->second.get() == &o) {
+    unloaded_.push_back(std::move(it->second));
+    objects_.erase(it);
+  }
+}
+
 void ScriptHost::f3db6a(int on) {
   if (on == 0) {
     wait_shown = false;
@@ -608,12 +650,26 @@ void ScriptHost::change_screen(int screen, int flag) {
   const int sector = r32(world_, 0x24);
   auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
   if (!fresh) { note("screen change: screen not found"); return; }
+  {  // 0xa2360: the old screen's objects (its file's and those moved to it) are put away
+    const int old_screen = screen_;  // (0x1683c4: world +0x20 may already name the new one)
+    std::vector<std::int32_t> ids;
+    if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
+      for (const ScreenEntry& e : list->screens)
+        if (e.id == old_screen) ids = e.objects;
+    if (save_)
+      for (const SaveDiff& d : save_->diffs)
+        if (d.type == 8 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == old_screen && r32(d.rec, 0x10) == sector) ids.push_back(d.id);
+    if (tracing) trace.push_back("leaving screen " + std::to_string(old_screen) + ": " + std::to_string(ids.size()) + " objects");
+    for (std::int32_t id : ids)
+      if (id >= 0x10)
+        if (Object* o = object_find_loaded(id)) unload_object(*o);
+  }
   for (auto& [id, o] : objects_) {  // every picture belongs to the old room
     w32(o->m, kSpriteField, 0);
     w32(o->m, 0xec, -1);
   }
-  for (std::size_t list : {std::size_t(0x78), std::size_t(0x88), std::size_t(0x90), std::size_t(0x9c), std::size_t(0xa0), std::size_t(0xa8)})
-    lists_[list].clear();
+  lists_[0x78].clear();  // (this port's list of the room's objects)
+  lists_[0x88].clear();  // the action squares (0xa2360)
   areas.clear();
   const std::int32_t clock = r_.room.clock;
   const std::uint32_t rand_state = r_.room.rand_state;
@@ -1046,6 +1102,7 @@ void ScriptHost::select(std::int32_t who) {
 }
 
 void ScriptHost::tick() {
+  if (!runner.busy()) unloaded_.clear();
   if (!runner.busy()) team_tick();
   if (!runner.busy()) trigger_tick();
   // events waiting for the next opportunity (queue 1)
@@ -1075,6 +1132,13 @@ void ScriptHost::tick() {
         }
       });
     }
+  }
+  for (Actor& a : r_.room.actors) {  // 0x24f2f: an object without its own box takes the sprite's size
+    if (a.object < 0 || !a.width) continue;
+    Object* o = object_find_loaded(a.object);
+    if (!o || r32(o->m, 0x1c) != -1) continue;
+    if (r16(o->m, 0x3e) != -1) { const std::int16_t v = std::int16_t(a.width); std::memcpy(&o->m[0x3e], &v, 2); }
+    if (r16(o->m, 0x40) != -1) { const std::int16_t v = std::int16_t(a.height); std::memcpy(&o->m[0x40], &v, 2); }
   }
   for (Actor& a : r_.room.actors) {
     if (!a.crew) continue;
@@ -1761,6 +1825,330 @@ void ScriptHost::sprite_set_owner(std::uint32_t sprite, Object& o) {
     a->obj_x = r32(o.m, script::obj::kWorldX);
     a->obj_y = r32(o.m, script::obj::kWorldY);
   }
+}
+
+}  // namespace afu::away
+
+// ---------------------------------------------------------------------------------------------
+// Saving: the diff list (newobj/diff.cpp) and the save file (main/adminmnu.cpp 0x10265)
+
+namespace afu::away {
+namespace {
+void put32(std::vector<std::uint8_t>& v, std::uint32_t x) { v.insert(v.end(), reinterpret_cast<std::uint8_t*>(&x), reinterpret_cast<std::uint8_t*>(&x) + 4); }
+void put_bytes(std::vector<std::uint8_t>& v, const std::uint8_t* p, std::size_t n) { v.insert(v.end(), p, p + n); }
+std::size_t diff_size(std::uint32_t type) {
+  switch (type) {
+    case 1: return 0x34;
+    case 2: return 0xe4;
+    case 4: return 0x24;
+    case 8: return 0x1c;
+    case 0x10: return 0x38;
+    default: return 0;
+  }
+}
+// the object fields of a type-2 record (0xac8ab / 0xaf2cd)
+void object_record(const Object& o, std::vector<std::uint8_t>& rec, std::int32_t clock) {
+  const auto& m = o.m;
+  auto cp = [&](std::size_t to, std::size_t from, std::size_t n) { std::memcpy(&rec[to], &m[from], n); };
+  cp(0x10, 0x04, 4); cp(0x14, 0x08, 1); cp(0x16, 0x0a, 2); cp(0x18, 0x0c, 2); cp(0x1a, 0x0e, 2);
+  cp(0x1c, 0x10, 24);
+  cp(0x34, 0x28, 4); cp(0x38, 0x2c, 4); cp(0x3c, 0x30, 3); cp(0x40, 0x34, 4); cp(0x44, 0x38, 4);
+  cp(0x48, 0x3c, 2); cp(0x4a, 0x3e, 2); cp(0x4c, 0x40, 2);
+  const std::size_t name = strnlen(reinterpret_cast<const char*>(&m[0x48]), 0x14);  // strcpy (with its zero)
+  std::memcpy(&rec[0x4e], &m[0x48], std::min<std::size_t>(name + 1, 0x14));
+  cp(0x62, 0x5c, 100);
+  cp(0xc6, 0xc0, 2); cp(0xc8, 0xc4, 4); cp(0xcc, 0xc8, 2); cp(0xd0, 0xcc, 4); cp(0xd4, 0xd0, 2); cp(0xd6, 0xd2, 2);
+  cp(0xdc, 0xf0, 2);
+  w32(rec, 0xe0, std::int32_t(r16(m, 0xd2)) - clock);  // (the original takes +0xd2 here, not the timer at +0x100)
+}
+}  // namespace
+
+SaveDiff* ScriptHost::diff_find(std::int32_t id, std::uint32_t type) {
+  if (!save_) return nullptr;
+  const std::int32_t sector = r32(world_, 0x24);
+  for (SaveDiff& d : save_->diffs) {
+    if (d.type != type || d.id != id || d.rec.empty()) continue;
+    if ((type == 8 || type == 0x10) && r32(d.rec, 0x10) != sector) continue;
+    return &d;
+  }
+  return nullptr;
+}
+
+void ScriptHost::diff_remove(SaveDiff* d) {
+  if (!save_ || !d) return;
+  for (auto it = save_->diffs.begin(); it != save_->diffs.end(); ++it)
+    if (&*it == d) { save_->diffs.erase(it); return; }
+}
+
+SaveDiff& ScriptHost::diff_add(std::int32_t id, std::uint32_t type, std::size_t size) {
+  if (!save_) save_.emplace();
+  SaveDiff d;
+  d.id = id;
+  d.type = type;
+  d.rec.assign(size, 0);
+  w32(d.rec, 0, id);
+  w32(d.rec, 4, std::int32_t(type));
+  save_->diffs.push_back(std::move(d));
+  return save_->diffs.back();
+}
+
+void ScriptHost::flush_object(Object& o) {
+  // 0xabe6a: a changed object (+0x104) keeps its state in the diff list
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  if (id <= 0xf) return;
+  const std::int32_t clock = r_.room.clock;
+  const std::uint8_t changed = o.m[0x104];
+  if (!(changed & 2) && !diff_find(id, 2)) {  // 0xac773: the state fields only
+    SaveDiff* d = diff_find(id, 1);
+    if (!d) d = &diff_add(id, 1, 0x34);
+    auto& rec = d->rec;
+    std::memcpy(&rec[0x10], &o.m[0x04], 4);
+    rec[0x14] = o.m[0x08];
+    std::memcpy(&rec[0x16], &o.m[0x0a], 2);
+    std::memcpy(&rec[0x18], &o.m[0x0c], 2);
+    std::memcpy(&rec[0x1a], &o.m[0x0e], 2);
+    std::memcpy(&rec[0x1c], &o.m[0x10], 24);
+  } else {  // 0xac8ab: everything
+    if (SaveDiff* d1 = diff_find(id, 1)) diff_remove(d1);
+    SaveDiff* d = diff_find(id, 2);
+    if (!d) d = &diff_add(id, 2, 0xe4);
+    object_record(o, d->rec, clock);
+  }
+  // (changed & 0x20: the result counters, type 0x20, which saves leave out)
+  if (o.phaser && o.phaser->size() >= 0x28 && r32(*o.phaser, 0x24) != 0) {  // 0xaced6
+    auto& p = *o.phaser;
+    SaveDiff* d = diff_find(id, 4);
+    if (!d) d = &diff_add(id, 4, 0x24);
+    auto& rec = d->rec;
+    std::memcpy(&rec[0x10], &p[4], 2);
+    std::memcpy(&rec[0x12], &p[6], 7);
+    w32(rec, 0x1c, r32(p, 0x20) - clock);
+    w32(rec, 0x20, r32(p, 0x1c) - clock);
+    w32(p, 0x24, 0);
+  }
+  w32(o.m, 0x104, 0);
+}
+
+std::int32_t ScriptHost::fad7e4(std::int32_t id) {
+  const SaveDiff* d = diff_find(id, 8);
+  return d ? r32(d->rec, 0x14) : -1;
+}
+
+void ScriptHost::fad1a8(std::int32_t id) {
+  if (SaveDiff* d = diff_find(id, 8)) diff_remove(d);
+}
+
+void ScriptHost::fad301(Object& o, std::int32_t screen) {
+  // 0xad301: the object is kept as moved to `screen` of this world; moving it back home forgets it
+  const std::int32_t id = r32(o.m, script::obj::kId), sector = r32(world_, 0x24);
+  if (SaveDiff* d = diff_find(id, 8)) {
+    if (r32(d->rec, 0x18) == screen && r32(d->rec, 0x10) == sector && id > 0xf) {
+      diff_remove(d);
+      return;
+    }
+    w32(d->rec, 0x14, screen);
+    w32(d->rec, 0x10, sector);
+    return;
+  }
+  SaveDiff& d = diff_add(id, 8, 0x1c);
+  w32(d.rec, 0x18, std::int8_t(o.m[0x30]) == -1 ? -1 : std::int32_t(std::int8_t(o.m[0x30])));
+  w32(d.rec, 0x14, screen);
+  w32(d.rec, 0x10, sector);
+}
+
+void ScriptHost::fad435(std::span<std::uint8_t> info) {
+  // 0xad435: a screen's info (id short +0, +4, byte +8, +0xc..+0x18, shorts +0x1c +0x1e, bytes +0x20..+0x22;
+  // -1 parts leave the kept value) kept as a type-0x10 diff
+  const std::int32_t id = std::int16_t(info[0] | info[1] << 8), sector = r32(world_, 0x24);
+  SaveDiff* d = diff_find(id, 0x10);
+  if (!d) {
+    d = &diff_add(id, 0x10, 0x38);
+    auto& rec = d->rec;
+    bool found = false;
+    if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
+      for (const ScreenEntry& e : list->screens)
+        if (std::int16_t(e.f08) == id) {
+          found = true;
+          w32(rec, 0x14, std::int16_t(e.f08));
+          w32(rec, 0x18, e.f0c);
+          rec[0x1c] = e.f10;
+          w32(rec, 0x20, e.f14);
+          w32(rec, 0x24, e.f18);
+          w32(rec, 0x28, e.f1c);
+          w32(rec, 0x2c, e.f20);
+          std::memcpy(&rec[0x30], &e.f24, 2);
+          std::memcpy(&rec[0x32], &e.f26, 2);
+          rec[0x34] = e.f28;
+          rec[0x35] = e.f29;
+          rec[0x36] = e.f2a;
+          break;
+        }
+    if (!found) {
+      rec[0x30] = rec[0x31] = rec[0x32] = rec[0x33] = 0xff;
+    }
+  }
+  auto& rec = d->rec;
+  w32(rec, 0x10, sector);
+  w32(rec, 0x14, id);
+  std::memcpy(&rec[0x18], &info[4], 4);
+  rec[0x1c] = info[8];
+  std::memcpy(&rec[0x20], &info[0xc], 16);
+  if (std::int16_t(info[0x1c] | info[0x1d] << 8) != -1) std::memcpy(&rec[0x30], &info[0x1c], 2);
+  if (std::int16_t(info[0x1e] | info[0x1f] << 8) != -1) std::memcpy(&rec[0x32], &info[0x1e], 2);
+  if (std::int8_t(info[0x20]) != -1) rec[0x34] = info[0x20];
+  if (std::int8_t(info[0x21]) != -1) rec[0x35] = info[0x21];
+  if (std::int8_t(info[0x22]) != -1) rec[0x36] = info[0x22];
+}
+
+void ScriptHost::fad6d4(std::span<std::uint8_t> info) {
+  const SaveDiff* d = diff_find(std::int16_t(info[0] | info[1] << 8), 0x10);
+  if (!d) return;
+  const auto& rec = d->rec;
+  std::memcpy(&info[0], &rec[0x14], 2);
+  std::memcpy(&info[4], &rec[0x18], 4);
+  info[8] = rec[0x1c];
+  std::memcpy(&info[0xc], &rec[0x20], 16);
+  std::memcpy(&info[0x1c], &rec[0x30], 4);
+  info[0x20] = rec[0x34];
+  info[0x21] = rec[0x35];
+  info[0x22] = rec[0x36];
+}
+
+std::vector<std::uint8_t> ScriptHost::save_file() {
+  if (!save_) return {};
+  const std::int32_t clock = r_.room.clock;
+  // 0xa8a7a: the changed objects into the diff list
+  for (auto& [id, o] : objects_)
+    if (o && r32(o->m, 0x104) != 0) flush_object(*o);
+  std::array<std::vector<std::uint8_t>, 9> blocks = save_->blocks;
+  // block 6 (0xad94e)
+  std::vector<std::uint8_t> b;
+  put32(b, 0x01010101);  // 0xabf14: the diff list
+  put32(b, std::uint32_t(clock));
+  for (const SaveDiff& d : save_->diffs) {
+    const std::size_t n = diff_size(d.type);
+    if (!n || d.rec.size() < n) continue;
+    put32(b, d.type);
+    put_bytes(b, d.rec.data(), n);
+  }
+  put32(b, 0xffffffff);
+  put32(b, 0x10101010);
+  b.push_back(world_[0]);
+  for (std::size_t at : {0x18, 0x08, 0x04, 0x20, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38}) put32(b, std::uint32_t(r32(world_, at)));
+  // 0xaf75b: the waiting events (0x18 bytes: event, object id, other, who, x, y)
+  for (auto [magic, queue] : {std::pair{0x40404040u, &events_.queue0}, std::pair{0x04040404u, &events_.queue1}}) {
+    put32(b, magic);
+    put32(b, std::uint32_t(queue->size()));
+    for (const auto& q : *queue) {
+      std::uint8_t e[0x18] = {};
+      e[0] = q.ctx.event;
+      const std::int32_t self = q.ctx.self ? r32(q.ctx.self->m, script::obj::kId) : -1;
+      std::memcpy(&e[4], &self, 4);
+      std::memcpy(&e[8], &q.ctx.other, 4);
+      std::memcpy(&e[0xc], &q.ctx.who, 4);
+      std::memcpy(&e[0x10], &q.ctx.x, 4);
+      std::memcpy(&e[0x14], &q.ctx.y, 4);
+      put_bytes(b, e, 0x18);
+    }
+  }
+  put32(b, 0x02020202);
+  std::vector<std::uint8_t> rec(0xe4, 0);
+  // (the room's list is empty when the original saves: the screen's objects are in the diff list)
+  for (std::size_t list : {std::size_t{0x7c}, std::size_t{0x78}, std::size_t{0xa4}}) {
+    if (list != 0x78) for (Object* o : lists_[list]) {  // 0xaf2cd: written whole; its type 1/2 diff leaves the list
+      const std::int32_t id = r32(o->m, script::obj::kId);
+      if (SaveDiff* d = diff_find(id, 2)) diff_remove(d);
+      else if (SaveDiff* d1 = diff_find(id, 1)) diff_remove(d1);
+      w32(rec, 0, id);
+      w32(rec, 4, 2);
+      object_record(*o, rec, clock);
+      put_bytes(b, rec.data(), 0xe4);
+    }
+    w32(rec, 0, -1);  // the end: the last record with id -1
+    put_bytes(b, rec.data(), 0xe4);
+  }
+  put32(b, 0x20202020);  // 0xadf3d: list members (kind, id)
+  static const std::pair<int, std::size_t> kLists[] = {{0, 0x74}, {3, 0x80}, {4, 0x84}, {5, 0x88}, {6, 0x8c}, {7, 0x90}, {8, 0x94}, {9, 0x98},
+                                                       {10, 0x9c}, {11, 0xa0}, {0xd, 0xa8}, {0xe, 0xac}, {0xf, 0xb0}, {0x10, 0xb4}};
+  for (auto [kind, list] : kLists)
+    for (Object* o : lists_[list]) {
+      put32(b, std::uint32_t(kind));
+      put32(b, std::uint32_t(r32(o->m, script::obj::kId)));
+    }
+  put32(b, 0x11);
+  put32(b, 0xffffffff);
+  // world +0x60.. as loaded, the triggers (0xa6a29), the strings as loaded
+  const auto& tail = save_->tail;
+  const std::size_t fields = 1 + 4 + 12 + 1 + 4 + 4 + 4 + 8 + 4;
+  std::size_t strings_at = tail.size();
+  {  // skip the loaded trigger part to find the strings
+    std::size_t at = fields;
+    auto u32 = [&](std::size_t p) { std::uint32_t v = 0; if (p + 4 <= tail.size()) std::memcpy(&v, &tail[p], 4); return v; };
+    if (u32(at) == 0x30303030) {
+      at += 8 + 8 * std::size_t(u32(at + 4)) + 4;  // states, 0x06060606
+      if (u32(at) == 0x03030303) at += 8 + std::size_t(u32(at + 4)) + 4;  // dynamic data, 0x06060606
+      strings_at = std::min(at, tail.size());
+    }
+  }
+  put_bytes(b, tail.data(), std::min(fields, tail.size()));
+  if (!triggers_loaded_) load_triggers();
+  std::vector<std::uint8_t> states;
+  std::uint32_t count = 0;
+  for (const Trigger& t : triggers_)
+    if (t.d[4] == 0 && t.d[5] != 0) {
+      put_bytes(states, t.d.data(), 4);
+      put32(states, t.d[0x10]);
+      ++count;
+    }
+  put32(b, 0x30303030);
+  put32(b, count);
+  put_bytes(b, states.data(), states.size());
+  put32(b, 0x06060606);
+  put32(b, 0x03030303);
+  put32(b, 0);  // dynamic triggers (+4 != 0): none here
+  put32(b, 0x06060606);
+  if (strings_at < tail.size()) put_bytes(b, tail.data() + strings_at, tail.size() - strings_at);
+  else put32(b, 0xffffffff);
+  blocks[6] = std::move(b);
+  // block 3: the walk regions (0x3ff9c): length, sector, screen, count, states, 3 more bytes; -1
+  {
+    std::vector<std::uint8_t> r;
+    for (const RegionRecord& rr : region_records_) {
+      std::vector<std::uint8_t> one;
+      put32(one, std::uint32_t(rr.sector));
+      put32(one, std::uint32_t(rr.screen));
+      put32(one, std::uint32_t(rr.states.size()));
+      put_bytes(one, rr.states.data(), rr.states.size());
+      std::vector<std::uint8_t> extra = rr.extra;
+      extra.resize(3, 0);
+      put_bytes(one, extra.data(), 3);
+      put32(r, std::uint32_t(one.size()));
+      put_bytes(r, one.data(), one.size());
+    }
+    put32(r, 0xffffffff);
+    blocks[3] = std::move(r);
+  }
+  // block 4: the conversations (0x9d98f), with the last three voices
+  for (std::size_t k = 0; k < 3; ++k) {
+    auto& buf = conversations_.buffers14[k];
+    buf.fill(0);
+    std::memcpy(buf.data(), last_voices[k].data(), std::min(last_voices[k].size(), buf.size() - 1));
+  }
+  blocks[4] = conversations_.save();
+  // block 8 (0x9e025): as loaded, with the phaser bar's slot (id 5)
+  {
+    auto& l = blocks[8];
+    for (std::size_t at = 0; at + 4 <= l.size();) {
+      std::int32_t id;
+      std::memcpy(&id, &l[at], 4);
+      if (id == -1) break;
+      const std::size_t n = id == 2 ? 0x20 : id == 4 ? 1 : 4;
+      if (id == 5 && at + 8 <= l.size()) std::memcpy(&l[at + 4], &phaser_bar_slot, 4);
+      at += 4 + n;
+    }
+  }
+  save_->blocks = blocks;
+  return build_savegame(blocks);
 }
 
 }  // namespace afu::away

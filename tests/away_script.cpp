@@ -59,6 +59,17 @@ int main(int argc, char** argv) {
     std::int32_t due; std::memcpy(&due, &o->m[0x100], 4);
     std::printf("  timed %s secs %d due %d (now %d)\n", (const char*)&o->m[0x48], int(std::int16_t(o->m[0xd2] | o->m[0xd3] << 8)), due, r->room.clock);
   }
+  if (const char* out = std::getenv("AFU_SAVEOUT")) {  // write the save as the original would now
+    const auto bytes = host.save_file();
+    if (std::FILE* f = std::fopen(out, "wb")) { std::fwrite(bytes.data(), 1, bytes.size(), f); std::fclose(f); }
+    std::printf("saved %zu bytes to %s\n", bytes.size(), out);
+    return 0;
+  }
+  if (std::getenv("AFU_EXITS"))
+    for (auto* o : host.list_objects(0x78))
+      if (o->m[0x32] & 1)
+        std::printf("  exit %06x %-20s to %d xy %d,%d kind %d\n", unsigned(o->m[0] | o->m[1] << 8 | o->m[2] << 16), (const char*)&o->m[0x48], int(o->m[0x31]),
+                    int(o->m[0x10] | o->m[0x11] << 8), int(o->m[0x14] | o->m[0x15] << 8), int(o->m[0xc9]));
   if (std::getenv("AFU_CREW"))
     for (int id = 0; id < 9; ++id)
       if (auto* o = host.object_find(id))

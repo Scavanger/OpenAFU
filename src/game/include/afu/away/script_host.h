@@ -130,7 +130,8 @@ class ScriptHost : public script::EventHost {
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
   // The phaser bar's setting (0x38a00): world +0x18 = 0 stun (slots 0-3), 1 low, 2 medium, 3 high.
-  void set_phaser_slot(int slot) { w32_world(world_, 0x18, slot < 4 ? 0 : slot < 8 ? 1 : slot < 12 ? 2 : 3); }
+  void set_phaser_slot(int slot) { phaser_bar_slot = slot; w32_world(world_, 0x18, slot < 4 ? 0 : slot < 8 ? 1 : slot < 12 ? 2 : 3); }
+  int phaser_bar_slot = 0;  // 0x20fdc8, saved in block 8
   // Call every tick after the room's update: walks that ended run the events waiting for them.
   void tick();
 
@@ -202,9 +203,9 @@ class ScriptHost : public script::EventHost {
   void fa5415(script::Object& o) override;
   void fa52f8(script::Object& o, int flag) override;
   void fa7eac(script::Object& o) override { script::object_setup_impl(*this, o); }
-  std::int32_t fad7e4(std::int32_t) override { note("fad7e4"); return 0; }
-  void fad1a8(std::int32_t) override { note("fad1a8"); }
-  void fad301(script::Object&, std::int32_t) override { note("fad301"); }
+  std::int32_t fad7e4(std::int32_t id) override;                // 0xad7e4: the screen a moved object went to, -1 none
+  void fad1a8(std::int32_t id) override;                        // 0xad1a8: forget that move
+  void fad301(script::Object& o, std::int32_t screen) override; // 0xad301: the object goes to that screen
   void f62be4(const std::vector<std::uint32_t>& sprites, int out, int quick) override;
   // 0x23940(1 in / 2 out, bits: 1 music, 2 screen): fades in 17 steps every 2 clock units (the
   // screen's palette 0x2388c, the music's volume 0x237d8); a new screen's palette ends a fade out
@@ -229,8 +230,22 @@ class ScriptHost : public script::EventHost {
     if (b != -1) comm_enabled = b != 0;
   }
   void f3ccc4(std::int32_t advice, std::int32_t time) override { advice_timer(advice, time); }
-  void fad435(std::span<std::uint8_t>) override { note("fad435"); }
-  void fad6d4(std::span<std::uint8_t>) override { note("fad6d4"); }
+  void fad435(std::span<std::uint8_t> info) override;  // 0xad435: a screen's changed info kept as a diff (type 0x10)
+  void fad6d4(std::span<std::uint8_t> info) override;  // 0xad6d4: the kept info for that screen
+  // --- saving (newobj/diff.cpp; adminmnu.cpp 0x10265) ---
+  // The diff list (0x2115d8): the loaded save's, then changed as the game goes on.
+  SaveDiff* diff_find(std::int32_t id, std::uint32_t type);                  // DiffFind 0xad84a
+  void diff_remove(SaveDiff* d);                                             // 0xac6e5
+  SaveDiff& diff_add(std::int32_t id, std::uint32_t type, std::size_t size); // 0xabd08 + 0xac665
+  void flush_object(script::Object& o);                                      // 0xabe6a
+  // The save file as the original writes it now (block 6 by 0xad94e, 3 by 0x3ff9c, 4 by 0x9d98f,
+  // 8 by 0x9e025; the others as loaded).
+  std::vector<std::uint8_t> save_file();
+  // 0xa8ae4: an object of the screen being left (not carried) keeps its changes as diffs and is
+  // forgotten; it is read again from its file (with the diffs) when needed. Kept alive until no
+  // script runs (a running script may still hold it, as in the original, which frees it anyway).
+  void unload_object(script::Object& o);
+  std::vector<std::unique_ptr<script::Object>> unloaded_;
   void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
   void f3ff40(std::int32_t) override { note("f3ff40"); }
   void f3ff6e(std::int32_t) override { note("f3ff6e"); }

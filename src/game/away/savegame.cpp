@@ -110,6 +110,7 @@ std::optional<SaveGame> parse_savegame(std::span<const std::uint8_t> file) {
     if (kind == 0x11) break;
     if (id != -1) s.listed.push_back({kind, id});
   }
+  s.tail.assign(s.blocks[6].begin() + std::ptrdiff_t(r.at), s.blocks[6].end());
   return s;
 }
 
@@ -128,7 +129,20 @@ std::vector<RegionRecord> parse_region_records(const SaveGame& s) {
     std::memcpy(&count, p + 8, 4);
     if (count < 0 || std::uint32_t(count) + 12 > n) continue;
     rec.states.assign(p + 12, p + 12 + count);
+    rec.extra.assign(p + 12 + count, p + n);
     out.push_back(std::move(rec));
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> build_savegame(const std::array<std::vector<std::uint8_t>, 9>& blocks) {
+  static const char kTags[9][4] = {"GNT", "GNT", "GNT", "GNT", "GNT", "GNT", "GNT", "ONT", "ONT"};
+  std::vector<std::uint8_t> out(std::begin("STTNG_GAME"), std::end("STTNG_GAME"));
+  for (std::size_t k = 0; k < 9; ++k) {
+    out.insert(out.end(), kTags[k], kTags[k] + 4);
+    const std::uint32_t size = std::uint32_t(blocks[k].size() + 4);
+    out.insert(out.end(), reinterpret_cast<const std::uint8_t*>(&size), reinterpret_cast<const std::uint8_t*>(&size) + 4);
+    out.insert(out.end(), blocks[k].begin(), blocks[k].end());
   }
   return out;
 }

@@ -411,6 +411,7 @@ void follow(Actor& a) {
   a.obj_x = r16(s, spr::kX) - shown(s, spr::kHotX);
   a.obj_y = r16(s, spr::kY) - shown(s, spr::kHotY);
   a.width = r16(s, spr::kShownW);
+  a.height = r16(s, spr::kShownH);
 }
 
 }  // namespace
