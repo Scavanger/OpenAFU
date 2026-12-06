@@ -11,6 +11,7 @@
 #include "afu/space/emit.h"
 #include "afu/space/flight.h"
 #include "afu/space/engineering.h"
+#include "afu/space/fx.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -582,6 +583,24 @@ uint64_t native_engineering_update(NativeCall& c) {  // 0x727c6 (record)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::engineering_update(m, fallback, c.arg(0));
+  return 0;
+}
+
+uint64_t native_object_effects_on(NativeCall& c) {  // 0x7adc9 (object)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::object_effects_on(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_object_effects_off(NativeCall& c) {  // 0x7acea (object)
+  GuestMem m(c);
+  space::object_effects_off(m, c.arg(0));
+  return 0;
+}
+uint64_t native_effect_timer(NativeCall& c) {  // 0x7c78b (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::effect_timer(m, fallback, c.arg(0));
   return 0;
 }
 

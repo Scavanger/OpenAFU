@@ -54,6 +54,9 @@ uint64_t native_system_restore(NativeCall& c);
 uint64_t native_gauge_wanted(NativeCall& c);
 uint64_t native_gauge_working(NativeCall& c);
 uint64_t native_power_plant(NativeCall& c);
+uint64_t native_object_effects_on(NativeCall& c);
+uint64_t native_object_effects_off(NativeCall& c);
+uint64_t native_effect_timer(NativeCall& c);
 uint64_t native_engineering_update(NativeCall& c);
 
 uint64_t native_ship_motion(NativeCall& c);
