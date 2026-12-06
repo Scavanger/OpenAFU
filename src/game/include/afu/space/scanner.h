@@ -24,4 +24,10 @@ std::uint32_t shield_facing(Mem& m, Fallback& fallback);
 // original's stack). UI library calls are the original's (fallback).
 void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer);
 
+// 0x91368: a ship becomes the player's target (unless none, hidden or without engineering):
+// the target panel ([0x1896a4] +0x98, [0x211374] / [0x211378]) shows it and the player's ship,
+// its picture by the ship's class (+0x18), the computer says which (75217 / 75383 voice) and in
+// view mode 5 the panel is redrawn (3143f). The original's calls stay for sound and UI.
+void select_target(Mem& m, Fallback& fallback, std::uint32_t ship);
+
 }  // namespace afu::space

@@ -724,4 +724,11 @@ uint64_t native_hit_side(NativeCall& c) {  // 0x8aac1 (ship, point)
   return space::hit_side(m, c.arg(0), c.arg(1));
 }
 
+uint64_t native_select_target(NativeCall& c) {  // 0x91368 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::select_target(m, fallback, c.arg(0));
+  return 0;
+}
+
 }  // namespace afu::dos

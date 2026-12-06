@@ -3,6 +3,7 @@
 
 #include "afu/space/flight.h"
 #include "afu/space/math3d.h"
+#include "afu/space/scanner.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -47,7 +48,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship) {
       }
     }
     if (m.r32(ship + 0x548) == 0) fallback.call(0x78440, {ship});
-    if (m.r32(ship + 0x548) != 0) fallback.call(0x91368, {m.r32(ship + 0x548)});
+    if (m.r32(ship + 0x548) != 0) select_target(m, fallback, m.r32(ship + 0x548));
   }
   const std::uint32_t target = m.r32(ship + 0x548);
   const bool cloaked = players && (m.r8(target + 0x2b) & 8) != 0;

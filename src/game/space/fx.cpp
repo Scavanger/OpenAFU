@@ -3,6 +3,7 @@
 
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
+#include "afu/space/scanner.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -181,7 +182,7 @@ void fade_effect(Mem& m, Fallback& fallback, std::uint32_t object) {
     m.w32(object + 0x114, 0);
     m.w32(object + 0x110, 0);
     m.w32(object + 0x7c0, 0);
-    fallback.call(0x91368, {object});
+    select_target(m, fallback, object);
     fallback.call(0x78440, {m.r32(m.r32(m.g(0x211380)) + 0xc)});
   }
   std::uint32_t material = first_material(m, object);

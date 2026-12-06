@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "afu/space/flight.h"
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
 #include "afu/space/weapons.h"
@@ -88,6 +89,48 @@ void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer) {
   text_box(m, fallback, box + 0x50, buffer, 0xa9);
   fallback.call(0x33e04, {0x233, 0x161, m.g(0xfc77a)});  // "c"
   fallback.call(0x33db1, {});
+}
+
+void select_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  const std::uint32_t panel = m.g(0x211374), self = m.g(0x211378);
+  if (m.r32(panel) == 0) m.w32(panel, m.r32(m.r32(m.g(0x1896a4)) + 0x98));
+  if (m.r32(self) == 0) m.w32(self, m.r32(m.r32(m.g(0x1896a4)) + 0x98) + 0x68);
+  const std::uint32_t pictures = m.r32(m.r32(m.g(0x1896a4)) + 0xc);
+  m.w32(m.r32(self) + 0x38, m.r32(m.r32(m.g(0x211380)) + 0xc));
+  m.w32(m.r32(self) + 0x30, m.r32(pictures + 0x17c));
+  m.w32(m.r32(self) + 0x34, m.r32(pictures + 0x180));
+  if (ship == 0 || heavy_impact(m, ship)) return;
+  if (m.r32(panel) == 0 || m.r32(ship + 0x564) == 0) return;
+  m.w32(m.r32(panel) + 0x38, ship);
+  m.w32(m.r32(m.g(0x211380)) + 4, ship);
+  m.w32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x548, ship);
+  // Class: picture pair in the pictures record, and the voice line.
+  std::uint32_t picture = 0;
+  std::uint32_t voice = 0x46;
+  const bool alt = m.r8(m.g(0x167f90)) != 0;
+  switch (m.r8(ship + 0x18)) {
+    case 0: picture = 0x15c; voice = alt ? 0x41 : 0x46; break;
+    case 1: picture = 0x154; voice = 0x45; break;
+    case 2: picture = 0x17c; break;
+    case 3:
+    case 9: picture = 0x16c; voice = 0x44; break;
+    case 4: picture = 0x164; voice = alt ? 0x40 : 0x46; break;
+    case 5: picture = 0x174; voice = 0x42; break;
+    case 6: picture = 0x190; break;
+    case 7: picture = 0x154; voice = 0x43; break;
+    case 8: picture = 0x188; break;
+    default: break;
+  }
+  if (picture != 0) {
+    m.w32(m.r32(panel) + 0x30, m.r32(pictures + picture));
+    m.w32(m.r32(panel) + 0x34, m.r32(pictures + picture + 4));
+  } else {
+    m.w32(m.r32(panel) + 0x30, 0);
+    m.w32(m.r32(panel) + 0x34, 0);
+  }
+  fallback.call(0x75217, {7});
+  fallback.call(0x75383, {voice, 0});
+  if (ri(m, m.g(0x210e18)) == 5 && ri(m, m.g(0x167744)) == 7) fallback.call(0x3143f, {m.r32(panel)});
 }
 
 }  // namespace afu::space
