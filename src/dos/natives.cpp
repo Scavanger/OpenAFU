@@ -676,6 +676,10 @@ const Known kNatives[] = {
     {0xb8228, "Length", {1, Signature::Returns::Eax, false}, native_length},
     {0xb8250, "Normalize", {2, Signature::Returns::Nothing, false}, native_normalize},
     {0xbdbd0, "LightLevel", {1, Signature::Returns::Eax, false}, native_light_level},
+    {0xbbbe8, "EmitPolygons",
+     {1, Signature::Returns::Nothing, false,
+      {{0xbdac4, 2}, {0xc0154, 2}, {0xc8fb8, 2}, {0xb9bb0, 2}, {0xbceb8, 5}, {0xbcd70, 5}}},
+     native_emit_polygons},
 };
 
 }  // namespace

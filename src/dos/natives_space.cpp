@@ -6,6 +6,7 @@
 #include "afu/dos/natives_script.h"
 #include "afu/space/math3d.h"
 #include "afu/space/render3d.h"
+#include "afu/space/emit.h"
 #include "afu/space/view3d.h"
 #include <algorithm>
 #include <vector>
@@ -283,6 +284,57 @@ uint64_t native_light_level(NativeCall& c) {  // 0xbdbd0 (normal)
   std::vector<space::Light> lights(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) read_floats(c, c.at(0x236f64) + 0x1c * uint32_t(i) + 0x10, lights[size_t(i)].direction, 3);
   return uint32_t(space::light_level(n, lights.data(), count, rd_float(c, c.at(0x237088))));
+}
+
+namespace {
+class GuestMem final : public space::Mem {
+ public:
+  explicit GuestMem(NativeCall& c) : c_(c) { shift = c.shift; }
+  uint8_t r8(uint32_t a) override { return c_.mem.r8(a); }
+  void w8(uint32_t a, uint8_t v) override { c_.mem.w8(a, v); }
+  uint16_t r16(uint32_t a) override { return c_.mem.r16(a); }
+  uint32_t r32(uint32_t a) override { return c_.mem.r32(a); }
+  void w32(uint32_t a, uint32_t v) override { c_.mem.w32(a, v); }
+
+ private:
+  NativeCall& c_;
+};
+
+// The steps below 0xbbbe8, called in the original (played back in shadow mode).
+class GuestEmitHost final : public space::EmitHost {
+ public:
+  explicit GuestEmitHost(NativeCall& c) : c_(c), frame_(c.esp - 0x94) {}
+  uint32_t shade_colour(uint32_t normal, bool negated, const float* nn, uint32_t colour) override {
+    if (negated) {
+      for (int k = 0; k < 3; ++k) c_.mem.w32(frame_ + 4 * uint32_t(k), bits(nn[k]));
+      normal = frame_;
+    }
+    return c_.call(0xbdac4, {normal, colour});
+  }
+  uint32_t fog_colour(int32_t fog, uint32_t colour) override { return c_.call(0xc0154, {uint32_t(fog), colour}); }
+  uint32_t clip(uint32_t style, int32_t& count) override {
+    const uint32_t slot = frame_ + 0xc;
+    c_.mem.w32(slot, uint32_t(count));
+    const uint32_t list = c_.call(0xc8fb8, {style, slot});
+    count = int32_t(c_.mem.r32(slot));
+    return list;
+  }
+  void prepare(uint32_t list, int32_t count) override { c_.call(0xb9bb0, {list, uint32_t(count)}); }
+  void draw(bool two_pass, uint32_t list, uint32_t colour, uint32_t style, int32_t count, uint32_t texture) override {
+    c_.call(two_pass ? 0xbceb8 : 0xbcd70, {list, colour, style, uint32_t(count), texture});
+  }
+
+ private:
+  NativeCall& c_;
+  uint32_t frame_;
+};
+}  // namespace
+
+uint64_t native_emit_polygons(NativeCall& c) {  // 0xbbbe8 (submesh)
+  GuestMem m(c);
+  GuestEmitHost host(c);
+  space::emit_polygons(m, host, c.arg(0));
+  return 0;
 }
 
 }  // namespace afu::dos
