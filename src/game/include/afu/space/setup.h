@@ -162,4 +162,11 @@ bool run_hook_effects(Mem& m, Fallback& fallback, std::uint32_t thing);
 // 0x78e8c: the space screen's button handlers.
 void install_space_handlers(Mem& m);
 
+std::uint32_t game_clock(Mem& m);  // 0x13b74: [0x102ac4]
+// 0x14840(x0, y0, x1, y1): the clip rectangle (0x1896b4) set and handed to the screen library.
+void set_clip(Mem& m, Fallback& fallback, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d);
+void mouse_track_on(Mem& m);   // 0x28274 (+ 0x36b7e)
+void mouse_track_off(Mem& m);  // 0x28294 (+ 0x36b9c)
+void clear_target_slot(Mem& m);  // 0x8f5ed
+
 }  // namespace afu::space

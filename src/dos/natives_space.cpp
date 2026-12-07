@@ -25,6 +25,7 @@
 #include "afu/space/tactics.h"
 #include "afu/space/decode.h"
 #include "afu/space/setup.h"
+#include "afu/space/widgets.h"
 #include "afu/space/viewport.h"
 #include "afu/space/sound.h"
 #include "afu/space/ui.h"
@@ -2027,6 +2028,106 @@ uint64_t native_run_hook_effects(NativeCall& c) {  // 0x7696e
 uint64_t native_install_space_handlers(NativeCall& c) {  // 0x78e8c
   GuestMem m(c);
   space::install_space_handlers(m);
+  return 0;
+}
+uint64_t native_game_clock(NativeCall& c) {  // 0x13b74
+  GuestMem m(c);
+  return space::game_clock(m);
+}
+uint64_t native_set_clip(NativeCall& c) {  // 0x14840
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::set_clip(m, fallback, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_mouse_track_on(NativeCall& c) {  // 0x28274
+  GuestMem m(c);
+  space::mouse_track_on(m);
+  return 0;
+}
+uint64_t native_mouse_track_off(NativeCall& c) {  // 0x28294
+  GuestMem m(c);
+  space::mouse_track_off(m);
+  return 0;
+}
+uint64_t native_clear_target_slot(NativeCall& c) {  // 0x8f5ed
+  GuestMem m(c);
+  space::clear_target_slot(m);
+  return 0;
+}
+uint64_t native_panel_init(NativeCall& c) {  // 0x28834
+  GuestMem m(c);
+  space::panel_init(m, c.arg(0));
+  return 0;
+}
+uint64_t native_add_sliders(NativeCall& c) {  // 0x29621
+  GuestMem m(c);
+  space::add_sliders(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_labels(NativeCall& c) {  // 0x298dc
+  GuestMem m(c);
+  space::add_labels(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_hotspots(NativeCall& c) {  // 0x29a2e
+  GuestMem m(c);
+  space::add_hotspots(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_buttons(NativeCall& c) {  // 0x29b70
+  GuestMem m(c);
+  space::add_buttons(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_toggles(NativeCall& c) {  // 0x29cde
+  GuestMem m(c);
+  space::add_toggles(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_areas(NativeCall& c) {  // 0x29e6a
+  GuestMem m(c);
+  space::add_areas(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_area(NativeCall& c) {  // 0x29f96
+  GuestMem m(c);
+  space::add_area(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_add_drop_areas(NativeCall& c) {  // 0x2a0a1
+  GuestMem m(c);
+  space::add_drop_areas(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_lists(NativeCall& c) {  // 0x2a2d8
+  GuestMem m(c);
+  space::add_lists(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_add_picture(NativeCall& c) {  // 0x2a479
+  GuestMem m(c);
+  space::add_picture(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_add_frame(NativeCall& c) {  // 0x2a6cf
+  GuestMem m(c);
+  space::add_frame(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_add_button(NativeCall& c) {  // 0x2a7cb
+  GuestMem m(c);
+  space::add_button(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_add_meter(NativeCall& c) {  // 0x2aa87
+  GuestMem m(c);
+  space::add_meter(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_ring_widgets(NativeCall& c) {  // 0x2ab93
+  GuestMem m(c);
+  space::ring_widgets(m, c.arg(0), c.arg(1), c.arg(2));
   return 0;
 }
 uint64_t native_engage(NativeCall& c) {  // 0x97545

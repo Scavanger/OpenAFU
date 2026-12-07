@@ -1254,4 +1254,31 @@ void install_space_handlers(Mem& m) {
   }
 }
 
+std::uint32_t game_clock(Mem& m) { return m.r32(m.g(0x102ac4)); }
+
+void set_clip(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d) {
+  m.w32(m.g(0x1896b4), a);
+  m.w32(m.g(0x1896b8), b);
+  m.w32(m.g(0x1896bc), c);
+  m.w32(m.g(0x1896c0), d);
+  fb.call(0x35064, {m.g(0x1896b4)});
+}
+
+void mouse_track_on(Mem& m) {
+  m.w32(m.g(0x20fb68), 1);
+  m.w32(m.g(0x1595ec), 0);
+  m.w32(m.g(0x1595f0), 0);
+  m.w16(m.g(0x1595f6), 1);
+}
+
+void mouse_track_off(Mem& m) {
+  m.w32(m.g(0x20fb68), 0);
+  m.w16(m.g(0x1595f6), 0);
+}
+
+void clear_target_slot(Mem& m) {
+  const std::uint32_t p = m.r32(m.g(0x211340));
+  if (p != 0) m.w32(p, 0);  // memset 0xb1560
+}
+
 }  // namespace afu::space
