@@ -84,6 +84,11 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
 // distance; "SHIP DESTROYED" in its log. `frame`: the original's frame pointer (entry stack
 // pointer - 0x10), whose locals hold the event record and the file names.
 void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t frame);
+// 0x7c834: the self-destruct countdown ([0x210d8c] the clock at zero): its seconds printed
+// (b0b03, into the original's frame), the player's ship destroyed at zero (+0x2a bit 8, 7b1c7),
+// warnings at 16..14 s (7515c 0x58), 11..10 s and 6..4 s (75090 0x57, 0x59), and on the
+// engineering panel the eight digits drawn (329bc) and marked dirty. `esp`: the entry esp.
+void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp);
 
 // 0x890c0: a new animated texture for an animation ("TRPS" header; +0x14/+0x18 size, +0x1c
 // frames, +0x84 compressed: then a frame buffer): 0x20 bytes (+0 animation, +8 its 0x1c-byte

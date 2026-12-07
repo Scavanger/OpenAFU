@@ -68,6 +68,9 @@ void delegate_script(Mem& m, Fallback& fallback, std::uint32_t script);
 // 0x7865d: red alert off (unless 0x210d54): 826ff / 6d1b4 by the alert flags 0x210df4, a redraw
 // (0x210e04) if it was on (0x210dc0 cleared).
 void alert_off(Mem& m, Fallback& fallback);
+// 0x8512e: the enemy got away (beyond 110000): Data's line for its kind (+0x18: 0 → 0x76 if
+// [0x167f90], 1 → 0x72, 3/9 → 0x74, 5 → 0x73, 7 → 0x75; 75090), then red alert off.
+void enemy_escaped(Mem& m, Fallback& fallback);
 // 0x785e7: red alert on (unless 0x210d54, or a two-object scene with a kind-8 second object):
 // 826a4 / 6d13c by 0x210df4, a redraw if it was on; 0x210dc0 = 1.
 void alert_on(Mem& m, Fallback& fallback);

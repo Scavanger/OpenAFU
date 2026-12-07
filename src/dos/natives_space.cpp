@@ -850,6 +850,20 @@ uint64_t native_wreck_frame(NativeCall& c) {  // 0x7bd96
   return 0;
 }
 
+uint64_t native_self_destruct_countdown(NativeCall& c) {  // 0x7c834
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::self_destruct_countdown(m, fallback, c.esp);
+  return 0;
+}
+
+uint64_t native_enemy_escaped(NativeCall& c) {  // 0x8512e
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::enemy_escaped(m, fallback);
+  return 0;
+}
+
 uint64_t native_space_input(NativeCall& c) {  // 0x82e27 (button list)
   GuestMem m(c);
   GuestFallback fallback(c);

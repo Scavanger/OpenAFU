@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "afu/dos/dos_machine.h"
 #include "afu/dos/scene3d.h"
@@ -401,6 +402,29 @@ int main(int argc, char** argv) {
     }
     else if (ev.kind == 'w') {  // "ms:w:address:value": write a dword (DS-relative = linear here)
       try { m.memory().write32(uint32_t(ev.a), uint32_t(ev.b)); } catch (...) { std::fprintf(stderr, "%9.0f w %08x unmapped\n", ev.ms, uint32_t(ev.a)); }
+    }
+    else if (ev.kind == 'o') {  // "ms:o:i": poke i of AFU_POKE="base,off,off...,last=value;..." (original
+      // addresses): from [base] follow the dword pointers at each offset but the last, write value there
+      std::string list = std::getenv("AFU_POKE") ? std::getenv("AFU_POKE") : "";
+      for (int k = 0; k < ev.a && list.find(';') != std::string::npos; ++k) list = list.substr(list.find(';') + 1);
+      list = list.substr(0, list.find(';'));
+      const size_t eq = list.find('=');
+      if (eq != std::string::npos) {
+        std::vector<uint32_t> path;
+        for (size_t q = 0; q < eq;) {
+          size_t c = list.find(',', q);
+          if (c == std::string::npos || c > eq) c = eq;
+          path.push_back(uint32_t(std::stoul(list.substr(q, c - q), nullptr, 0)));
+          q = c + 1;
+        }
+        uint32_t at = path[0] + 0x7ff0000;
+        for (size_t k = 1; k < path.size(); ++k) at = m.memory().read32(at) + path[k];
+        m.memory().write32(at, uint32_t(std::stoul(list.substr(eq + 1), nullptr, 0)));
+        std::fprintf(stderr, "%9.0f poke %08x = %s\n", ev.ms, at, list.substr(eq + 1).c_str());
+      }
+    }
+    else if (ev.kind == 't') {  // "ms:t:address:delta": [address] = game clock + delta (original addresses)
+      m.memory().write32(uint32_t(ev.a) + 0x7ff0000, m.memory().read32(0x159554 + 0x7ff0000) + uint32_t(ev.b));
     }
     else if (ev.kind == 'r') {  // "ms:r:address": print a dword of the game's memory (original address)
       const uint32_t a = uint32_t(ev.a) + 0x7ff0000;

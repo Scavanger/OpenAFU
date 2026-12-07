@@ -706,4 +706,20 @@ void ship_status(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t e
   script_effects(m, fallback);
 }
 
+void enemy_escaped(Mem& m, Fallback& fallback) {
+  const std::uint8_t kind = m.r8(m.r32(m.r32(m.g(0x211380)) + 4) + 0x18);
+  std::uint32_t line = 0;
+  switch (kind) {
+    case 0: line = m.r8(m.g(0x167f90)) != 0 ? 0x76 : 0; break;
+    case 1: line = 0x72; break;
+    case 3: case 9: line = 0x74; break;
+    case 5: line = 0x73; break;
+    case 7: line = 0x75; break;
+    default: break;
+  }
+  if (line != 0) fallback.call(0x75090, {line, 0});
+  m.w8(m.g(0x210d54), 0);
+  alert_off(m, fallback);  // 0x7865d
+}
+
 }  // namespace afu::space

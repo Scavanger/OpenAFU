@@ -643,4 +643,44 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
   }
 }
 
+void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  const std::uint32_t at = m.g(0x210d8c), clk = m.g(0x159554);
+  const std::uint32_t buf = esp - 0x24;  // the original's ebp - 0x14
+  const float left = float(double(float(std::int32_t(m.r32(at) - m.r32(clk)))) / m.rd(m.g(0xf9af7)));
+  std::uint32_t lo, hi;
+  {
+    const double d = left;
+    std::uint64_t bits;
+    std::memcpy(&bits, &d, 8);
+    lo = std::uint32_t(bits);
+    hi = std::uint32_t(bits >> 32);
+  }
+  if (!(double(left) >= m.rd(m.g(0xf9aff))))
+    fallback.call(0xb0b03, {buf, m.g(0xf9b0f), lo, hi});  // "0%02.05f"
+  else
+    fallback.call(0xb0b03, {buf, m.g(0xf9b07), lo, hi});  // "%03.05f"
+  if (std::int32_t(m.r32(clk)) > std::int32_t(m.r32(at))) {
+    const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
+    m.w8(player + 0x2a, m.r8(player + 0x2a) | 8);
+    destroy_ship(m, fallback, m.r32(m.r32(m.g(0x211380)) + 0xc), esp - 0x30 - 0x10);  // 0x7b1c7
+    m.w32(at, 0);
+    fallback.call(0xb0b03, {buf, m.g(0xf9b18), 0});  // "%08d"
+  }
+  auto between = [&](std::uint32_t a, std::uint32_t b) { return left < m.rf(m.g(a)) && left > m.rf(m.g(b)); };
+  if (between(0xf9b1d, 0xf9b21)) fallback.call(0x7515c, {0x58, 0x123, 0});
+  if (between(0xf9b25, 0xf9b29)) fallback.call(0x75090, {0x57, 0});
+  if (between(0xf9b2d, 0xf9b31)) fallback.call(0x75090, {0x59, 0});
+  if (m.r32(m.g(0x210e18)) != 3 || m.r32(m.g(0x167744)) != 7) return;
+  const std::uint32_t glyphs = m.r32(m.r32(m.g(0x1896a4)) + 0xc);
+  for (std::uint32_t i = 0; i < 8; ++i) {
+    const std::int8_t digit = std::int8_t(m.r8(buf + i) - 0x30);
+    m.w8(buf + i, std::uint8_t(digit));
+    if (digit >= 0 && digit <= 9)
+      fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 4 * std::uint32_t(std::int32_t(digit)) + 0x1cc)});
+    else
+      fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 0x200)});
+  }
+  fallback.call(0x345ba, {0x91, 0x1aa, 0xff, 0x1be});
+}
+
 }  // namespace afu::space

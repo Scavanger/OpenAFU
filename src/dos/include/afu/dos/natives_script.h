@@ -76,6 +76,8 @@ uint64_t native_camera_hold(NativeCall& c);
 uint64_t native_camera_above_ships(NativeCall& c);
 uint64_t native_cycle_camera(NativeCall& c);
 uint64_t native_space_input(NativeCall& c);
+uint64_t native_enemy_escaped(NativeCall& c);
+uint64_t native_self_destruct_countdown(NativeCall& c);
 uint64_t native_turn_camera(NativeCall& c);
 uint64_t native_redraw_panels(NativeCall& c);
 uint64_t native_camera_look_at_point(NativeCall& c);
