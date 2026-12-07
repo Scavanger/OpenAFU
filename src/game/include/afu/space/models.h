@@ -37,4 +37,19 @@ void free_entity(Mem& m, Fallback& fallback, std::uint32_t entity, bool keep_mod
 // its kind remains) and the alert reconsidered (0x7865d).
 void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship);
 
+// The material and texture caches: materials (.mtl, entries of 0x60 bytes: the name, +0x50 extra
+// users, +0x54 count, +0x58 the materials, +0x5c next, from [0x23699c]) and textures (TEXTURE\
+// IMG / LBM / PCX files decoded by 0xbeb94 / 0xbf428 / 0xbfa1c; entries of 0x5c bytes: +0x50
+// users, +0x54 the texture, +0x58 next, from [0x236998]).
+// 0xbaacc(model record, name): the model's materials (+0xc), from the cache or read in, each
+// material (0x24 bytes, its texture name at +0x10) with its texture (0xb9dc8). `esp` as above.
+void load_materials(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t model, std::uint32_t name);
+// 0xb9dc8(name, material, model record): the material's texture (+0xc), from the cache or decoded;
+// the first texture's palette becomes the model's (+0), later ones are freed.
+void load_texture(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t name, std::uint32_t material, std::uint32_t model);
+// 0xbb0a0(materials): one user less; the last frees the materials' textures (0xbb2fc) and them.
+void release_materials(Mem& m, Fallback& fallback, std::uint32_t materials);
+// 0xbb2fc(texture): one user less; the last frees its pixels (+0x14), +0x18 and it.
+void release_texture(Mem& m, Fallback& fallback, std::uint32_t texture);
+
 }  // namespace afu::space

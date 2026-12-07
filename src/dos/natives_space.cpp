@@ -1406,6 +1406,30 @@ uint64_t native_delayed_sounds(NativeCall& c) {  // 0x752e0
   space::delayed_sounds(m, fallback);
   return 0;
 }
+uint64_t native_load_materials(NativeCall& c) {  // 0xbaacc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_materials(m, fallback, c.esp, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_load_texture(NativeCall& c) {  // 0xb9dc8
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_texture(m, fallback, c.esp, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_release_materials(NativeCall& c) {  // 0xbb0a0
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::release_materials(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_release_texture(NativeCall& c) {  // 0xbb2fc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::release_texture(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

@@ -287,6 +287,231 @@ void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship) {
   fallback.call(0x27714, {ship, m.g(0xfccc5), 0x365});
 }
 
+namespace {
+// The library's out-of-memory report for a cache entry (0xbb140 / 0xbb384).
+void cache_report(Mem& m, Fallback& fallback, std::uint32_t a, std::uint32_t b) {
+  fallback.call(0x9a767, {});
+  fallback.call(0x9a744, {m.g(a)});
+  fallback.call(0x9a744, {m.g(b)});
+  fallback.call(0x9a660, {});
+  fallback.call(0x9a744, {m.g(0x101d84)});
+  fallback.call(0x9a778, {});
+  fallback.call(0x9a6a0, {});
+}
+
+bool same_ext(Mem& m, std::uint32_t a, std::uint32_t b, std::uint32_t n) {  // 0xb1809 strnicmp == 0
+  for (; n != 0; --n, ++a, ++b) {
+    std::uint8_t x = m.r8(a), y = m.r8(b);
+    if (x >= 'A' && x <= 'Z') x = std::uint8_t(x + 0x20);
+    if (y >= 'A' && y <= 'Z') y = std::uint8_t(y + 0x20);
+    if (x != y) return false;
+    if (y == 0) return true;
+  }
+  return true;
+}
+}  // namespace
+
+void load_materials(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t model, std::uint32_t name) {
+  for (std::uint32_t e = m.r32(m.g(0x23699c)); e != 0; e = m.r32(e + 0x5c))
+    if (str_same(m, e, name)) {
+      m.w32(e + 0x50, m.r32(e + 0x50) + 1);
+      m.w32(model + 0xc, m.r32(e + 0x58));
+      return;
+    }
+  const std::uint32_t b = esp - 0x10 - 0xb0, text = b, path = b + 0x50, word = b + 0xa0, size = b + 0xa4, scale = b + 0xa8,
+                      count = b + 0xac;
+  auto tail = [&](std::uint32_t last) {
+    fallback.call(0x9a744, {m.g(last)});
+    fallback.call(0x9a660, {});
+    fallback.call(0x9a744, {m.g(0x101d84)});
+    fallback.call(0x9a778, {});
+    fallback.call(0x9a6a0, {});
+  };
+  str_copy(m, path, m.g(0x16cb24));  // "OBJECT\"
+  str_append(m, path, name);
+  m.w32(word, fallback.call(0x9a7ed, {path, m.g(0x101d38)}));
+  if (m.r32(word) == 0) {
+    str_copy(m, path, name);
+    m.w32(word, fallback.call(0x9a7ed, {path, m.g(0x101d38)}));
+  }
+  if (m.r32(word) == 0) {
+    fallback.call(0x9a767, {});
+    fallback.call(0x9a5b8, {text, m.g(0x101d4c), path});
+    fallback.call(0x9a744, {text});
+    tail(0x102030);
+  }
+  fallback.call(0x9a9ce, {size, 4});
+  const std::uint32_t data = fallback.call(0x9a789, {m.r32(size)});
+  if (data == 0) {
+    fallback.call(0x9a8fb, {});
+    fallback.call(0x9a767, {});
+    fallback.call(0x9a5b8, {text, m.g(0x102050), path});
+    fallback.call(0x9a744, {text});
+    tail(0x102070);
+  }
+  fallback.call(0x9a9ce, {count, 4});
+  m.w32(word, 0);
+  fallback.call(0x9a9ce, {word, 2});
+  if (m.r32(word) != 0x6e) {
+    fallback.call(0x9a8fb, {});
+    m.wf(scale, float(double(std::int32_t(m.r32(word))) * m.rd(m.g(0x1020fb))));
+    fallback.call(0x9a767, {});
+    fallback.call(0x9a5dd, {text, m.g(0x102090), m.r32(scale)});
+    fallback.call(0x9a744, {text});
+    fallback.call(0x9a5dd, {text, m.g(0x1020b8), 0x3f8ccccd});
+    fallback.call(0x9a744, {text});
+    tail(0x1020dc);
+  }
+  fallback.call(0x9aae3, {0x1e, 0});
+  fallback.call(0x9a9ce, {data, m.r32(size)});
+  fallback.call(0x9a8fb, {});
+  // 0xbb140: the cache entry.
+  const std::uint32_t e = fallback.call(0x9a789, {0x60});
+  if (e != 0) {
+    str_copy(m, e, name);
+    m.w32(e + 0x50, 0);
+    m.w32(e + 0x54, m.r32(count));
+    m.w32(e + 0x58, data);
+    m.w32(e + 0x5c, m.r32(m.g(0x23699c)));
+    m.w32(m.g(0x23699c), e);
+  } else {
+    cache_report(m, fallback, 0x1021d8, 0x102210);
+  }
+  m.w32(model + 0xc, data);
+  m.w32(word, 0);
+  std::uint32_t mat = data;
+  for (std::int32_t i = 0; i < std::int32_t(m.r32(count)); ++i, mat += 0x24) {
+    m.w32(mat + 0xc, 0);
+    if (m.r8(mat + 0x10) != 0) fallback.call(0xb9dc8, {mat + 0x10, mat, model});
+    m.w32(word, std::uint32_t(i + 1));
+  }
+}
+
+void load_texture(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t name, std::uint32_t mat, std::uint32_t model) {
+  const std::uint32_t b = esp - 0xc - 0x70, path = b, info = b + 0x50, ext = b + 0x64;
+  str_copy(m, path, m.g(0x16cad4));  // "TEXTURE\"
+  str_append(m, path, name);
+  std::uint32_t f = fallback.call(0x9a7ed, {path, m.g(0x101d38)});
+  if (f == 0) {
+    str_copy(m, path, name);
+    f = fallback.call(0x9a7ed, {path, m.g(0x101d38)});
+  }
+  if (f == 0) return;
+  // 0xbb400: already decoded?
+  for (std::uint32_t e = m.r32(m.g(0x236998)); e != 0; e = m.r32(e + 0x58))
+    if (str_same(m, e, path)) {
+      m.w32(e + 0x50, m.r32(e + 0x50) + 1);
+      m.w32(mat + 0xc, m.r32(e + 0x54));
+      fallback.call(0x9a8fb, {});
+      return;
+    }
+  // 0xbeb60: the extension
+  {
+    std::uint32_t p = path;
+    if (m.r8(p) != 0)
+      while (m.r8(p) != '.') {
+        const std::uint8_t next = m.r8(p + 1);
+        ++p;
+        if (next == 0) break;
+      }
+    if (m.r8(p) == '.') ++p;
+    std::uint32_t o = ext;
+    std::uint8_t c;
+    while ((c = m.r8(p)) != 0) {
+      m.w8(o++, c);
+      ++p;
+    }
+    m.w8(o, 0);
+  }
+  std::int32_t r = -1;
+  m.w32(b + 0x5c, 0);
+  m.w32(b + 0x60, 0);
+  if (same_ext(m, ext, m.g(0x101d3c), 3))
+    r = std::int16_t(fallback.call(0xbeb94, {info}));  // IMG
+  else if (same_ext(m, ext, m.g(0x101d40), 3))
+    r = std::int16_t(fallback.call(0xbf428, {info}));  // LBM
+  else if (same_ext(m, ext, m.g(0x101d44), 3))
+    r = std::int16_t(fallback.call(0xbfa1c, {info}));  // PCX
+  fallback.call(0x9a8fb, {});
+  if (r != 0) return;
+  const std::uint32_t t = fallback.call(0x9a789, {0x1c});
+  if (t == 0) {
+    fallback.call(0x9a7bf, {m.r32(b + 0x60)});
+    fallback.call(0x9a7bf, {m.r32(b + 0x5c)});
+    return;
+  }
+  if (m.r32(model) != 0)
+    fallback.call(0x9a7bf, {m.r32(b + 0x5c)});
+  else
+    m.w32(model, m.r32(b + 0x5c));
+  m.w32(t, 0);
+  m.w32(t + 0xc, std::uint32_t(std::int32_t(std::int16_t(m.r16(b + 0x50)))));
+  m.w32(t + 0x10, std::uint32_t(std::int32_t(std::int16_t(m.r16(b + 0x52)))));
+  m.w32(t + 0x14, m.r32(b + 0x60));
+  m.w32(t + 0x18, 0);
+  m.w32(mat + 0xc, t);
+  // 0xbb384: the cache entry.
+  const std::uint32_t e = fallback.call(0x9a789, {0x5c});
+  if (e != 0) {
+    str_copy(m, e, path);
+    m.w32(e + 0x50, 0);
+    m.w32(e + 0x54, t);
+    m.w32(e + 0x58, m.r32(m.g(0x236998)));
+    m.w32(m.g(0x236998), e);
+  } else {
+    cache_report(m, fallback, 0x102230, 0x102264);
+  }
+}
+
+void release_texture(Mem& m, Fallback& fallback, std::uint32_t t) {
+  std::uint32_t prev = 0;
+  for (std::uint32_t e = m.r32(m.g(0x236998)); e != 0; prev = e, e = m.r32(e + 0x58)) {
+    if (m.r32(e + 0x54) != t) continue;
+    if (m.r32(e + 0x50) != 0) {
+      m.w32(e + 0x50, m.r32(e + 0x50) - 1);
+      return;
+    }
+    if (t != 0) {
+      fallback.call(0x9a7bf, {m.r32(t + 0x14)});
+      fallback.call(0x9a7bf, {m.r32(t + 0x18)});
+      fallback.call(0x9a7bf, {t});
+    }
+    if (prev != 0)
+      m.w32(prev + 0x58, m.r32(e + 0x58));
+    else
+      m.w32(m.g(0x236998), m.r32(e + 0x58));
+    fallback.call(0x9a7bf, {e});
+    return;
+  }
+}
+
+void release_materials(Mem& m, Fallback& fallback, std::uint32_t mats) {
+  std::uint32_t prev = 0;
+  for (std::uint32_t e = m.r32(m.g(0x23699c)); e != 0; prev = e, e = m.r32(e + 0x5c)) {
+    if (m.r32(e + 0x58) != mats) continue;
+    if (m.r32(e + 0x50) != 0) {
+      m.w32(e + 0x50, m.r32(e + 0x50) - 1);
+      return;
+    }
+    const std::uint32_t data = m.r32(e + 0x58);
+    std::int32_t n = std::int32_t(m.r32(e + 0x54));
+    if (data != 0) {
+      std::uint32_t mat = mats;
+      while (--n != -1) {
+        if (m.r32(mat + 0xc) != 0) release_texture(m, fallback, m.r32(mat + 0xc));  // 0xbb2fc
+        mat += 0x24;
+      }
+      fallback.call(0x9a7bf, {data});
+    }
+    if (prev != 0)
+      m.w32(prev + 0x5c, m.r32(e + 0x5c));
+    else
+      m.w32(m.g(0x23699c), m.r32(e + 0x5c));
+    fallback.call(0x9a7bf, {e});
+    return;
+  }
+}
+
 void release_model(Mem& m, Fallback& fallback, std::uint32_t model) {
   std::uint32_t prev = 0;
   for (std::uint32_t e = m.r32(m.g(0x2369a8)); e != 0; prev = e, e = m.r32(e + 0x58)) {
@@ -297,7 +522,7 @@ void release_model(Mem& m, Fallback& fallback, std::uint32_t model) {
     }
     if (model != 0) {
       fallback.call(0x9a7bf, {m.r32(model)});
-      fallback.call(0xbb0a0, {m.r32(model + 0xc)});
+      release_materials(m, fallback, m.r32(model + 0xc));  // 0xbb0a0
       fallback.call(0x9a7bf, {model});
     }
     if (prev != 0)
