@@ -895,7 +895,7 @@ const Known kNatives[] = {
     {0x80700, "Tactic80700", {1, Signature::Returns::Al, false, {{0x27eac, 4}}}, native_t80700},
     {0x809d1, "Tactic809d1", {1, Signature::Returns::Al, false, {{0x27eac, 4}}}, native_t809d1},
     {0x80be4, "Tactic80be4", {1, Signature::Returns::Al, false, {{0x27eac, 4}}}, native_t80be4},
-    {0x77265, "RedrawSpaceScreen", {0, Signature::Returns::Nothing, false, {{0x237a0, 1}, {0x14964, 1}, {0x1499c, 2}, {0x14a94, 5}, {0x345ba, 4}}}, native_redraw_space_screen},
+    {0x77265, "RedrawSpaceScreen", {0, Signature::Returns::Nothing, false, {{0x237a0, 1}, {0x14964, 1}, {0x1499c, 2}}}, native_redraw_space_screen},
     {0x6ed42, "SetSystemLevels", {3, Signature::Returns::Nothing, false, {{0x27eac, 4}}}, native_set_system_levels},
     {0x9677d, "PassageFrame", {1, Signature::Returns::Nothing, false, {{0x23940, 2}, {0x19dc1, 2}, {0x1a1c6, 1}, {0xc0a56, 1}, {0x148f8, 0}, {0xb1560, 3}}}, native_passage_frame, {"RedrawSpaceScreen", "SetSystemLevels", "RequestCamera"}},
     {0x97545, "Engage", {1, Signature::Returns::Nothing, false, {{0x27eac, 2}}}, native_engage, {"RestartTactics", "DelegateScript", "ListFreeAll"}},

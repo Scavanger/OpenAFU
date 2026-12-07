@@ -754,10 +754,11 @@ void redraw_space_screen(Mem& m, Fallback& fallback) {
     fallback.call(0x1499c, {m.g(0xf8f15), 0x21});
     const std::uint32_t x0 = m.r32(m.g(0x16838c)), y0 = m.r32(m.g(0x168390));
     const std::uint32_t x1 = m.r32(m.g(0x168394)) - 1, y1 = m.r32(m.g(0x168398)) - 1;
-    fallback.call(0x14a94, {x0, y0, x1, y1, 0});
-    fallback.call(0x345ba, {m.r32(m.g(0x16838c)), m.r32(m.g(0x168390)), m.r32(m.g(0x168394)) - 1, m.r32(m.g(0x168398)) - 1});
+    clear_rows(m, std::int32_t(x0), std::int32_t(y0), std::int32_t(x1), std::int32_t(y1), 0);  // 0x14a94
+    mark_dirty_rows(m, std::int32_t(m.r32(m.g(0x16838c))), std::int32_t(m.r32(m.g(0x168390))),
+                    std::int32_t(m.r32(m.g(0x168394)) - 1), std::int32_t(m.r32(m.g(0x168398)) - 1));  // 0x345ba
   }
-  fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+  mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);
   m.w8(m.g(0x210e04), 1);
 }
 
@@ -781,7 +782,7 @@ void passage_frame(Mem& m, Fallback& fallback, std::uint32_t obj, std::uint32_t 
   if (m.r8(m.g(0x18955b)) == 0) fallback.call(0xc0a56, {3});
   redraw_space_screen(m, fallback);  // 0x77265
   fallback.call(0x148f8, {});
-  fallback.call(0x345ba, {0, 0, m.r32(m.g(0x105340)) - 1, m.r32(m.g(0x105344)) - 1});
+  mark_dirty_rows(m, 0, 0, std::int32_t(m.r32(m.g(0x105340)) - 1), std::int32_t(m.r32(m.g(0x105344)) - 1));  // 0x345ba
   m.w8(m.g(0x210e04), 1);
   set_system_levels(m, fallback, 0, 0x100e, 1);  // 0x6ed42
   m.wf(pl + 0x12c, float(double(m.rf(obj + 0x12c)) + double(m.rf(m.g(0xfd1af)))));
