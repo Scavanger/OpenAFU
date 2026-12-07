@@ -1493,6 +1493,31 @@ uint64_t native_double_view(NativeCall& c) {  // 0xbdc60
   space::double_view(m);
   return 0;
 }
+// The script handlers done natively, each callable alone (for tests through forced calls).
+template <std::uint32_t Fn>
+uint64_t native_tactic_command(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::tactic_command(m, fallback, Fn, c.arg(0), c.esp);
+  return 0;
+}
+template <std::uint32_t Fn>
+uint64_t native_tactic_condition(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  std::uint8_t out = 0;
+  space::tactic_condition(m, fallback, Fn, c.arg(0), out, c.esp);
+  return out;
+}
+uint64_t native_t7ea1b(NativeCall& c) { return native_tactic_command<0x7ea1b>(c); }
+uint64_t native_t7ec6f(NativeCall& c) { return native_tactic_command<0x7ec6f>(c); }
+uint64_t native_t7efc6(NativeCall& c) { return native_tactic_command<0x7efc6>(c); }
+uint64_t native_t7f2b1(NativeCall& c) { return native_tactic_command<0x7f2b1>(c); }
+uint64_t native_t7fcda(NativeCall& c) { return native_tactic_condition<0x7fcda>(c); }
+uint64_t native_t7ff9c(NativeCall& c) { return native_tactic_condition<0x7ff9c>(c); }
+uint64_t native_t80700(NativeCall& c) { return native_tactic_condition<0x80700>(c); }
+uint64_t native_t809d1(NativeCall& c) { return native_tactic_condition<0x809d1>(c); }
+uint64_t native_t80be4(NativeCall& c) { return native_tactic_condition<0x80be4>(c); }
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

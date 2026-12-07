@@ -3,11 +3,13 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "afu/space/ai.h"
 #include "afu/space/camera.h"
 #include "afu/space/gfx.h"
 #include "afu/space/menu.h"
+#include "afu/space/math3d.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/lists.h"
@@ -21,6 +23,358 @@ namespace {
 
 bool debug_on(Mem& m) { return m.r32(m.g(0x210d90)) != 0; }
 std::uint32_t turn_ship(Mem& m) { return m.r32(m.g(0x210d9c)); }
+
+// A float of a script record as the debug print passes it (a double: two dwords).
+std::uint64_t double_bits(float f) {
+  const double d = f;
+  std::uint64_t b;
+  std::memcpy(&b, &d, 8);
+  return b;
+}
+// fldz; fcompp; jne: zero or unordered.
+bool zero_or_nan(float f) { return f == 0.0f || std::isnan(f); }
+float flip_sign(float f) {
+  std::uint32_t b;
+  std::memcpy(&b, &f, 4);
+  b ^= 0x80000000u;
+  std::memcpy(&f, &b, 4);
+  return f;
+}
+
+// MonoPrint(format, a 0xf8-byte record by value): the debug print of 0x7f2b1 / 0x7fcda.
+template <std::size_t... I>
+void print_record(Fallback& fb, std::uint32_t format, const std::uint32_t* d, std::index_sequence<I...>) {
+  fb.call(0x27eac, {format, d[I]...});
+}
+void print_record(Mem& m, Fallback& fb, std::uint32_t format, std::uint32_t record) {
+  std::uint32_t d[0x3e];
+  for (std::uint32_t i = 0; i < 0x3e; ++i) d[i] = m.r32(record + 4 * i);
+  print_record(fb, format, d, std::make_index_sequence<0x3e>{});
+}
+
+// The subject of a script number (+4 of the record, its sign negating it): 0 the record's own
+// value, 0x19 the ship, 0x18 / 0x1a its target; the returned base is the ship's or target's
+// address plus `field` (0 for the record's own value, or when the subject is unknown).
+std::uint32_t subject_base(Mem& m, std::uint32_t subject, std::uint32_t field, bool& own, bool& known) {
+  own = false;
+  known = true;
+  if (subject == 0) {
+    own = true;
+    return 0;
+  }
+  if (subject == 0x18 || subject == 0x1a) return m.r32(m.g(0x210da0)) + field;
+  if (subject == 0x19) return turn_ship(m) + field;
+  known = false;
+  return 0;
+}
+std::uint32_t magnitude(std::uint32_t v) { return std::int32_t(v) > 0 ? v : std::uint32_t(-std::int32_t(v)); }
+
+// 0x7ea1b (position +0x12c, prints 0xfa476..) and 0x7ec6f (the point to go to +0x1b8, prints
+// 0xfa529..): a coordinate set or changed by a number, the record's or the ship's / target's.
+void vector_command(Mem& m, Fallback& fb, std::uint32_t a, bool waypoint) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(waypoint ? 0xfa529 : 0xfa476)});
+    print({m.g(waypoint ? 0xfa53a : 0xfa48c), m.r32(a + 0xc)});
+    print({m.g(waypoint ? 0xfa552 : 0xfa4a4), m.r32(a)});
+    const std::uint64_t b = double_bits(m.rf(a + 8));
+    print({m.g(waypoint ? 0xfa565 : 0xfa4b7), std::uint32_t(b), std::uint32_t(b >> 32)});
+  }
+  const std::uint32_t ship = turn_ship(m);
+  if (waypoint) m.w8(ship + 0x1c4, 1);
+  const std::uint32_t base = ship + (waypoint ? 0x1b8 : 0x12c);
+  const bool negative = std::int32_t(m.r32(a + 4)) < 0;
+  float v = 0.0f;
+  std::uint32_t src = 0;
+  bool own, known;
+  const std::uint32_t u = magnitude(m.r32(a + 4));
+  src = subject_base(m, u, 0x12c, own, known);
+  if (own) {
+    v = m.rf(a + 8);
+  } else if (!known) {
+    print({m.g(waypoint ? 0xfa578 : 0xfa4ca), m.r32(a + 4)});
+  } else if (waypoint && u != 0x19 && heavy_impact(m, m.r32(m.g(0x210da0)))) {  // 0x8ac6f
+    m.w8(ship + 0x1c4, 0);
+    return;
+  }
+  std::uint32_t dest = 0;
+  const std::uint32_t axis = m.r32(a);
+  if (axis >= 1 && axis <= 3) {
+    if (zero_or_nan(v)) v = m.rf(src + 4 * (axis - 1));
+    dest = base + 4 * (axis - 1);
+  }
+  if (negative) v = flip_sign(v);
+  switch (m.r32(a + 0xc)) {
+    case 10: m.wf(dest, v); break;
+    case 11: m.wf(dest, float(double(m.rf(dest)) + double(v))); break;
+    case 12: m.wf(dest, float(double(m.rf(dest)) - double(v))); break;
+    case 13: m.wf(dest, float(double(m.rf(dest)) * double(v))); break;
+    case 14: m.wf(dest, float(double(m.rf(dest)) / double(v))); break;
+    default: print({m.g(waypoint ? 0xfa5ab : 0xfa4fc)});
+  }
+  if (!waypoint) return;
+  // 0x7ef26: is the point inside some ship (distance < its size +0x2c times [0xfa5d8])?
+  bool inside = false;
+  const std::uint32_t list = m.r32(m.g(0x211380));
+  for (std::uint32_t i = 0; i < m.r32(list); ++i) {
+    const std::uint32_t s = m.r32(list + 0x10 + 4 * i);
+    const float r = float(double(m.rf(s + 0x2c)) * double(m.rf(m.g(0xfa5d8))));
+    float p[3], q[3];
+    for (int k = 0; k < 3; ++k) {
+      p[k] = m.rf(s + 0x12c + 4 * k);
+      q[k] = m.rf(base + 4 * k);
+    }
+    if (!(distance(p, q) >= r)) {
+      inside = true;
+      break;
+    }
+  }
+  if (!inside) push_camera_request(m, fb, ship, 4, std::int32_t(m.r32(ship + 0xc8) | 0x2000));  // 0x8f45c
+}
+
+// 0x7efc6: a turn rate (+0x160 x/y/z, whole numbers -100..100) set or changed.
+void turn_command(Mem& m, Fallback& fb, std::uint32_t a) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfa5dc)});
+    print({m.g(0xfa5f5), m.r32(a)});
+    print({m.g(0xfa60d), m.r32(a + 8)});
+    print({m.g(0xfa625), m.r32(a + 4)});
+    print({m.g(0xfa63d), m.r32(a + 0xc)});
+  }
+  const std::uint32_t base = turn_ship(m) + 0x160;
+  const bool negative = std::int32_t(m.r32(a + 8)) < 0;
+  std::int32_t v = 0;
+  bool own, known;
+  const std::uint32_t src = subject_base(m, magnitude(m.r32(a + 8)), 0x150, own, known);
+  if (own) v = std::int32_t(m.r32(a + 0xc));
+  else if (!known) print({m.g(0xfa655)});
+  std::int32_t cur = 0;
+  std::uint32_t out = 0;
+  const std::uint32_t axis = m.r32(a + 4);
+  if (axis >= 0xb && axis <= 0xd) {
+    const std::uint32_t k = 4 * (axis - 0xb);
+    if (v == 0) v = std::int32_t(m.r32(src + k));
+    cur = truncate_to_int(double(m.rf(base + k)));  // 0xb6dca, fistp
+    out = base + k;
+  } else {
+    print({m.g(0xfa685)});
+  }
+  if (negative) v = -v;
+  switch (m.r32(a)) {
+    case 10: cur = v; break;
+    case 11: cur += v; break;
+    case 12: cur -= v; break;
+    case 13: cur *= v; break;
+    case 14: if (v != 0) cur /= v; break;  // the original faults on 0
+    case 15: cur >>= (v & 31); break;
+    case 16: cur = std::int32_t(std::uint32_t(cur) << (v & 31)); break;
+    default: print({m.g(0xfa6b2)});
+  }
+  cur = cur > -100 ? cur : -100;
+  cur = cur < 100 ? cur : 100;
+  m.wf(out, float(cur));
+}
+
+// The engineering system a record names (+0 index, +4: 0 its +0x60, 1 its +0x34): 0x7f2b1 sets
+// it, 0x7fcda compares it. `stale` is the original's uninitialised local for an unknown field.
+std::uint32_t system_field(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t base, std::uint32_t unknown_text, std::uint32_t stale) {
+  switch (m.r32(a + 4)) {
+    case 0: return m.r32(a) * 0x9c + base + 0x60;
+    case 1: return m.r32(a) * 0x9c + base + 0x34;
+    default:
+      fb.call(0x27eac, {m.g(unknown_text)});
+      return stale;
+  }
+}
+
+void system_command(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t esp) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfa6e5)});
+    print({m.g(0xfa6f9), m.r32(a)});
+    print_record(m, fb, m.g(0xfa710), m.r32(esp - 0x14) + m.r32(a + 4) * 0xf8);  // its -4 not yet set
+    print({m.g(0xfa727), m.g(0x165fa4) + m.r32(a + 0xc) * 0x18});
+    print({m.g(0xfa73e), m.r32(a + 8)});
+  }
+  const std::uint32_t sys = m.r32(turn_ship(m) + 0x564);
+  if (sys == 0) {
+    print({m.g(0xfa755)});
+    return;
+  }
+  const std::uint32_t base = m.r32(sys + 0x20);
+  if (std::int32_t(m.r32(a)) > std::int32_t(m.r32(sys + 0x24)) || std::int32_t(m.r32(a)) < 0) {
+    print({m.g(0xfa78a)});
+    return;
+  }
+  const std::uint32_t f = system_field(m, fb, a, base, 0xfa7be, m.r32(esp - 0x18));
+  const std::int32_t v = std::int32_t(m.r32(a + 8));
+  const std::int32_t cur = std::int32_t(m.r32(f));
+  switch (m.r32(a + 0xc)) {
+    case 10: m.w32(f, std::uint32_t(v)); break;
+    case 11: m.w32(f, std::uint32_t(cur + v)); break;
+    case 12: m.w32(f, std::uint32_t(cur - v)); break;
+    case 13: m.w32(f, std::uint32_t(cur * v)); break;
+    case 14: if (v != 0) m.w32(f, std::uint32_t(cur / v)); break;  // the original faults on 0
+    default: print({m.g(0xfa7e4)});
+  }
+}
+
+std::uint8_t system_condition(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t esp) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfab85)});
+    print({m.g(0xfab9a), m.r32(a)});
+    print_record(m, fb, m.g(0xfabb1), m.r32(esp - 0x20) + m.r32(a + 4) * 0xf8);  // its -0x10 not yet set
+    print({m.g(0xfabc8), m.g(0x165fa4) + m.r32(a + 0xc) * 0x18});
+    print({m.g(0xfabdf), m.r32(a + 8)});
+  }
+  if (m.r32(turn_ship(m) + 0x564) == 0) print({m.g(0xfabf6)});
+  const std::uint32_t sys = m.r32(turn_ship(m) + 0x564);
+  const std::uint32_t base = m.r32(sys + 0x20);
+  if (std::int32_t(m.r32(a)) > std::int32_t(m.r32(sys + 0x24))) print({m.g(0xfac2b)});
+  const std::uint32_t f = system_field(m, fb, a, base, 0xfac5f, m.r32(esp - 0x18));
+  const std::int32_t cur = std::int32_t(m.r32(f)), v = std::int32_t(m.r32(a + 8));
+  switch (m.r32(a + 0xc)) {
+    case 1: return cur > v;
+    case 2: return cur >= v;
+    case 3: return cur == v;
+    case 4: return cur < v;
+    case 5: return cur <= v;
+    case 6: return cur != v;
+    default: print({m.g(0xfac85)}); return 0;
+  }
+}
+
+// 0x7ff9c: the ship's position coordinate (+0x12c) against a number.
+std::uint8_t position_condition(Mem& m, Fallback& fb, std::uint32_t a) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfacb3)});
+    print({m.g(0xfacca), m.g(0x165fa4) + m.r32(a + 0xc) * 0x18});
+    print({m.g(0xfacdd), m.r32(a + 4)});
+    print({m.g(0xfacf0), m.r32(a)});
+    const std::uint64_t b = double_bits(m.rf(a + 8));
+    print({m.g(0xfad03), std::uint32_t(b), std::uint32_t(b >> 32)});
+  }
+  const std::uint32_t base = turn_ship(m) + 0x12c;
+  const bool negative = std::int32_t(m.r32(a + 4)) < 0;
+  float v = 0.0f;
+  bool own, known;
+  const std::uint32_t src = subject_base(m, magnitude(m.r32(a + 4)), 0x12c, own, known);
+  if (own) v = m.rf(a + 8);
+  else if (!known) print({m.g(0xfad16), m.r32(a + 4)});
+  std::uint32_t dest = 0;
+  const std::uint32_t axis = m.r32(a);
+  if (axis >= 1 && axis <= 3) {
+    if (zero_or_nan(v)) v = m.rf(src + 4 * (axis - 1));
+    dest = base + 4 * (axis - 1);
+  }
+  if (negative) v = flip_sign(v);
+  const float f = m.rf(dest);
+  switch (m.r32(a + 0xc)) {
+    case 1: return f > v;
+    case 2: return f >= v;
+    case 3: return f == v || std::isnan(f) || std::isnan(v);
+    case 4: return !(f >= v);
+    case 5: return !(f > v);
+    case 6: return f < v || f > v;
+    default: print({m.g(0xfad48)}); return 0;
+  }
+}
+
+// 0x80700: the ship's turn rate (+0x150, compared as whole dwords) against a number.
+std::uint8_t turn_condition(Mem& m, Fallback& fb, std::uint32_t a) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfae1e)});
+    print({m.g(0xfae38), m.r32(a + 8)});
+    print({m.g(0xfae4b), m.r32(a + 4)});
+    print({m.g(0xfae5e), m.r32(a + 0xc)});
+  }
+  const std::uint32_t base = turn_ship(m) + 0x150;
+  const bool negative = std::int32_t(m.r32(a + 8)) < 0;
+  std::int32_t v = 0;
+  bool own, known;
+  const std::uint32_t src = subject_base(m, magnitude(m.r32(a + 8)), 0x150, own, known);
+  if (own) v = std::int32_t(m.r32(a + 0xc));
+  else if (!known) print({m.g(0xfae71)});
+  std::uint32_t dest = 0;
+  const std::uint32_t axis = m.r32(a + 4);
+  if (axis >= 0xb && axis <= 0xd) {
+    const std::uint32_t k = 4 * (axis - 0xb);
+    if (v == 0) v = std::int32_t(m.r32(src + k));
+    dest = base + k;
+  } else {
+    print({m.g(0xfaea1)});
+  }
+  if (negative) v = -v;
+  const std::int32_t cur = std::int32_t(m.r32(dest));
+  switch (m.r32(a)) {
+    case 1: return cur > v;
+    case 2: return cur >= v;
+    case 3: return cur == v;
+    case 4: return cur < v;
+    case 5: return cur <= v;
+    default: print({m.g(0xfaece)}); return 0;
+  }
+}
+
+// 0x809d1: a speed (the record's, the ship's or its target's, whole) against the ship's (+0x190).
+std::uint8_t speed_condition(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t esp) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  if (debug_on(m)) {
+    print({m.g(0xfaf1b)});
+    print({m.g(0xfaf2f), m.g(0x165fa4) + m.r32(a + 8) * 0x18, m.r32(a)});
+  }
+  const bool negative = std::int32_t(m.r32(a + 4)) < 0;
+  std::int32_t v = std::int32_t(m.r32(esp - 0x18));  // its -8: uninitialised, kept for an unknown subject
+  const std::uint32_t u = magnitude(m.r32(a + 4));
+  if (u == 0) v = std::int32_t(m.r32(a));
+  else if (u == 0x19) v = truncate_to_int(double(m.rf(turn_ship(m) + 0x190)));
+  else if (u == 0x18 || u == 0x1a) v = truncate_to_int(double(m.rf(m.r32(m.g(0x210da0)) + 0x190)));
+  else print({m.g(0xfaf44)});
+  if (negative) v = -v;
+  const double x = double(v), sp = double(m.rf(turn_ship(m) + 0x190));
+  switch (m.r32(a + 8)) {
+    case 1: return !(x >= sp);
+    case 2: return !(x > sp);
+    case 3: return x == sp || std::isnan(sp);
+    case 4: return x > sp;
+    case 5: return x >= sp;
+    default: print({m.g(0xfaf73)}); return 0;
+  }
+}
+
+// 0x80be4: the distance from the ship to its target against a number.
+std::uint8_t range_condition(Mem& m, Fallback& fb, std::uint32_t a) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  const std::uint32_t ship = turn_ship(m) + 0x12c, target = m.r32(m.g(0x210da0)) + 0x12c;
+  if (debug_on(m)) {
+    print({m.g(0xfafa9)});
+    print({m.g(0xfafbc), m.g(0x165fa4) + m.r32(a) * 0x18});
+    const std::uint64_t b = double_bits(m.rf(a + 4));
+    print({m.g(0xfafd5), std::uint32_t(b), std::uint32_t(b >> 32)});
+  }
+  const std::uint32_t op = m.r32(a);
+  if (op < 1 || op > 5) {
+    print({m.g(0xfafee)});
+    return 0;
+  }
+  float p[3], q[3];
+  for (int k = 0; k < 3; ++k) {
+    p[k] = m.rf(ship + 4 * k);
+    q[k] = m.rf(target + 4 * k);
+  }
+  const float d = distance(p, q), x = m.rf(a + 4);  // 0xb81ec
+  switch (op) {
+    case 1: return d > x;
+    case 2: return d >= x;
+    case 3: return d == x || std::isnan(d) || std::isnan(x);
+    case 4: return !(d >= x);
+    default: return !(d > x);
+  }
+}
 
 }  // namespace
 
@@ -52,6 +406,18 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
       else
         effect_ends(m, fb, turn_ship(m));  // 0x7c5af
       push_camera_request(m, fb, turn_ship(m), 5, std::int32_t(m.r32(turn_ship(m) + 0xc8) | 0x10000));  // 0x8f45c
+      return true;
+    case 0x7ea1b:  // set a position coordinate
+      vector_command(m, fb, a, false);
+      return true;
+    case 0x7ec6f:  // set the point to go to
+      vector_command(m, fb, a, true);
+      return true;
+    case 0x7efc6:  // set a turn rate
+      turn_command(m, fb, a);
+      return true;
+    case 0x7f2b1:  // set an engineering system's value
+      system_command(m, fb, a, esp);
       return true;
     case 0x7f97f:  // menu
       if (debug_on(m)) {
@@ -227,6 +593,11 @@ bool tactic_condition(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, s
         out = 1;
       }
       return true;
+    case 0x7fcda: out = system_condition(m, fb, a, esp); return true;
+    case 0x7ff9c: out = position_condition(m, fb, a); return true;
+    case 0x80700: out = turn_condition(m, fb, a); return true;
+    case 0x809d1: out = speed_condition(m, fb, a, esp); return true;
+    case 0x80be4: out = range_condition(m, fb, a); return true;
     case 0x7fc29:  // when fired upon
       if (debug_on(m)) print({m.g(0xfab20)});
       out = (m.r8(turn_ship(m) + 0x28) & 1) != 0 ? 1 : 0;
