@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/setup.h"
 
+#include "afu/space/camera.h"
+#include "afu/space/camera3d.h"
+#include "afu/space/fx.h"
+#include "afu/space/gfx.h"
 #include "afu/space/lists.h"
+#include "afu/space/math3d.h"
+#include "afu/space/models.h"
+#include "afu/space/release.h"
 #include "afu/space/sound.h"
 #include "afu/space/stars.h"
 
@@ -246,6 +253,274 @@ void free_engineering_screen(Mem& m, Fallback& fb) {
     m.w32(m.g(0x210af0), 0);
   }
   for (std::uint32_t k = 0; k < 0x14; ++k) m.w8(gl(m, 0x1896a0) + 0x88 + k, 0);  // memset 0xb1560
+}
+
+void free_debris(Mem& m, Fallback& fb) {
+  for (std::uint32_t n = gl(m, 0x210d88); n != 0; n = m.r32(n + 8)) {
+    const std::uint32_t e = m.r32(n);
+    for (std::uint32_t i = 0; i < 6; ++i) {
+      free_entity(m, fb, m.r32(e + 0x2e8 + 4 * i), false);  // 0x95500
+      m.w32(e + 0x2e8 + 4 * i, 0);
+      const std::uint32_t r = m.r32(e + i * 0x7c + 0x18);
+      m.w32(m.r32(r + 8) + 0xc, 0);
+      release_model(m, fb, m.r32(r + 8));  // 0xba96c
+      free_block(m, fb, m.r32(e + i * 0x7c + 0x18), 0xf9ad7, 0x411);
+    }
+    free_block(m, fb, e, 0xf9ae7, 0x414);
+  }
+  list_free_all(m, fb, gl(m, 0x210d88), 0);
+  m.w32(m.g(0x210d88), 0);
+}
+
+void free_explosions(Mem& m, Fallback& fb) {
+  free_debris(m, fb);  // 0x7c45d
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    const std::uint32_t a = m.g(0x210d78) + 4 * i;
+    if (m.r32(a) != 0) free_anim(m, fb, m.r32(a));  // 0x789b4
+    m.w32(a, 0);
+  }
+}
+
+void free_all_tactics(Mem& m, Fallback& fb) {
+  for (std::uint32_t i = 0; i < m.r32(gl(m, 0x211380)); ++i) {
+    const std::uint32_t s = m.r32(gl(m, 0x211380) + 0x10 + 4 * i);
+    if (s == 0) continue;
+    if (m.r32(s + 0x550) != 0) free_tactics(m, fb, m.r32(s + 0x550));  // 0x7cf24
+    m.w32(m.r32(gl(m, 0x211380) + 0x10 + 4 * i) + 0x550, 0);
+  }
+  reset_menu(m, fb);  // 0x977aa
+  if (gl(m, 0x210dac) != 0) list_free_all(m, fb, gl(m, 0x210dac), 0);
+  if (gl(m, 0x210d98) != 0) list_free_all(m, fb, gl(m, 0x210d98), 0);
+  m.w32(m.g(0x210d98), 0);
+  m.w32(m.g(0x210dac), 0);
+}
+
+void default_submeshes(Mem& m, std::uint32_t obj) {
+  auto model = [&] { return m.r32(m.r32(m.r32(obj + 0xc4) + 0x18) + 8); };
+  for (std::int32_t k = 0xc; k <= 0x4a; ++k) hide_submesh(m, model(), k);  // 0xbb498
+  for (std::int32_t k = 0; k < 9; ++k) show_submesh(m, model(), k + 0xc);  // 0xbb4cc
+}
+
+void attach_tactics(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name) {
+  if (ship == 0) {
+    fb.call(0x27eac, {m.g(0xf9c4e)});
+    return;
+  }
+  m.w32(ship + 0x550, fb.call(0x7d0c1, {name}));
+  if (m.r32(ship + 0x550) == 0) {
+    fb.call(0x27eac, {m.g(0xf9c78), name});
+    return;
+  }
+  m.w32(m.r32(ship + 0x550) + 0x20, m.r32(ship + 0x1c));
+  m.w32(m.r32(ship + 0x550) + 0x24, ship);
+  m.w8(ship + 0x554, 1);
+}
+
+void system_gauge(Mem& m, std::uint32_t out, std::uint32_t k, std::uint32_t scale) {
+  const std::uint32_t s = m.r32(gl(m, 0x1896a8) + 0x20) + k * 0x9c;
+  const double v = double(std::int32_t(m.r32(s + 0x30))) / double(std::int32_t(m.r32(s + 0x38)));
+  m.w32(out, std::uint32_t(truncate_to_int(v * m.rd(m.g(scale)))));
+  m.w32(out + 4, m.r32(out));
+  m.w32(out + 0x2c, s);
+}
+
+void sensor_record(Mem& m, std::uint32_t ship, std::uint32_t a, std::uint32_t b) {
+  m.w32(ship + 0x7b0, 0);
+  m.w8(ship + 0x711, 0);
+  m.w32(ship + 0x714, a);
+  m.w32(ship + 0x718, b);
+  for (std::uint32_t o = 0x71c; o <= 0x728; o += 4) m.w32(ship + o, 0);
+  for (std::uint32_t k = 0; k < 0x3c; k += 4) {  // memset 0xb1560
+    m.w32(ship + 0x72c + k, 0);
+    m.w32(ship + 0x768 + k, 0);
+  }
+}
+
+void sensors_init(Mem& m) {
+  for (std::uint32_t i = 0; i < m.r32(gl(m, 0x211380)); ++i) {
+    const std::uint32_t s = m.r32(gl(m, 0x211380) + 0x10 + 4 * i);
+    const std::uint32_t v = m.r32(m.g(0x167b08) + std::uint32_t(std::int32_t(m.r32(s + 0x15)) >> 24) * 4);
+    sensor_record(m, s, v, v);  // 0x8955b
+  }
+  for (std::uint32_t k = 0; k < 0x1a4; k += 4) m.w32(m.g(0x2110d0) + k, 0);  // memset
+  const std::uint32_t p = m.r32(gl(m, 0x211380) + 0xc) + 0x12c;
+  for (std::uint32_t k = 0; k < 0xc; k += 4) m.w32(m.g(0x2110b8) + k, m.r32(p + k));  // memcpy
+}
+
+void make_camera_records(Mem& m, Fallback& fb) {
+  if (gl(m, 0x211340) != 0) free_camera_records(m, fb);  // 0x8f36d
+  m.w32(m.g(0x211340), fb.call(0x276ec, {0x4b0, m.g(0xfc5a4), m.g(0xfc590), 0x134}));
+  if (gl(m, 0x211340) == 0) fatal(m, fb, 0xfc5bb, 0xfc5ac, 0xfc5d3, 0xfc5bf, 0x135, 0xfc5f7);
+  m.w32(m.g(0x211344), fb.call(0x276ec, {0x2c, m.g(0xfc61a), m.g(0xfc606), 0x137}));
+  if (gl(m, 0x211344) == 0) fatal(m, fb, 0xfc62f, 0xfc621, 0xfc647, 0xfc633, 0x138, 0xfc66b);
+  m.w32(gl(m, 0x211344) + 0x28, 0);
+  for (std::uint32_t k = 0; k < 0x2c; k += 4) m.w32(gl(m, 0x211344) + k, 0);  // memset
+  if (gl(m, 0x211340) != 0) m.w32(gl(m, 0x211340), 0);  // 0x8f5ed: memset(table, 0, 4)
+}
+
+void camera_out_of_ships(Mem& m, std::uint32_t esp) {
+  const std::uint32_t s = ship_at_camera(m);  // 0x8fa44
+  if (s == 0) return;
+  const std::uint32_t cam = gl(m, 0x211344), local = esp - 0x10 - 0x10;
+  float out[3];
+  vector_along(out, m.rf(s + 0x2c), std::int32_t(m.r32(cam + 4)), std::int32_t(m.r32(cam + 8)));  // 0xb8190
+  for (int k = 0; k < 3; ++k) {
+    m.wf(local + 4 * std::uint32_t(k), out[k]);
+    m.wf(cam + 0x1c + 4 * std::uint32_t(k), float(double(m.rf(cam + 0x1c + 4 * std::uint32_t(k))) + double(out[k])));
+  }
+  set_camera_position(m, local);  // 0xb96b0
+}
+
+void place_camera(Mem& m, std::uint32_t esp) {
+  const std::uint32_t list = gl(m, 0x211380);
+  const std::uint32_t t = m.r32(list + 4) != 0 ? m.r32(list + 4) : m.r32(list + 0xc);
+  const std::uint32_t local = esp - 0x10 - 0x14;
+  to_render_frame(m, m.r32(t + 0xc4), local);  // 0xbb638
+  const float d = float(double(m.rf(m.g(0x167ee4))) * double(m.rf(t + 0x2c)));
+  const std::uint32_t cam = gl(m, 0x211344);
+  m.w32(cam + 0x1c, m.r32(local));
+  m.wf(cam + 0x20, float(double(m.rf(local + 4)) - double(d)));
+  m.w32(cam + 0x24, m.r32(local + 8));
+  camera_out_of_ships(m, esp - 0x10 - 0x14 - 4);  // 0x8faf8
+  set_camera_position(m, gl(m, 0x211344) + 0x1c);  // 0xb96b0
+  set_camera_angles(m, m.r32(gl(m, 0x211344) + 4), m.r32(gl(m, 0x211344) + 8), m.r32(gl(m, 0x211344) + 0xc), true);  // 0xb96f8
+}
+
+namespace {
+
+// 0x78830(anim, esp): its COMP chunks (frames: width, height, data); the first loop test reads the
+// original's uninitialised chunk size (esp - 0x28).
+bool read_anim_frames(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t esp) {
+  std::int32_t count = 0;
+  if (m.r32(m.r32(a + 0x7c)) != 0x53505254) {  // "TRPS"
+    fb.call(0x27eac, {m.g(0xf916d), m.g(0xf9155), m.g(0xf9143), 0x6f});
+    return false;
+  }
+  std::uint32_t p = m.r32(a + 0x7c) + 0xc;
+  std::uint32_t size = m.r32(esp - 0x28);
+  while (p < m.r32(a + 0x80) && size != 0) {
+    std::uint32_t q = p;
+    const std::uint32_t id = m.r32(q);
+    q += 4;
+    size = m.r32(q);
+    q += 4;
+    if (id == 0x434f4d50) {  // "COMP"
+      m.w32(a + 0x14, m.r32(q));
+      m.w32(a + 0x18, m.r32(q + 4));
+      q += 8;
+      m.w32(a + 0x1c + 4 * std::uint32_t(count), q);
+      p += size;
+      ++count;
+    } else if (id == 0x4c495354) {  // "LIST"
+      p += 0x10;
+    } else {
+      p += size;
+    }
+  }
+  if (count >= 0x18) fatal(m, fb, 0xf91a3, 0xf918a, 0xf91b9, 0xf91a7, 0x92, 0xf91dd);
+  m.w32(a + 0xc, std::uint32_t(count));
+  return true;
+}
+
+}  // namespace
+
+std::uint32_t load_anim(Mem& m, Fallback& fb, std::uint32_t name, std::uint32_t esp) {
+  const std::uint32_t a = fb.call(0x276ec, {0x88, m.g(0xf900e), m.g(0xf8ffc), 0x31});
+  if (a == 0) fatal(m, fb, 0xf9024, 0xf9015, 0xf903a, 0xf9028, 0x34, 0xf905e);
+  const std::uint32_t size_at = esp - 0x10 - 4;
+  m.w32(a + 0x7c, fb.call(0x2160c, {name, size_at}));
+  if (m.r32(a + 0x7c) == 0) fatal(m, fb, 0xf9089, 0xf906d, 0xf909f, 0xf908d, 0x3a, 0xf90c3);
+  m.w32(a + 0x80, m.r32(a + 0x7c) + m.r32(size_at));
+  m.w32(a + 0x10, 0);
+  m.w32(a + 8, 0);
+  m.w32(a + 4, 0x1e);
+  if (!read_anim_frames(m, fb, a, esp - 0x10 - 0xc - 8)) fatal(m, fb, 0xf90f4, 0xf90df, 0xf910a, 0xf90f8, 0x49, 0xf912e);  // 0x78830
+  m.w8(a + 0x84, 1);
+  m.w32(a, 0x53505254);
+  return a;
+}
+
+void unpack_anim(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t file) {
+  if (m.r32(a + 0x7c) == 0) return;
+  if (m.r32(a) != 0x53505254) {
+    fb.call(0x27eac, {m.g(0xf9375), m.g(0xf935b), m.g(0xf9349), 0x121});
+    return;
+  }
+  if (m.r8(a + 0x84) == 0) {
+    fb.call(0x27eac, {m.g(0xf93c8), m.g(0xf93a4), m.g(0xf9392), 0x127});
+    return;
+  }
+  const std::uint32_t count = m.r32(a + 0xc);
+  const std::uint32_t frame = m.r32(a + 0x14) * m.r32(a + 0x18) + 0x10;
+  const std::uint32_t size = frame * count + count * 4;
+  const std::uint32_t block = file != 0 ? fb.call(0x276ec, {size, file, m.g(0xf93e5), 0x12e})
+                                        : fb.call(0x276ec, {size, m.g(0xf9409), m.g(0xf93f7), 0x130});
+  std::uint32_t p = block;
+  for (std::int32_t i = 0; i < std::int32_t(count); ++i) {
+    unpack_picture(m, m.r32(a + 0x14), m.r32(a + 0x18), m.r32(a + 0x1c + 4 * std::uint32_t(i)), p);  // 0x333ad
+    m.w32(a + 0x1c + 4 * std::uint32_t(i), p + 4);
+    p += m.r32(a + 0x14) * m.r32(a + 0x18) + 0x10;
+  }
+  free_block(m, fb, m.r32(a + 0x7c), 0xf9410, 0x13b);
+  m.w32(a + 0x7c, block);
+  m.w32(a + 0x80, block + size);
+  m.w8(a + 0x84, 0);
+}
+
+void load_shield_anim(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name, std::uint32_t esp) {
+  const std::uint32_t a = load_anim(m, fb, name, esp - 0x10 - 8);  // 0x786bc
+  m.w32(m.r32(ship + 0x70c) + 0x2c, a);
+  m.w32(m.r32(m.r32(ship + 0x70c) + 0x2c) + 4, 0);
+  if (m.r32(m.r32(ship + 0x70c) + 0x2c) == 0) return;
+  unpack_anim(m, fb, m.r32(m.r32(ship + 0x70c) + 0x2c), m.g(0xfc97e));  // 0x78c4a
+  m.w32(m.r32(m.r32(ship + 0x70c) + 0x2c) + 4, 0x48);
+}
+
+void place_ship(Mem& m, std::uint32_t ship, std::uint32_t pos) {
+  m.w32(ship + 0x12c, m.r32(pos));
+  m.w32(ship + 0x130, m.r32(pos + 8));
+  m.w32(ship + 0x134, m.r32(pos + 4));
+  place_object(m, m.r32(ship + 0xc4), pos);  // 0xbb658
+  place_object(m, m.r32(m.r32(ship + 0x704) + 0xb0), pos);
+}
+
+void turn_ship(Mem& m, std::uint32_t ship, std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+  m.w32(ship + 0x150, a);
+  m.w32(ship + 0x154, b);
+  m.w32(ship + 0x158, c);
+  turn_object(m, m.r32(ship + 0xc4), a, b, c);  // 0xbb69c
+}
+
+void place_blips(Mem& m) {
+  if (gl(m, 0x211380) == 0) return;
+  for (std::uint32_t i = 0; i < m.r32(gl(m, 0x211380)); ++i) {
+    const std::uint32_t s = m.r32(gl(m, 0x211380) + 0x10 + 4 * i);
+    if (s == 0) continue;
+    float f[3];
+    f[0] = m.rf(m.r32(s + 0xc4));
+    f[1] = m.rf(m.r32(s + 0xc4) + 8);
+    f[2] = -m.rf(m.r32(s + 0xc4) + 4);  // 0xbb638 into a local
+    const std::uint32_t b = m.r32(s + 0xcc);
+    if (b == 0) continue;
+    if (m.r32(s + 0x24) != 0) m.w8(b + 4, m.r8(b + 4) & 0xdf);
+    else m.w8(b + 4, m.r8(b + 4) | 0x20);
+    const double d = double(m.rf(m.g(0xfd0d3)));
+    m.w32(b + 0x10, std::uint32_t(truncate_to_int(double(f[0]) / d)));
+    m.w32(b + 0x14, std::uint32_t(truncate_to_int(double(f[1]) / d)));
+    m.w32(b + 0x18, std::uint32_t(truncate_to_int(double(f[2]) / d)));
+    m.w32(b + 0x104, 1);
+  }
+}
+
+void scale_model(Mem& m, std::uint32_t model, float scale) {
+  const std::uint32_t mesh = m.r32(m.r32(model + 0x18) + 8);
+  for (std::int32_t i = 0; i < std::int32_t(m.r32(mesh + 4)); ++i) {
+    const std::uint32_t g = m.r32(mesh + 8) + std::uint32_t(i) * 0x2c;
+    for (std::int32_t j = 0; j < std::int32_t(m.r32(g)); ++j) {
+      const std::uint32_t v = m.r32(g + 0xc) + std::uint32_t(j) * 0xc;
+      for (std::uint32_t k = 0; k < 3; ++k) m.wf(v + 4 * k, float(double(m.rf(v + 4 * k)) * double(scale)));
+    }
+  }
 }
 
 }  // namespace afu::space

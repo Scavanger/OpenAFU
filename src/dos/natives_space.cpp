@@ -1752,6 +1752,108 @@ uint64_t native_free_engineering_screen(NativeCall& c) {  // 0x6cf07
   space::free_engineering_screen(m, fallback);
   return 0;
 }
+uint64_t native_free_debris(NativeCall& c) {  // 0x7c45d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_debris(m, fallback);
+  return 0;
+}
+uint64_t native_free_explosions(NativeCall& c) {  // 0x7a9d3
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_explosions(m, fallback);
+  return 0;
+}
+uint64_t native_free_all_tactics(NativeCall& c) {  // 0x7ce40
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_all_tactics(m, fallback);
+  return 0;
+}
+uint64_t native_default_submeshes(NativeCall& c) {  // 0x7cd62
+  GuestMem m(c);
+  space::default_submeshes(m, c.arg(0));
+  return 0;
+}
+uint64_t native_attach_tactics(NativeCall& c) {  // 0x7cfdf
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::attach_tactics(m, fallback, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_system_gauge_a(NativeCall& c) {  // 0x86f39
+  GuestMem m(c);
+  space::system_gauge(m, c.arg(0), c.arg(1), 0xfbce8);
+  return 0;
+}
+uint64_t native_system_gauge_b(NativeCall& c) {  // 0x888b2
+  GuestMem m(c);
+  space::system_gauge(m, c.arg(0), c.arg(1), 0xfbf26);
+  return 0;
+}
+uint64_t native_sensors_init(NativeCall& c) {  // 0x894b4
+  GuestMem m(c);
+  space::sensors_init(m);
+  return 0;
+}
+uint64_t native_sensor_record(NativeCall& c) {  // 0x8955b
+  GuestMem m(c);
+  space::sensor_record(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_make_camera_records(NativeCall& c) {  // 0x8f250
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::make_camera_records(m, fallback);
+  return 0;
+}
+uint64_t native_place_camera(NativeCall& c) {  // 0x8f86e
+  GuestMem m(c);
+  space::place_camera(m, c.esp);
+  return 0;
+}
+uint64_t native_camera_out_of_ships(NativeCall& c) {  // 0x8faf8
+  GuestMem m(c);
+  space::camera_out_of_ships(m, c.esp);
+  return 0;
+}
+uint64_t native_load_anim(NativeCall& c) {  // 0x786bc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::load_anim(m, fallback, c.arg(0), c.esp);
+}
+uint64_t native_unpack_anim(NativeCall& c) {  // 0x78c4a
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::unpack_anim(m, fallback, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_load_shield_anim(NativeCall& c) {  // 0x93a0d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_shield_anim(m, fallback, c.arg(0), c.arg(1), c.esp);
+  return 0;
+}
+uint64_t native_place_ship(NativeCall& c) {  // 0x94bc4
+  GuestMem m(c);
+  space::place_ship(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_turn_ship(NativeCall& c) {  // 0x94c31
+  GuestMem m(c);
+  space::turn_ship(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_place_blips(NativeCall& c) {  // 0x962ea
+  GuestMem m(c);
+  space::place_blips(m);
+  return 0;
+}
+uint64_t native_scale_model(NativeCall& c) {  // 0x96c73
+  GuestMem m(c);
+  [&] { float f; const uint32_t b = c.arg(1); std::memcpy(&f, &b, 4); space::scale_model(m, c.arg(0), f); }();
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

@@ -59,4 +59,38 @@ void make_scanner_buffer(Mem& m, Fallback& fallback);
 // 0x6cf07: the engineering screen's five pictures, its table and its resource freed.
 void free_engineering_screen(Mem& m, Fallback& fallback);
 
+// 0x7c45d: the debris list 0x210d88 freed (each piece's six entities and their models).
+void free_debris(Mem& m, Fallback& fallback);
+// 0x7a9d3: debris and the four explosion animations 0x210d78 freed.
+void free_explosions(Mem& m, Fallback& fallback);
+// 0x7ce40: every ship's tactics script freed, the menu emptied, the lists 0x210dac / 0x210d98 freed.
+void free_all_tactics(Mem& m, Fallback& fallback);
+// 0x7cd62(object): submeshes 0xc..0x4a hidden, then 0xc..0x14 shown.
+void default_submeshes(Mem& m, std::uint32_t object);
+// 0x7cfdf(ship, name): the ship's tactics script loaded (0x7d0c1, through the guest for now).
+void attach_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t name);
+// 0x86f39 / 0x888b2(out, k): a gauge record for the player's system k (its fill in percent).
+void system_gauge(Mem& m, std::uint32_t out, std::uint32_t k, std::uint32_t scale);
+// 0x894b4: every ship's sensor record (0x8955b) and the sensor area 0x2110b8..0x211274.
+void sensors_init(Mem& m);
+void sensor_record(Mem& m, std::uint32_t ship, std::uint32_t a, std::uint32_t b);  // 0x8955b
+// 0x8f250: the camera's records allocated.
+void make_camera_records(Mem& m, Fallback& fallback);
+// 0x8f86e(esp): the camera placed behind the target (or the player's ship); 0x8faf8 moves it out of a ship.
+void place_camera(Mem& m, std::uint32_t esp);
+void camera_out_of_ships(Mem& m, std::uint32_t esp);  // 0x8faf8
+// 0x786bc(name, esp): an animation ("TRPS") from a resource; 0x78830 reads its frames.
+std::uint32_t load_anim(Mem& m, Fallback& fallback, std::uint32_t name, std::uint32_t esp);
+// 0x78c4a(anim, file): its frames unpacked into one block.
+void unpack_anim(Mem& m, Fallback& fallback, std::uint32_t anim, std::uint32_t file);
+// 0x93a0d(ship, name, esp): the ship's shield flash animation.
+void load_shield_anim(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t name, std::uint32_t esp);
+// 0x94bc4(ship, position) / 0x94c31(ship, a, b, c): a ship placed / turned with its render objects.
+void place_ship(Mem& m, std::uint32_t ship, std::uint32_t position);
+void turn_ship(Mem& m, std::uint32_t ship, std::uint32_t a, std::uint32_t b, std::uint32_t c);
+// 0x962ea: every ship's sensor blip (+0xcc) placed.
+void place_blips(Mem& m);
+// 0x96c73(model, scale): a model's vertices scaled.
+void scale_model(Mem& m, std::uint32_t model, float scale);
+
 }  // namespace afu::space
