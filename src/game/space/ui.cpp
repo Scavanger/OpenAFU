@@ -50,12 +50,16 @@ bool slider_ready(Mem& m, std::uint32_t s) {
   pull_back(m, s + 4);
   if (m.r8(s) == 0) return false;
   if (clk(m) < I(m, s + 4)) return false;
-  put_picture(m, I(m, s + 8), I(m, s + 0xc), m.r32(s + 0x48));  // 0x2935b
+  slider_release(m, s);  // 0x2935b
+  return true;
+}
+
+void slider_release(Mem& m, std::uint32_t s) {
+  put_picture(m, I(m, s + 8), I(m, s + 0xc), m.r32(s + 0x48));
   put_picture(m, I(m, s + 0x18), I(m, s + 0x1c), m.r32(s + 0x60));
   mark(m, s, 0);
   m.w32(s + 4, 0);
   m.w8(s, 0);
-  return true;
 }
 
 void button_blink(Mem& m, std::uint32_t b) {
@@ -141,6 +145,28 @@ void refresh_group(Mem& m, Fallback& fallback, std::uint32_t first) {
       return;
     }
   }
+}
+
+std::uint32_t read_key_event(Mem& m, Fallback& fallback) {
+  const std::uint32_t k = fallback.call(0x28500, {});
+  const std::uint32_t r = m.g(0x20fb7c);
+  if (k == 0) {
+    m.w32(r + 4, 0);
+    m.w32(r + 8, 0);
+    m.w32(r, 0);
+    m.w32(r + 0xc, 0);
+  } else if ((k & 0xffff0000u) == 0xfedc0000u) {
+    m.w32(r + 4, 0);
+    m.w32(r + 8, 0);
+    m.w32(r, k & 0xffff);
+    m.w32(r + 0xc, m.r32(m.g(0x20fb6c)));
+  } else {
+    m.w32(r + 4, k & 0xff);
+    m.w32(r + 8, std::uint32_t(std::int32_t(k) >> 16) & 0xff00);
+    m.w32(r, std::uint32_t(std::int32_t(k) >> 16) & 0xff);
+    m.w32(r + 0xc, 0);
+  }
+  return r;
 }
 
 std::uint32_t next_key(Mem& m, std::uint32_t e) {

@@ -1430,6 +1430,28 @@ uint64_t native_release_texture(NativeCall& c) {  // 0xbb2fc
   space::release_texture(m, fallback, c.arg(0));
   return 0;
 }
+uint64_t native_read_key_event(NativeCall& c) {  // 0x28429
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::read_key_event(m, fallback);
+}
+uint64_t native_toggle_delegate(NativeCall& c) {  // 0x6b9c3
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::toggle_delegate(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+uint64_t native_delegate_slider(NativeCall& c) {  // 0x6b8c6
+  GuestMem m(c);
+  space::delegate_slider(m, c.arg(0));
+  return 0;
+}
+uint64_t native_toggle_weapons_lock(NativeCall& c) {  // 0x794a0
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::toggle_weapons_lock(m, fallback, c.esp);
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

@@ -3,7 +3,12 @@
 #include "afu/space/sound.h"
 
 #include "afu/space/gfx.h"
+#include "afu/space/ai.h"
 #include "afu/space/scanner.h"
+#include "afu/space/small.h"
+#include "afu/space/sound.h"
+#include "afu/space/ui.h"
+#include "afu/space/weapons.h"
 
 namespace afu::space {
 
@@ -39,6 +44,53 @@ void set_power_level(Mem& m, Fallback& fallback, std::uint32_t esp, std::int32_t
     if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) draw_cleared_box(m, box);  // 0x32073
   }
   m.w32(m.g(0x210d5c), std::uint32_t(level));
+}
+
+void delegate_slider(Mem& m, std::uint32_t s) {
+  const std::uint32_t pics = m.r32(m.r32(m.g(0x1896a4)) + 0xc);
+  const bool on = m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0;
+  m.w32(s + 0x60, m.r32(pics + (on ? 0x38 : 0x3c)));
+  m.w32(s + 0x64, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + (on ? 0x3c : 0x38)));
+  if (m.r32(m.g(0x167744)) == 7) slider_release(m, s);  // 0x2935b
+}
+
+void toggle_weapons_lock(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  m.w8(m.g(0x210d60), m.r8(m.g(0x210d60)) == 0 ? 1 : 0);
+  weapons_lock(m, fallback, m.r8(m.g(0x210d60)) != 0, esp - 0x10 - 4 - 4 - 4);  // 0x794f3
+  m.w8(m.g(0x210e04), 1);
+}
+
+void toggle_delegate(Mem& m, Fallback& fallback, std::uint32_t slider, std::uint32_t esp) {
+  if (m.r32(m.g(0x1896a4)) == 0) return;
+  const std::uint32_t flag = m.r32(m.g(0x1896a4)) + 0x75;
+  m.w8(flag, m.r8(flag) == 0 ? 1 : 0);
+  auto player = [&] { return m.r32(m.r32(m.g(0x211380)) + 0xc); };
+  if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0) {
+    sound_by_id(m, fallback, 5, 0);  // 0x75090
+    sound_after(m, fallback, 7, 0);  // 0x75383
+    const std::uint32_t list = m.r32(m.g(0x211380));
+    if (list != 0 && m.r32(list) > 1) {
+      bool enemy = false;
+      for (std::uint32_t i = 1; i < m.r32(m.r32(m.g(0x211380))); ++i)
+        if ((m.r8(m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i) + 0x2b) & 8) == 0) enemy = true;
+      if (enemy) {
+        battle_stations(m, fallback);  // 0x7a560
+        m.w8(m.g(0x210d60), 0);
+        toggle_weapons_lock(m, fallback, esp - 0x10 - 0x14 - 4);  // 0x794a0
+        weapon_buttons_full(m);                                   // 0x79164
+        m.w32(m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe3c) + 4, 100);
+        m.w32(m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe90) + 4, 100);
+        if (m.r8(m.g(0x210d95)) != 0) delegate_script(m, fallback, m.r32(player() + 0x550));  // 0x7d55e
+        if (m.r32(m.g(0x210d5c)) != 4) fallback.call(0x7a2cc, {4});
+      }
+    }
+    m.w8(player() + 0x554, 1);
+  } else {
+    m.w8(player() + 0x554, 0);
+    m.w8(player() + 0x1c4, 0);
+    for (std::uint32_t o : {0x1b8u, 0x1bcu, 0x1c0u, 0x160u, 0x164u, 0x168u}) m.w32(player() + o, 0);
+  }
+  if (slider != 0) delegate_slider(m, slider);  // 0x6b8c6
 }
 
 void battle_stations(Mem& m, Fallback& fallback) {

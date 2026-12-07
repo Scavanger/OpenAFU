@@ -3,6 +3,7 @@
 #include "afu/space/sound.h"
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
+#include "afu/space/levels.h"
 #include "afu/space/ui.h"
 #include "afu/space/small.h"
 
@@ -447,7 +448,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   const std::uint32_t r = state + 4;  // the original's -0x1c
   const std::uint32_t callee_esp = esp - 0x10 - 0xec;
   bool pitched = false, yawed = false, rolled = false, changed = false;
-  const std::uint32_t input = fallback.call(0x28429, {});
+  const std::uint32_t input = read_key_event(m, fallback);  // 0x28429
   std::uint32_t key = next_key(m, input);  // 0x285a7
   auto step_time = [&](std::uint32_t at, std::uint32_t c) {
     return float(double(clock() - si(at)) / double(m.rf(m.g(c))));
@@ -687,9 +688,9 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   if (changed && m.r8(player() + 0x554) != 0) {
     const std::uint32_t p = m.r32(m.r32(m.g(0x1896a4)) + 0x90);
     fallback.call(0x97545, {0});
-    if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0) fallback.call(0x6b9c3, {0});
+    if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0) toggle_delegate(m, fallback, 0, callee_esp - 8);  // 0x6b9c3
     if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) {
-      fallback.call(0x6b8c6, {p});
+      delegate_slider(m, p);  // 0x6b8c6
     } else {
       m.w32(p + 0x60, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x3c));
       m.w32(p + 0x64, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x38));
@@ -806,7 +807,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
       }
     }
     if (m.r32(b + 0x1c) == 7 && slider_ready(m, m.r32(b + 0x20)) && i == 0x22)
-      fallback.call(0x6b9c3, {m.r32(m.r32(m.g(0x1896a4)) + 0x90)});
+      toggle_delegate(m, fallback, m.r32(m.r32(m.g(0x1896a4)) + 0x90), esp - 0x10 - 0x24 - 8);  // 0x6b9c3
   }
   return done;
 }

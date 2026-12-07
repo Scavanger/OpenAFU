@@ -17,4 +17,14 @@ void set_power_level(Mem& m, Fallback& fallback, std::uint32_t esp, std::int32_t
 // systems' charge), the battle-stations voice the first time.
 void battle_stations(Mem& m, Fallback& fallback);
 
+// 0x6b9c3(slider): Delegate on / off ([0x1896a4]+0x75): on, the computer flies the player's ship
+// (+0x554) and, with an enemy about, battle stations, weapons lock (0x794a0), full weapon power,
+// the script restarted when it waits (0x7d55e) and power level 4; off, its orders cleared. The
+// slider (0x6b8c6) shows the state.
+void toggle_delegate(Mem& m, Fallback& fallback, std::uint32_t slider, std::uint32_t esp);
+// 0x6b8c6(slider): the slider's two pictures by the Delegate state, redrawn on the conn panel.
+void delegate_slider(Mem& m, std::uint32_t slider);
+// 0x794a0: Weapons Lock toggled (0x794f3).
+void toggle_weapons_lock(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space

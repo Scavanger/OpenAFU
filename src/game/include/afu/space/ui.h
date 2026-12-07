@@ -23,9 +23,14 @@ void box_timer(Mem& m, std::uint32_t box);
 // 0x2900e: a toggle button (+0x48 latched): unlatched it releases its system switch (+0x40:
 // 0x96e6e / 0x96ea7) when its time comes; latched it blinks, and its release engages (0x97545(0)).
 void toggle_button(Mem& m, Fallback& fallback, std::uint32_t button);
+// 0x2935b: the slider springs back (its two pictures, its timer cleared).
+void slider_release(Mem& m, std::uint32_t slider);
 // 0x2abf8: the buttons grouped behind one (ring through +0x44): each one's sound (+0x24) played
 // again if it has stopped (0x225b8 / 0x22350 at the volume [0x102ac4]), its timer started now.
 void refresh_group(Mem& m, Fallback& fallback, std::uint32_t first);
+// 0x28429: the next key event (GetKeyEvent 0x28500, the platform's) into the record at 0x20fb7c
+// (+0 key, +4 ascii, +8 shift bits, +0xc 0x20fb6c for a 0xfedc.... event); returns the record.
+std::uint32_t read_key_event(Mem& m, Fallback& fallback);
 // 0x285a7: the next key of a key event (+0xc: a string of key indexes ended by 0xff, read one at a
 // time into the table 0x1031a4; else the pending +8): its record pointer, kept at 0x1032bc.
 std::uint32_t next_key(Mem& m, std::uint32_t event);
