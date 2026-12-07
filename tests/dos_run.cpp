@@ -505,7 +505,9 @@ int main(int argc, char** argv) {
         }
         uint32_t at = path[0] + 0x7ff0000;
         for (size_t k = 1; k < path.size(); ++k) at = m.memory().read32(at) + path[k];
-        m.memory().write32(at, uint32_t(std::stoul(list.substr(eq + 1), nullptr, 0)));
+        std::string val = list.substr(eq + 1);
+        if (!val.empty() && val.back() == 'b') m.memory().write8(at, uint8_t(std::stoul(val.substr(0, val.size() - 1), nullptr, 0)));  // "…=0x10b": a byte
+        else m.memory().write32(at, uint32_t(std::stoul(val, nullptr, 0)));
         std::fprintf(stderr, "%9.0f poke %08x = %s\n", ev.ms, at, list.substr(eq + 1).c_str());
       }
     }

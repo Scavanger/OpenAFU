@@ -89,6 +89,15 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
 // warnings at 16..14 s (7515c 0x58), 11..10 s and 6..4 s (75090 0x57, 0x59), and on the
 // engineering panel the eight digits drawn (329bc) and marked dirty. `esp`: the entry esp.
 void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0xbb498 / 0xbb4cc: a submesh of a model hidden / shown (a model with a submesh program keeps
+// its flags in the program record and both set them).
+void hide_submesh(Mem& m, std::uint32_t model, std::int32_t index);
+void show_submesh(Mem& m, std::uint32_t model, std::int32_t index);
+// 0x7cb69: one step of a ship's cloak (`uncloak` false) or decloak: at its time (+0x7e8; the
+// next is (clock + 0x91) >> 1, as the original computes it) the camera looks (8f3d6 shot 0xc),
+// the cloak stage (+0x7e4, 0..6) moves one on: the stage's nine submeshes (0xc + 9 × stage)
+// hidden, the next stage's shown; at the end the cloaking bit (+0x2b 0x10) goes off.
+void cloak_step(Mem& m, std::uint32_t ship, bool uncloak);
 
 // 0x890c0: a new animated texture for an animation ("TRPS" header; +0x14/+0x18 size, +0x1c
 // frames, +0x84 compressed: then a frame buffer): 0x20 bytes (+0 animation, +8 its 0x1c-byte

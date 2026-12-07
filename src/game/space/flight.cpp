@@ -399,7 +399,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
       if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) fallback.call(0x7d458, {m.r32(ship + 0x550)});
     }
   } else {
-    if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) fallback.call(0x7cb69, {ship, 0});
+    if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) cloak_step(m, ship, false);  // 0x7cb69
     ship_tactics(m, fallback, ship, callee_esp);
   }
   ship_motion(m, fallback, ship, callee_esp);

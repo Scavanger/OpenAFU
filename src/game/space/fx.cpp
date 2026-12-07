@@ -328,7 +328,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     if (m.r32(ship + 0x548) != 0 && !(m.r8(ship + 0x28) & 0x80)) ship_event(m, fallback, m.r32(ship + 0x548), 7, frame - 0xac - 0xc);
     for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
       const std::uint32_t e = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
-      if (kind_of(e) == 9) fallback.call(0x7cb69, {e, 1});
+      if (kind_of(e) == 9) cloak_step(m, e, true);  // 0x7cb69
     }
   } else if (m.r32(ship + 0xcc) != 0 && m.r32(ship + 0xd0 + 0xb * 4) != 0) {
     const std::uint32_t flags = m.r32(ship + 0x564) + 0xc0;
@@ -682,6 +682,61 @@ void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp) {
       fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 0x200)});
   }
   mark_dirty_rows(m, 0x91, 0x1aa, 0xff, 0x1be);  // 0x345ba
+}
+
+void hide_submesh(Mem& m, std::uint32_t model, std::int32_t index) {
+  const std::int32_t count = std::int32_t(m.r32(model + 4));
+  if (count < 0) {
+    if (index >= -count || index < 0) return;
+    m.w8(m.r32(m.r32(model + 0x28)) + std::uint32_t(index), 1);
+  } else {
+    if (index >= count || index < 0) return;
+    m.w8(m.r32(model + 0x28) + std::uint32_t(index), 1);
+  }
+}
+
+void show_submesh(Mem& m, std::uint32_t model, std::int32_t index) {
+  const std::int32_t count = std::int32_t(m.r32(model + 4));
+  if (count < 0) {
+    if (index >= -count || index < 0) return;
+    m.w8(m.r32(m.r32(model + 0x28)) + std::uint32_t(index), 1);
+  } else {
+    if (index >= count || index < 0) return;
+    m.w8(m.r32(model + 0x28) + std::uint32_t(index), 0);
+  }
+}
+
+void cloak_step(Mem& m, std::uint32_t ship, bool uncloak) {
+  if (m.r32(ship + 0x110) != 0) return;
+  const std::int32_t st = std::int32_t(m.r32(ship + 0x7e4));
+  if (st < 0 || st > 6) m.w32(ship + 0x7e4, 0);
+  const std::uint32_t clk = m.g(0x159554);
+  if (std::int32_t(m.r32(ship + 0x7e8)) > std::int32_t(m.r32(clk))) return;
+  request_camera(m, ship, 0xc);  // 0x8f3d6
+  m.w32(ship + 0x7e8, std::uint32_t(std::int32_t(m.r32(clk) + 0x91) >> 1));
+  const std::uint32_t model = m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8);
+  if (!uncloak) {
+    if (m.r32(ship + 0x7e4) == 6) {
+      m.w8(ship + 0x2b, m.r8(ship + 0x2b) & 0xef);
+      return;
+    }
+    const std::int32_t from = std::int32_t(m.r32(ship + 0x7e4));
+    m.w32(ship + 0x7e4, std::uint32_t(from + 1));
+    for (std::int32_t k = 0; k < 9; ++k) hide_submesh(m, model, k + from * 9 + 0xc);
+    const std::int32_t to = std::int32_t(m.r32(ship + 0x7e4));
+    for (std::int32_t k = 0; k < 9; ++k) show_submesh(m, model, k + to * 9 + 0xc);
+  } else {
+    if (m.r32(ship + 0x7e4) == 0) {
+      m.w8(ship + 0x2b, m.r8(ship + 0x2b) & 0xef);
+      return;
+    }
+    const std::int32_t from = std::int32_t(m.r32(ship + 0x7e4));
+    m.w32(ship + 0x7e4, std::uint32_t(from - 1));
+    for (std::int32_t k = 0; k < 9; ++k) hide_submesh(m, model, k + from * 9 + 0xc);
+    const std::int32_t to = std::int32_t(m.r32(ship + 0x7e4));
+    for (std::int32_t k = 0; k < 9; ++k) show_submesh(m, model, k + to * 9 + 0xc);
+  }
+  m.w8(ship + 0x2b, m.r8(ship + 0x2b) | 0x10);
 }
 
 }  // namespace afu::space
