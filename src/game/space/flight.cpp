@@ -425,7 +425,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
           }
         }
       } else if (gi(0x236a08) == 0) {
-        fallback.call(0x9694c, {});
+        target_arrow(m, fallback);  // 0x9694c
       }
     }
   } else if (m.r32(ship + 0x110) == 0x4000) {

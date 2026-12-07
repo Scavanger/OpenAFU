@@ -319,4 +319,42 @@ void sensor_zoom(Mem& m, bool in) {
   m.wf(m.g(0x167ee4), float(double(m.rf(m.g(0x167ee4))) + double(m.rf(m.g(in ? 0xfc1dc : 0xfc1e0)))));
 }
 
+void target_arrow(Mem& m, Fallback& fallback) {
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  if (m.r32(ships + 4) == 0 || m.r8(m.g(0x167f91)) == 0) return;
+  const std::uint32_t p = m.r32(ships + 0xc) + 0x12c, e = m.r32(ships + 4) + 0x12c;
+  float d[3] = {m.rf(e) - m.rf(p), m.rf(p + 8) - m.rf(e + 8), m.rf(e + 4) - m.rf(p + 4)};
+  float mat[9], r[3];
+  inverse_rotation_matrix(std::int32_t(m.r32(p + 0x24)), std::int32_t(m.r32(p + 0x28)), std::int32_t(m.r32(p + 0x2c)), mat);
+  transform(r, d, mat);
+  d[0] = r[0];
+  d[2] = r[2];
+  d[1] = 0.0f;
+  std::int32_t across = angle_of(r[0], r[2]);
+  if (across > 0x2000) across -= 0x4000;
+  std::int32_t up = angle_of(-r[1], length(d));
+  if (up > 0x2000) up -= 0x4000;
+  up = -up;
+  const std::int32_t hw = (std::int32_t(m.r32(m.g(0x16839c))) >> 1) - 6, hh = (std::int32_t(m.r32(m.g(0x1683a0))) >> 1) - 6;
+  const bool side = across > 0xa80 || across < -0xa80;
+  if (up == 0 || across == 0) return;
+  std::int32_t x, y, arrow;
+  if (!side) {
+    arrow = up > 0 ? 0x87 : 0x82;
+    y = up > 0 ? hh : -hh;
+    x = (hh * across) / (up > 0 ? up : -up);
+  } else {
+    arrow = across > 0 ? 0x85 : 0x84;
+    x = across > 0 ? hw : -hw;
+    y = (hw * up) / (across > 0 ? across : -across);
+  }
+  x = x < hw ? x : hw;
+  x = -hw < x ? x : -hw;
+  y = y < hh ? y : hh;
+  y = -hh < y ? y : -hh;
+  x += std::int32_t(m.r32(m.g(0x16838c)) + m.r32(m.g(0x168394))) >> 1;
+  y += std::int32_t(m.r32(m.g(0x168390)) + m.r32(m.g(0x168398))) >> 1;
+  fallback.call(0x329bc, {std::uint32_t(x), std::uint32_t(y), m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + std::uint32_t(arrow) * 4)});
+}
+
 }  // namespace afu::space

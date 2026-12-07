@@ -49,5 +49,10 @@ void sensor_display(Mem& m, Fallback& fallback);
 // ship's trail and heading line erased (0x82) and cleared, the chase camera's distance
 // ([0x167ee4]) ± 0.75.
 void sensor_zoom(Mem& m, bool in);
+// 0x9694c: the arrow at the view's edge toward the enemy ([[0x211380]+4]) when it is off to the
+// side ([0x167f91] on): its bearing and elevation from the player's ship (inverse turn), and
+// beyond ±0xa80 the left / right arrow (0x84 / 0x85) else the up / down one (0x82 / 0x87), placed
+// where the line toward it meets the edge (6 pixels in), drawn (329bc) from [[0x1896a4]+0xc].
+void target_arrow(Mem& m, Fallback& fallback);
 
 }  // namespace afu::space

@@ -76,6 +76,7 @@ uint64_t native_camera_hold(NativeCall& c);
 uint64_t native_camera_above_ships(NativeCall& c);
 uint64_t native_cycle_camera(NativeCall& c);
 uint64_t native_cycle_target(NativeCall& c);
+uint64_t native_target_arrow(NativeCall& c);
 uint64_t native_cloak_step(NativeCall& c);
 uint64_t native_weapons_lock(NativeCall& c);
 uint64_t native_sensor_zoom_in(NativeCall& c);

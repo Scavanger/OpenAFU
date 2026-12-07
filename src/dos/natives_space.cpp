@@ -1018,6 +1018,12 @@ uint64_t native_cloak_step(NativeCall& c) {  // 0x7cb69 (ship, uncloak)
   space::cloak_step(m, c.arg(0), std::uint8_t(c.arg(1)) != 0);
   return 0;
 }
+uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::target_arrow(m, fallback);
+  return 0;
+}
 uint64_t native_cycle_target(NativeCall& c) {  // 0x951c1 (step)
   GuestMem m(c);
   GuestFallback fallback(c);
