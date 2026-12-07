@@ -88,7 +88,9 @@ struct Signature {
   Returns returns = Returns::Eax;
   bool callee_pops = false;      // the function removes its stack arguments (else the caller: cdecl)
   // Original functions the native calls through NativeCall::call (address, stack arguments).
-  struct Callee { uint32_t address; int args; };
+  // `from`: for dynamic callees, the return address (program address) of the call site that calls
+  // through the pointer (0: any) — the same routine called from elsewhere is not this callee.
+  struct Callee { uint32_t address; int args; uint32_t from = 0; };
   std::vector<Callee> callees = {};
   // Callees known only at the call (function pointers in the game's data): given a reader of the
   // game's memory (guest addresses) and the entry ESP, the program addresses to treat as declared

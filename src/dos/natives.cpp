@@ -653,10 +653,12 @@ Signature space_frame_signature() {
 std::vector<Signature::Callee> button_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t list) {
   std::vector<Signature::Callee> out;
   const uint32_t n = r32(list), buttons = r32(list + 4);
+  // Each pointer with the return address of 82e27's call through it.
+  static const std::pair<uint32_t, uint32_t> sites[] = {{0x34, 0x82f57}, {0x38, 0x82fd3}, {0x3c, 0x83000}, {0x40, 0x83018}, {0x4c, 0x82f41}};
   for (uint32_t i = 0; i < n && i < 256; ++i)
-    for (uint32_t o : {0x34u, 0x38u, 0x3cu, 0x40u, 0x4cu}) {
+    for (const auto& [o, site] : sites) {
       const uint32_t p = r32(buttons + i * 0x54 + o);
-      if (p > DosMachine::kProgramShift) out.push_back({p - DosMachine::kProgramShift, 1});
+      if (p > DosMachine::kProgramShift) out.push_back({p - DosMachine::kProgramShift, 1, site});
     }
   return out;
 }

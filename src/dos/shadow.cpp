@@ -234,7 +234,11 @@ void Shadow::on_callee_entry(uint32_t address) {
     for (const auto& c : entries_[frames_[i]->fn].sig.callees)
       if (c.address == address) { owner = frames_[i].get(); args = c.args; }
     for (const auto& c : frames_[i]->extra_callees)
-      if (!owner && c.address == address) { owner = frames_[i].get(); args = c.args; }
+      if (!owner && c.address == address &&
+          (c.from == 0 || m_.memory().read32(m_.cpu().r[machine::ESP]) == c.from + DosMachine::kProgramShift)) {
+        owner = frames_[i].get();
+        args = c.args;
+      }
   }
   if (!owner) return;
   // Already recording a callee: this call is part of it (its effects are in that recording).
