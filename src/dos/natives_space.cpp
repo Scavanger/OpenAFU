@@ -2004,6 +2004,31 @@ uint64_t native_scale_systems(NativeCall& c) {  // 0x708ba
   space::scale_systems(m, c.arg(0), c.arg(1), int32_t(c.arg(2)));
   return 0;
 }
+uint64_t native_cut_systems(NativeCall& c) {  // 0x76705
+  GuestMem m(c);
+  space::cut_systems(m, c.arg(0), c.arg(1), [&] { float f; const uint32_t b = c.arg(2); std::memcpy(&f, &b, 4); return f; }());
+  return 0;
+}
+uint64_t native_level_systems(NativeCall& c) {  // 0x76794
+  GuestMem m(c);
+  space::level_systems(m, c.arg(0), c.arg(1), [&] { float f; const uint32_t b = c.arg(2); std::memcpy(&f, &b, 4); return f; }());
+  return 0;
+}
+uint64_t native_repair_all(NativeCall& c) {  // 0x76aea
+  GuestMem m(c);
+  space::repair_all(m, c.arg(0));
+  return 0;
+}
+uint64_t native_run_hook_effects(NativeCall& c) {  // 0x7696e
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::run_hook_effects(m, fallback, c.arg(0)));
+}
+uint64_t native_install_space_handlers(NativeCall& c) {  // 0x78e8c
+  GuestMem m(c);
+  space::install_space_handlers(m);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

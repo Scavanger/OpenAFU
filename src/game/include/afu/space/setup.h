@@ -151,4 +151,15 @@ void systems_full(Mem& m, std::uint32_t record);                            // 0
 // 0x708ba(record, type, percent): systems of one type (0x100e: all) scaled.
 void scale_systems(Mem& m, std::uint32_t record, std::uint32_t type, std::int32_t percent);
 
+// 0x76705(systems, list, f): the listed systems' current level (+0x98) cut by that fraction, not below 0.
+void cut_systems(Mem& m, std::uint32_t systems, std::uint32_t list, float f);
+// 0x76794(systems, list, f): +0x98 = their capacity (+0x38) times f, at least +0x90.
+void level_systems(Mem& m, std::uint32_t systems, std::uint32_t list, float f);
+// 0x76aea(ship): every system of the ship repaired to its capacity.
+void repair_all(Mem& m, std::uint32_t ship);
+// 0x7696e(thing): its script hook (+0xd8) run, then the script effects (0x76ca6).
+bool run_hook_effects(Mem& m, Fallback& fallback, std::uint32_t thing);
+// 0x78e8c: the space screen's button handlers.
+void install_space_handlers(Mem& m);
+
 }  // namespace afu::space

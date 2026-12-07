@@ -2,6 +2,7 @@
 #include "afu/space/setup.h"
 #include <algorithm>
 
+#include "afu/space/ai.h"
 #include "afu/space/camera.h"
 #include "afu/space/decode.h"
 #include "afu/space/camera3d.h"
@@ -1193,6 +1194,64 @@ std::uint32_t make_engineering(Mem& m, Fallback& fb, std::uint32_t ship) {
   }
   systems_full(m, rec);  // 0x76240
   return rec;
+}
+
+void cut_systems(Mem& m, std::uint32_t systems, std::uint32_t list, float f) {
+  for (std::uint32_t k; (k = m.r32(list)) != 0x23; list += 4) {
+    const std::uint32_t s = systems + k * 0x9c;
+    const std::int32_t cut = truncate_to_int(double(si32(m, s + 0x98)) * double(f));
+    const std::int32_t v = std::int32_t(m.r32(s + 0x98) - std::uint32_t(cut));
+    m.w32(s + 0x98, std::uint32_t(v > 0 ? v : 0));
+  }
+}
+
+void level_systems(Mem& m, std::uint32_t systems, std::uint32_t list, float f) {
+  for (std::uint32_t k; (k = m.r32(list)) != 0x23; list += 4) {
+    const std::uint32_t s = systems + k * 0x9c;
+    const std::int32_t v = truncate_to_int(double(si32(m, s + 0x38)) * double(f));
+    m.w32(s + 0x98, std::uint32_t(std::max(v, si32(m, s + 0x90))));
+  }
+}
+
+void repair_all(Mem& m, std::uint32_t ship) {
+  const std::uint32_t rec = m.r32(ship + 0x564);
+  for (std::uint32_t i = 0; i < m.r32(rec + 0x24); ++i) {
+    const std::uint32_t s = m.r32(rec + 0x20) + i * 0x9c, v = m.r32(s + 0x38);
+    for (std::uint32_t f : {0x34u, 0x30u, 0x98u, 0x90u}) m.w32(s + f, v);
+    m.w32(s + 0x60, 0);
+  }
+}
+
+bool run_hook_effects(Mem& m, Fallback& fb, std::uint32_t t) {
+  if (t != 0 && m.r32(t + 0xd8) != 0) fb.call(0xa92ee, {t, 0, 0, 0xffffffff, 0xffffffff, 0xffffffff});
+  return script_effects(m, fb);  // 0x76ca6
+}
+
+void install_space_handlers(Mem& m) {
+  auto at = [&](std::uint32_t slot) { return m.r32(m.r32(m.g(0x1896a4)) + slot); };
+  auto put = [&](std::uint32_t slot, std::uint32_t off, std::uint32_t fn) { m.w32(at(slot) + off, m.g(fn)); };
+  put(0x18, 0x9c4, 0x79164);
+  put(0x18, 0xa18, 0x79251);
+  for (std::uint32_t off = 0xb14; off <= 0xe08; off += 0x54) put(0x28, off, 0x797b8);
+  put(0x58, 0xc64, 0x799fe);
+  put(0x58, 0xcb8, 0x79a9b);
+  put(0x58, 0xd0c, 0x798ce);
+  for (std::uint32_t i = 0; i < 7; ++i) put(0x58, (i + 0x1e) * 0x54 + 0x40, 0x79b53);
+  put(0x48, 0xb14, 0x791b3);
+  put(0x48, 0xa6c, 0x792a0);
+  put(0x48, 0xac0, 0x794a0);
+  for (std::uint32_t off = 0xbbc; off <= 0xd0c; off += 0x54) put(0x48, off, 0x79fb9);
+  for (std::uint32_t i = 0; i < 6; ++i) {
+    const std::uint32_t slot = 0x18 + i * 0x10;
+    put(slot, 0x6d0, 0x79bf4);
+    put(slot, 0x67c, 0x798b1);
+    put(slot, 0x628, 0x7970f);
+    put(slot, 0x5d4, 0x796e9);
+    put(slot, 0x580, 0x796c8);
+    put(slot, 0x8c8, 0x8a7d2);
+    put(slot, 0x91c, 0x8a5df);
+    put(slot, 0x970, 0x79e7c);
+  }
 }
 
 }  // namespace afu::space
