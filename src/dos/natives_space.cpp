@@ -865,6 +865,31 @@ uint64_t native_enemy_escaped(NativeCall& c) {  // 0x8512e
   return 0;
 }
 
+uint64_t native_message_log_display(NativeCall& c) {  // 0x92cc3 (class)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::message_log_display(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_relative_angles(NativeCall& c) {  // 0x933cd
+  GuestMem m(c);
+  space::relative_angles(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_facing_system(NativeCall& c) {  // 0x93538
+  GuestMem m(c);
+  return std::uint32_t(space::facing_system(m, c.arg(0), c.arg(1)));
+}
+uint64_t native_player_readings(NativeCall& c) {  // 0x91889
+  GuestMem m(c);
+  space::player_readings(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_enemy_readings(NativeCall& c) {  // 0x91aa7
+  GuestMem m(c);
+  space::enemy_readings(m, c.arg(0), c.arg(1));
+  return 0;
+}
 uint64_t native_target_display(NativeCall& c) {  // 0x91ebb (mode)
   GuestMem m(c);
   GuestFallback fallback(c);

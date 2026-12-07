@@ -24,6 +24,22 @@ std::uint32_t shield_facing(Mem& m, Fallback& fallback);
 // original's stack). UI library calls are the original's (fallback).
 void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer);
 
+// 0x91cf7: over a list of systems (indices into the engineering record's 0x9c-byte systems,
+// ended by -1) the least working share (+0x30 / +0x38) and the most damage share (+0x60 / +0x70),
+// each kept in 0..1, into out[0], out[1].
+void system_shares(Mem& m, std::uint32_t eng, const std::int32_t* list, std::uint32_t out);
+// 0x91889 / 0x91aa7: the eleven readings (pairs) of the player's / an enemy's systems.
+void player_readings(Mem& m, std::uint32_t eng, std::uint32_t out);
+void enemy_readings(Mem& m, std::uint32_t eng, std::uint32_t out);
+// 0x93538: which of a ship's six systems faces a point's ship (hit side 8aac1 folded 0..5).
+std::int32_t facing_system(Mem& m, std::uint32_t ship, std::uint32_t other);
+// 0x933cd: where the other ship lies from the first's view: its bearing and its elevation
+// (1/0x4000 turns, ±0x2000), written to `bearing` and `elevation`.
+void relative_angles(Mem& m, std::uint32_t ship, std::uint32_t other, std::uint32_t bearing, std::uint32_t elevation);
+// 0x92cc3: a ship class's message log ([0x211370] + class × 0x30c) shown: its last three lines
+// (33e04), and every 0x48 ticks the shown line moves on (not past the newest).
+void message_log_display(Mem& m, Fallback& fallback, std::uint32_t log);
+
 // 0x91ebb: the target panel's readout (view mode 2: `mode` 0, the player's ship; mode 5: 1, the
 // enemy; 0x10: forget the shown ship). Without a ship to show (or its engineering, or the enemy
 // hidden / dying / the player's ship gone) the panel's palette (0x21134c, 11 × 3) is cleared and
