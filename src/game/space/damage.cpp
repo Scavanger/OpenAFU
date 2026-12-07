@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/damage.h"
+#include "afu/space/small.h"
 
 #include <climits>
 #include <cmath>
@@ -266,7 +267,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
   }
   if (players) {
     const std::uint32_t sound = (clock() & 1) ? 0xf7e2f : 0xf7e3c;  // "hullhit1.mac" / "hullhit2.mac"
-    const std::uint32_t volume = fallback.call(0x13b74, {});
+    const std::uint32_t volume = effects_volume(m);
     fallback.call(0x74bb4, {m.g(sound), 2, 8, 1, volume});
   }
   amount -= si(m, shield + 0x30);
@@ -369,7 +370,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   }
   if (players) {
     const std::uint32_t sound = (clock() & 1) ? 0xf7e8d : 0xf7e9a;  // "hullhit1.mac" / "hullhit2.mac"
-    const std::uint32_t volume = fallback.call(0x13b74, {});
+    const std::uint32_t volume = effects_volume(m);
     fallback.call(0x74bb4, {m.g(sound), 2, 8, 1, volume});
   }
   bool decks = true;

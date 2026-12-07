@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
+#include "afu/space/small.h"
 
 #include <cstring>
 
@@ -255,7 +256,7 @@ void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object) {
   attach_anim_texture(m, m.r32(m.r32(object + 0x704) + 0xb0), m.r32(m.r32(object + 0x704) + 0x30), m.g(0xf95cd));  // "BOOM.LBM"
   const std::uint32_t n = random_below(m, 4);
   m.w8(m.g(0xf9564), std::uint8_t(n + 0x30));  // "nEXPLO.MAC"
-  const std::uint32_t volume = fallback.call(0x13b74, {});
+  const std::uint32_t volume = effects_volume(m);
   fallback.call(0x74bb4, {m.g(0xf9564), 2, 8, 1, volume});
   for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(object + 0x704) + 4 + 4 * k, m.r32(object + 0x12c + 4 * k));
   m.w8(object + 0x708, 1);
@@ -273,7 +274,7 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
     fallback.call(0x27eac, {m.g(0xfc949), m.g(0xfc928), m.g(0xfc913), 0x92});  // MonoPrint "ERROR: ..."
     return;
   }
-  const std::uint32_t volume = fallback.call(0x13b74, {});
+  const std::uint32_t volume = effects_volume(m);
   fallback.call(0x74bb4, {m.g(0xfc966), 2, 8, 1, volume});  // "SHELDHT2.MAC"
   push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
   attach_anim_texture(m, m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973));  // "SHIELD.LBM"
@@ -429,7 +430,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     turn_object(m, piece, m.r32(v + 0x390), m.r32(v + 0x394), m.r32(v + 0x398));
     std::uint32_t scale_bits;
     std::memcpy(&scale_bits, &scale, 4);
-    if (scale_bits & 0x7fffffff) fallback.call(0x96c73, {piece, scale_bits});
+    if (scale_bits & 0x7fffffff) scale_model(m, piece, scale);  // 0x96c73
     if (m.r32(m.g(0x167744)) == 7) {
       NativePipeline pipeline(m, fallback);
       render_object(m, pipeline, piece);
@@ -473,7 +474,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     for (int k = 0; k < 3; ++k) shield_damage(m, fallback, target, std::int32_t(side), std::int32_t(amount), frame - 0xac - 0x10 - 0x10);
   }
   log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf9aa8));  // "SHIP DESTROYED"
-  fallback.call(0x92c7f, {m.r32(ship + 0x1c)});
+  mark_class(m, std::uint8_t(m.r32(ship + 0x1c)));  // 0x92c7f
 }
 
 std::uint32_t new_anim_texture(Mem& m, Fallback& fallback, std::uint32_t animation, std::uint32_t file) {
@@ -595,7 +596,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       continue;
     }
     std::int32_t kind = std::int32_t(m.r32(m.r32(w + 0x42c) + 0x15)) >> 24;
-    const std::uint32_t keep = fallback.call(0x9518c, {std::uint32_t(kind)}) & 0xff;
+    const std::uint32_t keep = kind_shared(m, std::uint32_t(kind)) & 0xff;
     if (kind == 5 || kind == 4 || kind == 8) kind = 5;
     for (std::uint32_t i = 0; i < 6; ++i) {
       fallback.call(0x95500, {m.r32(w + i * 4 + 0x2e8), keep});

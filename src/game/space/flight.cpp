@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
+#include "afu/space/small.h"
 
 #include <cmath>
 
@@ -731,7 +732,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
       }
     } else if (clock() > std::int32_t(m.r32(hit + 0x28))) {
       if (m.r32(hit + 0x24) != 0) {
-        const std::uint32_t v = fallback.call(0x13b74, {});
+        const std::uint32_t v = effects_volume(m);
         fallback.call(0x74bb4, {m.r32(hit + 0x24), 1, 8, 0, v});
       }
       if (m.r32(hit + 0x38) != 0) fallback.call(m.r32(hit + 0x38) - m.shift, {m.r32(hit + 0x20)});
@@ -739,7 +740,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
       if (m.r32(hit + 0x3c) != 0) fallback.call(m.r32(hit + 0x3c) - m.shift, {m.r32(hit + 0x20)});
       if (m.r32(hit + 0x40) != 0) fallback.call(m.r32(hit + 0x40) - m.shift, {m.r32(hit + 0x20)});
       if (m.r32(hit + 0x1c) == 5) {
-        m.w32(m.g(0x210e18), fallback.call(0x288ff, {m.r32(hit + 0x20)}));
+        m.w32(m.g(0x210e18), button_value(m, m.r32(hit + 0x20)));
         done = 1;
       }
       if (m.r32(hit + 0x1c) == 1) m.w32(hit + 0x28, std::uint32_t(clock() + 0x48));
@@ -793,7 +794,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
             fallback.call(0x14964, {0});
             fallback.call(0x1499c, {m.g(0xfb7b9), 0x61});  // "spc00a.pic"
             mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);  // 0x345ba
-            const std::uint32_t v = fallback.call(0x13b74, {});
+            const std::uint32_t v = effects_volume(m);
             fallback.call(0x74bb4, {m.g(0xfb7c4), 0, 8, 1, v});  // "ENTERPRI.RAC"
             m.w8(m.g(0x210e04), 1);
           }

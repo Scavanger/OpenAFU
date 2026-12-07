@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/space_loop.h"
+#include "afu/space/small.h"
 
 #include <cstring>
 
@@ -105,7 +106,7 @@ void space_start(Mem& m, Fallback& fallback, std::uint32_t esp) {
   if (view <= -1 || view >= 6) m.w32(m.g(0x210e18), 3);
   m.w32(m.g(0x210df8), 0);
   m.w32(m.g(0x167eec), 1);
-  const std::uint32_t v = fallback.call(0x13b74, {});
+  const std::uint32_t v = effects_volume(m);
   fallback.call(0x74bb4, {m.g(0xfb790), 0, 8, 1, v});  // "ENTERPRI.RAC"
   fallback.call(0x27a54, {m.r32(m.g(0x1896a0)) + 4});
   fallback.call(0x27af4, {m.r32(m.g(0x1896a0)) + 4});
@@ -114,7 +115,7 @@ void space_start(Mem& m, Fallback& fallback, std::uint32_t esp) {
 void space_panel(Mem& m, Fallback& fallback, std::uint32_t ebp) {
   const std::uint32_t screens = m.g(0x1896a4), view = m.g(0x210e18);
   m.w32(ebp - 0x14, m.r32(screens) + 0x14 + m.r32(view) * 0x10);
-  fallback.call(0x2891e, {m.r32(m.r32(screens) + 0x7c), 6});
+  unlight_buttons(m, m.r32(m.r32(screens) + 0x7c), 6);  // 0x2891e
   m.w8(m.r32(m.r32(screens) + 0x7c) + m.r32(view) * 0x40, 1);
   clear_panel_area(m);  // 0x833f1
   if (m.r32(view) == 1) {

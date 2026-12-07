@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/weapons.h"
+#include "afu/space/small.h"
 
 #include <climits>
 #include <cmath>
@@ -400,7 +401,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && (m.r32(m.g(0x210d5c)) != 4 || m.r8(m.g(0x210d60)) == 0)) {
       m.w8(m.g(0x210d60), 1);
       weapons_lock(m, fallback, m.r8(m.g(0x210d60)) != 0, frame - 0x5c - 8);  // 0x794f3
-      fallback.call(0x79164, {});
+      weapon_buttons_full(m);  // 0x79164
       panel = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe3c);
       m.w32(panel + 4, 100);
       panel = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe90);
