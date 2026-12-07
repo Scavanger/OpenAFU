@@ -2,18 +2,15 @@
 #include "combat_screen.h"
 
 #include <algorithm>
-#include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cctype>
-#include <deque>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 
 #include "afu/away/load.h"
-#include "afu/engineering/screen.h"
 #include "afu/script/condition.h"
 #include "afu/script/results.h"
 #include "afu/space/setup.h"
@@ -22,7 +19,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct WindowClosed {};
+struct Stopped {};  // the battle is stopped from outside (the window closed)
 
 // The PC keyboard's scan codes (set 1, as the BIOS gives them) for SDL's key positions.
 std::uint8_t scan_code(SDL_Scancode s) {
@@ -89,330 +86,311 @@ std::uint8_t key_char(const SDL_KeyboardEvent& k) {
   return 0;
 }
 
-class CombatScreen final : public afu::space::CombatServices {
- public:
-  CombatScreen(CombatScreenIo& io, afu::space::CombatState& state) : io_(io), state_(state), start_(io.ticks()) {
-    // tests: AFU_COMBATCLICK="ms,x,y;..." clicks at those times of the battle; AFU_COMBATSHOTS="prefix:ms,..."
-    // saves prefix_<ms>.bmp then
-    if (const char* c = SDL_getenv("AFU_COMBATCLICK"))
-      for (const char* p = c; *p;) {
-        int ms = 0, x = 0, y = 0;
-        if (std::sscanf(p, "%d,%d,%d", &ms, &x, &y) == 3) clicks_.push_back({ms, x, y});
-        const char* q = std::strchr(p, ';');
-        if (!q) break;
-        p = q + 1;
-      }
-    if (const char* c = SDL_getenv("AFU_COMBATSHOTS")) {
-      std::string v = c;
-      const auto colon = v.find(':');
-      shots_prefix_ = v.substr(0, colon);
-      for (const char* p = c + colon + 1; colon != std::string::npos && *p;) {
-        shots_.push_back(std::atoi(p));
-        const char* q = std::strchr(p, ',');
-        if (!q) break;
-        p = q + 1;
-      }
+// The game's own pointer: a white arrow with a black outline.
+void draw_pointer(std::vector<std::uint8_t>& frame, int mx, int my, std::uint8_t white, std::uint8_t black) {
+  static const char* kArrow[16] = {"WW", "WBW", "WBBW", "WBBBW", "WBBBBW", "WBBBBBW", "WBBBBBBW", "WBBBBBBBW",
+                                   "WBBBBBBBBW", "WBBBBBWWWWW", "WBBWBBW", "WBW.WBBW", "WW..WBBW", ".....WBBW",
+                                   ".....WBBW", "......WWW"};
+  for (int y = 0; y < 16; ++y)
+    for (int x = 0; kArrow[y][x]; ++x) {
+      const int px = mx + x, py = my + y;
+      if (kArrow[y][x] == '.' || px < 0 || py < 0 || px >= 640 || py >= 480) continue;
+      frame[std::size_t(py * 640 + px)] = kArrow[y][x] == 'W' ? white : black;
     }
-  }
-  // the arena and the host (for the engineering room)
-  afu::space::ArenaMem* arena = nullptr;
-  afu::space::Fallback* fallback = nullptr;
+}
+
+}  // namespace
+
+class CombatSession::Services final : public afu::space::CombatServices {
+ public:
+  explicit Services(CombatSession& s) : s_(s) {}
 
   std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) override {
     std::string base = name;
     if (auto k = base.find_last_of("\\/"); k != std::string::npos) base = base.substr(k + 1);
-    auto f = afu::away::find_game_file(io_.folders, base);
-    if (!f && io_.log) io_.log("combat: no game file " + name);
+    auto f = afu::away::find_game_file(s_.io_.folders, base);
+    if (!f && s_.io_.log) s_.io_.log("combat: no game file " + name);
     return f;
   }
   std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) override {
     std::string rel = name;
     if (rel.rfind(".\\", 0) == 0) rel = rel.substr(2);
     std::replace(rel.begin(), rel.end(), '\\', '/');
-    std::ifstream in(io_.save_root / fs::u8path(rel), std::ios::binary);
+    std::ifstream in(s_.io_.save_root / fs::u8path(rel), std::ios::binary);
     if (!in) return std::nullopt;
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
   }
   void present(const std::uint8_t* pixels, const std::uint8_t* palette) override {
-    pump();
     frame_.assign(pixels, pixels + 640 * 480);
-    draw_pointer(0x8f, 0x80);  // the game's own pointer (colours 0x8f / 0x80 of the standard palette)
-    rgb_.resize(640 * 480);
+    draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);  // colours 0x8f / 0x80 of the standard palette
+    s_.rgb_.resize(640 * 480);
     auto full = [](int v) { return std::uint32_t(v * 4 + v / 16); };  // the DAC's 6-bit levels at full range
-    for (std::size_t i = 0; i < rgb_.size(); ++i) {
+    for (std::size_t i = 0; i < s_.rgb_.size(); ++i) {
       const std::uint8_t* c = palette + frame_[i] * 3;
-      rgb_[i] = full(c[0] & 63) << 16 | full(c[1] & 63) << 8 | full(c[2] & 63);
+      s_.rgb_[i] = full(c[0] & 63) << 16 | full(c[1] & 63) << 8 | full(c[2] & 63);
     }
-    show();
+    s_.yield(Wait::Frame);
   }
   // the original's debug lines (its monochrome screen): in the log only when AFU_MONO is set
   void mono(const std::string& text) override {
     static const bool on = SDL_getenv("AFU_MONO") != nullptr;
-    if (on && io_.log) io_.log("combat: " + text);
+    if (on && s_.io_.log) s_.io_.log("combat: " + text);
   }
-  std::uint32_t milliseconds() override { return std::uint32_t(io_.ticks() - start_); }
+  std::uint32_t milliseconds() override { return std::uint32_t(s_.io_.ticks() - s_.start_); }
 
   afu::space::MouseState mouse() override {
-    pump();
-    afu::space::MouseState ms = mouse_;
-    mouse_.left_downs = mouse_.right_downs = mouse_.left_ups = mouse_.right_ups = 0;
+    afu::space::MouseState ms = s_.mouse_;
+    s_.mouse_.left_downs = s_.mouse_.right_downs = s_.mouse_.left_ups = s_.mouse_.right_ups = 0;
     return ms;
   }
   std::uint32_t key() override {
-    pump();
-    if (keys_.empty()) return 0;
-    const std::uint32_t k = keys_.front();
-    keys_.pop_front();
+    if (s_.keys_.empty()) return 0;
+    const std::uint32_t k = s_.keys_.front();
+    s_.keys_.pop_front();
     return k;
   }
 
-  afu::script::Object* object(std::int32_t id) override { return io_.host->object_find(id); }
+  afu::script::Object* object(std::int32_t id) override { return s_.io_.host->object_find(id); }
   std::uint32_t evaluate(const afu::script::ConditionContext& ctx, afu::RecordImage& condition) override {
-    return afu::script::evaluate_condition(*io_.host, ctx, condition);
+    return afu::script::evaluate_condition(*s_.io_.host, ctx, condition);
   }
   std::uint32_t run_results(const afu::script::ConditionContext& ctx, std::vector<afu::Result>& results) override {
     return afu::script::run_results(ctx, results, [&](const afu::script::ConditionContext& c, afu::Result& r) {
-      return afu::script::execute_result(*io_.host, c, r);
+      return afu::script::execute_result(*s_.io_.host, c, r);
     });
   }
   std::uint32_t run_entries(const afu::script::ConditionContext& ctx, std::vector<afu::script::Entry>& entries) override {
-    return afu::script::run_entries(*io_.host, ctx, entries, [&](const afu::script::ConditionContext& c, afu::Result& r) {
-      return afu::script::execute_result(*io_.host, c, r);
+    return afu::script::run_entries(*s_.io_.host, ctx, entries, [&](const afu::script::ConditionContext& c, afu::Result& r) {
+      return afu::script::execute_result(*s_.io_.host, c, r);
     });
   }
   std::uint32_t execute(afu::script::Object* self, std::uint8_t event, std::int32_t who, std::int32_t other, std::int32_t x,
                         std::int32_t y) override {
-    return io_.host->execute_event(self, event, who, other, x, y);
+    return s_.io_.host->execute_event(self, event, who, other, x, y);
   }
-  std::uint8_t* comm_globals() override { return io_.host->comm_globals().data(); }
-  std::span<std::uint8_t> world() override { return io_.host->world_bytes(); }
+  std::uint8_t* comm_globals() override { return s_.io_.host->comm_globals().data(); }
+  std::span<std::uint8_t> world() override { return s_.io_.host->world_bytes(); }
 
-  // 0x6abeb: the engineering room (the engine's own), combat waiting meanwhile
+  // 0x6abeb: the engineering room, the engine's own (the main loop runs it); combat waits
   std::uint32_t engineering() override {
-    afu::engineering::ShipSystems& sh = *state_.ship;
-    afu::space::read_ship(*arena, sh);
-    auto pic = afu::away::find_game_file(io_.folders, "eng00a.pic");
-    auto mrg = afu::away::find_game_file(io_.folders, "eng01b.mrg");
-    auto f0 = afu::away::find_game_file(io_.folders, "font0.fon");
-    auto f2 = afu::away::find_game_file(io_.folders, "font2.fon");
-    if (io_.eng_difficulty && state_.difficulty != *io_.eng_difficulty) {  // 0x6abeb: the delegate follows the difficulty
-      sh.delegate = state_.difficulty == 2 ? 0 : 1;
-      *io_.eng_difficulty = state_.difficulty;
-    }
-    afu::engineering::Screen eng;
-    if (!pic || !mrg || !afu::engineering::open_screen(eng, *pic, *mrg, f0 ? &*f0 : nullptr, f2 ? &*f2 : nullptr, sh)) {
-      if (io_.log) io_.log("combat: the engineering room's files are missing");
-      return 7;
-    }
-    if (sh.delegate)
-      if (auto lv = afu::away::find_game_file(io_.folders, "level" + std::to_string(sh.d5c) + ".dat"))
-        afu::engineering::apply_level(sh, *lv, sh.d5c);
-    sh.offline = state_.difficulty == 0 && sh.dc0 != 0;
-    std::uint8_t white = 0xff;
-    for (int k = 0, best = -1; k < 256; ++k) {
-      const int v = eng.palette[std::size_t(k)].r + eng.palette[std::size_t(k)].g + eng.palette[std::size_t(k)].b;
-      if (v > best) { best = v; white = std::uint8_t(k); }
-    }
-    const std::uint32_t clock0 = arena->r32(arena->g(0x159554));
-    const std::uint64_t t0 = io_.ticks();
-    std::uint32_t result = 0xffffffff;
-    while (result == 0xffffffff) {
-      SDL_Event e;
-      while (SDL_PollEvent(&e)) {
-        SDL_ConvertEventToRenderCoordinates(io_.renderer, &e);
-        if (e.type == SDL_EVENT_QUIT) throw WindowClosed{};
-        if (e.type == SDL_EVENT_MOUSE_MOTION) {
-          mouse_.x = std::clamp(int(e.motion.x), 0, 639);
-          mouse_.y = std::clamp(int(e.motion.y), 0, 479);
-        } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
-          afu::engineering::mouse_down(eng, std::clamp(int(e.button.x), 0, 639), std::clamp(int(e.button.y), 0, 479));
-        } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
-          const int a = afu::engineering::mouse_up(eng, std::clamp(int(e.button.x), 0, 639), std::clamp(int(e.button.y), 0, 479));
-          if (a == 1) result = 0;  // BRIDGE
-          if (a == 2) result = 7;  // TACTICAL: back to combat
-        } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) {
-          SDL_SetWindowFullscreen(io_.window, !(SDL_GetWindowFlags(io_.window) & SDL_WINDOW_FULLSCREEN));
-        }
-      }
-      const std::int32_t clock = std::int32_t(clock0 + std::uint32_t((io_.ticks() - t0) * 728 / 10000) * 4);
-      afu::engineering::mouse_move(eng, mouse_.x, mouse_.y);
-      afu::engineering::step(eng, clock);
-      sh.voices.clear();
-      if (sh.game_over) result = 0x1fe;
-      frame_ = eng.canvas.pixels;
-      frame_.resize(640 * 480);
-      draw_pointer(white, 0);
-      rgb_.resize(640 * 480);
-      auto full = [](int v) { return std::uint32_t(v | v >> 6); };
-      for (std::size_t i = 0; i < rgb_.size(); ++i) {
-        const afu::Rgb& c = eng.palette[frame_[i]];
-        rgb_[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
-      }
-      show();
-    }
-    mouse_.buttons = 0;
-    mouse_.left_downs = mouse_.right_downs = mouse_.left_ups = mouse_.right_ups = 0;
-    afu::space::write_ship(*arena, *fallback, sh);
-    return result;
+    afu::space::read_ship(*s_.arena_, *s_.state_.ship);
+    s_.answer_ = 7;
+    s_.yield(Wait::Engineering);
+    afu::space::write_ship(*s_.arena_, *s_.host_, *s_.state_.ship);
+    return s_.answer_;
+  }
+  // 0x635fb: talk with `object` on the viewer (the main loop runs the conversation)
+  void talk(std::int32_t object, const std::string& text) override {
+    s_.talk_object_ = object;
+    s_.talk_text_ = text;
+    s_.yield(Wait::Conversation);
+  }
+  // 0x1a1c6: a film
+  void film(const std::string& name) override {
+    s_.film_ = name;
+    s_.yield(Wait::Film);
   }
 
  private:
-  void draw_pointer(std::uint8_t white, std::uint8_t black) {
-    static const char* kArrow[16] = {"WW", "WBW", "WBBW", "WBBBW", "WBBBBW", "WBBBBBW", "WBBBBBBW", "WBBBBBBBW",
-                                     "WBBBBBBBBW", "WBBBBBWWWWW", "WBBWBBW", "WBW.WBBW", "WW..WBBW", ".....WBBW",
-                                     ".....WBBW", "......WWW"};
-    for (int y = 0; y < 16; ++y)
-      for (int x = 0; kArrow[y][x]; ++x) {
-        const int px = mouse_.x + x, py = mouse_.y + y;
-        if (kArrow[y][x] == '.' || px < 0 || py < 0 || px >= 640 || py >= 480) continue;
-        frame_[std::size_t(py * 640 + px)] = kArrow[y][x] == 'W' ? white : black;
-      }
-  }
-  void show() {
-    const int now = int(io_.ticks() - start_);
-    for (auto it = shots_.begin(); it != shots_.end();)
-      if (*it <= now) {
-        if (SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb_.data(), 640 * 4)) {
-          SDL_SaveBMP(surf, (shots_prefix_ + "_" + std::to_string(*it) + ".bmp").c_str());
-          SDL_DestroySurface(surf);
-        }
-        it = shots_.erase(it);
-      } else {
-        ++it;
-      }
-    SDL_UpdateTexture(io_.texture, nullptr, rgb_.data(), 640 * 4);
-    SDL_SetRenderDrawColor(io_.renderer, 0, 0, 0, 255);
-    SDL_RenderClear(io_.renderer);
-    SDL_RenderTexture(io_.renderer, io_.texture, nullptr, nullptr);
-    SDL_RenderPresent(io_.renderer);
-  }
-  void pump() {
-    const int now = int(io_.ticks() - start_);
-    for (auto& c : clicks_) {
-      if (c[0] < 0 || now < c[0]) continue;
-      SDL_Event e{};
-      e.type = SDL_EVENT_MOUSE_MOTION;
-      mouse_.x = c[1];
-      mouse_.y = c[2];
-      SDL_Event d{};
-      d.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-      d.button.button = SDL_BUTTON_LEFT;
-      d.button.down = true;
-      SDL_Event u = d;
-      u.type = SDL_EVENT_MOUSE_BUTTON_UP;
-      u.button.down = false;
-      // pushed as window events: positions in window pixels
-      float wx = 0, wy = 0;
-      SDL_RenderCoordinatesToWindow(io_.renderer, float(c[1]), float(c[2]), &wx, &wy);
-      d.button.x = u.button.x = wx;
-      d.button.y = u.button.y = wy;
-      d.button.windowID = u.button.windowID = SDL_GetWindowID(io_.window);
-      SDL_PushEvent(&d);
-      pending_up_ = u;
-      up_at_ = now + 100;
-      c[0] = -1;
-    }
-    if (up_at_ >= 0 && now >= up_at_) {
-      SDL_PushEvent(&pending_up_);
-      up_at_ = -1;
-    }
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-      SDL_ConvertEventToRenderCoordinates(io_.renderer, &e);
-      switch (e.type) {
-        case SDL_EVENT_QUIT: throw WindowClosed{};
-        case SDL_EVENT_MOUSE_MOTION:
-          mouse_.x = std::clamp(int(e.motion.x), 0, 639);
-          mouse_.y = std::clamp(int(e.motion.y), 0, 479);
-          break;
-        case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        case SDL_EVENT_MOUSE_BUTTON_UP: {
-          const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-          mouse_.x = std::clamp(int(e.button.x), 0, 639);
-          mouse_.y = std::clamp(int(e.button.y), 0, 479);
-          const std::uint32_t bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
-          if (!bit) break;
-          if (down) {
-            mouse_.buttons |= bit;
-            (bit == 1 ? mouse_.left_downs : mouse_.right_downs)++;
-            mouse_.down_x = mouse_.x;
-            mouse_.down_y = mouse_.y;
-          } else {
-            mouse_.buttons &= ~bit;
-            (bit == 1 ? mouse_.left_ups : mouse_.right_ups)++;
-          }
-          break;
-        }
-        case SDL_EVENT_KEY_DOWN: {
-          if (e.key.key == SDLK_F11) {  // borderless full screen, as everywhere in the program
-            SDL_SetWindowFullscreen(io_.window, !(SDL_GetWindowFlags(io_.window) & SDL_WINDOW_FULLSCREEN));
-            break;
-          }
-          const std::uint8_t scan = scan_code(e.key.scancode);
-          if (scan == 0) break;
-          std::uint32_t shift = 0;
-          if (e.key.mod & SDL_KMOD_RSHIFT) shift |= 1;
-          if (e.key.mod & SDL_KMOD_LSHIFT) shift |= 2;
-          if (e.key.mod & SDL_KMOD_CTRL) shift |= 4;
-          if (e.key.mod & SDL_KMOD_ALT) shift |= 8;
-          if (keys_.size() < 16) keys_.push_back((std::uint32_t(scan) << 8 | key_char(e.key)) << 16 | shift);
-          break;
-        }
-        default: break;
-      }
-    }
-  }
-
-  CombatScreenIo& io_;
-  afu::space::CombatState& state_;
-  std::uint64_t start_;
-  afu::space::MouseState mouse_;
-  std::deque<std::uint32_t> keys_;
+  CombatSession& s_;
   std::vector<std::uint8_t> frame_;
-  std::vector<std::uint32_t> rgb_;
-  std::vector<std::array<int, 3>> clicks_;
-  SDL_Event pending_up_{};
-  int up_at_ = -1;
-  std::vector<int> shots_;
-  std::string shots_prefix_;
 };
 
-}  // namespace
-
-int run_combat(CombatScreenIo& io, afu::space::CombatState& state, const std::vector<std::uint8_t>& program) {
-  if (program.empty()) throw std::runtime_error("STTNG.OVL was not found among the game's files");
-  CombatScreen screen(io, state);
-  afu::space::ArenaMem m;
-  afu::space::CombatHost host(m, screen);
-  screen.arena = &m;
-  screen.fallback = &host;
-  host.on_missing = [&](std::uint32_t a, const std::vector<std::uint32_t>&) {
-    if (io.log) {
+CombatSession::CombatSession(CombatScreenIo io, afu::space::CombatState& state, const std::vector<std::uint8_t>& program)
+    : io_(std::move(io)), state_(state), program_(program) {
+  if (program_.empty()) throw std::runtime_error("STTNG.OVL was not found among the game's files");
+  start_ = io_.ticks();
+  if (const char* c = SDL_getenv("AFU_COMBATCLICK"))
+    for (const char* p = c; *p;) {
+      int ms = 0, x = 0, y = 0;
+      if (std::sscanf(p, "%d,%d,%d", &ms, &x, &y) == 3) clicks_.push_back({ms, x, y});
+      const char* q = std::strchr(p, ';');
+      if (!q) break;
+      p = q + 1;
+    }
+  if (const char* c = SDL_getenv("AFU_COMBATSHOTS")) {
+    const std::string v = c;
+    const auto colon = v.find(':');
+    shots_prefix_ = v.substr(0, colon);
+    for (const char* p = c + colon + 1; colon != std::string::npos && *p;) {
+      shots_.push_back(std::atoi(p));
+      const char* q = std::strchr(p, ',');
+      if (!q) break;
+      p = q + 1;
+    }
+  }
+  arena_ = std::make_unique<afu::space::ArenaMem>();
+  services_ = std::make_unique<Services>(*this);
+  host_ = std::make_unique<afu::space::CombatHost>(*arena_, *services_);
+  host_->on_missing = [this](std::uint32_t a, const std::vector<std::uint32_t>&) {
+    if (io_.log) {
       char t[64];
       std::snprintf(t, sizeof t, "combat: routine %x not supplied", a);
-      io.log(t);
+      io_.log(t);
     }
   };
-  SDL_SetRenderVSync(io.renderer, 1);
-  int room = -1;
-  try {
-    afu::space::build_arena(m, host, program, state);
-    room = int(afu::space::combat_room(m, host, afu::space::kCombatEsp));
-    host.finish();
-    afu::space::read_back(m, state);
-  } catch (WindowClosed&) {
-    host.finish();
-    room = -1;
-  } catch (afu::space::ArenaFault& f) {
-    host.finish();
-    SDL_SetRenderVSync(io.renderer, 0);
-    char t[96];
-    std::snprintf(t, sizeof t, "combat stopped: memory %08x outside the arena (%s)", f.address, f.write ? "write" : "read");
-    throw std::runtime_error(t);
-  } catch (...) {
-    SDL_SetRenderVSync(io.renderer, 0);
-    throw;
+  mutex_ = SDL_CreateMutex();
+  cond_ = SDL_CreateCondition();
+  // combat's own stack: the ported code keeps the original's call depth, with large frames in places
+  SDL_PropertiesID props = SDL_CreateProperties();
+  SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(&CombatSession::thread_main));
+  SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "combat");
+  SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, this);
+  SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 64 * 1024 * 1024);
+  thread_ = SDL_CreateThreadWithProperties(props);
+  SDL_DestroyProperties(props);
+  if (!thread_) throw std::runtime_error(std::string("combat could not start: ") + SDL_GetError());
+}
+
+CombatSession::~CombatSession() {
+  if (thread_) {
+    if (!finished_) {
+      stopping_ = true;
+      while (!finished_) resume();
+    }
+    SDL_WaitThread(thread_, nullptr);
   }
-  SDL_SetRenderVSync(io.renderer, 0);
-  return room;
+  if (cond_) SDL_DestroyCondition(cond_);
+  if (mutex_) SDL_DestroyMutex(mutex_);
+}
+
+int CombatSession::thread_main(void* self) {
+  auto* s = static_cast<CombatSession*>(self);
+  SDL_LockMutex(s->mutex_);
+  while (!s->combat_turn_) SDL_WaitCondition(s->cond_, s->mutex_);
+  SDL_UnlockMutex(s->mutex_);
+  s->run();
+  SDL_LockMutex(s->mutex_);
+  s->finished_ = true;
+  s->waiting_ = Wait::Done;
+  s->combat_turn_ = false;
+  SDL_BroadcastCondition(s->cond_);
+  SDL_UnlockMutex(s->mutex_);
+  return 0;
+}
+
+void CombatSession::run() {
+  try {
+    if (stopping_) throw Stopped{};
+    afu::space::build_arena(*arena_, *host_, program_, state_);
+    room_ = int(afu::space::combat_room(*arena_, *host_, afu::space::kCombatEsp));
+    host_->finish();
+    afu::space::read_back(*arena_, state_);
+  } catch (Stopped&) {
+    host_->finish();
+    room_ = -1;
+  } catch (afu::space::ArenaFault& f) {
+    host_->finish();
+    char t[96];
+    std::snprintf(t, sizeof t, "memory %08x outside the arena (%s)", f.address, f.write ? "write" : "read");
+    error_ = t;
+    room_ = 0;
+  } catch (const std::exception& e) {
+    host_->finish();
+    error_ = e.what();
+    room_ = 0;
+  }
+}
+
+void CombatSession::yield(Wait w) {
+  SDL_LockMutex(mutex_);
+  waiting_ = w;
+  combat_turn_ = false;
+  SDL_BroadcastCondition(cond_);
+  while (!combat_turn_) SDL_WaitCondition(cond_, mutex_);
+  SDL_UnlockMutex(mutex_);
+  if (stopping_) throw Stopped{};
+}
+
+CombatSession::Wait CombatSession::resume() {
+  if (finished_) return Wait::Done;
+  test_input();
+  SDL_LockMutex(mutex_);
+  combat_turn_ = true;
+  SDL_BroadcastCondition(cond_);
+  while (combat_turn_) SDL_WaitCondition(cond_, mutex_);
+  const Wait w = waiting_;
+  SDL_UnlockMutex(mutex_);
+  if (w == Wait::Frame) test_shots();
+  return w;
+}
+
+std::uint32_t CombatSession::clock() const { return arena_->r32(arena_->g(0x159554)); }
+
+void CombatSession::event(const SDL_Event& e) {
+  switch (e.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+      mouse_.x = std::clamp(int(e.motion.x), 0, 639);
+      mouse_.y = std::clamp(int(e.motion.y), 0, 479);
+      break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+      const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+      mouse_.x = std::clamp(int(e.button.x), 0, 639);
+      mouse_.y = std::clamp(int(e.button.y), 0, 479);
+      const std::uint32_t bit = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
+      if (!bit) break;
+      if (down) {
+        mouse_.buttons |= bit;
+        (bit == 1 ? mouse_.left_downs : mouse_.right_downs)++;
+        mouse_.down_x = mouse_.x;
+        mouse_.down_y = mouse_.y;
+      } else {
+        mouse_.buttons &= ~bit;
+        (bit == 1 ? mouse_.left_ups : mouse_.right_ups)++;
+      }
+      break;
+    }
+    case SDL_EVENT_KEY_DOWN: {
+      const std::uint8_t scan = scan_code(e.key.scancode);
+      if (scan == 0) break;
+      std::uint32_t shift = 0;
+      if (e.key.mod & SDL_KMOD_RSHIFT) shift |= 1;
+      if (e.key.mod & SDL_KMOD_LSHIFT) shift |= 2;
+      if (e.key.mod & SDL_KMOD_CTRL) shift |= 4;
+      if (e.key.mod & SDL_KMOD_ALT) shift |= 8;
+      if (keys_.size() < 16) keys_.push_back((std::uint32_t(scan) << 8 | key_char(e.key)) << 16 | shift);
+      break;
+    }
+    default: break;
+  }
+}
+
+void CombatSession::test_input() {
+  const int now = int(io_.ticks() - start_);
+  for (auto& c : clicks_) {
+    if (c[0] < 0 || now < c[0]) continue;
+    SDL_Event d{};
+    d.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    d.button.button = SDL_BUTTON_LEFT;
+    d.button.down = true;
+    d.button.x = float(c[1]);
+    d.button.y = float(c[2]);
+    event(d);
+    up_at_ = now + 100;
+    c[0] = -1;
+  }
+  if (up_at_ >= 0 && now >= up_at_) {
+    SDL_Event u{};
+    u.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    u.button.button = SDL_BUTTON_LEFT;
+    u.button.x = float(mouse_.x);
+    u.button.y = float(mouse_.y);
+    event(u);
+    up_at_ = -1;
+  }
+}
+
+void CombatSession::test_shots() {
+  const int now = int(io_.ticks() - start_);
+  for (auto it = shots_.begin(); it != shots_.end();)
+    if (*it <= now && rgb_.size() == 640 * 480) {
+      if (SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb_.data(), 640 * 4)) {
+        SDL_SaveBMP(surf, (shots_prefix_ + "_" + std::to_string(*it) + ".bmp").c_str());
+        SDL_DestroySurface(surf);
+      }
+      it = shots_.erase(it);
+    } else {
+      ++it;
+    }
 }

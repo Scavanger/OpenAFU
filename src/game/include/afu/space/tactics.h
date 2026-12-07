@@ -33,6 +33,9 @@ void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context, std::uint3
 // restarting the script from the bottom of its return stack (0x7e149) unless held; 2 hold, 3
 // release (a waiting script restarted at power level 4, 0x7d55e).
 void engage(Mem& m, Fallback& fallback, std::uint32_t command);
+// 0x7e500(context, record): the tactics script goes on at the entry of a menu record (+8 its offset
+// in the script; kind 0x21 a call: the place after the token at hand kept on the return stack).
+void start_tactic(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t record);
 // 0x7e149(context): the script's event queues and return stack dropped; it goes on from the
 // stack's oldest return address.
 void restart_tactics(Mem& m, Fallback& fallback, std::uint32_t context);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/host.h"
 #include "afu/space/arena.h"
+#include "afu/space/buttons.h"
+#include "afu/maps.h"
 #include "afu/space/math3d.h"
 #include "afu/space/camera.h"
 #include "afu/space/camera3d.h"
@@ -400,6 +402,12 @@ std::uint32_t CombatHost::scratch(std::uint32_t size) {
   return scratch_base_ + scratch_top_;
 }
 
+void CombatHost::show_again() {
+  if (shown_.empty()) shown_.assign(640 * 480, 0);
+  services_.present(shown_.data(), dac_);
+  tick();
+}
+
 void CombatHost::tick() {
   if (!clock_started_) {
     clock_base_ = m_.r32(m_.g(0x159554));
@@ -517,9 +525,9 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       return 0;
     case 0x28149: case 0x30846: return 0;  // the monochrome debug screen
     case 0x2769f: {  // the back buffer to the screen
-      std::vector<std::uint8_t> px(640 * 480);
-      m_.read(m_.r32(m_.g(0x10534c)), px.data(), px.size());
-      services_.present(px.data(), dac_);
+      shown_.resize(640 * 480);
+      m_.read(m_.r32(m_.g(0x10534c)), shown_.data(), shown_.size());
+      services_.present(shown_.data(), dac_);
       tick();
       return 0;
     }
@@ -732,9 +740,134 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       sync_objects(true);
       return r;
     }
+    // --- the bridge's viewer conversation, films, fades
+    case 0x63278: {  // (with the one in the comm globals, object): talk on the viewer
+      call(0x237a0, {0x7fff});
+      std::uint8_t palette[0x300];
+      m_.read(m_.g(0x20f6e8), palette, sizeof palette);
+      if (arg(0) != 0) {  // 0x635fb
+        const std::int32_t conv = std::int16_t(m_.r16(m_.g(0x211580))), sit = std::int16_t(m_.r16(m_.g(0x211582)));
+        const std::string talk = "@95," + std::to_string(conv) + "," + std::to_string(sit);
+        m_.w16(m_.g(0x211580), 0xffff);
+        m_.w8(m_.g(0x211584), 0xff);
+        sync_objects(false);
+        services_.talk(std::int32_t(m_.r32(m_.g(0x21157c))), talk);
+        sync_objects(true);
+      } else {
+        if (on_missing) on_missing(0x6372c, args);  // the other conversation (not reached from combat)
+      }
+      call(0x23940, {2, 3});
+      m_.write(m_.g(0x20f6e8), palette, sizeof palette);
+      if ((std::int32_t(m_.r32(m_.g(0x21157e))) >> 16) != -1) {
+        const std::uint8_t request = m_.r8(m_.g(0x211584));
+        if (request == 9) return 1;
+        if (request == 10 || request == 0x10) {
+          m_.w32(m_.g(0x167f8c), std::uint32_t(std::int32_t(m_.r32(m_.g(0x21157e))) >> 16));
+          m_.w16(m_.g(0x211580), 0xffff);
+          return 7;
+        }
+      }
+      return 0;
+    }
+    case 0x19dc1: {  // (id, out): the film of that id from movie.map (else the first)
+      if (!films_read_) {
+        films_read_ = true;
+        if (auto f = services_.game_file("movie.map"))
+          if (auto list = parse_movie_map(*f, false))
+            for (const MovieEntry& e : *list) films_.emplace_back(e.id, e.file);
+      }
+      std::string name = films_.empty() ? std::string() : films_[0].second;
+      for (const auto& [id, file] : films_)
+        if (id == std::int32_t(arg(0))) {
+          name = file;
+          break;
+        }
+      m_.write(arg(1), name.c_str(), name.size() + 1);
+      return arg(1);
+    }
+    case 0x1a1c6: services_.film(text(arg(0))); return 0;
+    case 0x1bdea: {  // (pictures): the pictures of the list (count 0x18a640, table 0x18a644) unloaded
+      for (std::int32_t k = 0; k < std::int32_t(m_.r32(m_.g(0x18a640))); ++k) {
+        const std::uint32_t p = m_.r32(m_.g(0x18a644) + 4 * std::uint32_t(k));
+        if (m_.r32(p + 0x34) == 0) continue;
+        call(0x279d0, {m_.r32(p + 0x34)});
+        m_.w32(p + 0x34, 0);
+        m_.w8(p + 0x14, std::uint8_t(m_.r8(p + 0x14) | 0x14));
+      }
+      return 0;
+    }
+    case 0x237a0:  // (volume): the music's master volume
+      if (m_.r8(m_.g(0x189558)) != 0) {
+        services_.mono(guest_format(m_, m_.g(0xf1957), args.data(), 1));
+        services_.music_volume(arg(0) & 0xffff);
+      }
+      return 0;
+    case 0x23940: {  // (mode, which): fades over 17 steps every 2 clock units, 1 in, else out; bit 0 the music, bit 1 the screen
+      const std::uint32_t mode = arg(0), which = arg(1) & 0xff;
+      if (which & 1) {
+        m_.w32(m_.g(0x20f3dc), mode);
+        m_.w32(m_.g(0x20f3e0), mode == 1 ? 0 : 0x11);
+      }
+      if (which & 2) {
+        m_.w32(m_.g(0x15135c), mode);
+        m_.w32(m_.g(0x20f3e4), mode == 1 ? 0 : 0x11);
+      }
+      std::uint32_t at = m_.r32(m_.g(0x159554));
+      while (m_.r32(m_.g(0x15135c)) != 0 || m_.r32(m_.g(0x20f3dc)) != 0) {
+        if (m_.r32(m_.g(0x15135c)) != 0 && m_.r32(m_.g(0x151358)) == 0) {  // 0x2388c: the screen's step
+          std::int32_t level = std::int32_t(m_.r32(m_.g(0x20f3e4)));
+          bool step = true;
+          if (m_.r32(m_.g(0x15135c)) == 1) {
+            level += 1;
+            m_.w32(m_.g(0x20f3e4), std::uint32_t(level));
+            if (level > 0x11) { m_.w32(m_.g(0x15135c), 0); step = false; }
+          } else {
+            level -= 1;
+            m_.w32(m_.g(0x20f3e4), std::uint32_t(level));
+            if (level < 0) { m_.w32(m_.g(0x15135c), 0); step = false; }
+          }
+          if (step) {
+            for (std::uint32_t k = 0; k < 0x300; ++k)
+              m_.w8(m_.g(0x20f3e8) + k, std::uint8_t(std::int32_t(m_.r8(m_.g(0x20f6e8) + k)) * level / 0x11));
+            call(0x14874, {m_.g(0x20f3e8), 0x100, 0, 1});
+          }
+        }
+        if (m_.r32(m_.g(0x20f3dc)) != 0) {  // 0x237d8: the music's step
+          std::int32_t level = std::int32_t(m_.r32(m_.g(0x20f3e0)));
+          if (m_.r8(m_.g(0x189558)) == 0) {
+            m_.w32(m_.g(0x20f3dc), 0);
+          } else {
+            bool done = false;
+            if (m_.r32(m_.g(0x20f3dc)) == 1) {
+              if (++level > 0x11) done = true;
+            } else if (--level < 0) {
+              done = true;
+            }
+            if (done) {
+              m_.w32(m_.g(0x20f3dc), 0);
+            } else {
+              const std::int32_t a = std::int32_t(m_.r32(m_.g(0x102ac4))), b = std::int32_t(m_.r32(m_.g(0x102ac0)));
+              services_.music_volume(std::uint32_t(std::int16_t((a < b ? a : b) * level / 0x11)));
+            }
+          }
+          m_.w32(m_.g(0x20f3e0), std::uint32_t(level));
+        }
+        if (m_.r32(m_.g(0x15135c)) == 0 && m_.r32(m_.g(0x20f3dc)) == 0) break;
+        while (std::int32_t(at + 2) > std::int32_t(m_.r32(m_.g(0x159554)))) show_again();  // the clock goes on
+        at += 2;
+      }
+      return 0;
+    }
+    case 0x9a660:  // waits for a key and returns it
+      for (;;) {
+        if (const std::uint32_t k = services_.key()) return k >> 16;
+        show_again();
+      }
+    case 0x5b1f0: return 0;
     default: {
       if (!scratch_base_) scratch(4);
       const std::uint32_t esp = native_stack_;
+      if (space_button(m_, *this, a, args.empty() ? 0 : args[0], esp)) return 0;
       native_stack_ -= 0x2000;
       const auto r = space_native(a, m_, *this, args, esp);
       native_stack_ += 0x2000;

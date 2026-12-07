@@ -649,6 +649,26 @@ void push_return(T& t) {  // 0x7e0de: the token after the one at hand onto the r
   if (t.debug()) t.print({t.m.g(0xfa076), next, t.name()});
 }
 
+}  // namespace
+
+void start_tactic(Mem& m, Fallback& fb, std::uint32_t context, std::uint32_t record) {
+  T t{m, fb, context, 0, 0};
+  if (t.debug()) {
+    t.print({m.g(0xfa1b2)});
+    t.print({m.g(0xfa1c8), m.r32(record)});
+    t.print({m.g(0xfa1de), m.r32(record + 0xc)});
+    t.print({m.g(0xfa1f4), m.r32(record + 8)});
+    t.print({m.g(0xfa20a), m.r32(record + 4)});
+    t.print({m.g(0xfa220), record + 0x10});
+  }
+  t.print({m.g(0xfa236), record + 0x10});
+  if (m.r32(record) == 0x21) push_return(t);  // 0x7e0de
+  t.w(0xc, t.r(4) + m.r32(record + 8));
+  t.w(0x58, 1);
+}
+
+namespace {
+
 void next_page(T& t) {  // 0x7e5d1
   if (t.debug()) t.print({t.m.g(0xfa242), t.name()});
   t.w(0x54, t.r(0x54) + 1);

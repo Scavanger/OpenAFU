@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Space combat (room 7) in openafu-away: the native combat (afu/space) on an arena made for the
-// battle, its frames shown in the window, the mouse and keys fed to it, its script calls answered by
-// the away engine's ScriptHost. Runs until combat leaves the room.
+// battle. It runs on a thread of its own that takes turns with the main loop (never both at once):
+// combat runs until it has a frame to show or needs something only the engine around it has (the
+// engineering room, a conversation on the viewer, a film), then waits while the main loop shows the
+// frame, gathers the mouse and keys, or runs that room or conversation with its own code, and
+// carries on. Combat's script calls go to the away engine's ScriptHost (on combat's turn).
 #pragma once
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,17 +22,82 @@
 #include "afu/space/arena.h"
 
 struct CombatScreenIo {
-  SDL_Window* window = nullptr;
-  SDL_Renderer* renderer = nullptr;
-  SDL_Texture* texture = nullptr;
   std::vector<std::filesystem::path> folders;  // the game's files
   std::filesystem::path save_root;             // the folder holding "savegame" (options.dat)
   afu::away::ScriptHost* host = nullptr;
   std::function<void(const std::string&)> log;  // what happened (the log file)
   std::function<std::uint64_t()> ticks;          // milliseconds (the engine's timer)
-  int* eng_difficulty = nullptr;                 // 0x161360: the difficulty engineering last set its delegate from
 };
 
-// The room combat left to: 0 the bridge, 9 engineering, ... (the original's room numbers); -1 when the
-// window was closed during the battle. Throws std::runtime_error when combat cannot start (no program).
-int run_combat(CombatScreenIo& io, afu::space::CombatState& state, const std::vector<std::uint8_t>& program);
+class CombatSession {
+ public:
+  // What combat waits for when it hands the turn back.
+  enum class Wait {
+    Frame,         // a frame to show (frame())
+    Engineering,   // the engineering room (combat's ENGINEERING button); answer 0 bridge, 7 back, 0x1fe lost
+    Conversation,  // talk on the viewer with talk_object() (0x63278); answer when it is over
+    Film,          // the film film_name(); answer when it is over
+    Done,          // combat left to room()
+  };
+
+  // Throws std::runtime_error when combat cannot start (no program).
+  CombatSession(CombatScreenIo io, afu::space::CombatState& state, const std::vector<std::uint8_t>& program);
+  ~CombatSession();  // a battle still running is stopped (the window closed)
+  CombatSession(const CombatSession&) = delete;
+  CombatSession& operator=(const CombatSession&) = delete;
+
+  // Combat's turn: runs until it waits again. After Done, room() and error() say how it ended.
+  Wait resume();
+  // The answer to what combat waited for (Engineering, Conversation, Film), before the next resume.
+  void answer(std::uint32_t value) { answer_ = value; }
+
+  // The main loop's input, between turns: mouse (in 640×480 coordinates) and keys.
+  void event(const SDL_Event& e);
+
+  const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
+  std::int32_t talk_object() const { return talk_object_; }
+  const std::string& talk_text() const { return talk_text_; }  // "@95,conversation,situation"
+  const std::string& film_name() const { return film_; }
+  std::uint32_t clock() const;  // the game clock (0x159554) as combat has it
+  int room() const { return room_; }  // after Done: 0 bridge, 9 engineering, ...; -1 stopped
+  const std::string& error() const { return error_; }
+
+  class Services;  // the CombatServices combat calls (on its thread)
+
+ private:
+  friend class Services;
+  static int thread_main(void* self);
+  void run();
+  void yield(Wait w);  // combat's side: hands the turn to the main loop until resumed
+
+  CombatScreenIo io_;
+  afu::space::CombatState& state_;
+  const std::vector<std::uint8_t>& program_;
+  std::unique_ptr<afu::space::ArenaMem> arena_;
+  std::unique_ptr<Services> services_;
+  std::unique_ptr<afu::space::CombatHost> host_;
+  SDL_Thread* thread_ = nullptr;
+  SDL_Mutex* mutex_ = nullptr;
+  SDL_Condition* cond_ = nullptr;
+  bool combat_turn_ = false, finished_ = false, stopping_ = false;
+  Wait waiting_ = Wait::Frame;
+  std::uint32_t answer_ = 0;
+  int room_ = -1;
+  std::string error_;
+  std::int32_t talk_object_ = -1;
+  std::string talk_text_;
+  std::string film_;
+  std::vector<std::uint32_t> rgb_;
+  // input since combat last looked
+  afu::space::MouseState mouse_;
+  std::deque<std::uint32_t> keys_;
+  // tests: AFU_COMBATCLICK="ms,x,y;..." clicks at those times of the battle; AFU_COMBATSHOTS="prefix:ms,..."
+  // saves prefix_<ms>.bmp then
+  std::vector<std::array<int, 3>> clicks_;
+  int up_at_ = -1;
+  std::vector<int> shots_;
+  std::string shots_prefix_;
+  std::uint64_t start_ = 0;
+  void test_input();
+  void test_shots();
+};

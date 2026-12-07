@@ -1415,59 +1415,61 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     if (sounds) sounds->set_bed("engamb.rac", 0x3fff, true);
   };
-  // Space combat (room 7, 0x80e90): asked for here, run at the top of the next pass of the main loop
-  // (outside the scripts and the room handlers), modal: the battle has the window until it leaves.
+  // Space combat (room 7, 0x80e90): asked for here, started at the top of the next pass of the main
+  // loop (outside the scripts and the room handlers). While it runs, each pass is combat's turn (a
+  // frame); when it asks for the engineering room or a conversation on the viewer, the loop runs
+  // that with its own code, then gives the answer back.
   bool combat_pending = false;
   std::function<void(int)> after_combat;
-  auto enter_combat = [&] {
+  std::unique_ptr<CombatSession> combat;
+  enum class CombatStep { Running, Engineering, Conversation } combat_step = CombatStep::Running;
+  auto start_combat = [&] {
     if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
     if (g.program.empty())
       if (auto f = find_game_file(folders, "sttng.ovl")) g.program = std::move(*f);
-    if (g.program.empty()) {
-      log_line("combat: STTNG.OVL is not among the game's files");
-      show_notice("Tactical");
-      return;
-    }
     afu::space::CombatState& cs = g.combat;
     cs.ship = &*host.ship;
+    if (const char* e = SDL_getenv("AFU_ENCOUNTER")) host.ship->encounter = std::atoi(e);  // tests: this encounter
     cs.difficulty = g.difficulty;
     cs.sound_on = sounds != nullptr;
     cs.effects_volume = g.effects_volume;
     cs.music_volume = g.music_volume;
     cs.clock = std::uint32_t(r.room.clock);
-    if (const char* e = SDL_getenv("AFU_ENCOUNTER")) host.ship->encounter = std::atoi(e);  // tests: this encounter
-    host.set_world_i32(0x20, 7);  // the ship's room
-    if (sounds) sounds->set_bed("", 0, false);
     CombatScreenIo io;
-    io.window = window;
-    io.renderer = renderer;
-    io.texture = texture;
     io.folders = folders;
     io.save_root = save_dir.parent_path();
     io.host = &host;
     io.log = [&](const std::string& t) { log_line(t); };
     io.ticks = [] { return std::uint64_t(test_ticks()); };
-    io.eng_difficulty = &g.eng_difficulty;
-    log_line("combat begins");
-    const Uint64 began = test_ticks();
-    int room = 0;
     try {
-      room = run_combat(io, cs, g.program);
+      combat = std::make_unique<CombatSession>(std::move(io), cs, g.program);
     } catch (const std::exception& e) {
-      log_line(std::string("combat stopped: ") + e.what());
-      notice = "Combat stopped: " + std::string(e.what());
-      notice_until = r.room.clock + 0x123 * 5;
-      room = 0;
-    }
-    // the game clock went on meanwhile (as during a film)
-    const long ticks = long(double(test_ticks() - began) * 72.8 / 1000.0);
-    r.room.clock += std::int32_t(ticks * 4);
-    ticks_done += ticks;
-    log_line("combat ends: room " + std::to_string(room));
-    if (room == -1) {  // the window was closed during the battle
-      running = false;
+      log_line(std::string("combat could not start: ") + e.what());
+      show_notice("Tactical");
       return;
     }
+    log_line("combat begins");
+    combat_step = CombatStep::Running;
+    host.set_world_i32(0x20, 7);  // the ship's room
+    host.ship_hold = true;
+    bridge.hover = -1;
+    bridge.status.clear();
+    if (sounds) sounds->set_bed("", 0, false);
+    SDL_SetRenderVSync(renderer, 1);
+  };
+  auto finish_combat = [&] {
+    const int room = combat->room();
+    if (!combat->error().empty()) {
+      log_line("combat stopped: " + combat->error());
+      notice = "Combat stopped: " + combat->error();
+      notice_until = std::int32_t(g.combat.clock) + 0x123 * 5;
+    }
+    combat.reset();
+    SDL_SetRenderVSync(renderer, 0);
+    // the game clock went on meanwhile
+    r.room.clock = std::int32_t(g.combat.clock);
+    ticks_done = long(double(test_ticks() - start) * 72.8 / 1000.0);
+    log_line("combat ends: room " + std::to_string(room));
     host.ship_hold = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
     host.set_world_i32(0x20, (room & 0xff) == 0xfe ? host.world_i32(0x20) : room);
@@ -1478,6 +1480,13 @@ static int session(int argc, char** argv) {
     eng.open = false;
     host.ship_hold = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    if (combat && combat_step == CombatStep::Engineering) {  // back to combat (7) or to the bridge (0)
+      combat->answer(result == 7 ? 7 : 0);
+      combat_step = CombatStep::Running;
+      host.ship_hold = true;
+      if (sounds) sounds->set_bed("", 0, false);
+      return;
+    }
     if (result == 7) combat_pending = true;
   };
   // engineering's voices (0x75090; 0x75383 plays at once too while no list is chosen, 0x164be0 = -1)
@@ -2247,10 +2256,67 @@ static int session(int argc, char** argv) {
     }
   };
   while (running) {
-    if (combat_pending) {
-      combat_pending = false;
-      enter_combat();
-      if (!running) break;
+    if (combat_pending && !combat) start_combat();
+    combat_pending = false;
+    if (combat && combat_step == CombatStep::Conversation && !bridge.talk.on && !host.runner.busy() && !host.runner.line() &&
+        !host.runner.menu()) {
+      combat->answer(0);
+      combat_step = CombatStep::Running;
+      host.ship_hold = true;
+    }
+    if (combat && combat_step == CombatStep::Engineering && host.ship && host.ship->game_over) {
+      eng.open = false;
+      combat->answer(0x1fe);
+      combat_step = CombatStep::Running;
+    }
+    if (combat && combat_step == CombatStep::Running) {  // combat's turn
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT) running = false;
+        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        else {
+          SDL_ConvertEventToRenderCoordinates(renderer, &e);
+          combat->event(e);
+        }
+      }
+      if (!running) {
+        combat.reset();  // stops the battle
+        break;
+      }
+      switch (combat->resume()) {
+        case CombatSession::Wait::Frame:
+          SDL_UpdateTexture(texture, nullptr, combat->frame().data(), 640 * 4);
+          SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+          SDL_RenderClear(renderer);
+          SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+          SDL_RenderPresent(renderer);
+          continue;
+        case CombatSession::Wait::Film:
+          film_by_name(combat->film_name());
+          combat->answer(0);
+          continue;
+        case CombatSession::Wait::Engineering:  // the room runs in this loop; close_engineering answers
+          r.room.clock = std::int32_t(combat->clock());
+          ticks_done = long(double(test_ticks() - start) * 72.8 / 1000.0);
+          combat_step = CombatStep::Engineering;
+          open_engineering();
+          if (!eng.open) {  // it could not open: straight back
+            combat->answer(7);
+            combat_step = CombatStep::Running;
+          }
+          break;
+        case CombatSession::Wait::Conversation:  // on the viewer, as on the bridge (0x63278)
+          r.room.clock = std::int32_t(combat->clock());
+          ticks_done = long(double(test_ticks() - start) * 72.8 / 1000.0);
+          combat_step = CombatStep::Conversation;
+          host.ship_hold = false;
+          view_talk(combat->talk_object(), combat->talk_text());
+          break;
+        case CombatSession::Wait::Done:
+          finish_combat();
+          if (!running) break;
+          continue;
+      }
     }
     const int now_ms = int(test_ticks() - g.test_start);
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
@@ -2476,7 +2542,7 @@ static int session(int argc, char** argv) {
         if (host.ship && host.ship->game_over) host.trace.push_back("engineering: the ship is lost (0x1fe)");
         continue;
       }
-      if (ship && host.ship && !tp.open) {  // 0x727c6 on the bridge (0x616d9) and in the computer (0x556ba)
+      if (ship && host.ship && !tp.open && !combat) {  // 0x727c6 on the bridge (0x616d9) and in the computer (0x556ba)
         afu::engineering::simulate(*host.ship, r.room.clock, 7);
         engine_voices();
       }
@@ -2738,12 +2804,12 @@ static int session(int argc, char** argv) {
         const int ck = cg[8];
         if (!engage_wait && cconv != -1 && (ck == 4 || ck == 5 || ck == 7 || ck == 9 || ck == 10 || ck == 0x10)) astro_leave(1);
       }
-      if (ship && !astro.open && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open) bridge_events();
+      if (ship && !astro.open && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open && !combat) bridge_events();
       else if (ship && astro.open && !host.runner.busy() && !menu_open) {
         std::span<std::uint8_t> cg = host.comm_globals();
         std::int16_t cconv;
         std::memcpy(&cconv, &cg[4], 2);
-        if (cconv != -1 && cg[8] == 8) bridge_events();
+        if (cconv != -1 && cg[8] == 8 && !combat) bridge_events();
       }
       if (host.ship_picture_changed) {  // the Enterprise's picture changed: the viewer shows the new one
         host.ship_picture_changed = false;

@@ -132,6 +132,13 @@ class CombatServices {
   // the player leaves; 0 to the bridge, 7 back to combat, (n << 8) | 0xfe the game ends. The arena's
   // Enterprise is the engine's to change meanwhile (space::read_ship / write_ship).
   virtual std::uint32_t engineering() { return 7; }
+  // A conversation on the viewer (0x63278 → 0x635fb): `object` talks, `text` "@95,conv,situation"
+  // (the comm globals already cleared). Returns when the conversation is over.
+  virtual void talk(std::int32_t object, const std::string& text) { (void)object; (void)text; }
+  // A film by its file name (0x1a1c6); returns when it is over.
+  virtual void film(const std::string& name) { (void)name; }
+  // The music's master volume (0x237a0 → the sound driver).
+  virtual void music_volume(std::uint32_t volume) { (void)volume; }
 };
 
 // Watcom printf over the arena: `fmt` and the arguments as the original pushed them (a double
@@ -167,6 +174,11 @@ class CombatHost final : public Fallback {
   struct Placed { script::Object* o; std::uint32_t at, phaser; };
   std::vector<Placed> objects_;
   std::uint8_t dac_[768] = {};  // the VGA palette shown
+  std::vector<std::uint8_t> shown_;  // the picture on the screen (the back buffer as last shown)
+  // the screen as it is with the DAC as it is now (while the original waits on the clock)
+  void show_again();
+  std::vector<std::pair<std::int32_t, std::string>> films_;  // movie.map (0x19dc1), read when first needed
+  bool films_read_ = false;
   std::uint32_t clock_base_ = 0;
   bool clock_started_ = false;
   void tick();

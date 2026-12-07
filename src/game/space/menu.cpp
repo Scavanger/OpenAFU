@@ -22,8 +22,10 @@ std::uint32_t group_of(Mem& m, std::uint32_t record) {
 
 bool tactical_view(Mem& m) { return m.r32(m.g(0x210e18)) == 4 && m.r32(m.g(0x167744)) == 7; }
 
+}  // namespace
+
 // 0x97260: the seven menu buttons from the shown rows.
-void set_buttons(Mem& m, Fallback& fallback) {
+void menu_set_buttons(Mem& m, Fallback& fallback) {
   const std::uint32_t screen = m.r32(m.g(0x1896a4));
   const std::uint32_t pictures = m.r32(screen + 0xc);
   std::uint32_t lit = 0;
@@ -77,8 +79,6 @@ void set_buttons(Mem& m, Fallback& fallback) {
   if (tactical_view(m) && lit != 0) draw_caption_button(m, lit);
 }
 
-}  // namespace
-
 void menu_rebuild(Mem& m, Fallback& fallback) {
   list_free_all(m, fallback, m.r32(m.g(0x2113d0)), 0);
   m.w32(m.g(0x2113d0), 0);
@@ -90,7 +90,7 @@ void menu_rebuild(Mem& m, Fallback& fallback) {
       for (std::uint32_t e = m.r32(g + 0xc); e != 0; e = m.r32(e + 8))
         m.w32(m.g(0x2113d0), list_push_back(m, fallback, m.r32(m.g(0x2113d0)), m.r32(e)));
   }
-  set_buttons(m, fallback);
+  menu_set_buttons(m, fallback);
 }
 
 void menu_add_group(Mem& m, Fallback& fallback, std::uint32_t record) {

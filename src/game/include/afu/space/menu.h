@@ -27,6 +27,8 @@ void menu_remove_entry(Mem& m, Fallback& fallback, std::uint32_t record);
 // 0x96e6e / 0x96ea7(entry): the group of that record opened / closed (closing scrolls to row 0).
 void menu_open_group(Mem& m, Fallback& fallback, std::uint32_t entry);
 void menu_close_group(Mem& m, Fallback& fallback, std::uint32_t entry);
+// 0x97260: the seven menu buttons from the shown rows (list 0x2113d0 from row 0x2113d4).
+void menu_set_buttons(Mem& m, Fallback& fallback);
 // 0x971aa: the shown rows (list 0x2113d0) rebuilt and the buttons set (0x97260).
 void menu_rebuild(Mem& m, Fallback& fallback);
 
