@@ -86,6 +86,30 @@ struct Services final : space::CombatServices {
       host->call(call_addr, {mem->r32(mem->r32(mem->g(0x211380)) + 0xc)});
     }
     if (frames == 5 && std::getenv("AFU_FNPTRS")) scan_pointers();
+    if (frames == 50 && std::getenv("AFU_DUMPPICS")) {  // tests: the delegate pictures P+0xc +0x38 / +0x3c
+      const std::uint32_t pics = mem->r32(mem->r32(mem->g(0x1896a4)) + 0xc);
+      for (std::uint32_t o : {0x38u, 0x3cu}) {
+        const std::uint32_t p = mem->r32(pics + o);
+        const unsigned w = mem->r16(p), h = mem->r16(p + 2);
+        std::fprintf(stderr, "pic +%x at %x: %ux%u\n", o, p, w, h);
+        if (FILE* f = std::fopen((out + ".pic" + std::to_string(o) + ".ppm").c_str(), "wb")) {
+          std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+          for (unsigned i = 0; i < w * h; ++i) {
+            const int c = mem->r8(p + 4 + i);
+            for (int k = 0; k < 3; ++k) std::fputc(std::min(255, pal[c * 3 + k] * 4), f);
+          }
+          std::fclose(f);
+        }
+      }
+    }
+    if (std::getenv("AFU_P75")) {  // tests: P +0x75 (Worf's delegate) as it changes
+      static int last = -1;
+      const std::uint32_t PP = mem->r32(mem->g(0x1896a4));
+      const std::uint32_t sl = mem->r32(PP + 0x90);
+      const int v = mem->r8(PP + 0x75) | (sl && mem->r32(sl + 0x60) == mem->r32(mem->r32(PP + 0xc) + 0x38) ? 2 : 0);
+      if (v != last) std::fprintf(stderr, "frame %d: P+0x75 = %d\n", frames, v);
+      last = v;
+    }
     if (frames > 4000) throw std::runtime_error("too many frames");
     if (frames++ % every != 0) return;
     const std::string name = out + "." + std::to_string(frames - 1) + ".ppm";

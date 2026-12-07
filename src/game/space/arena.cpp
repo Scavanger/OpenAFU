@@ -130,7 +130,7 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   m.w8(P + 0xa8, 0xcf);
   m.w8(P + 0x75, st.combat_difficulty < 0 ? (st.difficulty < 1 ? 1 : 0) : (st.auto_weapons ? 1 : 0));
   m.w8(P + 0x74, ship.a4_74);
-  m.w32(m.g(0x16642c), std::uint32_t(st.combat_difficulty < 0 ? st.difficulty : st.combat_difficulty));
+  if (st.combat_difficulty >= 0) m.w32(m.g(0x16642c), std::uint32_t(st.combat_difficulty));  // (else as loaded: -1)
   m.w32(m.g(0x1896a4), P);
 
   // The Enterprise's engineering record (0x70513(0)) with the engine's values.

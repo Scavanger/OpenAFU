@@ -2207,7 +2207,7 @@ std::uint32_t combat_room(Mem& m, Fallback& fb, std::uint32_t esp) {
     else if (d == 1 || d == 2) m.w8(P + 0x75, 0);
     m.w32(m.g(0x16642c), d);
   }
-  if (P != 0 && m.r32(P) != 0) delegate_slider(m, m.r32(P + 0x90));  // 0x6b8c6
+  if (P != 0 && m.r32(P) == 0) delegate_slider(m, m.r32(P + 0x90));  // 0x6b8c6
   const std::uint32_t L0 = m.r32(m.g(0x211380));
   if (m.r8(P + 0x75) != 0 && L0 != 0 && m.r32(L0) > 1) {
     for (std::uint32_t i = 1; i < m.r32(L0); ++i)
@@ -2233,7 +2233,7 @@ std::uint32_t combat_room(Mem& m, Fallback& fb, std::uint32_t esp) {
   place_camera(m, inner - 4);           // 0x8f86e
   request_camera(m, m.r32(L + 0xc), 0);  // 0x8f3d6
   P = m.r32(m.g(0x1896a4));
-  if (P != 0 && m.r32(P) != 0) delegate_slider(m, m.r32(P + 0x90));
+  if (P != 0 && m.r32(P) == 0) delegate_slider(m, m.r32(P + 0x90));
   weapons_lock(m, fb, m.r8(m.g(0x210d60)) != 0, inner - 8);  // 0x794f3
   raise_shields(m, fb, m.r8(m.g(0x210d61)) != 0);             // 0x79303
   choose_power_level(m, fb, std::int32_t(m.r32(m.g(0x210d5c))), inner - 8);  // 0x7a025

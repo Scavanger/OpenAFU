@@ -1691,6 +1691,12 @@ static int session(int argc, char** argv) {
       g[8] = 0xff;
     };
     const std::string talk = "@95," + std::to_string(conv) + "," + std::to_string(sit);
+    // 0x61982 / 0x619ab: requests 0xa and 0x10 (combat, room 7) and 0xb and 0x11 (no room change)
+    // name the encounter in the conversation field (0x167f8c = word 0x211580)
+    if (kind == 0xa || kind == 0xb || kind == 0x10 || kind == 0x11) {
+      if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
+      host.ship->encounter = conv;
+    }
     if (conv == -1) {
       if (kind == 10 || kind == 0x10) { clear(); combat_pending = true; }  // combat (7)
       else if (kind >= 0xb && kind <= 0x11) clear();
