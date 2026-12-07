@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/host.h"
+#include "afu/space/arena.h"
 #include "afu/space/math3d.h"
 #include "afu/space/camera.h"
 #include "afu/space/camera3d.h"
@@ -358,6 +359,14 @@ void CombatHost::sync_objects(bool to_arena) {
     if (to_arena) m_.write(m_.g(0x21157c), g, 9);
     else m_.read(m_.g(0x21157c), g, 9);
   }
+  const std::span<std::uint8_t> w = services_.world();
+  const std::uint32_t at = m_.r32(m_.g(0x2115b8));
+  if (!w.empty() && at != 0)
+    for (std::size_t k = 0; k < 0xec && k < w.size(); ++k) {
+      if (world_pointer_field(k)) continue;
+      if (to_arena) m_.w8(at + std::uint32_t(k), w[k]);
+      else w[k] = m_.r8(at + std::uint32_t(k));
+    }
 }
 
 void CombatHost::finish() {

@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -125,6 +126,8 @@ class CombatServices {
   }
   // The 9 bytes at 0x21157c the scripts' screen and communicate results leave for combat.
   virtual std::uint8_t* comm_globals() { return nullptr; }
+  // The world record (0x2115b8, 0xec bytes) the scripts read and change; empty when there is none.
+  virtual std::span<std::uint8_t> world() { return {}; }
 };
 
 // Watcom printf over the arena: `fmt` and the arguments as the original pushed them (a double

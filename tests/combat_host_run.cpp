@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/space/arena.h"
 #include "afu/space/host.h"
 #include "afu/space/setup.h"
 
@@ -122,6 +123,8 @@ struct Services final : space::CombatServices {
   }
   std::uint8_t comm[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   std::uint8_t* comm_globals() override { return comm; }
+  std::vector<std::uint8_t> world_bytes;
+  std::span<std::uint8_t> world() override { return world_bytes; }
   void mono(const std::string& t) override { std::fprintf(stderr, "mono: %s", t.c_str()); if (t.empty() || t.back() != '\n') std::fputc('\n', stderr); }
 };
 
@@ -137,9 +140,8 @@ int main(int argc, char** argv) {
   for (int i = 3; i < argc; ++i)
     for (auto& e : fs::recursive_directory_iterator(argv[i]))
       if (e.is_regular_file()) sv.files.emplace(lower(e.path().filename().string()), e.path());
-  space::ArenaMem m;
-  m.shift = 0x7ff0000;
-  if (const char* w = std::getenv("AFU_WATCH")) m.watch = std::uint32_t(std::stoul(w, nullptr, 16));
+  space::ArenaMem snap;
+  snap.shift = 0x7ff0000;
   std::uint32_t esp = 0, clock = 0;
   {
     std::FILE* f = std::fopen(argv[1], "rb");
@@ -149,12 +151,11 @@ int main(int argc, char** argv) {
     std::uint32_t a;
     std::vector<std::uint8_t> page(4096);
     while (std::fread(&a, 4, 1, f) == 1 && std::fread(page.data(), 1, 4096, f) == 4096) {
-      m.map(a, 4096);
-      m.write(a, page.data(), 4096);
+      snap.map(a, 4096);
+      snap.write(a, page.data(), 4096);
     }
     std::fclose(f);
   }
-  sv.mem = &m;
   if (const char* c = std::getenv("AFU_CLICK")) {
     std::string list = c;
     for (std::size_t p = 0; p < list.size();) {
@@ -166,7 +167,36 @@ int main(int argc, char** argv) {
     }
   }
   if (const char* e = std::getenv("AFU_EVERY")) sv.every = std::atoi(e);
+  // AFU_BUILD=STTNG.OVL: the arena made from nothing (space::build_arena), the game's state taken
+  // from the snapshot (the Enterprise, the settings, the world record).
+  space::ArenaMem fresh;
+  const char* build = std::getenv("AFU_BUILD");
+  space::ArenaMem& m = build ? fresh : snap;
+  if (const char* w = std::getenv("AFU_WATCH")) m.watch = std::uint32_t(std::stoul(w, nullptr, 16));
+  engineering::ShipSystems ship = engineering::new_ship(0);
+  space::CombatState state;
+  if (build) {
+    state.ship = &ship;
+    space::read_back(snap, state);
+    state.difficulty = int(snap.r32(snap.g(0x18955c)));
+    state.combat_difficulty = int(snap.r32(snap.g(0x16642c)));
+    state.auto_weapons = snap.r8(snap.r32(snap.g(0x1896a4)) + 0x75) != 0;
+    state.clock = clock ? clock : snap.r32(snap.g(0x159554));
+    const std::uint32_t w = snap.r32(snap.g(0x2115b8));
+    sv.world_bytes.resize(0xec);
+    snap.read(w, sv.world_bytes.data(), 0xec);
+    esp = space::kCombatEsp;
+  }
+  sv.mem = &m;
   space::CombatHost host(m, sv);
+  if (build) {
+    std::FILE* f = std::fopen(build, "rb");
+    if (!f) return 1;
+    std::vector<std::uint8_t> program;
+    for (int c; (c = std::fgetc(f)) != EOF;) program.push_back(std::uint8_t(c));
+    std::fclose(f);
+    space::build_arena(m, host, program, state);
+  }
   m.trace = std::getenv("AFU_INPUTS") != nullptr;
   std::map<std::uint32_t, int> missing;
   host.on_missing = [&](std::uint32_t a, const std::vector<std::uint32_t>& args) {
