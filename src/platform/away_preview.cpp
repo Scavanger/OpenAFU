@@ -79,6 +79,17 @@ class SdlSounds : public afu::away::SoundPlayer {
     play(h, volume);
     return h;
   }
+  // loaded, not started (0x21f54); `loop`: it repeats once started
+  std::uint32_t load(const std::string& name, bool loop) {
+    auto f = afu::away::find_game_file(folders_, name);
+    if (!f) return 0;
+    const auto dot = name.rfind('.');
+    auto clip = afu::decode_audio_by_extension(*f, dot == std::string::npos ? ".mac" : name.substr(dot));
+    if (!clip) return 0;
+    const std::uint32_t h = add(name, std::move(*clip));
+    sounds_[h].loop = loop;
+    return h;
+  }
   std::uint32_t from_data(std::vector<std::uint8_t> block, const std::string& name) override {
     // 0x239d8: +8 volume in percent, +0x10 rate, ADPCM from +0x14 (length - 0x1c)
     if (block.size() < 0x1c) return 0;
@@ -248,6 +259,24 @@ struct Shared {
 };
 Shared g;
 constexpr int kReload = 2;
+
+// combat's sounds on the mixer
+class CombatSoundsOn final : public CombatSounds {
+ public:
+  explicit CombatSoundsOn(SdlSounds& s) : s_(s) {}
+  std::uint32_t load(const std::string& name, bool loop) override { return s_.load(name, loop); }
+  void play(std::uint32_t h, int volume) override { s_.play(h, volume); }
+  void stop(std::uint32_t h) override { s_.rewind(h); }
+  bool playing(std::uint32_t h) override { return s_.playing(h); }
+  void free(std::uint32_t h) override { s_.free(h); }
+  void music(const std::string& name, bool loop, int volume) override { s_.set_bed(name, volume, loop); }
+  void music_stop() override { s_.set_bed("", 0, false); }
+  void music_level(int level) override { s_.bed_fade(level); }
+  void service() override { s_.service(); }
+
+ private:
+  SdlSounds& s_;
+};
 
 static int session(int argc, char** argv) {
   std::vector<fs::path> folders;
@@ -1421,6 +1450,7 @@ static int session(int argc, char** argv) {
   // that with its own code, then gives the answer back.
   bool combat_pending = false;
   std::function<void(int)> after_combat;
+  std::unique_ptr<CombatSoundsOn> combat_sounds;
   std::unique_ptr<CombatSession> combat;
   enum class CombatStep { Running, Engineering, Conversation } combat_step = CombatStep::Running;
   auto start_combat = [&] {
@@ -1439,6 +1469,10 @@ static int session(int argc, char** argv) {
     cs.warp_films = host.warp_films;
     cs.autowarp = false;
     CombatScreenIo io;
+    if (sounds) {
+      combat_sounds = std::make_unique<CombatSoundsOn>(*sounds);
+      io.sounds = combat_sounds.get();
+    }
     io.folders = folders;
     io.save_root = save_dir.parent_path();
     io.host = &host;
@@ -1479,7 +1513,10 @@ static int session(int argc, char** argv) {
     ticks_done = long(double(test_ticks() - start) * 72.8 / 1000.0);
     log_line("combat ends: room " + std::to_string(room));
     host.ship_hold = false;
-    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    if (sounds) {
+      sounds->bed_fade(17);
+      sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    }
     host.set_world_i32(0x20, (room & 0xff) == 0xfe ? host.world_i32(0x20) : room);
     if (room == 0x104 && g.combat.autowarp) {  // an autowarp (0x8ef28): astrogation takes it (as 0x61ae7's)
       for (int j = 0; j < 5; ++j) host.autowarp_target[std::size_t(j)] = g.combat.autowarp_place[std::size_t(j)];

@@ -139,6 +139,19 @@ class CombatServices {
   virtual void film(const std::string& name) { (void)name; }
   // The player chose to leave the game (the quit box in combat, 0x978e4's YES).
   virtual void quit() {}
+  // Sounds (lib/sounds.cpp): handles are nonzero, 0 none. Volumes 0..0x7fff.
+  virtual std::uint32_t sound_load(const std::string& name) { (void)name; return 0; }  // 0x21f54: loaded, not started
+  virtual std::uint32_t sound_start(const std::string& name, bool loop, std::uint32_t volume) {  // 0x22708: loaded and started
+    (void)name; (void)loop; (void)volume;
+    return 0;
+  }
+  virtual void sound_play(std::uint32_t h, std::uint32_t volume) { (void)h; (void)volume; }  // 0x22350: from the start
+  virtual void sound_stop(std::uint32_t h) { (void)h; }                                    // 0x22474
+  virtual bool sound_playing(std::uint32_t h) { (void)h; return false; }                  // 0x225b8
+  virtual void sound_free(std::uint32_t h) { (void)h; }                                    // 0x221b8
+  virtual void music(const std::string& name, bool loop, std::uint32_t volume) { (void)name; (void)loop; (void)volume; }  // 0x22828
+  virtual void music_stop() {}     // 0x22ce4(0)
+  virtual void sound_service() {}  // 0x234a4: keeps repeating sounds going
   // The music's master volume (0x237a0 → the sound driver).
   virtual void music_volume(std::uint32_t volume) { (void)volume; }
 };

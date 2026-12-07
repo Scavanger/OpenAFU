@@ -21,7 +21,23 @@
 #include "afu/away/script_host.h"
 #include "afu/space/arena.h"
 
+// The engine's sound mixer as combat uses it (lib/sounds.cpp): handles nonzero, volumes 0..0x7fff.
+class CombatSounds {
+ public:
+  virtual ~CombatSounds() = default;
+  virtual std::uint32_t load(const std::string& name, bool loop) = 0;  // not started
+  virtual void play(std::uint32_t h, int volume) = 0;                    // from the start
+  virtual void stop(std::uint32_t h) = 0;
+  virtual bool playing(std::uint32_t h) = 0;
+  virtual void free(std::uint32_t h) = 0;
+  virtual void music(const std::string& name, bool loop, int volume) = 0;  // the sound bed
+  virtual void music_stop() = 0;
+  virtual void music_level(int level) = 0;  // 0..17 (the fades)
+  virtual void service() = 0;               // repeating sounds kept going
+};
+
 struct CombatScreenIo {
+  CombatSounds* sounds = nullptr;  // none: combat is silent
   std::vector<std::filesystem::path> folders;  // the game's files
   std::filesystem::path save_root;             // the folder holding "savegame" (options.dat)
   afu::away::ScriptHost* host = nullptr;

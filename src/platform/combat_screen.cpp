@@ -102,6 +102,11 @@ void draw_pointer(std::vector<std::uint8_t>& frame, int mx, int my, std::uint8_t
 }  // namespace
 
 class CombatSession::Services final : public afu::space::CombatServices {
+  static std::string base(const std::string& name) {  // a file name without the game's folder
+    const auto k = name.find_last_of("\\/");
+    return k == std::string::npos ? name : name.substr(k + 1);
+  }
+
  public:
   explicit Services(CombatSession& s) : s_(s) {}
 
@@ -184,6 +189,30 @@ class CombatSession::Services final : public afu::space::CombatServices {
     s_.talk_object_ = object;
     s_.talk_text_ = text;
     s_.yield(Wait::Conversation);
+  }
+  std::uint32_t sound_load(const std::string& name) override {
+    return s_.io_.sounds ? s_.io_.sounds->load(base(name), false) : 0;
+  }
+  std::uint32_t sound_start(const std::string& name, bool loop, std::uint32_t volume) override {
+    if (!s_.io_.sounds) return 0;
+    const std::uint32_t h = s_.io_.sounds->load(base(name), loop);
+    if (h) s_.io_.sounds->play(h, int(volume));
+    return h;
+  }
+  void sound_play(std::uint32_t h, std::uint32_t volume) override { if (s_.io_.sounds && h) s_.io_.sounds->play(h, int(volume)); }
+  void sound_stop(std::uint32_t h) override { if (s_.io_.sounds && h) s_.io_.sounds->stop(h); }
+  bool sound_playing(std::uint32_t h) override { return s_.io_.sounds && h && s_.io_.sounds->playing(h); }
+  void sound_free(std::uint32_t h) override { if (s_.io_.sounds && h) s_.io_.sounds->free(h); }
+  void music(const std::string& name, bool loop, std::uint32_t volume) override {
+    if (s_.io_.sounds) s_.io_.sounds->music(base(name), loop, int(volume));
+  }
+  void music_stop() override { if (s_.io_.sounds) s_.io_.sounds->music_stop(); }
+  void sound_service() override { if (s_.io_.sounds) s_.io_.sounds->service(); }
+  // 0x237a0 / 0x237d8: the music's volume (the fades step it by 17ths of the lower of the two volumes)
+  void music_volume(std::uint32_t volume) override {
+    if (!s_.io_.sounds) return;
+    const int full = std::max(1, std::min(s_.state_.effects_volume, s_.state_.music_volume));
+    s_.io_.sounds->music_level(std::clamp(int(volume) * 17 / full, 0, 17));
   }
   // the quit box's YES: the battle stops and the program ends
   void quit() override {

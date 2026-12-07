@@ -703,9 +703,17 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       m_.w8(m_.g(0x210df4), std::uint8_t(m_.r8(m_.g(0x210df4)) & 0xfc));
       m_.w8(m_.r32(m_.g(0x1896a0)), 1);
       return 1;
-    case 0x21f54: case 0x221b8: case 0x22350: case 0x22474: case 0x225b8: case 0x226b0: case 0x22708: case 0x22828:
-    case 0x22ce4: case 0x234a4: case 0xc0a56:
-      return 0;
+    // --- sounds
+    case 0x21f54: return arg(0) ? services_.sound_load(text(arg(0))) : 0;
+    case 0x22708: return arg(1) ? services_.sound_start(text(arg(1)), (arg(2) & 0xff) != 0, arg(4) & 0xffff) : 0;
+    case 0x22350: services_.sound_play(arg(0), arg(1) & 0xffff); return 0;
+    case 0x22474: services_.sound_stop(arg(0)); return 0;
+    case 0x225b8: return services_.sound_playing(arg(0)) ? 1 : 0;
+    case 0x221b8: services_.sound_free(arg(0)); return 0;
+    case 0x22828: if (arg(0)) services_.music(text(arg(0)), (arg(1) & 0xff) != 0, arg(3) & 0xffff); return 0;
+    case 0x22ce4: if ((arg(0) & 0xff) == 0) services_.music_stop(); return 0;
+    case 0x234a4: services_.sound_service(); return 0;
+    case 0x226b0: case 0xc0a56: return 0;
     // --- natives the ported code still reaches by address
     case 0x7a2cc: case 0x93831: case 0xb9dc8: case 0xba96c: {
       if (!scratch_base_) scratch(4);
