@@ -4,6 +4,7 @@
 #include "afu/space/flight.h"
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
+#include "afu/space/weapons.h"
 
 namespace afu::space {
 
@@ -269,7 +270,7 @@ void sensor_display(Mem& m, Fallback& fallback) {
     if (ri(m, eff) < 0x28) {
       if (ri(m, eff) < 0x1e && m.r8(m.g(0x210d60)) != 0) {
         m.w8(m.g(0x210d60), 0);
-        fallback.call(0x794f3, {m.r8(m.g(0x210d60))});
+        weapons_lock(m, fallback, m.r8(m.g(0x210d60)) != 0, 0);  // 0x794f3 (clearing: no frame needed)
       }
       wi(m, m.g(0x167f94), 0);
       m.w8(m.g(0x167f91), 0);

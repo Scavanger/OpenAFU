@@ -71,6 +71,12 @@ std::int32_t phaser_accuracy(Mem& m, std::uint32_t ship);
 // own phaser sound by the camera's distance), the ships' flags and records (+0xc0 1 / 2), and
 // 8f45c. `esp`: the original's entry esp (its locals at esp - 0x10 - …).
 void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t esp);
+// 0x794f3: the Weapons Lock button ([[0x1896a4]+0x48]+0xaa0) set or cleared and redrawn on the
+// tactical panel (315c7). Locking with the player's ship blind / half blind or alone: Data says
+// no (75090 0x6b) and it clears again. Else every working phaser bank and tube (systems of kind
+// 1 / 2 without damage) is charged full (+0x34, +0x98, +0x90 = +0x38), the lock sound (75383
+// 0x1b), and an enemy with a script hears of it (770b2, event 0). `esp`: the entry esp.
+void weapons_lock(Mem& m, Fallback& fallback, bool on, std::uint32_t esp);
 
 // 0x86edf: where launcher `index` (+0x56c, 0xc each) is, turned by the ship's angles.
 void launcher_offset(Mem& m, std::uint32_t ship, float* out, std::uint32_t index);

@@ -986,6 +986,12 @@ uint64_t native_sensor_zoom_out(NativeCall& c) {  // 0x8a7d2
   space::sensor_zoom(m, false);
   return 0;
 }
+uint64_t native_weapons_lock(NativeCall& c) {  // 0x794f3 (on)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::weapons_lock(m, fallback, std::uint8_t(c.arg(0)) != 0, c.esp);
+  return 0;
+}
 uint64_t native_cycle_target(NativeCall& c) {  // 0x951c1 (step)
   GuestMem m(c);
   GuestFallback fallback(c);

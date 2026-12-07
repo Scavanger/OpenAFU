@@ -399,7 +399,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     if (kind(ship) == 6) log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xfbcf6));  // "Engaging auto-defenses."
     if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0 && (m.r32(m.g(0x210d5c)) != 4 || m.r8(m.g(0x210d60)) == 0)) {
       m.w8(m.g(0x210d60), 1);
-      fallback.call(0x794f3, {m.r8(m.g(0x210d60))});
+      weapons_lock(m, fallback, m.r8(m.g(0x210d60)) != 0, frame - 0x5c - 8);  // 0x794f3
       fallback.call(0x79164, {});
       panel = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0xe3c);
       m.w32(panel + 4, 100);
@@ -681,6 +681,41 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
     }
     fallback.call(0x74bb4, {m.r32(ship + 0x124), 1, 8, 0, std::uint32_t(chop(double(volume)))});
   }
+}
+
+void weapons_lock(Mem& m, Fallback& fallback, bool on, std::uint32_t esp) {
+  const std::uint32_t button = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x48) + 0xaa0);
+  auto redraw = [&] {
+    if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) fallback.call(0x315c7, {button});
+  };
+  if (!on) {
+    m.w8(button + 1, 0);
+    redraw();
+    return;
+  }
+  m.w8(button + 1, 1);
+  redraw();
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  const std::uint32_t eng = m.r32(m.r32(ships + 0xc) + 0x564);
+  const std::uint32_t flags = m.r32(m.r32(ships + 0xc) + 0x28);
+  if ((flags & 0x800000) || (flags & 0x1000000) || m.r32(ships) <= 1) {
+    fallback.call(0x75090, {0x6b, 0});
+    m.w8(m.g(0x210d60), 0);
+    m.w8(button + 1, 0);
+    redraw();
+    return;
+  }
+  for (std::int32_t i = 0; i < std::int32_t(m.r32(eng + 0x24)); ++i) {
+    const std::uint32_t s = m.r32(eng + 0x20) + std::uint32_t(i) * 0x9c;
+    if ((m.r32(s + 0x20) == 1 || m.r32(s + 0x20) == 2) && m.r32(s + 0x60) == 0) {
+      m.w32(s + 0x34, m.r32(s + 0x38));
+      m.w32(s + 0x98, m.r32(s + 0x38));
+      m.w32(s + 0x90, m.r32(s + 0x38));
+    }
+  }
+  fallback.call(0x75383, {0x1b, 0});
+  const std::uint32_t enemy = m.r32(ships + 4);
+  if (enemy != 0 && m.r32(enemy + 0xd0) != 0) ship_event(m, fallback, enemy, 0, esp - 0x10 - 0x1c - 8 - 4);  // 0x770b2
 }
 
 }  // namespace afu::space
