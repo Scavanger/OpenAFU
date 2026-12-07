@@ -153,4 +153,126 @@ void log_message(Mem& m, Fallback& fallback, std::uint32_t log, std::uint32_t te
   }
 }
 
+void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10;
+  const std::uint32_t buf = ebp - 0xe4, readings = ebp - 0xac;
+  const std::uint32_t boxes = m.g(0x166434), shown = m.g(0x211348), palette = m.g(0x21134c);
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  // memset b1560 and memcpy b2829 inline (ClearRows inside the text boxes uses memset too).
+  auto zero = [&](std::uint32_t a, std::uint32_t n) {
+    for (std::uint32_t k = 0; k < n; ++k) m.w8(a + k, 0);
+  };
+  auto upload = [&] {
+    for (std::uint32_t k = 0; k < 0x21; ++k) m.w8(m.g(0x20f9c7) + k, m.r8(palette + k));
+    fallback.call(0x148f8, {});
+  };
+  auto blank = [&] {
+    zero(palette, 0x21);
+    upload();
+  };
+  if (mode == 0x10) {
+    m.w32(shown, 0);
+    return;
+  }
+  fallback.call(0x33d84, {});
+  fallback.call(0x33dde, {0});
+  fallback.call(0x33d12, {0xad, 0});
+  std::uint32_t ship, other;
+  auto name = [&](std::uint32_t s) { return m.r32(m.g(0x167ef0) + 4 * std::uint32_t(std::int32_t(m.r32(s + 0x15)) >> 24)); };
+  if (mode == 0) {
+    ship = m.r32(ships + 0xc);
+    other = m.r32(ships + 4);
+    if (ship == 0 || m.r32(m.g(0x211378)) == 0 || m.r32(ship + 0x564) == 0) {
+      blank();
+      return;
+    }
+    fallback.call(0x91889, {m.r32(m.r32(ship + 0x564) + 0x20), readings});
+    text_box(m, fallback, boxes + 0xa0, name(ship), 0);  // 0x92f63
+  } else {
+    ship = m.r32(ships + 4);
+    other = m.r32(ships + 0xc);
+    if (ship == 0 || m.r32(m.g(0x211374)) == 0 || m.r32(ship + 0x564) == 0 || heavy_impact(m, ship) ||
+        m.r32(ship + 0x24) != 0 || (m.r8(m.r32(ships + 0xc) + 0x2a) & 0x80)) {
+      blank();
+      return;
+    }
+    const std::uint32_t eng = m.r32(m.r32(ship + 0x564) + 0x20);
+    fallback.call(0x91aa7, {eng, readings});
+    const std::int32_t facing = std::int32_t(fallback.call(0x93538, {other, ship}));
+    clear_rows(m, 0x102, 0x1a6, 0x17c, 0x1ae, 0);  // 0x14a94
+    const std::int32_t kind = std::int32_t(m.r32(ship + 0x15)) >> 24;
+    if ((kind == 0 || kind == 4) && m.r8(m.g(0x167f90)) == 0)
+      text_box(m, fallback, boxes + 0xa0, m.g(0xfc70c), 0);  // "Alien vessel"
+    else
+      text_box(m, fallback, boxes + 0xa0, name(ship), 0);
+    if (facing >= 0 && facing <= 5) {
+      const std::uint32_t sys = eng + std::uint32_t(facing) * 0x9c;
+      fallback.call(0xb0b03, {buf, m.g(0xfc719), sys});  // "%s"
+      fallback.call(0x33e04, {0xea, 0x1a6, buf});
+      std::uint32_t lo, hi;
+      split(double(std::int32_t(m.r32(sys + 0x30))) / m.rd(m.g(0xfc72a)), lo, hi);
+      fallback.call(0xb0b03, {buf, m.g(0xfc71c), lo, hi});  // "Pwr: %3.2f MW"
+      fallback.call(0x33e04, {0x140, 0x1a6, buf});
+      mark_dirty_rows(m, 0x102, 0x1a6, 0x17c, 0x1ae);  // 0x345ba
+    }
+    if (m.r8(m.r32(ships + 0xc) + 0x2b) & 1) zero(ebp - 0x64, 0x38);
+  }
+  if (other != 0) {
+    float p[3], q[3];
+    m.rfv(ship + 0x12c, p, 3);
+    m.rfv(other + 0x12c, q, 3);
+    const float dist = distance(p, q);
+    fallback.call(0xb0b03, {buf, m.g(0xfc732), std::uint32_t(truncate_to_int(double(dist) * double(m.rf(m.g(0xfc743)))))});
+    text_box(m, fallback, boxes + 0x64, buf, 0xa9);
+    fallback.call(0x33e04, {0x1bd, 0x153, m.g(0xfc735)});  // "Km"
+    fallback.call(0x933cd, {other, ship, ebp - 0xf8, ebp - 0xf4});
+    fallback.call(0xb0b03, {buf, m.g(0xfc738), std::uint32_t(truncate_to_int(degrees(m, std::int32_t(m.r32(ship + 0x150)))))});
+    text_box(m, fallback, boxes + 0x78, buf, 0xa9);
+    fallback.call(0x33e04, {0x1a5, 0x18b, m.g(0xfc73c)});  // "MK"
+    fallback.call(0xb0b03, {buf, m.g(0xfc73f), std::uint32_t(truncate_to_int(degrees(m, std::int32_t(m.r32(ship + 0x154)))))});
+    fallback.call(0x33e04, {0x1b8, 0x18b, buf});
+    float a[3], b[3], d[3];
+    m.rfv(other + 0x138, a, 3);
+    m.rfv(ship + 0x138, b, 3);
+    for (int k = 0; k < 3; ++k) d[k] = a[k] - b[k];
+    float closing = length(d);
+    if (plane_side(a, b) == 1) closing = -closing;
+    std::uint32_t lo, hi;
+    split(double(closing) / m.rd(m.g(0xfc758)), lo, hi);
+    fallback.call(0xb0b03, {buf, m.g(0xfc747), lo, hi});  // "%1.2f"
+    text_box(m, fallback, boxes + 0x8c, buf, 0xa9);
+    split(double(m.rf(ship + 0x194)) / m.rd(m.g(0xfc758)), lo, hi);
+    fallback.call(0xb0b03, {buf, m.g(0xfc74d), lo, hi});  // "%.2f"
+    fallback.call(0x33e04, {0x1a0, 0x1c3, m.g(0xfc752)});
+    fallback.call(0x33e04, {0x1af, 0x1c3, m.g(0xfc754)});
+    fallback.call(0x33e04, {0x1b8, 0x1c3, buf});
+    fallback.call(0x33e04, {0x1cb, 0x1c3, m.g(0xfc756)});
+    fallback.call(0x92cc3, {m.r32(ship + 0x1c)});
+  }
+  fallback.call(0x33db1, {});
+  bool changed = false;
+  if (m.r32(shown) != ship) {
+    m.w32(shown, ship);
+    changed = true;
+    zero(palette, 0x21);
+  }
+  const float scale = m.rf(m.g(0xfc760));
+  for (std::uint32_t i = 0; i < 0xb; ++i) {
+    std::uint8_t lo = std::uint8_t(truncate_to_int(double(m.rf(readings + 8 * i)) * double(scale)));
+    std::uint8_t hi = std::uint8_t(truncate_to_int(double(m.rf(readings + 8 * i + 4)) * double(scale)));
+    if (hi != 0) hi = std::uint8_t(hi + 0x1f);
+    if (lo != 0) lo = std::uint8_t(lo + 0x1f);
+    if (hi != m.r8(palette + 3 * i)) {
+      m.w8(palette + 3 * i, hi);
+      changed = true;
+    }
+    if (lo != m.r8(palette + 3 * i + 1)) {
+      m.w8(palette + 3 * i + 1, lo);
+      changed = true;
+    }
+    m.w8(palette + 3 * i + 2, 0);
+  }
+  if (changed) upload();
+}
+
 }  // namespace afu::space

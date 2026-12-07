@@ -864,6 +864,13 @@ uint64_t native_enemy_escaped(NativeCall& c) {  // 0x8512e
   return 0;
 }
 
+uint64_t native_target_display(NativeCall& c) {  // 0x91ebb (mode)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::target_display(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+
 uint64_t native_space_input(NativeCall& c) {  // 0x82e27 (button list)
   GuestMem m(c);
   GuestFallback fallback(c);

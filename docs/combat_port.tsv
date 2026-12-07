@@ -137,7 +137,7 @@ address	size	module	name	callees	status
 07c614	263	space/fx.cpp or space/tactics.cpp		2	done (shadow 16/16)
 07c71b	112	space/fx.cpp or space/tactics.cpp		0	to do
 07c78b	169	space/fx.cpp or space/tactics.cpp		2	done (shadow 172/172)
-07c834	537	space/fx.cpp or space/tactics.cpp		6	to do
+07c834	537	space/fx.cpp or space/tactics.cpp	SelfDestructCountdown	6	done (shadow)
 07ca4d	253	space/fx.cpp or space/tactics.cpp		2	ported, not called in this fight
 07cb69	505	space/fx.cpp or space/tactics.cpp		3	to do
 07cd62	122	space/fx.cpp or space/tactics.cpp		2	to do
@@ -169,17 +169,17 @@ address	size	module	name	callees	status
 08136a	770	space/space.cpp		22	to do
 08166c	1093	space/space.cpp		32	to do
 0826a4	91	space/space.cpp or space/spcutil.cpp		0	to do
-0826ff	91	space/space.cpp or space/spcutil.cpp		0	to do
+0826ff	91	space/space.cpp or space/spcutil.cpp	RedrawPanels	0	done (shadow)
 0827c4	1245	space/space.cpp or space/spcutil.cpp		33	to do
 082ca1	390	space/space.cpp or space/spcutil.cpp		7	to do
-082e27	1366	space/space.cpp or space/spcutil.cpp		18	to do
+082e27	1366	space/space.cpp or space/spcutil.cpp	SpaceInput	18	done (shadow)
 0833f1	69	space/space.cpp or space/spcutil.cpp		2	to do
 083436	6304	space/spcutil.cpp		22	to do
 084cd6	359	space/spcutil.cpp		10	to do
 084e3d	136	space/spcutil.cpp		3	to do
 084ec5	215	space/spcutil.cpp or space/stars.cpp		8	to do
 084f9c	187	space/spcutil.cpp or space/stars.cpp		0	to do
-08512e	209	space/spcutil.cpp or space/stars.cpp		2	to do
+08512e	209	space/spcutil.cpp or space/stars.cpp	EnemyEscaped	2	done (shadow)
 085210	140	space/stars.cpp		6	to do
 08529c	31	space/stars.cpp or space/weapons.cpp		1	to do
 0852bb	155	space/stars.cpp or space/weapons.cpp		1	to do
@@ -260,14 +260,14 @@ address	size	module	name	callees	status
 08f924	288	space/camera.cpp or space/scanner.cpp	CycleCamera	1	done (shadow, KEYS/CAMS)
 08fa44	180	space/camera.cpp or space/scanner.cpp	ShipAtCamera	1	done (shadow 224/224)
 08faf8	154	space/camera.cpp or space/scanner.cpp		3	to do
-08fb92	152	space/camera.cpp or space/scanner.cpp		0	to do
+08fb92	152	space/camera.cpp or space/scanner.cpp	TurnCamera	0	done (shadow)
 08fc4d	439	space/camera.cpp or space/scanner.cpp	FreeCamera	6	ported, not called in this fight
 091368	991	space/camera.cpp or space/scanner.cpp		4	to do
 091889	542	space/camera.cpp or space/scanner.cpp		1	to do
 091aa7	465	space/camera.cpp or space/scanner.cpp		1	to do
 091c78	127	space/camera.cpp or space/scanner.cpp		0	to do
 091cf7	452	space/camera.cpp or space/scanner.cpp		0	to do
-091ebb	2002	space/camera.cpp or space/scanner.cpp		23	to do
+091ebb	2002	space/camera.cpp or space/scanner.cpp	TargetDisplay	23	done (shadow)
 09268d	1217	space/camera.cpp or space/scanner.cpp		13	to do
 092b4e	70	space/camera.cpp or space/scanner.cpp		2	to do
 092b94	52	space/scanner.cpp		1	to do
