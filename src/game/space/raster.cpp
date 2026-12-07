@@ -347,28 +347,149 @@ struct Spans {
   }
 };
 
-// The span fillers native so far, by how they draw a pixel.
+// The 100 span fillers (four tables of 48 at 0x18896c / 0x1888ac / 0x188aec / 0x188a2c, by the
+// triangle's kind, shade and fog gradients, translucency and [0x16cad0]). They are one family:
+// what differs is what makes a pixel.
+struct FillerSpec {
+  std::uint32_t address;
+  std::uint8_t kind;       // the triangle kind (0: flat, also kind 4)
+  bool shade_var, fog_var; // the light / fog row changes along the span
+  bool doubled;            // [0x16cad0] == 1: each pixel drawn 2 x 2
+  bool translucent;        // blended with the screen (d+0xf0 / d+0xf4 tables into 0x23db84)
+  bool fog_none_check;     // a constant fog row equal to the table's first row skips the fog look-up
+};
+const FillerSpec kFillers[] = {
+    {0xcb580, 2, 0, 0, 1, 1, 0},
+    {0xcb758, 2, 0, 1, 1, 1, 0},
+    {0xcb94c, 2, 1, 0, 1, 1, 0},
+    {0xcbb40, 2, 1, 1, 1, 1, 0},
+    {0xcbd64, 9, 0, 0, 1, 1, 0},
+    {0xcbf24, 9, 0, 1, 1, 1, 0},
+    {0xcc108, 6, 0, 0, 1, 1, 0},
+    {0xcc2c4, 6, 1, 0, 1, 1, 0},
+    {0xcc4a4, 11, 0, 0, 1, 1, 0},
+    {0xcc648, 1, 0, 0, 1, 1, 0},
+    {0xcc818, 1, 0, 1, 1, 1, 0},
+    {0xcca0c, 1, 1, 0, 1, 1, 0},
+    {0xccbfc, 1, 1, 1, 1, 1, 0},
+    {0xcce14, 8, 0, 0, 1, 1, 0},
+    {0xccfc8, 8, 0, 1, 1, 1, 0},
+    {0xcd1a4, 5, 0, 0, 1, 1, 0},
+    {0xcd358, 5, 1, 0, 1, 1, 0},
+    {0xcd530, 10, 0, 0, 1, 1, 0},
+    {0xcd6c8, 3, 0, 0, 1, 1, 0},
+    {0xcd834, 3, 0, 1, 1, 1, 0},
+    {0xcd9f0, 3, 1, 0, 1, 1, 0},
+    {0xcdba4, 3, 1, 1, 1, 1, 0},
+    {0xcdd7c, 7, 0, 0, 1, 1, 0},
+    {0xcded0, 7, 1, 0, 1, 1, 0},
+    {0xce06c, 0, 0, 0, 1, 1, 0},
+    {0xce1b0, 2, 0, 0, 1, 0, 1},
+    {0xce380, 2, 0, 1, 1, 0, 0},
+    {0xce508, 2, 1, 0, 1, 0, 1},
+    {0xce728, 2, 1, 1, 1, 0, 0},
+    {0xce8d8, 9, 0, 0, 1, 0, 1},
+    {0xcea80, 9, 0, 1, 1, 0, 0},
+    {0xcebf4, 6, 0, 0, 1, 0, 0},
+    {0xced34, 6, 1, 0, 1, 0, 0},
+    {0xceea4, 11, 0, 0, 1, 0, 0},
+    {0xcefd0, 1, 0, 0, 1, 0, 1},
+    {0xcf194, 1, 0, 1, 1, 0, 0},
+    {0xcf32c, 1, 1, 0, 1, 0, 1},
+    {0xcf550, 1, 1, 1, 1, 0, 0},
+    {0xcf704, 8, 0, 0, 1, 0, 1},
+    {0xcf8a0, 8, 0, 1, 1, 0, 0},
+    {0xcfa10, 5, 0, 0, 1, 0, 0},
+    {0xcfb4c, 5, 1, 0, 1, 0, 0},
+    {0xcfcb8, 10, 0, 0, 1, 0, 0},
+    {0xcfddc, 3, 0, 0, 1, 0, 0},
+    {0xcfefc, 3, 0, 1, 1, 0, 0},
+    {0xd0050, 3, 1, 0, 1, 0, 1},
+    {0xd01f0, 3, 1, 1, 1, 0, 0},
+    {0xd0360, 7, 0, 0, 1, 0, 0},
+    {0xd0470, 7, 1, 0, 1, 0, 0},
+    {0xd05a0, 0, 0, 0, 1, 0, 0},
+    {0xd06a0, 2, 0, 0, 0, 1, 0},
+    {0xd0854, 2, 0, 1, 0, 1, 0},
+    {0xd0a30, 2, 1, 0, 0, 1, 0},
+    {0xd0c10, 2, 1, 1, 0, 1, 0},
+    {0xd0e1c, 9, 0, 0, 0, 1, 0},
+    {0xd0fbc, 9, 0, 1, 0, 1, 0},
+    {0xd1184, 6, 0, 0, 0, 1, 0},
+    {0xd1324, 6, 1, 0, 0, 1, 0},
+    {0xd14e8, 11, 0, 0, 0, 1, 0},
+    {0xd1670, 1, 0, 0, 0, 1, 0},
+    {0xd1820, 1, 0, 1, 0, 1, 0},
+    {0xd1a04, 1, 1, 0, 0, 1, 0},
+    {0xd1bdc, 1, 1, 1, 0, 1, 0},
+    {0xd1dd8, 8, 0, 0, 0, 1, 0},
+    {0xd1f70, 8, 0, 1, 0, 1, 0},
+    {0xd2134, 5, 0, 0, 0, 1, 0},
+    {0xd22c8, 5, 1, 0, 0, 1, 0},
+    {0xd2488, 10, 0, 0, 0, 1, 0},
+    {0xd2608, 3, 0, 0, 0, 1, 0},
+    {0xd273c, 3, 0, 1, 0, 1, 0},
+    {0xd28dc, 3, 1, 0, 0, 1, 0},
+    {0xd2a78, 3, 1, 1, 0, 1, 0},
+    {0xd2c30, 7, 0, 0, 0, 1, 0},
+    {0xd2d64, 7, 1, 0, 0, 1, 0},
+    {0xd2ee8, 0, 0, 0, 0, 1, 0},
+    {0xd3010, 2, 0, 0, 0, 0, 1},
+    {0xd31b8, 2, 0, 1, 0, 0, 0},
+    {0xd3324, 2, 1, 0, 0, 0, 1},
+    {0xd3520, 2, 1, 1, 0, 0, 0},
+    {0xd36b4, 9, 0, 0, 0, 0, 1},
+    {0xd3838, 9, 0, 1, 0, 0, 0},
+    {0xd3990, 6, 0, 0, 0, 0, 0},
+    {0xd3abc, 6, 1, 0, 0, 0, 0},
+    {0xd3c10, 11, 0, 0, 0, 0, 0},
+    {0xd3d38, 1, 0, 0, 0, 0, 1},
+    {0xd44e4, 1, 0, 1, 0, 0, 0},
+    {0xd4a9c, 1, 1, 0, 0, 0, 1},
+    {0xd520c, 1, 1, 1, 0, 0, 0},
+    {0xd5840, 8, 0, 0, 0, 0, 1},
+    {0xd59bc, 8, 0, 1, 0, 0, 0},
+    {0xd5b0c, 5, 0, 0, 0, 0, 0},
+    {0xd5c34, 5, 1, 0, 0, 0, 0},
+    {0xd5d84, 10, 0, 0, 0, 0, 0},
+    {0xd5e98, 3, 0, 0, 0, 0, 0},
+    {0xd5fb8, 3, 0, 1, 0, 0, 0},
+    {0xd60ec, 3, 1, 0, 0, 0, 1},
+    {0xd6260, 3, 1, 1, 0, 0, 0},
+    {0xd63b8, 7, 0, 0, 0, 0, 0},
+    {0xd64c8, 7, 1, 0, 0, 0, 0},
+    {0xd65e0, 0, 0, 0, 0, 0, 0},
+};
+
 struct Filler {
-  bool tex, shade_var, fixed_colour, zero_skip, raw, translucent;
+  bool tex, shade, fog, shade_var, fog_var, zero_skip, doubled, translucent, fog_none_check;
 };
 bool filler_of(std::uint32_t original, Filler& f) {
-  switch (original) {
-    case 0xd5b0c: f = {true, false, false, false, false, false}; return true;   // textured, lit
-    case 0xd5c34: f = {true, true, false, false, false, false}; return true;    // textured, lit, light varies
-    case 0xd63b8: f = {false, false, true, false, false, false}; return true;   // one colour, lit
-    case 0xd64c8: f = {false, true, true, false, false, false}; return true;    // one colour, light varies
-    case 0xd3c10: f = {true, false, false, true, true, false}; return true;     // textured unlit, 0 see-through
-    case 0xd2134: f = {true, false, false, false, false, true}; return true;    // translucent textured, lit
-    case 0xd22c8: f = {true, true, false, false, false, true}; return true;     // ... light varies
-    case 0xd14e8: f = {true, false, false, true, true, true}; return true;      // translucent textured unlit
-    default: return false;
+  for (const FillerSpec& k : kFillers) {
+    if (k.address != original) continue;
+    const std::uint32_t kind = k.kind;
+    f.tex = kind == 1 || kind == 2 || kind == 5 || kind == 6 || kind >= 8;
+    f.shade = kind == 1 || kind == 2 || kind == 3 || kind == 5 || kind == 6 || kind == 7;
+    f.fog = kind == 1 || kind == 2 || kind == 3 || kind == 8 || kind == 9;
+    f.zero_skip = kind == 2 || kind == 6 || kind == 9 || kind == 11;  // texel 0 is see-through
+    f.shade_var = k.shade_var;
+    f.fog_var = k.fog_var;
+    f.doubled = k.doubled;
+    f.translucent = k.translucent;
+    f.fog_none_check = k.fog_none_check;
+    return true;
   }
+  return false;
 }
 
+// A span filler: for each row of the set-up triangle (0xbde24) the span from d+0x14 to d+0x18
+// (16.16): z test against the row's z-buffer (cleared on the row's first use), the pixel from the
+// texel or the triangle's colour ([0x23db84 + d+4]), through the light row (d+0x60) and the fog row
+// (d+0x88), blended when translucent; the rows stepped by the routine at [0x2370b0].
 void run_filler(Mem& m, const Filler& f) {
   Spans s{m, m.r32(m.g(0x236f50))};
-  const std::uint32_t colour = f.fixed_colour ? m.r8(m.g(0x23db84) + std::uint32_t(s.at(4))) : 0;
-  const std::uint32_t blend = m.g(0x23db84);
+  const std::uint32_t colour = f.tex ? 0 : m.r8(m.g(0x23db84) + std::uint32_t(s.at(4)));
+  const std::uint32_t blend = m.g(0x23db84), fog_base = m.g(0x23c784);
   for (;;) {
     s.d = m.r32(m.g(0x236f50));
     const std::int32_t xl = s.at(0x14) >> 16;
@@ -380,21 +501,25 @@ void run_filler(Mem& m, const Filler& f) {
         m.w8(mark, 1);
         for (std::uint32_t k = 0; k < n; ++k) m.w32(zrow + 4 * k, 0);
       }
-      std::uint32_t scr = s.gv(0x236f54) + std::uint32_t(xl);
+      const std::uint32_t pitch = f.doubled ? s.gv(0x2114c0) : 0;
+      std::uint32_t scr = s.gv(0x236f54) + std::uint32_t(xl) * (f.doubled ? 2u : 1u);
       std::uint32_t zp = s.gv(0x236f58) + std::uint32_t(xl) * 4;
       std::uint32_t z = std::uint32_t(s.at(0x2c));
       const std::uint32_t zstep = std::uint32_t(s.at(0x3c));
-      std::uint32_t row = std::uint32_t(s.at(0x60));
-      std::uint32_t lfrac = std::uint32_t(s.at(0x40));
+      std::uint32_t row = std::uint32_t(s.at(0x60)), lfrac = std::uint32_t(s.at(0x40));
       const std::uint32_t lstep = s.gv(0x2370c4), lfstep = s.gv(0x2370cc);
+      std::uint32_t frow = std::uint32_t(s.at(0x88)), ffrac = std::uint32_t(s.at(0x68));
+      const std::uint32_t fstep = s.gv(0x2370c8), ffstep = s.gv(0x2370d0);
+      const bool no_fog = f.fog && !f.fog_var && f.fog_none_check && frow == fog_base;
       std::uint32_t tp = std::uint32_t(s.at(0xe8)), uf = std::uint32_t(s.at(0x90)), vf = std::uint32_t(s.at(0x94));
       const std::uint32_t us = s.gv(0x2370ac), vs = s.gv(0x2370b8), whole = s.gv(0x2370d8), width = s.gv(0x2370b4);
-      const std::uint32_t row_colour = f.fixed_colour && !f.shade_var ? m.r8(row + colour) : 0;
       for (std::int32_t k = 0; k < w; ++k) {
         const std::uint32_t src = f.tex ? m.r8(tp) : colour;
         if (!(f.zero_skip && src == 0) && z > m.r32(zp)) {
           m.w32(zp, z);
-          std::uint32_t v = f.raw ? src : (f.fixed_colour && !f.shade_var) ? row_colour : m.r8(row + src);
+          std::uint32_t v = src;
+          if (f.shade) v = m.r8(row + v);
+          if (f.fog && !no_fog) v = m.r8(frow + v);
           if (f.translucent) {
             const std::int32_t dst = std::int8_t(m.r8(scr));
             const std::uint32_t a = m.r16(std::uint32_t(s.at(0xf0)) + std::uint32_t(dst * 2));
@@ -402,15 +527,26 @@ void run_filler(Mem& m, const Filler& f) {
             v = m.r8(blend + a + b);
           }
           m.w8(scr, std::uint8_t(v));
+          if (f.doubled) {
+            m.w8(scr + 1, std::uint8_t(v));
+            m.w8(scr + pitch, std::uint8_t(v));
+            m.w8(scr + pitch + 1, std::uint8_t(v));
+          }
         }
         zp += 4;
-        ++scr;
+        scr += f.doubled ? 2 : 1;
         z += zstep;
         if (f.shade_var) {
           row += lstep;
           const std::uint32_t n = lfrac + lfstep;
           if (n < lfrac) row += 0x100;
           lfrac = n;
+        }
+        if (f.fog_var) {
+          frow += fstep;
+          const std::uint32_t n = ffrac + ffstep;
+          if (n < ffrac) frow += 0x100;
+          ffrac = n;
         }
         if (f.tex) {
           const std::uint32_t un = uf + us;
@@ -427,6 +563,7 @@ void run_filler(Mem& m, const Filler& f) {
         s.sv(0x2370bc, vf);
       }
       if (f.shade_var) s.sv(0x2370e0, lfrac);
+      if (f.fog_var) s.sv(0x2370d4, ffrac);
     }
     if (!s.edge_step()) break;
     s.sv(0x236f54, s.gv(0x236f54) + s.gv(0x211f14));

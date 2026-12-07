@@ -403,6 +403,87 @@ int main(int argc, char** argv) {
     else if (ev.kind == 'w') {  // "ms:w:address:value": write a dword (DS-relative = linear here)
       try { m.memory().write32(uint32_t(ev.a), uint32_t(ev.b)); } catch (...) { std::fprintf(stderr, "%9.0f w %08x unmapped\n", ev.ms, uint32_t(ev.a)); }
     }
+    else if (ev.kind == 'g' || ev.kind == 'h') {
+      // Span filler tests (combat). "ms:g": keep the triangle set-up of the next call of the span
+      // routine 0xbde24 (descriptor area 0x236e00..0x237200, its rows, [0x16cad0]). "ms:h:kind:bits":
+      // at the next main-loop head (0x82915) run 0xbde24 on that set-up with the triangle's kind
+      // (d+8 & 0x1f) and bits: 1 fog gradient, 2 shade gradient, 4 translucent, 8 [0x16cad0] = 1;
+      // the area is put back after. Shadow FillTriangle to compare the fillers.
+      static std::vector<uint8_t> snap, keep;
+      static uint32_t snap_rows = 0, snap_detail = 0, keep_detail = 0;
+      static bool want_snap = false, probes = false, restore = false;
+      static uint32_t snap_min = 0;
+      static int pend_kind = -1, pend_bits = 0;
+      const uint32_t S = 0x7ff0000, lo = 0x236e00 + S, n = 0x400;
+      auto& mm = m;
+      if (!probes) {
+        probes = true;
+        m.cpu().add_probe(0xbde24 + S, [&mm, lo, n](afu::machine::Cpu& c) {
+          if (!want_snap) return;
+          if (mm.memory().read32(c.r[afu::machine::ESP] + 4) < snap_min) return;
+          want_snap = false;
+          snap.resize(n);
+          for (uint32_t k = 0; k < n; ++k) snap[k] = mm.memory().read8(lo + k);
+          snap_rows = mm.memory().read32(c.r[afu::machine::ESP] + 4);
+          snap_detail = mm.memory().read32(0x16cad0 + 0x7ff0000);
+          std::fprintf(stderr, "%9.0f filler set-up kept: rows %u, kind %u\n", mm.game_time_ms(), snap_rows,
+                       mm.memory().read8(mm.memory().read32(0x236f50 + 0x7ff0000) + 8) & 0x1fu);
+        });
+        m.cpu().add_probe(0x82915 + S, [&mm, lo, n](afu::machine::Cpu& c) {
+          if (pend_kind < 0 || snap.empty()) return;
+          keep.resize(n);
+          for (uint32_t k = 0; k < n; ++k) keep[k] = mm.memory().read8(lo + k);
+          keep_detail = mm.memory().read32(0x16cad0 + 0x7ff0000);
+          for (uint32_t k = 0; k < n; ++k) mm.memory().write8(lo + k, snap[k]);
+          const uint32_t d = mm.memory().read32(0x236f50 + 0x7ff0000);
+          const uint8_t k8 = mm.memory().read8(d + 8);
+          mm.memory().write8(d + 8, uint8_t((k8 & 0xc0) | (pend_bits & 4 ? 0x20 : 0) | (pend_kind & 0x1f)));
+          auto grad = [&](uint32_t a, uint32_t b, bool on) {
+            if (!on) { mm.memory().write32(d + a, 0); mm.memory().write32(d + b, 0); }
+            else if (mm.memory().read32(d + a) == 0 && mm.memory().read32(d + b) == 0) mm.memory().write32(d + b, 0x100);
+          };
+          grad(0x80, 0x84, pend_bits & 1);
+          grad(0x58, 0x5c, pend_bits & 2);
+          // Fog / shade row tables (as the set-up's level() leaves them) where the kept triangle had none.
+          if (mm.memory().read32(d + 0x88) == 0) {
+            mm.memory().write32(d + 0x88, 0x23c784 + 0x7ff0000 + 0x1000);
+            mm.memory().write32(d + 0x8c, 0x23c784 + 0x7ff0000 + 0x1000);
+            mm.memory().write32(d + 0x68, 0x80000000u);
+            mm.memory().write32(d + 0x6c, 0x80000000u);
+          }
+          if (mm.memory().read32(d + 0x60) == 0) {
+            mm.memory().write32(d + 0x60, 0x24e384 + 0x7ff0000 + 0x1000);
+            mm.memory().write32(d + 0x64, 0x24e384 + 0x7ff0000 + 0x1000);
+            mm.memory().write32(d + 0x40, 0x80000000u);
+            mm.memory().write32(d + 0x44, 0x80000000u);
+          }
+          // Untextured kinds take a colour index at d+4.
+          const int kd = pend_kind & 0x1f;
+          if (kd == 3 || kd == 4 || kd == 7 || kd == 0) mm.memory().write32(d + 4, 0x30);
+          mm.memory().write32(0x16cad0 + 0x7ff0000, (pend_bits & 8) ? 1 : (snap_detail == 1 ? 2 : snap_detail));
+          std::fprintf(stderr, "%9.0f filler test: kind %d bits %d\n", mm.game_time_ms(), pend_kind, pend_bits);
+          pend_kind = -1;
+          const uint8_t stub[] = {0x83, 0xc4, 4, 0x61, 0xcf};  // ADD ESP,4; POPAD; IRETD
+          mm.memory().write(0x3040, stub, sizeof stub);
+          const uint32_t saved[11] = {c.r[afu::machine::EDI], c.r[afu::machine::ESI], c.r[afu::machine::EBP], c.r[afu::machine::ESP],
+                                      c.r[afu::machine::EBX], c.r[afu::machine::EDX], c.r[afu::machine::ECX], c.r[afu::machine::EAX],
+                                      c.eip, c.seg[afu::machine::CS].selector, c.eflags};
+          for (int i = 10; i >= 0; --i) c.push32(saved[i]);
+          c.push32(snap_rows);
+          c.push32(0x3040);
+          c.eip = 0xbde24 + 0x7ff0000;
+          restore = true;
+        });
+        m.cpu().add_probe(0x3040, [&mm, lo, n](afu::machine::Cpu&) {
+          if (!restore) return;
+          restore = false;
+          for (uint32_t k = 0; k < n; ++k) mm.memory().write8(lo + k, keep[k]);
+          mm.memory().write32(0x16cad0 + 0x7ff0000, keep_detail);
+        });
+      }
+      if (ev.kind == 'g') { want_snap = true; snap_min = uint32_t(ev.a); }
+      else { pend_kind = ev.a; pend_bits = ev.b; }
+    }
     else if (ev.kind == 'o') {  // "ms:o:i": poke i of AFU_POKE="base,off,off...,last=value;..." (original
       // addresses): from [base] follow the dword pointers at each offset but the last, write value there
       std::string list = std::getenv("AFU_POKE") ? std::getenv("AFU_POKE") : "";
