@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
+#include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
 #include <cmath>
@@ -590,11 +591,11 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
         else gap = -(si(m.g(0x20fb78)) - clock());
         if (gap > 0x110d) m.w32(m.g(0x20fb78), std::uint32_t(clock()));
       }
-      fallback.call(0x33d84, {});
-      fallback.call(0x33dde, {0});
-      fallback.call(0x33d12, {0xad, 0});
+      gfx_save_state(m);
+      gfx_set_target(m, 0);
+      gfx_set_colours(m, 0xad, 0);
       clear_rows(m, 10, 0x113, 0x109, 0x122, 0);
-      fallback.call(0x33e04, {10, 0x113, m.g(0xfc34f)});
+      gfx_text(m, 10, 0x113, m.g(0xfc34f));
       m.w8(m.g(0x2112b4), 1);
       mark_dirty_rows(m, 10, 0x113, 0x109, 0x122);
       if (si(m.g(0x20fb78)) > clock() && si(m.g(0x2112c4)) < clock()) {
@@ -655,7 +656,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
         mark_dirty_rows(m, 10, 0x113, 0x109, 0x122);
         m.w8(m.g(0x2112b4), 0);
       }
-      fallback.call(0x33db1, {});
+      gfx_restore_state(m);
     }
     key = fallback.call(0x285a7, {input});
   }

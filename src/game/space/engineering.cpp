@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/engineering.h"
+#include "afu/space/gfx.h"
 
 #include "afu/space/ai.h"
 #include "afu/space/math3d.h"
@@ -337,10 +338,10 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
       wi(m, blink, ri(m, blink) == 0 ? 1 : 0);
       wi(m, blink_at, clock() + 0x48);
     }
-    fallback.call(0x33d84, {});
-    fallback.call(0x33dde, {0});
-    fallback.call(0x33d12, {0xff, 0});
-    if (ri(m, blink) != 0) fallback.call(0x33e04, {0xa5, 0xe9, m.g(0xf8545)});
+    gfx_save_state(m);
+    gfx_set_target(m, 0);
+    gfx_set_colours(m, 0xff, 0);
+    if (ri(m, blink) != 0) gfx_text(m, 0xa5, 0xe9, m.g(0xf8545));
     mark_dirty_rows(m, 0x94, 0xe6, 0xed, 0xf4);
     wi(m, e + 0x60, 0);
     for (std::uint32_t k = 0; k < m.r32(record + 0x24); ++k) {

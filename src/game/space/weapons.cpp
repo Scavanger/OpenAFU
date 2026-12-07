@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/weapons.h"
+#include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
 #include <climits>
@@ -687,7 +688,7 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
 void weapons_lock(Mem& m, Fallback& fallback, bool on, std::uint32_t esp) {
   const std::uint32_t button = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x48) + 0xaa0);
   auto redraw = [&] {
-    if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) fallback.call(0x315c7, {button});
+    if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) draw_button_picture(m, button);
   };
   if (!on) {
     m.w8(button + 1, 0);

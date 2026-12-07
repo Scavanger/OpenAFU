@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/sensors.h"
+#include "afu/space/gfx.h"
 
 #include "afu/space/flight.h"
 #include "afu/space/math3d.h"
@@ -354,7 +355,7 @@ void target_arrow(Mem& m, Fallback& fallback) {
   y = -hh < y ? y : -hh;
   x += std::int32_t(m.r32(m.g(0x16838c)) + m.r32(m.g(0x168394))) >> 1;
   y += std::int32_t(m.r32(m.g(0x168390)) + m.r32(m.g(0x168398))) >> 1;
-  fallback.call(0x329bc, {std::uint32_t(x), std::uint32_t(y), m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + std::uint32_t(arrow) * 4)});
+  draw_sprite(m, std::uint32_t(x), std::uint32_t(y), m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + std::uint32_t(arrow) * 4));
 }
 
 }  // namespace afu::space

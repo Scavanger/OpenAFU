@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ai.h"
+#include "afu/space/gfx.h"
 
 #include <cstring>
 #include <vector>
@@ -107,7 +108,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
           const std::uint32_t item = m.r32(items + i * 0x54 + 0x20);
           if (m.r8(item + 1) != 0) {
             m.w8(item + 1, 0);
-            if (ri(m, m.g(0x210e18)) == 1) fallback.call(0x315c7, {item});
+            if (ri(m, m.g(0x210e18)) == 1) draw_button_picture(m, item);
             break;
           }
         }
@@ -117,7 +118,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
         const std::uint32_t item = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + std::uint32_t(n + 0x21) * 0x54 + 0x20);
         m.w8(item + 1, 1);
         if (ri(m, m.g(0x210e18)) == 1) {
-          fallback.call(0x315c7, {item});
+          draw_button_picture(m, item);
           const std::uint32_t p = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x28) + 0x9f8);
           clear_rows(m, ri(m, p), ri(m, p + 4), ri(m, p + 8), ri(m, p + 0xc), 0);
           fallback.call(0xb0b03, {m.r32(p + 0x10), m.g(0xf8f24), std::uint32_t(n * 5)});  // sprintf "%-2d"

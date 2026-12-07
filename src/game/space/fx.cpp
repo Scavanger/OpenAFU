@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
+#include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
 #include <cstring>
@@ -677,9 +678,9 @@ void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp) {
     const std::int8_t digit = std::int8_t(m.r8(buf + i) - 0x30);
     m.w8(buf + i, std::uint8_t(digit));
     if (digit >= 0 && digit <= 9)
-      fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 4 * std::uint32_t(std::int32_t(digit)) + 0x1cc)});
+      draw_sprite(m, 0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 4 * std::uint32_t(std::int32_t(digit)) + 0x1cc));
     else
-      fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 0x200)});
+      draw_sprite(m, 0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 0x200));
   }
   mark_dirty_rows(m, 0x91, 0x1aa, 0xff, 0x1be);  // 0x345ba
 }

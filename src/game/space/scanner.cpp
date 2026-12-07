@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/scanner.h"
+#include "afu/space/gfx.h"
 
 #include <cstring>
 
@@ -26,14 +27,14 @@ float degrees(Mem& m, std::int32_t angle) { return float(double(angle) * m.rd(m.
 
 void text_box(Mem& m, Fallback& fallback, std::uint32_t box, std::uint32_t text, std::uint32_t colour) {
   clear_rows(m, ri(m, box) + 1, ri(m, box + 4) + 1, ri(m, box + 8), ri(m, box + 0xc), std::uint8_t(colour));
-  if (text != 0) fallback.call(0x33e04, {m.r32(box) + 1, m.r32(box + 4) + 2, text});
+  if (text != 0) gfx_text(m, m.r32(box) + 1, m.r32(box + 4) + 2, text);
   mark_dirty_rows(m, ri(m, box) + 1, ri(m, box + 4) + 2, ri(m, box + 8) + 1, ri(m, box + 0xc) + 2);
 }
 
 void number_box(Mem& m, Fallback& fallback, std::uint32_t box, std::int32_t value, std::uint32_t colour) {
   fallback.call(0xb0b03, {m.r32(box + 0x10), m.g(0xfc7b3), std::uint32_t(value)});  // "%d"
   clear_rows(m, ri(m, box) + 1, ri(m, box + 4) + 1, ri(m, box + 8), ri(m, box + 0xc), std::uint8_t(colour));
-  if (m.r32(box + 0x10) != 0) fallback.call(0x33e04, {m.r32(box) + 1, m.r32(box + 4) + 2, m.r32(box + 0x10)});
+  if (m.r32(box + 0x10) != 0) gfx_text(m, m.r32(box) + 1, m.r32(box + 4) + 2, m.r32(box + 0x10));
   mark_dirty_rows(m, ri(m, box) + 1, ri(m, box + 4) + 2, ri(m, box + 8) + 1, ri(m, box + 0xc) + 2);
 }
 
@@ -63,14 +64,14 @@ void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer) {
     for (std::uint32_t k = 0; k < 8; ++k) fallback.call(0x314cc, {lights(m) + 0x40 * k});
     for (const std::uint32_t item : {0x560u, 0x5b4u, 0x608u}) {
       const std::uint32_t view = m.r32(m.r32(m.g(0x1896a4)) + m.r32(m.g(0x210e18)) * 0x10 + 0x18);
-      fallback.call(0x315c7, {m.r32(view + item)});
+      draw_button_picture(m, m.r32(view + item));
     }
   }
   if (player == 0) return;
   const std::uint32_t box = m.g(0x166434);
-  fallback.call(0x33d84, {});
-  fallback.call(0x33dde, {0});
-  fallback.call(0x33d12, {0xad, 0});
+  gfx_save_state(m);
+  gfx_set_target(m, 0);
+  gfx_set_colours(m, 0xad, 0);
   std::uint32_t lo, hi;
   if (m.r32(m.r32(m.g(0x211380)) + 4) != 0 && m.r32(m.r32(m.r32(m.g(0x211380)) + 4) + 0x24) == 0) {
     const std::uint32_t facing = shield_facing(m, fallback);
@@ -80,15 +81,15 @@ void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer) {
     split(double(ri(m, shield + 0x30)) / m.rd(m.g(0xfc76d)), lo, hi);
     fallback.call(0xb0b03, {buffer, m.g(0xfc764), lo, hi});  // "%4.2f"
     text_box(m, fallback, box + 0x14, buffer, 0xa9);
-    fallback.call(0x33e04, {0x23e, 0x140, m.g(0xfc76a)});  // "MW"
+    gfx_text(m, 0x23e, 0x140, m.g(0xfc76a));  // "MW"
   }
   number_box(m, fallback, box + 0x28, truncate_to_int(degrees(m, ri(m, player + 0x154))), 0xa9);
   number_box(m, fallback, box + 0x3c, truncate_to_int(degrees(m, ri(m, player + 0x150))), 0xa9);
   split(double(m.rf(player + 0x194)) / m.rd(m.g(0xfc77c)), lo, hi);
   fallback.call(0xb0b03, {buffer, m.g(0xfc775), lo, hi});  // "%.2f"
   text_box(m, fallback, box + 0x50, buffer, 0xa9);
-  fallback.call(0x33e04, {0x233, 0x161, m.g(0xfc77a)});  // "c"
-  fallback.call(0x33db1, {});
+  gfx_text(m, 0x233, 0x161, m.g(0xfc77a));  // "c"
+  gfx_restore_state(m);
 }
 
 void select_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
@@ -227,9 +228,9 @@ void message_log_display(Mem& m, Fallback& fallback, std::uint32_t log) {
   mark_dirty_rows(m, 0x82, 0x1b8, 0x17f, 0x1da);  // 0x345ba
   clear_rows(m, 0x82, 0x1b8, 0x17f, 0x1da, 0);    // 0x14a94
   const std::uint32_t cur = b + m.r32(b + 0x308) * 0x33;
-  if (m.r8(cur) != 0) fallback.call(0x33e04, {0x82, 0x1d0, cur});
-  if (m.r8(b + std::uint32_t(prev) * 0x33) != 0) fallback.call(0x33e04, {0x82, 0x1c4, b + std::uint32_t(prev) * 0x33});
-  if (m.r8(b + std::uint32_t(prev2) * 0x33) != 0) fallback.call(0x33e04, {0x82, 0x1b8, b + std::uint32_t(prev2) * 0x33});
+  if (m.r8(cur) != 0) gfx_text(m, 0x82, 0x1d0, cur);
+  if (m.r8(b + std::uint32_t(prev) * 0x33) != 0) gfx_text(m, 0x82, 0x1c4, b + std::uint32_t(prev) * 0x33);
+  if (m.r8(b + std::uint32_t(prev2) * 0x33) != 0) gfx_text(m, 0x82, 0x1b8, b + std::uint32_t(prev2) * 0x33);
   std::int32_t gap;
   if (si(b + 0x300) - clock() > 0) gap = si(b + 0x300) - clock();
   else gap = -(si(b + 0x300) - clock());
@@ -265,9 +266,9 @@ void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_
     m.w32(shown, 0);
     return;
   }
-  fallback.call(0x33d84, {});
-  fallback.call(0x33dde, {0});
-  fallback.call(0x33d12, {0xad, 0});
+  gfx_save_state(m);
+  gfx_set_target(m, 0);
+  gfx_set_colours(m, 0xad, 0);
   std::uint32_t ship, other;
   auto name = [&](std::uint32_t s) { return m.r32(m.g(0x167ef0) + 4 * std::uint32_t(std::int32_t(m.r32(s + 0x15)) >> 24)); };
   if (mode == 0) {
@@ -299,11 +300,11 @@ void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_
     if (facing >= 0 && facing <= 5) {
       const std::uint32_t sys = eng + std::uint32_t(facing) * 0x9c;
       fallback.call(0xb0b03, {buf, m.g(0xfc719), sys});  // "%s"
-      fallback.call(0x33e04, {0xea, 0x1a6, buf});
+      gfx_text(m, 0xea, 0x1a6, buf);
       std::uint32_t lo, hi;
       split(double(std::int32_t(m.r32(sys + 0x30))) / m.rd(m.g(0xfc72a)), lo, hi);
       fallback.call(0xb0b03, {buf, m.g(0xfc71c), lo, hi});  // "Pwr: %3.2f MW"
-      fallback.call(0x33e04, {0x140, 0x1a6, buf});
+      gfx_text(m, 0x140, 0x1a6, buf);
       mark_dirty_rows(m, 0x102, 0x1a6, 0x17c, 0x1ae);  // 0x345ba
     }
     if (m.r8(m.r32(ships + 0xc) + 0x2b) & 1) zero(ebp - 0x64, 0x38);
@@ -315,13 +316,13 @@ void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_
     const float dist = distance(p, q);
     fallback.call(0xb0b03, {buf, m.g(0xfc732), std::uint32_t(truncate_to_int(double(dist) * double(m.rf(m.g(0xfc743)))))});
     text_box(m, fallback, boxes + 0x64, buf, 0xa9);
-    fallback.call(0x33e04, {0x1bd, 0x153, m.g(0xfc735)});  // "Km"
+    gfx_text(m, 0x1bd, 0x153, m.g(0xfc735));  // "Km"
     relative_angles(m, other, ship, ebp - 0xf8, ebp - 0xf4);  // 0x933cd
     fallback.call(0xb0b03, {buf, m.g(0xfc738), std::uint32_t(truncate_to_int(degrees(m, std::int32_t(m.r32(ship + 0x150)))))});
     text_box(m, fallback, boxes + 0x78, buf, 0xa9);
-    fallback.call(0x33e04, {0x1a5, 0x18b, m.g(0xfc73c)});  // "MK"
+    gfx_text(m, 0x1a5, 0x18b, m.g(0xfc73c));  // "MK"
     fallback.call(0xb0b03, {buf, m.g(0xfc73f), std::uint32_t(truncate_to_int(degrees(m, std::int32_t(m.r32(ship + 0x154)))))});
-    fallback.call(0x33e04, {0x1b8, 0x18b, buf});
+    gfx_text(m, 0x1b8, 0x18b, buf);
     float a[3], b[3], d[3];
     m.rfv(other + 0x138, a, 3);
     m.rfv(ship + 0x138, b, 3);
@@ -334,13 +335,13 @@ void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_
     text_box(m, fallback, boxes + 0x8c, buf, 0xa9);
     split(double(m.rf(ship + 0x194)) / m.rd(m.g(0xfc758)), lo, hi);
     fallback.call(0xb0b03, {buf, m.g(0xfc74d), lo, hi});  // "%.2f"
-    fallback.call(0x33e04, {0x1a0, 0x1c3, m.g(0xfc752)});
-    fallback.call(0x33e04, {0x1af, 0x1c3, m.g(0xfc754)});
-    fallback.call(0x33e04, {0x1b8, 0x1c3, buf});
-    fallback.call(0x33e04, {0x1cb, 0x1c3, m.g(0xfc756)});
+    gfx_text(m, 0x1a0, 0x1c3, m.g(0xfc752));
+    gfx_text(m, 0x1af, 0x1c3, m.g(0xfc754));
+    gfx_text(m, 0x1b8, 0x1c3, buf);
+    gfx_text(m, 0x1cb, 0x1c3, m.g(0xfc756));
     message_log_display(m, fallback, m.r32(ship + 0x1c));  // 0x92cc3
   }
-  fallback.call(0x33db1, {});
+  gfx_restore_state(m);
   bool changed = false;
   if (m.r32(shown) != ship) {
     m.w32(shown, ship);

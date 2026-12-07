@@ -16,6 +16,7 @@
 #include "afu/space/weapons.h"
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
+#include "afu/space/gfx.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
 #include "afu/space/space_loop.h"
@@ -1016,6 +1017,41 @@ uint64_t native_weapons_lock(NativeCall& c) {  // 0x794f3 (on)
 uint64_t native_cloak_step(NativeCall& c) {  // 0x7cb69 (ship, uncloak)
   GuestMem m(c);
   space::cloak_step(m, c.arg(0), std::uint8_t(c.arg(1)) != 0);
+  return 0;
+}
+uint64_t native_gfx_set_colours(NativeCall& c) {  // 0x33d12
+  GuestMem m(c);
+  space::gfx_set_colours(m, uint8_t(c.arg(0)), uint8_t(c.arg(1)));
+  return 0;
+}
+uint64_t native_gfx_save_state(NativeCall& c) {  // 0x33d84
+  GuestMem m(c);
+  space::gfx_save_state(m);
+  return 0;
+}
+uint64_t native_gfx_restore_state(NativeCall& c) {  // 0x33db1
+  GuestMem m(c);
+  space::gfx_restore_state(m);
+  return 0;
+}
+uint64_t native_gfx_set_target(NativeCall& c) {  // 0x33dde
+  GuestMem m(c);
+  space::gfx_set_target(m, uint16_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_gfx_text(NativeCall& c) {  // 0x33e04
+  GuestMem m(c);
+  space::gfx_text(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_draw_sprite(NativeCall& c) {  // 0x329bc
+  GuestMem m(c);
+  space::draw_sprite(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_button_picture(NativeCall& c) {  // 0x315c7
+  GuestMem m(c);
+  space::draw_button_picture(m, c.arg(0));
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
