@@ -30,9 +30,9 @@ void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context, std::uint3
 
 // The handlers of the tables done natively: returns false for one that is not (then called through).
 bool tactic_command(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint32_t esp);
-bool tactic_condition(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint8_t& out);
+bool tactic_condition(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint8_t& out, std::uint32_t esp);
 constexpr std::uint32_t kTacticNative[] = {0x7e7f0, 0x7e80f, 0x7f88c, 0x7f4d3, 0x7f62b, 0x7f4f9, 0x7f5d3, 0x7f97f, 0x7e20e,
-                                           0x7f53f, 0x7f653, 0x7f9f5, 0x7fc81, 0x7fca9, 0x809a0, 0x80e37, 0x7fc29};
+                                           0x7f53f, 0x7f653, 0x7f9f5, 0x7fc81, 0x7fca9, 0x809a0, 0x80e37, 0x7fc29, 0x80dbc, 0x802a0};
 
 // The tables' function addresses (program addresses) and the call sites that call through them.
 constexpr std::uint32_t kTacticConditions = 0x1662bc, kTacticCommands = 0x166374;

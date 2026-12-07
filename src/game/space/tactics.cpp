@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/tactics.h"
 
+#include <cmath>
+#include <cstring>
+
 #include "afu/space/camera.h"
 #include "afu/space/flight.h"
 #include "afu/space/lists.h"
@@ -101,7 +104,7 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
   }
 }
 
-bool tactic_condition(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std::uint8_t& out) {
+bool tactic_condition(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std::uint8_t& out, std::uint32_t esp) {
   auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
   switch (fn) {
     case 0x7fc81:  // unknown WHEN command
@@ -118,6 +121,78 @@ bool tactic_condition(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, s
       return true;
     case 0x80e37:  // one chance in n
       out = random_below(m, m.r32(a)) == 1 ? 1 : 0;  // 0x281dd
+      return true;
+    case 0x802a0: {  // when the ship has come a way from where it was told to go (+0x1b8)
+      if (debug_on(m)) {
+        print({m.g(0xfad75)});
+        print({m.g(0xfad87), m.g(0x165fa4) + m.r32(a + 0xc) * 0x18});
+        print({m.g(0xfad9a), m.r32(a + 4)});
+        print({m.g(0xfadad), m.g(0x1661e4) + m.r32(a) * 0x18});
+        const double d = m.rf(a + 8);
+        std::uint64_t bits;
+        std::memcpy(&bits, &d, 8);
+        print({m.g(0xfadc0), std::uint32_t(bits), std::uint32_t(bits >> 32)});
+      }
+      const std::uint32_t s = turn_ship(m);
+      if (m.r8(s + 0x1c4) == 0) {
+        out = 0;
+        return true;
+      }
+      auto away = [&](std::uint32_t p, std::uint32_t q) {  // |p - q| as the original rounds it
+        const double d = double(m.rf(s + p)) - double(m.rf(s + q));
+        return (0.0 >= d) ? float(-d) : float(d);
+      };
+      const float dx = away(0x12c, 0x1b8), dy = away(0x130, 0x1bc), dz = away(0x134, 0x1c0);
+      const float dist = float(std::sqrt(double(dx) * dx + double(dy) * dy + double(dz) * dz));  // 0xb6d50
+      float v = m.rf(a + 8);
+      float c = m.rf(esp - 0x18);  // left as the frame held it when no axis is chosen
+      switch (m.r32(a)) {
+        case 1: v = dx; break;  // as the original: the value, not the measure
+        case 2: c = dy; break;
+        case 3: c = dz; break;
+        case 4: {
+          const float t = !(dx >= dy) ? dx : dy;
+          c = (t >= dz) ? dz : (!(dx >= dy) ? dx : dy);
+          break;
+        }
+        case 5: {
+          const float t = (dx <= dy || dx != dx || dy != dy) ? dy : dx;
+          c = (t <= dz || t != t || dz != dz) ? dz : ((dx <= dy || dx != dx || dy != dy) ? dy : dx);
+          break;
+        }
+        case 6: c = dist; break;
+        default: break;
+      }
+      const double lo = double(v) + m.rd(m.g(0xfadd3)), hi = double(v) + m.rd(m.g(0xfaddb));
+      switch (m.r32(a + 0xc)) {
+        case 1: out = c > v ? 1 : 0; break;
+        case 2: out = c >= v ? 1 : 0; break;
+        case 3: out = (double(c) > lo && double(c) < hi) ? 1 : 0; break;
+        case 4: out = !(c >= v) ? 1 : 0; break;
+        case 5: out = !(c > v) ? 1 : 0; break;
+        case 6: {
+          const double lo6 = double(v) + m.rd(m.g(0xfade3)), hi6 = double(v) + m.rd(m.g(0xfadeb));
+          out = (!(double(c) > lo6) || !(double(c) < hi6)) ? 1 : 0;
+          break;
+        }
+        default:
+          print({m.g(0xfadf3)});
+          out = 0;
+      }
+      return true;
+    }
+    case 0x80dbc:  // when a delay has passed: +4 the due time (set from now + delay on the first try)
+      if (debug_on(m)) {
+        print({m.g(0xfb022)});
+        print({m.g(0xfb036), m.r32(a)});
+      }
+      if (m.r32(a + 4) == 0) m.w32(a + 4, m.r32(m.g(0x159554)) + m.r32(a));
+      if (std::int32_t(m.r32(a + 4)) > std::int32_t(m.r32(m.g(0x159554)))) {
+        out = 0;
+      } else {
+        m.w32(a + 4, 0);
+        out = 1;
+      }
       return true;
     case 0x7fc29:  // when fired upon
       if (debug_on(m)) print({m.g(0xfab20)});
@@ -152,7 +227,7 @@ struct T {
   bool condition(std::uint32_t t) {
     const std::uint32_t fn = m.r32(m.g(kTacticConditions) + m.r32(t + 4) * 4) - m.shift;
     std::uint8_t v;
-    if (!tactic_condition(m, fb, fn, t + 0xc, v)) v = std::uint8_t(fb.call(fn, {t + 0xc}));
+    if (!tactic_condition(m, fb, fn, t + 0xc, v, esp - frame)) v = std::uint8_t(fb.call(fn, {t + 0xc}));
     return v != 0;
   }
   void pop_return(std::uint32_t text) {  // the return stack's top becomes the token at hand
