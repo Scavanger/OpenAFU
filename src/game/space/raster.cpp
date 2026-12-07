@@ -808,4 +808,118 @@ void draw_polygon(Mem& m, RasterHost& host, bool two_pass, std::uint32_t list, s
   }
 }
 
+void double_view(Mem& m) {
+  if (std::int32_t(m.r32(m.g(0x16cad0))) < 2) return;
+  const std::uint32_t blend = m.g(0x250484);
+  auto b8 = [&](std::uint32_t a) { return m.r8(a); };
+  std::uint32_t eax = m.r32(m.g(0x211ee8)) - 1;
+  std::uint32_t ebx = m.r32(m.g(0x2114c0));
+  eax *= ebx;
+  std::uint32_t ebp = m.r32(m.g(0x211ed4)) - 1 + eax;
+  eax = m.r32(m.g(0x2114ac)) + ebp;
+  std::uint32_t esi = m.r32(m.g(0x211ed8)) + eax;
+  std::uint32_t ecx = m.r32(m.g(0x211ed4));
+  eax = m.r32(m.g(0x2114c0)) - ecx;
+  std::uint32_t edx = esi + ebp;
+  const std::uint32_t skip = eax, skip2 = eax + eax;
+  std::uint32_t edi = edx;
+  eax = 0;
+  ebp = ecx;
+  std::uint8_t al = b8(esi), ah = 0, cl = 0, ch = 0;
+  ebx += edx;
+  m.w8(edx, al);
+  ebx -= 2;
+  m.w8(edx + 1, al);
+  --esi;
+  m.w8(ebx + 2, al);
+  edx -= 2;
+  m.w8(ebx + 3, al);
+  auto idx = [&] { return blend + (std::uint32_t(ah) << 8 | al); };
+  while (--ebp != 0) {  // the bottom row
+    cl = b8(esi);
+    ah = cl;
+    ch = m.r8(idx());
+    --esi;
+    m.w8(edx, cl);
+    edx -= 2;
+    m.w8(ebx, cl);
+    ebx -= 2;
+    m.w8(edx + 3, ch);
+    al = cl;
+    m.w8(ebx + 3, ch);
+  }
+  if (m.r32(m.g(0x16cad0)) == 2) {
+    std::uint32_t rows = m.r32(m.g(0x211ee8));
+    for (;;) {
+      if (--rows == 0) return;
+      esi -= skip;
+      edx -= skip2;
+      al = b8(esi);
+      m.w8(edx, al);
+      edi -= 2;
+      m.w8(edx + 1, al);
+      std::uint8_t keep = al;
+      al = b8(edi + 2);
+      ebx -= skip2;
+      ah = keep;
+      ebp = m.r32(m.g(0x211ed4));
+      ebx -= 2;
+      cl = m.r8(idx());
+      --esi;
+      m.w8(ebx + 2, cl);
+      edx -= 2;
+      m.w8(ebx + 3, cl);
+      while (--ebp != 0) {
+        cl = b8(esi);
+        ah = cl;
+        m.w8(edx, cl);
+        al = b8(edi);
+        al = m.r8(idx());
+        m.w8(ebx, al);
+        al = keep;
+        ah = m.r8(idx());
+        m.w8(edx + 1, ah);
+        --esi;
+        al = b8(edi + 1);
+        edx -= 2;
+        ebx -= 2;
+        ch = m.r8(idx());
+        edi -= 2;
+        keep = cl;
+        m.w8(ebx + 3, ch);
+      }
+      edi -= skip2;
+    }
+  }
+  ebp = m.r32(m.g(0x211ee8));
+  for (;;) {
+    if (--ebp == 0) return;
+    esi -= skip;
+    edx -= skip2;
+    ebx -= skip2;
+    al = b8(esi);
+    std::uint32_t n = m.r32(m.g(0x211ed4));
+    m.w8(edx, al);
+    ebx -= 2;
+    m.w8(edx + 1, al);
+    --esi;
+    m.w8(ebx + 2, al);
+    edx -= 2;
+    m.w8(ebx + 3, al);
+    while (--n != 0) {
+      cl = b8(esi);
+      --esi;
+      m.w8(edx, cl);
+      ah = cl;
+      m.w8(ebx, cl);
+      edx -= 2;
+      ch = m.r8(idx());
+      ebx -= 2;
+      m.w8(edx + 3, ch);
+      al = cl;
+      m.w8(ebx + 3, ch);
+    }
+  }
+}
+
 }  // namespace afu::space

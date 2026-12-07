@@ -59,7 +59,7 @@ void space_frame(Mem& m, Fallback& fallback, std::uint32_t ebp) {
   if (m.r32(m.g(0x210d88)) != 0) wreck_frame(m, fallback, esp - 4);  // 0x7bd96
   if (m.r32(m.g(0x210df8)) != 0) return;  // leaving: 0x82c57
   if (m.r32(m.g(0x210e90)) != 0) torpedoes(m, fallback, esp - 4);  // 0x868ee
-  if (gi(0x210e08) >= 2) fallback.call(0xbdc60, {});
+  if (gi(0x210e08) >= 2) double_view(m);  // 0xbdc60
   if (m.r8(m.r32(m.g(0x1896a4)) + 0x74) != 0 && m.r32(running) != 0) sensor_display(m, fallback);  // 0x895f9
   weapon_readouts(m, fallback, gi(0x210e18));        // 0x86fac
   system_gauges(m, fallback, gi(0x210e18) != 0);     // 0x88919

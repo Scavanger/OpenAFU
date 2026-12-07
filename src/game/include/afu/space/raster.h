@@ -23,6 +23,11 @@ class RasterHost {
 void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows);
 // 0xbe0ac: the same for the two-pass draw: no depth test or write (its own 100 fillers and the
 // row steppers 0xbe304 / 0xbe3a8).
+// 0xbdc60: at detail levels 2 and above ([0x16cad0]) the 3D view drawn at half size
+// ([0x211ed4] x [0x211ee8] pixels from [0x211ed8] + [0x2114ac], pitch [0x2114c0]) is doubled in
+// place from the bottom right: each pixel twice across, the one between a blend of its neighbours
+// (table 0x250484); level 2 blends the lines between rows too, higher levels copy.
+void double_view(Mem& m);
 void fill_triangle_no_depth(Mem& m, RasterHost& host, std::int32_t rows);
 
 // 0xbcd70 (two_pass false) / 0xbceb8 (true): (list, colour, style, count, translucency).

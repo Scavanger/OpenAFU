@@ -643,7 +643,7 @@ Signature range_signature(std::vector<Signature::Callee> callees, std::vector<ui
 std::vector<Signature::Callee> button_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t list);
 std::vector<Signature::Callee> tactic_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t);
 Signature space_frame_signature() {
-  Signature s{0, Signature::Returns::Nothing, false, {{0xbdc60, 0}, {0x2769f, 0}, {0x33bda, 3}, {0x30846, 1}, {0x225b8, 1}, {0x221b8, 1}, {0x22350, 2}, {0x226b0, 2}, {0x22708, 5}, {0x22474, 1}, {0x22828, 4}, {0x234a4, 0}, {0x276ec, 4}, {0x27714, 3}, {0x27eac, 4}}};
+  Signature s{0, Signature::Returns::Nothing, false, {{0x2769f, 0}, {0x33bda, 3}, {0x30846, 1}, {0x225b8, 1}, {0x221b8, 1}, {0x22350, 2}, {0x226b0, 2}, {0x22708, 5}, {0x22474, 1}, {0x22828, 4}, {0x234a4, 0}, {0x276ec, 4}, {0x27714, 3}, {0x27eac, 4}}};
   s.loop = true;
   s.loop_exits = {0x82c57};
   // SpaceInput's button handlers: its list is the loop's local at ebp - 0x14 (esp + 0x1c).
@@ -885,6 +885,7 @@ const Known kNatives[] = {
     {0x6f1f1, "SystemPercent", {1, Signature::Returns::Eax, false}, native_system_percent},
     {0x6f508, "ShieldsPercent", {1, Signature::Returns::Eax, false}, native_shields_percent},
     {0x7435b, "EngineeringVoice", {3, Signature::Returns::Nothing, false, {{0x225b8, 1}, {0x221b8, 1}, {0x22350, 2}, {0x226b0, 2}, {0x22708, 5}, {0x22474, 1}, {0x22828, 4}, {0x276ec, 4}, {0x27714, 3}}}, native_engineering_voice},
+    {0xbdc60, "DoubleView", {0, Signature::Returns::Nothing, false}, native_double_view},
     {0x9694c, "TargetArrow", {0, Signature::Returns::Nothing, false, {}}, native_target_arrow},
     {0x951c1, "CycleTarget", {1, Signature::Returns::Eax, false}, native_cycle_target, {"ChooseTarget"}},
     {0x84f9c, "ObjectUnderMouse", {1, Signature::Returns::Eax, false}, native_object_under_mouse},

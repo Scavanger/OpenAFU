@@ -1487,6 +1487,11 @@ uint64_t native_engineering_voice(NativeCall& c) {  // 0x7435b
   space::engineering_voice(m, fallback, int32_t(c.arg(0)), int32_t(c.arg(1)), c.arg(2));
   return 0;
 }
+uint64_t native_double_view(NativeCall& c) {  // 0xbdc60
+  GuestMem m(c);
+  space::double_view(m);
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);
