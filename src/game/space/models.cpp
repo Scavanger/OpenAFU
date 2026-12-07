@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/models.h"
 
+#include "afu/space/ai.h"
 #include "afu/space/fx.h"
 #include "afu/space/submesh_program.h"
 
@@ -188,6 +189,100 @@ void free_entity(Mem& m, Fallback& fallback, std::uint32_t e, bool keep_model) {
   m.w32(m.g(0x2113c0), m.r32(m.g(0x2113c0)) - 1);
   fallback.call(0x27714, {m.r32(m.r32(e + 0xb0) + 0x18), m.g(0xfce23), 0x4d5});
   fallback.call(0x27714, {e, m.g(0xfce38), 0x4d6});
+}
+
+void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  if (ship == 0) return;
+  auto list = [&] { return m.r32(m.g(0x211380)); };
+  auto kind = [&](std::uint32_t s) { return std::int32_t(m.r32(s + 0x15)) >> 24; };
+  std::uint32_t found = 0xffffffffu;
+  for (std::uint32_t i = 0; i < m.r32(list()); ++i)
+    if (m.r32(list() + 0x10 + 4 * i) == ship) {
+      found = i;
+      break;
+    }
+  fallback.call(0x92ca0, {m.r32(ship + 0x1c)});
+  if (found == 0xffffffffu) return;
+  if (m.r32(ship + 0xcc) != 0) fallback.call(0xa8ae4, {m.r32(ship + 0xcc)});
+  m.w32(ship + 0xcc, 0);
+  if (m.r32(list()) - 1 > found)
+    for (std::uint32_t i = found; i < m.r32(list()) - 1; ++i) m.w32(list() + 0x10 + 4 * i, m.r32(list() + 0x14 + 4 * i));
+  m.w32(list(), m.r32(list()) - 1);
+  m.w32(list() + 0x10 + 4 * m.r32(list()), 0);
+  const std::uint32_t count = m.g(0x21138c) + std::uint32_t(kind(ship)) * 4;
+  m.w32(count, m.r32(count) - 1);
+  const std::uint32_t remains = m.r32(m.g(0x21138c) + std::uint32_t(kind(ship)) * 4) != 0 ? 1 : 0;
+  bool fighting = false;
+  if (m.r32(list()) > 1)
+    for (std::uint32_t i = 0; i < m.r32(list()); ++i) {
+      const std::uint32_t s = m.r32(list() + 0x10 + 4 * i);
+      if ((m.r8(s + 0x2b) & 8) == 0 && kind(s) != 2) {
+        fighting = true;
+        break;
+      }
+    }
+  if (!fighting) {
+    m.w32(list() + 4, 0);
+    if (kind(ship) != 2 && m.r32(list() + 0xc) != 0 && m.r8(m.g(0x20fc54)) == 0) {
+      const std::uint32_t p = m.r32(list() + 0xc) + 0x15c;
+      m.w32(p + 0x10, 0);
+      m.w32(m.r32(list() + 0xc) + 0x190, 0);
+      m.w8(m.r32(list() + 0xc) + 0x1c4, 0);
+      m.w8(m.r32(list() + 0xc) + 0x554, 0);
+      m.w32(m.r32(list() + 0xc) + 0x548, 0);
+      m.w32(p + 4, 0);
+      m.w32(p + 8, 0);
+      m.w32(p + 0xc, 0);
+      m.w32(p + 0x14, 1);
+      fallback.call(0x7a2cc, {0});
+      fallback.call(0x7515c, {0, 0x5af, 0});
+    }
+  } else {
+    const std::uint32_t player = m.r32(list() + 0xc);
+    if ((m.r32(player + 0x548) == ship || m.r32(m.r32(list() + 0xc) + 0x548) == 0) && m.r32(m.r32(list() + 0xc) + 0x24) == 0 &&
+        kind(ship) != 2)
+      acquire_target(m, fallback, m.r32(list() + 0xc));  // 0x78440
+  }
+  if (kind(ship) != 2) {
+    fallback.call(0x70430, {m.r32(ship + 0x564)});
+    fallback.call(0x70a3c, {m.r32(ship + 0x564)});
+  } else {
+    fallback.call(0x70430, {m.r32(ship + 0x564)});
+  }
+  m.w32(ship + 0x564, 0);
+  fallback.call(0x8f619, {ship});
+  fallback.call(0x8a9c5, {ship});
+  if (m.r32(m.r32(ship + 0x704) + 0x30) != 0) free_anim_texture(m, fallback, m.r32(m.r32(ship + 0x704) + 0x30));  // 0x8941b
+  m.w32(m.r32(ship + 0x704) + 0x30, 0);
+  if (m.r32(ship + 0x11c) != 0) fallback.call(0x7af06, {m.r32(ship + 0x11c), remains});
+  m.w32(ship + 0x11c, 0);
+  fallback.call(0x93a87, {ship});
+  if (m.r32(ship + 0x704) != 0) free_entity(m, fallback, m.r32(ship + 0x704), remains != 0);  // 0x95500
+  m.w32(ship + 0x704, 0);
+  if (m.r32(ship + 0x70c) != 0) free_entity(m, fallback, m.r32(ship + 0x70c), remains != 0);
+  m.w32(ship + 0x70c, 0);
+  if (m.r32(ship + 0x120) != 0) fallback.call(0x221b8, {m.r32(ship + 0x120)});  // SoundUnload
+  if (m.r32(ship + 0x124) != 0) fallback.call(0x221b8, {m.r32(ship + 0x124)});
+  if (m.r8(ship + 0x29) & 4) fallback.call(0x85d5c, {ship, remains});
+  if (m.r8(ship + 0x29) & 2) fallback.call(0x8879a, {ship, remains});
+  fallback.call(0x7d070, {ship});
+  if (m.r32(ship + 0xc4) == 0 || remains != 0)
+    fallback.call(0x27eac, {m.g(0xfcc9d)});  // "Instance skipped.\n"
+  else
+    fallback.call(0xba96c, {m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 8)});
+  fallback.call(0x27714, {m.r32(m.r32(ship + 0xc4) + 0x18), m.g(0xfccb0), 0x34b});
+  if (m.r32(list()) <= 1) {
+    m.w32(list() + 4, 0);
+    m.w8(m.g(0x210d54), 0);
+    alert_off(m, fallback);  // 0x7865d
+    m.w8(m.g(0x210d54), 1);
+  } else if (m.r32(list()) == 2 && kind(m.r32(list() + 0x14)) == 8) {
+    m.w8(m.g(0x210d54), 0);
+    alert_off(m, fallback);
+    m.w8(m.g(0x210d54), 1);
+  }
+  if (kind(ship) == 10 && m.r8(m.g(0x211400)) != 0) m.w8(m.g(0x211400), 0);
+  fallback.call(0x27714, {ship, m.g(0xfccc5), 0x365});
 }
 
 void release_model(Mem& m, Fallback& fallback, std::uint32_t model) {

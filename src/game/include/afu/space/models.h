@@ -28,4 +28,13 @@ std::uint32_t create_entity(Mem& m, Fallback& fallback, std::uint32_t esp, std::
 // unless kept.
 void free_entity(Mem& m, Fallback& fallback, std::uint32_t entity, bool keep_model);
 
+// 0x945f9(ship): a ship taken out of the fight: out of the ship list 0x211380 (+0 count, +4 the
+// enemy, +0xc the player, ships from +0x10) and its kind's count (0x21138c); when no fighting
+// ship is left the enemy is cleared and the player's ship stands down (weapons level 0, 0x7a2cc /
+// 0x7515c), else the player looks for a new target (0x78440); then everything the ship owns is
+// released (sensor blip 0x92ca0, script 0xa8ae4, 0x70430 / 0x70a3c, camera 0x8f619, 0x8a9c5,
+// textures, 0x7af06, 0x93a87, its entities, sounds, 0x85d5c / 0x8879a, 0x7d070, its model unless
+// its kind remains) and the alert reconsidered (0x7865d).
+void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship);
+
 }  // namespace afu::space

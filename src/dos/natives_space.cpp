@@ -1213,6 +1213,12 @@ uint64_t native_free_entity(NativeCall& c) {  // 0x95500
   space::free_entity(m, fallback, c.arg(0), c.arg(1) != 0);
   return 0;
 }
+uint64_t native_remove_ship(NativeCall& c) {  // 0x945f9
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::remove_ship(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

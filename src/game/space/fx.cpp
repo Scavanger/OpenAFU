@@ -633,7 +633,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       m.w32(rec + 0x14, 0xffffffff);
       fallback.call(0x76fb9, {rec});
     }
-    fallback.call(0x945f9, {m.r32(w + 0x42c)});
+    remove_ship(m, fallback, m.r32(w + 0x42c));  // 0x945f9
     m.w32(w + 0x42c, 0);
     if (kind == 2) {
       fallback.call(0x23940, {2, 3});

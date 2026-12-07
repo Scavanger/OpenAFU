@@ -113,6 +113,7 @@ uint64_t native_load_model(NativeCall& c);
 uint64_t native_release_model(NativeCall& c);
 uint64_t native_create_entity(NativeCall& c);
 uint64_t native_free_entity(NativeCall& c);
+uint64_t native_remove_ship(NativeCall& c);
 uint64_t native_target_arrow(NativeCall& c);
 uint64_t native_cloak_step(NativeCall& c);
 uint64_t native_weapons_lock(NativeCall& c);
