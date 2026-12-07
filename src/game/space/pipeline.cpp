@@ -3,6 +3,7 @@
 
 #include "afu/space/clip.h"
 #include "afu/space/emit.h"
+#include "afu/space/submesh_program.h"
 
 namespace afu::space {
 
@@ -24,7 +25,7 @@ void NativePipeline::draw(bool two_pass, std::uint32_t list, std::uint32_t colou
                           std::uint32_t texture) {
   draw_polygon(m_, *this, two_pass, list, colour, style, count, std::int32_t(texture));
 }
-void NativePipeline::order_submeshes(std::uint32_t program) { fallback_.call(0xc7d84, {program, 1}); }
+void NativePipeline::order_submeshes(std::uint32_t program) { run_submesh_program(m_, program, true); }  // 0xc7d84
 void NativePipeline::spans(bool two_pass, std::int32_t rows) {
   if (two_pass) fill_triangle_no_depth(m_, *this, rows);  // 0xbe0ac
   else fill_triangle(m_, *this, rows);

@@ -19,6 +19,7 @@
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
 #include "afu/space/space_loop.h"
+#include "afu/space/submesh_program.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -228,7 +229,10 @@ class GuestEmitHost final : public space::RenderHost {
  public:
   // emit_esp: ESP at the entry of 0xbbbe8 in the original (its frame lies 0x94 below).
   GuestEmitHost(NativeCall& c, uint32_t emit_esp) : c_(c), frame_(emit_esp - 0x94) {}
-  void order_submeshes(uint32_t program) override { c_.call(0xc7d84, {program, 1}); }
+  void order_submeshes(uint32_t program) override {
+    GuestMem m(c_);
+    space::run_submesh_program(m, program, true);  // 0xc7d84
+  }
   uint32_t shade_colour(uint32_t normal, bool negated, const float* nn, uint32_t colour) override {
     if (negated) {
       for (int k = 0; k < 3; ++k) c_.mem.w32(frame_ + 4 * uint32_t(k), bits(nn[k]));
@@ -355,6 +359,12 @@ uint64_t native_draw_polygon_2(NativeCall& c) { return draw_polygon(c, true); } 
 uint64_t native_begin_frame(NativeCall& c) {                                      // 0xbcd34
   GuestMem m(c);
   space::begin_frame(m);
+  return 0;
+}
+
+uint64_t native_submesh_program(NativeCall& c) {  // 0xc7d84 (record, restore)
+  GuestMem m(c);
+  space::run_submesh_program(m, c.arg(0), c.arg(1) != 0);
   return 0;
 }
 
