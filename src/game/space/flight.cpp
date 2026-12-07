@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
+#include "afu/space/viewport.h"
 #include "afu/space/sound.h"
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
@@ -559,7 +560,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           repeat(0x21129c, 0x21129c, [&] { fire_torpedoes(m, fallback, player(), 0, 0, callee_esp - 0x10); });
           break;
         case 11:
-          repeat(0x2112a8, 0x2112a8, [&] { fallback.call(0x79bf4, {0}); });
+          repeat(0x2112a8, 0x2112a8, [&] { toggle_view(m, fallback); });  // 0x79bf4
           break;
         case 12:
           cycle_camera(m);  // 0x8f924

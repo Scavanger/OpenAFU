@@ -790,7 +790,8 @@ void passage_frame(Mem& m, Fallback& fallback, std::uint32_t obj, std::uint32_t 
   m.w32(pl + 0x134, m.r32(obj + 0x134));
   m.w8(pl + 0x1c4, 0);
   for (std::uint32_t o : {0x144u, 0x148u, 0x14cu, 0x150u, 0x154u, 0x158u, 0x16cu}) m.w32(pl + o, 0);
-  fallback.call(0xb1560, {pl + 0x1c8, 0, 0x2d0});  // memset
+  // memset 0xb1560, done here: declaring it would catch the calls inside ClearRows 0x14a94.
+  for (std::uint32_t k = 0; k < 0x2d0; k += 4) m.w32(pl + 0x1c8 + k, 0);
   request_camera(m, player(), 0);  // 0x8f3d6
 }
 

@@ -23,6 +23,7 @@
 #include "afu/space/release.h"
 #include "afu/space/levels.h"
 #include "afu/space/tactics.h"
+#include "afu/space/viewport.h"
 #include "afu/space/sound.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
@@ -1534,6 +1535,50 @@ uint64_t native_passage_frame(NativeCall& c) {  // 0x9677d
   GuestMem m(c);
   GuestFallback fallback(c);
   space::passage_frame(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+uint64_t native_view_layout(NativeCall& c) {  // 0xb9504
+  GuestMem m(c);
+  space::view_layout(m);
+  return 0;
+}
+uint64_t native_view_projection(NativeCall& c) {  // 0xb99b4
+  GuestMem m(c);
+  space::view_projection(m, int32_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_view_rectangle(NativeCall& c) {  // 0xb9744
+  GuestMem m(c);
+  auto f = [&](int i) { float v; const uint32_t b = c.arg(i); std::memcpy(&v, &b, 4); return v; };
+  space::view_rectangle(m, f(0), f(1), f(2), f(3), f(4), f(5), int32_t(c.arg(6)));
+  return 0;
+}
+uint64_t native_view_detail(NativeCall& c) {  // 0xb966c
+  GuestMem m(c);
+  space::view_detail(m, c.arg(0));
+  return 0;
+}
+uint64_t native_depth_buffer(NativeCall& c) {  // 0xbcc68
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::depth_buffer(m, fallback);
+}
+uint64_t native_screen_view(NativeCall& c) {  // 0x9a6cf
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::screen_view(m, fallback);
+  return 0;
+}
+uint64_t native_load_screen_picture(NativeCall& c) {  // 0x7a4f4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_screen_picture(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_toggle_view(NativeCall& c) {  // 0x79bf4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::toggle_view(m, fallback);
   return 0;
 }
 uint64_t native_engage(NativeCall& c) {  // 0x97545
