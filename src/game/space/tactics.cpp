@@ -6,6 +6,7 @@
 
 #include "afu/space/camera.h"
 #include "afu/space/flight.h"
+#include "afu/space/fx.h"
 #include "afu/space/lists.h"
 #include "afu/space/scanner.h"
 #include "afu/space/weapons.h"
@@ -46,7 +47,7 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
       if (m.r32(a) != 0)
         start_evasion(m, fb, turn_ship(m));  // 0x7c554
       else
-        fb.call(0x7c5af, {turn_ship(m)});
+        effect_ends(m, fb, turn_ship(m));  // 0x7c5af
       push_camera_request(m, fb, turn_ship(m), 5, std::int32_t(m.r32(turn_ship(m) + 0xc8) | 0x10000));  // 0x8f45c
       return true;
     case 0x7f97f:  // menu
@@ -65,6 +66,35 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
           (std::int32_t(m.r32(turn_ship(m) + 0x15)) >> 24) == 2)
         fb.call(m.r32(a) == 2 ? 0x8ef28 : 0x8e8c1, {turn_ship(m)});
       return true;
+    case 0x7e85f: {  // set speed (+0x190): a number, the ship's own or its target's, by an operation
+      if (debug_on(m)) {
+        print({m.g(0xfa3f2)});
+        print({m.g(0xfa405), m.g(0x16604c) + m.r32(a + 8) * 0x18, m.r32(a)});
+      }
+      const std::int32_t what = std::int32_t(m.r32(a + 4));
+      const std::uint32_t u = what > 0 ? std::uint32_t(what) : std::uint32_t(-what);
+      std::int32_t s = std::int32_t(m.r32(esp - 0x18));  // as the frame held it after an unknown subject
+      auto chop = [](float f) { return std::int32_t(std::trunc(double(f))); };  // 0xb6dca, fistp
+      if (u == 0)
+        s = std::int32_t(m.r32(a));
+      else if (u == 0x18 || u == 0x1a)
+        s = chop(m.rf(m.r32(m.g(0x210da0)) + 0x190));
+      else if (u == 0x19)
+        s = chop(m.rf(turn_ship(m) + 0x190));
+      else
+        print({m.g(0xfa41a)});  // "unknown subject of speed verb"
+      if (what < 0) s = -s;
+      const std::uint32_t sp = turn_ship(m) + 0x190;
+      switch (m.r32(a + 8)) {
+        case 10: m.wf(sp, float(double(s))); break;
+        case 11: m.wf(sp, float(double(s) + double(m.rf(sp)))); break;
+        case 12: m.wf(sp, float(double(m.rf(sp)) - double(s))); break;
+        case 13: m.wf(sp, float(double(s) * double(m.rf(sp)))); break;
+        case 14: m.wf(sp, float(double(m.rf(sp)) / double(s))); break;
+        default: print({m.g(0xfa449)});  // "unknown operation for speed"
+      }
+      return true;
+    }
     case 0x7f53f:  // target the first ship of a kind
       if (debug_on(m)) print({m.g(0xfa835), m.r32(a)});
       for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
