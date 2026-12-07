@@ -51,5 +51,9 @@ void load_texture(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t n
 void release_materials(Mem& m, Fallback& fallback, std::uint32_t materials);
 // 0xbb2fc(texture): one user less; the last frees its pixels (+0x14), +0x18 and it.
 void release_texture(Mem& m, Fallback& fallback, std::uint32_t texture);
+// 0xbccf8: the 3D library shut down: its two buffers (0x16cb80, the depth buffer 0x16cb7c) and
+// every cache freed (0xba098: lists 0x2369a0, 0x2369a8 models, 0x23699c materials, 0x236998
+// textures, 0x2369f4).
+void shut_down_3d(Mem& m, Fallback& fallback);
 
 }  // namespace afu::space

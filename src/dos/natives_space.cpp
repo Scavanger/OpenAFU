@@ -1603,6 +1603,12 @@ uint64_t native_decode_pcx(NativeCall& c) {  // 0xbfa1c
   GuestFallback fallback(c);
   return space::decode_pcx(m, fallback, c.arg(0));
 }
+uint64_t native_shut_down_3d(NativeCall& c) {  // 0xbccf8
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::shut_down_3d(m, fallback);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

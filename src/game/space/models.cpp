@@ -162,7 +162,7 @@ std::uint32_t create_entity(Mem& m, Fallback& fallback, std::uint32_t esp, std::
   const std::uint32_t model = fallback.call(0xba4a4, {obj});
   if (model == 0) {
     fallback.call(0x27714, {e, m.g(0xfcd80), 0x494});
-    fallback.call(0xbccf8, {});
+    shut_down_3d(m, fallback);  // 0xbccf8
     fallback.call(0x27eac, {m.g(0xfcdaf), m.g(0xfcd95)});
     fallback.call(0x27eac, {m.g(0xfcdc8), m.g(0xfcdb3), 0x496});
     const std::uint32_t r = fallback.call(0x12e60, {});
@@ -533,6 +533,66 @@ void release_model(Mem& m, Fallback& fallback, std::uint32_t model) {
     fallback.call(0x9a7bf, {e});
     return;
   }
+}
+
+void shut_down_3d(Mem& m, Fallback& fallback) {
+  auto freep = [&](std::uint32_t p) { fallback.call(0x9a7bf, {p}); };
+  auto head = [&](std::uint32_t a) { return m.r32(m.g(a)); };
+  freep(head(0x16cb80));
+  freep(head(0x16cb7c));
+  // 0xba098
+  while (head(0x2369a0) != 0) {
+    freep(m.r32(head(0x2369a0)));
+    const std::uint32_t e = head(0x2369a0);
+    m.w32(m.g(0x2369a0), m.r32(e + 4));
+    freep(e);
+  }
+  while (head(0x2369a8) != 0) {
+    const std::uint32_t r = m.r32(head(0x2369a8) + 0x54);
+    if (r != 0) {
+      freep(m.r32(r));
+      release_materials(m, fallback, m.r32(r + 0xc));  // 0xbb0a0
+      freep(r);
+    }
+    const std::uint32_t e = head(0x2369a8);
+    m.w32(m.g(0x2369a8), m.r32(e + 0x58));
+    freep(e);
+  }
+  while (head(0x23699c) != 0) {
+    const std::uint32_t e0 = head(0x23699c);
+    std::uint32_t mat = m.r32(e0 + 0x58);
+    const std::uint32_t data = mat;
+    std::uint32_t n = m.r32(e0 + 0x54);
+    if (mat != 0) {
+      while (--n != 0xffffffffu) {
+        if (m.r32(mat + 0xc) != 0) release_texture(m, fallback, m.r32(mat + 0xc));  // 0xbb2fc
+        mat += 0x24;
+      }
+      freep(data);
+    }
+    const std::uint32_t e = head(0x23699c);
+    m.w32(m.g(0x23699c), m.r32(e + 0x5c));
+    freep(e);
+  }
+  while (head(0x236998) != 0) {
+    const std::uint32_t t = m.r32(head(0x236998) + 0x54);
+    if (t != 0) {
+      freep(m.r32(t + 0x14));
+      freep(m.r32(t + 0x18));
+      freep(t);
+    }
+    const std::uint32_t e = head(0x236998);
+    m.w32(m.g(0x236998), m.r32(e + 0x58));
+    freep(e);
+  }
+  while (head(0x2369f4) != 0) {
+    const std::uint32_t e = head(0x2369f4);
+    m.w32(m.g(0x2369f4), m.r32(e + 0x54));
+    freep(e);
+  }
+  m.w32(m.g(0x16cb80), 0);
+  m.w32(m.g(0x16cb7c), 0);
+  m.w32(m.g(0x16cb78), 0);
 }
 
 }  // namespace afu::space
