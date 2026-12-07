@@ -348,7 +348,9 @@ int main(int argc, char** argv) {
         }
       }
       std::vector<uint32_t> args;
-      std::string spec = std::getenv("AFU_CALL") ? std::getenv("AFU_CALL") : "";
+      // "ms:c:n" (n > 0) takes AFU_CALL<n>, so one run can make several calls.
+      const std::string call_var = ev.a > 0 ? "AFU_CALL" + std::to_string(ev.a) : "AFU_CALL";
+      std::string spec = std::getenv(call_var.c_str()) ? std::getenv(call_var.c_str()) : "";
       uint32_t func = 0;
       for (size_t p = 0, k = 0; p <= spec.size(); ++k) {
         size_t q = spec.find(':', p);

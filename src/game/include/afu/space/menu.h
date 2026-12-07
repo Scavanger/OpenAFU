@@ -21,7 +21,8 @@ void menu_add_group(Mem& m, Fallback& fallback, std::uint32_t record);
 void menu_end_group(Mem& m, Fallback& fallback, std::uint32_t key, std::uint32_t esp);
 // 0x96eea(record): an entry for the group being filled (none: a MonoPrint).
 void menu_add_entry(Mem& m, Fallback& fallback, std::uint32_t record);
-// 0x96f8d(record): the entry of that record removed (freed).
+// 0x96f8d(record): meant to remove the entry of that record; as written it frees the group of that
+// record (if it has entries), which stays in the group list.
 void menu_remove_entry(Mem& m, Fallback& fallback, std::uint32_t record);
 // 0x96e6e / 0x96ea7(entry): the group of that record opened / closed (closing scrolls to row 0).
 void menu_open_group(Mem& m, Fallback& fallback, std::uint32_t entry);

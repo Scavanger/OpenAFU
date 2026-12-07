@@ -145,8 +145,10 @@ void menu_remove_entry(Mem& m, Fallback& fallback, std::uint32_t record) {
   std::uint32_t found = 0, g = 0;
   for (std::uint32_t n = groups(m); n != 0 && found == 0; n = m.r32(n + 8)) {
     g = m.r32(n);
+    // The original compares the group's record, not the entry's, once per entry: it finds (and
+    // then frees, leaving it listed) a group of that record that has entries.
     for (std::uint32_t e = m.r32(g + 0xc); e != 0 && found == 0; e = m.r32(e + 8))
-      if (m.r32(m.r32(e) + 8) == record) found = m.r32(e);
+      if (m.r32(g + 8) == record) found = g;
   }
   if (found != 0) {
     m.w32(g + 0xc, list_remove(m, fallback, m.r32(g + 0xc), found));
