@@ -195,7 +195,7 @@ int SpriteBank::load(const std::string& name) {
   const std::string want = lower(name);
   for (std::size_t i = 0; i < names_.size(); ++i)
     if (names_[i] == want) return int(i);
-  auto bytes = find_game_file(folders_, want);
+  auto bytes = loader_ ? loader_(want) : find_game_file(folders_, want);
   if (!bytes) return -1;
   files_.push_back(std::move(*bytes));
   names_.push_back(want);

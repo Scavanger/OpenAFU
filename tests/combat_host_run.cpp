@@ -76,7 +76,15 @@ struct Services final : space::CombatServices {
     scan(0x7ff0000 + 0xe0000, 0x7ff0000 + 0x2621b0);
     scan(0x30000000, 0x34000000);
   }
+  // AFU_CALL="frame:hexaddr": that routine called with the player's ship at that frame (tests)
+  space::Fallback* host = nullptr;
+  int call_at = -1;
+  std::uint32_t call_addr = 0;
   void present(const std::uint8_t* px, const std::uint8_t* pal) override {
+    if (frames == call_at && host) {
+      call_at = -1;
+      host->call(call_addr, {mem->r32(mem->r32(mem->g(0x211380)) + 0xc)});
+    }
     if (frames == 5 && std::getenv("AFU_FNPTRS")) scan_pointers();
     if (frames > 4000) throw std::runtime_error("too many frames");
     if (frames++ % every != 0) return;
@@ -142,6 +150,16 @@ struct Services final : space::CombatServices {
     }
     return ms;
   }
+  // Scripted keys: AFU_KEYS="frame:hexkey,..." ((scan << 8 | char) << 16 | shift)
+  std::vector<std::pair<int, std::uint32_t>> keys;
+  std::uint32_t key() override {
+    for (auto& k : keys)
+      if (k.first >= 0 && frames >= k.first) {
+        k.first = -1;
+        return k.second;
+      }
+    return 0;
+  }
   std::uint8_t comm[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   std::uint8_t* comm_globals() override { return comm; }
   std::vector<std::uint8_t> world_bytes;
@@ -188,6 +206,17 @@ int main(int argc, char** argv) {
     }
   }
   if (const char* e = std::getenv("AFU_EVERY")) sv.every = std::atoi(e);
+  if (const char* c = std::getenv("AFU_KEYS")) {
+    std::string list = c;
+    for (std::size_t p = 0; p < list.size();) {
+      std::size_t q = list.find(',', p);
+      if (q == std::string::npos) q = list.size();
+      int f = 0;
+      unsigned k = 0;
+      if (std::sscanf(list.substr(p, q - p).c_str(), "%d:%x", &f, &k) == 2) sv.keys.push_back({f, k});
+      p = q + 1;
+    }
+  }
   // AFU_BUILD=STTNG.OVL: the arena made from nothing (space::build_arena), the game's state taken
   // from the snapshot (the Enterprise, the settings, the world record).
   space::ArenaMem fresh;
@@ -210,6 +239,8 @@ int main(int argc, char** argv) {
   }
   sv.mem = &m;
   space::CombatHost host(m, sv);
+  sv.host = &host;
+  if (const char* c = std::getenv("AFU_CALL")) std::sscanf(c, "%d:%x", &sv.call_at, &sv.call_addr);
   if (build) {
     std::FILE* f = std::fopen(build, "rb");
     if (!f) return 1;

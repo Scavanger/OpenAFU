@@ -2,7 +2,9 @@
 #include "afu/space/host.h"
 #include "afu/space/arena.h"
 #include "afu/space/buttons.h"
+#include "afu/space/warp.h"
 #include "afu/maps.h"
+#include "afu/away/room.h"
 #include "afu/space/math3d.h"
 #include "afu/space/camera.h"
 #include "afu/space/camera3d.h"
@@ -261,7 +263,30 @@ std::optional<std::uint64_t> space_native(std::uint32_t address, Mem& m, Fallbac
 }
 }  // namespace
 
+// The sprite windows the platform layer keeps (lib/window.cpp and objects/sprite.cpp): actors made
+// for records the game allocates (0x23ce6), their depth (0x124b8), on the window list (0x20d30),
+// updated and drawn over the back buffer as it was when the first went on (0x1be4d), hidden
+// (0x24090) and taken off (0x240f2).
+struct CombatHost::Scene {
+  explicit Scene(CombatServices& services)
+      : bank([&services](const std::string& name) { return services.game_file(name); }) {}
+  away::SpriteBank bank;
+  away::Room room;
+  std::vector<std::pair<std::uint32_t, away::Actor>> made;  // made, not on the list yet
+  std::vector<std::uint32_t> listed;                         // room.actors[k] is the record listed[k]
+  sprite::Canvas canvas;
+  bool have_background = false;
+  away::Actor* find(std::uint32_t at) {
+    for (std::size_t k = 0; k < listed.size(); ++k)
+      if (listed[k] == at) return &room.actors[k];
+    for (auto& [a, actor] : made)
+      if (a == at) return &actor;
+    return nullptr;
+  }
+};
+
 CombatHost::CombatHost(ArenaMem& m, CombatServices& services) : m_(m), services_(services) {}
+CombatHost::~CombatHost() = default;
 
 std::uint32_t CombatHost::alloc(std::uint32_t size) {
   // Rounded and padded: some of the game's code writes a little past what it asked for, which the
@@ -679,7 +704,7 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       m_.w8(m_.r32(m_.g(0x1896a0)), 1);
       return 1;
     case 0x21f54: case 0x221b8: case 0x22350: case 0x22474: case 0x225b8: case 0x226b0: case 0x22708: case 0x22828:
-    case 0x22ce4: case 0x234a4: case 0x24090: case 0x240f2: case 0xc0a56:
+    case 0x22ce4: case 0x234a4: case 0xc0a56:
       return 0;
     // --- natives the ported code still reaches by address
     case 0x7a2cc: case 0x93831: case 0xb9dc8: case 0xba96c: {
@@ -864,6 +889,165 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
         show_again();
       }
     case 0x5b1f0: return 0;
+    case 0x8e8c1: case 0x8ef28: {  // (ship): leaving the battle at warp
+      if (!scratch_base_) scratch(4);
+      const std::uint32_t esp = native_stack_;
+      native_stack_ -= 0x2000;
+      if (a == 0x8e8c1) warp_out(m_, *this, arg(0), esp);
+      else autowarp_out(m_, *this, arg(0), esp);
+      native_stack_ += 0x2000;
+      return 0;
+    }
+    case 0x4f7ec: set_autowarp_place(m_, std::int32_t(arg(0))); return 0;
+    case 0x330a9: m_.w8(m_.g(0x1041b0), std::uint8_t(arg(0))); return 0;  // the sprites' clear colour
+    case 0x330b6: {  // (x, y, w, h, out, page): a rectangle of the back buffer copied out
+      const std::int32_t x = std::int16_t(arg(0)), y = std::int16_t(arg(1)), w = std::int16_t(arg(2)), h = std::int16_t(arg(3));
+      std::uint32_t out = arg(4);
+      const std::uint32_t page = arg(5) * m_.r32(m_.g(0x105348));
+      for (std::int32_t r = 0; r < h; ++r) {
+        const std::uint32_t src = m_.r32(m_.g(0x150350) + 4 * std::uint32_t(y + r)) + page + std::uint32_t(x);
+        for (std::int32_t c = 0; c < w; ++c) m_.w8(out++, m_.r8(src + std::uint32_t(c)));
+      }
+      return 0;
+    }
+    case 0x32b99: {  // (x, y, picture): words width, height, then the bytes, put as they are
+      const std::int32_t x = std::int16_t(arg(0)), y = std::int16_t(arg(1));
+      std::uint32_t src = arg(2);
+      const std::uint32_t w = m_.r16(src), h = m_.r16(src + 2);
+      src += 4;
+      for (std::uint32_t r = 0; r < h; ++r) {
+        const std::uint32_t dst = m_.r32(m_.g(0x150350) + 4 * (std::uint32_t(y) + r)) + std::uint32_t(x);
+        for (std::uint32_t c = 0; c < w; ++c) m_.w8(dst + c, m_.r8(src++));
+      }
+      return 0;
+    }
+    case 0x978e4: {  // Esc in combat (with the tactics running, 0x210d95): the quit box, EXIT.MRG
+      if (m_.r8(m_.g(0x210d95)) == 0) return 0;
+      std::uint32_t done = 0, yes = 0;
+      call(0x330a9, {0});
+      // 0x97cc2: EXIT.MRG and its pictures (0x2113d8, table 0x2113dc)
+      if (const std::uint32_t old = m_.r32(m_.g(0x2113d8))) call(0x279d0, {call(0x21b24, {old, 0})});
+      m_.w32(m_.g(0x2113d8), 0);
+      std::uint32_t mrg = call(0x279a8, {0x10, m_.g(0xfd407), 0xf6});
+      if (mrg) mrg = call(0x21aa9, {mrg, m_.g(0xfd419)});
+      m_.w32(m_.g(0x2113d8), mrg);
+      const std::uint32_t count = std::uint32_t(std::int32_t(std::int16_t(call(0x42d80, {mrg}))));
+      m_.w32(m_.g(0x2113dc), call(0x276ec, {count * 4, m_.g(0xfd434), m_.g(0xfd422), 0xfa}));
+      for (std::uint32_t k = 0; k < count; ++k)
+        m_.w32(m_.r32(m_.g(0x2113dc)) + 4 * k, call(0x21b52, {mrg, std::uint32_t(std::int32_t(std::int16_t(k)))}));
+      const std::uint32_t pics = m_.r32(m_.g(0x2113dc));
+      // the screen under the box kept
+      const std::uint32_t under = call(0x276ec, {0x1d884, m_.g(0xfd3d6), m_.g(0xfd3c4), 0x66});
+      call(0x330b6, {0x6e, 0x38, 0x1a4, 0x120, under + 4, 0});
+      m_.w16(under, 0x1a4);
+      m_.w16(under + 2, 0x120);
+      call(0x14a94, {0x71, 0x3b, 0x20f, 0x155, 0});
+      call(0x329bc, {0x140, 0xc8, m_.r32(pics)});
+      call(0x345ba, {0x6e, 0x38, 0x212, 0x158});
+      call(0x329bc, {0xce, 0x137, m_.r32(pics + 4)});
+      call(0x345ba, {0x6a, 0x123, 0x133, 0x14b});
+      call(0x329bc, {0x1b3, 0x137, m_.r32(pics + 0xc)});
+      call(0x345ba, {0x178, 0x123, 0x1ee, 0x14b});
+      call(0x2769f, {});
+      while (m_.r32(call(0x28429, {})) != 0) {}  // the key let go
+      const std::uint32_t mouse = scratch(0x30);
+      call(0x27af4, {mouse});
+      do {
+        call(0x27bff, {mouse});
+        if (m_.r32(call(0x28429, {})) == 0x1b) done = 1;
+        if (m_.r8(mouse + 1) != 0) {
+          const std::int32_t x = std::int32_t(m_.r32(mouse + 0xc)), y = std::int32_t(m_.r32(mouse + 0x10));
+          auto lit = [&](std::uint32_t picture, std::uint32_t px, std::uint32_t x0, std::uint32_t x1) {
+            call(0x329bc, {px, 0x137, m_.r32(pics + picture)});
+            call(0x345ba, {x0, 0x123, x1, 0x14b});
+            call(0x2769f, {});
+          };
+          if (x < 0x6e || x > 0x212 || y < 0x38 || y > 0x158) {  // outside the box: no
+            lit(0x10, 0x1b3, 0x178, 0x1ee);
+            done = 1;
+            yes = 0;
+          }
+          if (x >= 0x6a && x <= 0x133 && y >= 0x123 && y <= 0x14b) {  // YES
+            lit(8, 0xce, 0x6a, 0x133);
+            done = 1;
+            yes = 1;
+          }
+          if (x >= 0x178 && x <= 0x1ee && y >= 0x123 && y <= 0x14b) {  // NO
+            lit(0x10, 0x1b3, 0x178, 0x1ee);
+            done = 1;
+            yes = 0;
+          }
+          const std::uint32_t until = m_.r32(m_.g(0x159554)) + 0x91;
+          while (std::int32_t(m_.r32(m_.g(0x159554))) < std::int32_t(until)) show_again();
+        }
+        call(0x756a4, {});
+        if (!done) show_again();
+      } while (!done);
+      call(0x32b99, {0x6e, 0x38, under});
+      call(0x345ba, {0x6e, 0x38, 0x212, 0x158});
+      call(0x27714, {under, m_.g(0xfd3e0), 0xc9});
+      if (const std::uint32_t old = m_.r32(m_.g(0x2113d8))) call(0x279d0, {call(0x21b24, {old, 0})});
+      m_.w32(m_.g(0x2113d8), 0);
+      call(0x330a9, {0xd});
+      if (yes) {
+        m_.w8(m_.g(0x20fc54), 1);
+        services_.quit();  // 0x1422c(0, "Program terminated.")
+      }
+      return yes;
+    }
+    // --- the sprite windows
+    case 0x23ce6: {  // (record, file name, flag): an actor for that sprite file
+      if (!scene_) scene_ = std::make_unique<Scene>(services_);
+      const int file = scene_->bank.load(text(arg(1)));
+      if (file < 0) return arg(0);
+      scene_->made.emplace_back(arg(0), away::make_actor(scene_->bank, file, std::int32_t(m_.r32(m_.g(0x159554)))));
+      return arg(0);
+    }
+    case 0x124b8:  // (record, depth)
+      if (scene_)
+        if (away::Actor* a = scene_->find(arg(0))) a->depth = std::int32_t(arg(1));
+      return 0;
+    case 0x20d30: {  // (record): onto the window list
+      if (!scene_) return 0;
+      for (auto it = scene_->made.begin(); it != scene_->made.end(); ++it)
+        if (it->first == arg(0)) {
+          if (!scene_->have_background) {  // what the windows are drawn over
+            scene_->room.background.resize(640 * 480);
+            m_.read(m_.r32(m_.g(0x10534c)), scene_->room.background.data(), 640 * 480);
+            scene_->have_background = true;
+          }
+          scene_->room.actors.push_back(std::move(it->second));
+          scene_->listed.push_back(arg(0));
+          scene_->made.erase(it);
+          break;
+        }
+      return 0;
+    }
+    case 0x1be4d: {  // (list, flag): the windows updated and drawn into the back buffer
+      if (!scene_ || scene_->listed.empty()) return 0;
+      scene_->room.clock = std::int32_t(m_.r32(m_.g(0x159554)));
+      away::update(scene_->room, scene_->bank);
+      away::draw(scene_->room, scene_->bank, scene_->canvas);
+      m_.write(m_.r32(m_.g(0x10534c)), scene_->canvas.pixels.data(), 640 * 480);
+      call(0x345ba, {0, 0, 0x27f, 0x1df});
+      return 0;
+    }
+    case 0x24090:  // (record): hidden
+      if (scene_)
+        if (away::Actor* a = scene_->find(arg(0))) away::hide(*a);
+      return 0;
+    case 0x240f2: {  // (record, flag): off the list; the record is returned to be freed
+      if (!scene_) return arg(0);
+      for (std::size_t k = 0; k < scene_->listed.size(); ++k)
+        if (scene_->listed[k] == arg(0)) {
+          scene_->listed.erase(scene_->listed.begin() + std::ptrdiff_t(k));
+          scene_->room.actors.erase(scene_->room.actors.begin() + std::ptrdiff_t(k));
+          break;
+        }
+      std::erase_if(scene_->made, [&](const auto& e) { return e.first == arg(0); });
+      if (scene_->listed.empty()) scene_->have_background = false;
+      return arg(0);
+    }
     default: {
       if (!scratch_base_) scratch(4);
       const std::uint32_t esp = native_stack_;

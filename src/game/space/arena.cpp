@@ -138,6 +138,14 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   m.w32(m.g(0x1896a8), E);
   write_ship(m, host, ship);
 
+  // The ship's travel record (0x210764), the warp films shown (0x159ebc).
+  if (!st.astro.empty()) {
+    const std::uint32_t astro = host.alloc(std::uint32_t(std::max<std::size_t>(st.astro.size(), 0x300)));
+    m.write(astro, st.astro.data(), st.astro.size());
+    m.w32(m.g(0x210764), astro);
+  }
+  m.w8(m.g(0x159ebc), std::uint8_t(st.warp_films));
+
   // The world record (0xaaa9c); its values come from the engine before every script call.
   const std::uint32_t world = host.alloc(0xec);
   m.w32(world + 0xbc, 0);
@@ -187,6 +195,9 @@ void read_back(ArenaMem& m, CombatState& st) {
   st.auto_weapons = m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0;
   st.combat_difficulty = std::int32_t(m.r32(m.g(0x16642c)));
   st.clock = m.r32(m.g(0x159554));
+  st.autowarp = m.r32(m.g(0x210350)) != 0;
+  st.autowarp_speed = std::int32_t(m.r32(m.g(0x210354)));
+  for (std::uint32_t j = 0; j < 5; ++j) st.autowarp_place[j] = std::int16_t(m.r16(m.g(0x210344) + 2 * j));
 }
 
 }  // namespace afu::space

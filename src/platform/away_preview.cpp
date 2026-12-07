@@ -1435,6 +1435,9 @@ static int session(int argc, char** argv) {
     cs.effects_volume = g.effects_volume;
     cs.music_volume = g.music_volume;
     cs.clock = std::uint32_t(r.room.clock);
+    cs.astro = host.astro_block() ? *host.astro_block() : std::vector<std::uint8_t>{};
+    cs.warp_films = host.warp_films;
+    cs.autowarp = false;
     CombatScreenIo io;
     io.folders = folders;
     io.save_root = save_dir.parent_path();
@@ -1459,6 +1462,11 @@ static int session(int argc, char** argv) {
   };
   auto finish_combat = [&] {
     const int room = combat->room();
+    if (combat->quit()) {  // the quit box in combat: the program ends
+      combat.reset();
+      running = false;
+      return;
+    }
     if (!combat->error().empty()) {
       log_line("combat stopped: " + combat->error());
       notice = "Combat stopped: " + combat->error();
@@ -1473,6 +1481,14 @@ static int session(int argc, char** argv) {
     host.ship_hold = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
     host.set_world_i32(0x20, (room & 0xff) == 0xfe ? host.world_i32(0x20) : room);
+    if (room == 0x104 && g.combat.autowarp) {  // an autowarp (0x8ef28): astrogation takes it (as 0x61ae7's)
+      for (int j = 0; j < 5; ++j) host.autowarp_target[std::size_t(j)] = g.combat.autowarp_place[std::size_t(j)];
+      host.set_global_210350(1);
+      host.set_global_210354(g.combat.autowarp_speed);
+      host.set_world_i32(0x20, 0);
+      host.ship_result = 0x104;
+      return;
+    }
     if (after_combat) after_combat(room);
   };
   // the room's buttons: BRIDGE (0) back to the bridge; TACTICAL (7) is space combat

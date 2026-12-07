@@ -185,6 +185,11 @@ class CombatSession::Services final : public afu::space::CombatServices {
     s_.talk_text_ = text;
     s_.yield(Wait::Conversation);
   }
+  // the quit box's YES: the battle stops and the program ends
+  void quit() override {
+    s_.quit_ = true;
+    throw Stopped{};
+  }
   // 0x1a1c6: a film
   void film(const std::string& name) override {
     s_.film_ = name;

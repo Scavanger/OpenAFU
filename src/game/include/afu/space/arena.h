@@ -6,6 +6,7 @@
 // engine around combat keeps what lasts from battle to battle (CombatState) and gets it back after.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -23,6 +24,12 @@ struct CombatState {
   bool sound_on = true, music_on = true;     // 0x189558, 0x189559
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   std::uint32_t clock = 0;                   // the game clock (0x159554, 0x123 a second)
+  std::vector<std::uint8_t> astro;           // the ship's travel record (0x210764; the astro save block)
+  int warp_films = 1;                        // 0x159ebc: how many warp films the game shows
+  // out: an autowarp combat left on (exit 0x104): 0x210350, its speed 0x210354, its place 0x210344
+  bool autowarp = false;
+  std::int32_t autowarp_speed = 0;
+  std::array<std::int16_t, 5> autowarp_place{};
 };
 
 // The stack pointer combat starts with (as the original's room loop called room 7).

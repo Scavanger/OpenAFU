@@ -137,6 +137,8 @@ class CombatServices {
   virtual void talk(std::int32_t object, const std::string& text) { (void)object; (void)text; }
   // A film by its file name (0x1a1c6); returns when it is over.
   virtual void film(const std::string& name) { (void)name; }
+  // The player chose to leave the game (the quit box in combat, 0x978e4's YES).
+  virtual void quit() {}
   // The music's master volume (0x237a0 → the sound driver).
   virtual void music_volume(std::uint32_t volume) { (void)volume; }
 };
@@ -148,6 +150,7 @@ std::string guest_format(Mem& m, std::uint32_t fmt, const std::uint32_t* args, s
 class CombatHost final : public Fallback {
  public:
   CombatHost(ArenaMem& m, CombatServices& services);
+  ~CombatHost();
   std::uint32_t call(std::uint32_t original, std::initializer_list<std::uint32_t> args) override;
 
   // The heap the host allocates from (zero-filled, never reused within a battle).
@@ -177,6 +180,9 @@ class CombatHost final : public Fallback {
   std::vector<std::uint8_t> shown_;  // the picture on the screen (the back buffer as last shown)
   // the screen as it is with the DAC as it is now (while the original waits on the clock)
   void show_again();
+  // the sprite windows (0x23ce6 and relatives): actors by their records' addresses, drawn by 0x1be4d
+  struct Scene;
+  std::unique_ptr<Scene> scene_;
   std::vector<std::pair<std::int32_t, std::string>> films_;  // movie.map (0x19dc1), read when first needed
   bool films_read_ = false;
   std::uint32_t clock_base_ = 0;

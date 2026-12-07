@@ -49,6 +49,9 @@ std::optional<int> size_at(const std::vector<Region>& regions, int x, int y, int
 class SpriteBank : public sprite::PictureSource {
  public:
   explicit SpriteBank(std::vector<std::filesystem::path> folders) : folders_(std::move(folders)) {}
+  // The files from `loader` (a name, any case) instead of folders.
+  using Loader = std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>;
+  explicit SpriteBank(Loader loader) : loader_(std::move(loader)) {}
   // Loads `name` (e.g. "RIKER.SPR", any case); returns its file number or -1.
   int load(const std::string& name);
   std::span<const std::uint8_t> file(int n) const { return files_[std::size_t(n)]; }
@@ -64,6 +67,7 @@ class SpriteBank : public sprite::PictureSource {
 
  private:
   std::vector<std::filesystem::path> folders_;
+  Loader loader_;
   std::vector<std::vector<std::uint8_t>> files_;
   std::vector<std::string> names_;
   std::vector<std::pair<std::uint32_t, std::unique_ptr<sprite::Picture>>> pictures_;

@@ -61,6 +61,7 @@ class CombatSession {
   std::uint32_t clock() const;  // the game clock (0x159554) as combat has it
   int room() const { return room_; }  // after Done: 0 bridge, 9 engineering, ...; -1 stopped
   const std::string& error() const { return error_; }
+  bool quit() const { return quit_; }  // the player chose to leave the game (room() is -1)
 
   class Services;  // the CombatServices combat calls (on its thread)
 
@@ -79,7 +80,7 @@ class CombatSession {
   SDL_Thread* thread_ = nullptr;
   SDL_Mutex* mutex_ = nullptr;
   SDL_Condition* cond_ = nullptr;
-  bool combat_turn_ = false, finished_ = false, stopping_ = false;
+  bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false;
   Wait waiting_ = Wait::Frame;
   std::uint32_t answer_ = 0;
   int room_ = -1;
