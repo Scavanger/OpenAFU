@@ -281,6 +281,43 @@ void delayed_sounds(Mem& m, Fallback& fb) {
   }
 }
 
+void engineering_voice(Mem& m, Fallback& fb, std::int32_t mode, std::int32_t level, std::uint32_t t) {
+  auto report = [&](std::int32_t line) {
+    sound_by_id(m, fb, 0x6b, 0);
+    sound_after(m, fb, 0x47, 0);
+    if (line >= 0) sound_after(m, fb, line, 0);
+  };
+  if (t == 1) {
+    report(0x4e);
+    m.w32(m.g(0x210ae8), 0x1fe);
+    m.w32(m.g(0x210df8), 1);
+  } else if (t == 3) {
+    sound_by_id(m, fb, 0x47, 0);
+    sound_after(m, fb, 0x4d, 0);
+  } else if (t == 5 || t == 6) {
+    report(0x4c);
+  } else if (t >= 9 && t <= 0xb) {
+    report(0x48);
+  } else if (t >= 0xe && t <= 0x10) {
+    report(0x4b);
+  } else if (t >= 0x13 && t <= 0x15) {
+    report(0x49);
+  } else if (t >= 0x1d && t <= 0x1f) {
+    report(mode == 1 ? 0x4a : -1);
+  }
+  // (the original's second range, 0x17 <= level and level < 0x1c reversed, can never hold)
+  if (level > 0x2f && level <= 0x34) {
+    sound_by_id(m, fb, 0x6b, 1);
+    sound_by_id(m, fb, mode == 1 ? 0x63 : 0x67, 1);
+  } else if (level > 10 && level < 0xe) {
+    sound_by_id(m, fb, 0x6b, 1);
+    sound_by_id(m, fb, mode == 1 ? 0x65 : 0x69, 1);
+  } else if (level <= 0) {
+    sound_by_id(m, fb, 0x6b, 1);
+    sound_by_id(m, fb, mode == 1 ? 0x66 : 0x6a, 1);
+  }
+}
+
 void sound_service(Mem& m, Fallback& fb) {
   if (!sound_on(m)) return;
   fb.call(0x234a4, {});  // SoundQueueService

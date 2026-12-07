@@ -280,7 +280,7 @@ void run_generator(Mem& m, Fallback& fallback, std::uint32_t record, std::uint32
   }
   const std::int32_t level = truncate_to_int(double(ratio) * double(condition) * m.rd(m.g(gen.level)));
   if (strained && record == m.r32(m.g(0x1896a8)) && (ri(m, sys + 0x78) <= 0x32 || level < 0x36))
-    fallback.call(0x7435b, {std::uint32_t(gen.warning), std::uint32_t(level), m.r32(sys + 0x78)});
+    engineering_voice(m, fallback, std::int32_t(std::uint32_t(gen.warning)), std::int32_t(std::uint32_t(level)), m.r32(sys + 0x78));  // 0x7435b
 }
 }  // namespace
 

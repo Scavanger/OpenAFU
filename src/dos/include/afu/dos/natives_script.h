@@ -160,6 +160,7 @@ uint64_t native_reset_panel_buttons(NativeCall& c);
 uint64_t native_new_message_logs(NativeCall& c);
 uint64_t native_system_percent(NativeCall& c);
 uint64_t native_shields_percent(NativeCall& c);
+uint64_t native_engineering_voice(NativeCall& c);
 uint64_t native_target_arrow(NativeCall& c);
 uint64_t native_cloak_step(NativeCall& c);
 uint64_t native_weapons_lock(NativeCall& c);

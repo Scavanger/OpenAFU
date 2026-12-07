@@ -1481,6 +1481,12 @@ uint64_t native_shields_percent(NativeCall& c) {  // 0x6f508
   GuestMem m(c);
   return uint32_t(space::shields_percent(m, c.arg(0)));
 }
+uint64_t native_engineering_voice(NativeCall& c) {  // 0x7435b
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::engineering_voice(m, fallback, int32_t(c.arg(0)), int32_t(c.arg(1)), c.arg(2));
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

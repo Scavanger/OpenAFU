@@ -38,4 +38,8 @@ void sound_service(Mem& m, Fallback& fallback);
 void channel_queues(Mem& m, Fallback& fallback);
 void delayed_sounds(Mem& m, Fallback& fallback);
 
+// 0x7435b(engineering mode, level, event): the engineer's voice reports for a system event (the
+// alarm 0x6b, "engineering" 0x47, then the event's line) and its level (low / critical lines).
+void engineering_voice(Mem& m, Fallback& fallback, std::int32_t mode, std::int32_t level, std::uint32_t event);
+
 }  // namespace afu::space
