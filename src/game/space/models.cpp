@@ -3,6 +3,7 @@
 
 #include "afu/space/ai.h"
 #include "afu/space/fx.h"
+#include "afu/space/release.h"
 #include "afu/space/submesh_program.h"
 
 namespace afu::space {
@@ -201,7 +202,7 @@ void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship) {
       found = i;
       break;
     }
-  fallback.call(0x92ca0, {m.r32(ship + 0x1c)});
+  clear_blip(m, m.r32(ship + 0x1c));  // 0x92ca0
   if (found == 0xffffffffu) return;
   if (m.r32(ship + 0xcc) != 0) fallback.call(0xa8ae4, {m.r32(ship + 0xcc)});
   m.w32(ship + 0xcc, 0);
@@ -244,28 +245,28 @@ void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship) {
       acquire_target(m, fallback, m.r32(list() + 0xc));  // 0x78440
   }
   if (kind(ship) != 2) {
-    fallback.call(0x70430, {m.r32(ship + 0x564)});
-    fallback.call(0x70a3c, {m.r32(ship + 0x564)});
+    cut_engineering(m, fallback, m.r32(ship + 0x564));   // 0x70430
+    free_engineering(m, fallback, m.r32(ship + 0x564));  // 0x70a3c
   } else {
-    fallback.call(0x70430, {m.r32(ship + 0x564)});
+    cut_engineering(m, fallback, m.r32(ship + 0x564));
   }
   m.w32(ship + 0x564, 0);
-  fallback.call(0x8f619, {ship});
-  fallback.call(0x8a9c5, {ship});
+  drop_camera_requests(m, ship);  // 0x8f619
+  wipe_sensor_marker(m, ship);    // 0x8a9c5
   if (m.r32(m.r32(ship + 0x704) + 0x30) != 0) free_anim_texture(m, fallback, m.r32(m.r32(ship + 0x704) + 0x30));  // 0x8941b
   m.w32(m.r32(ship + 0x704) + 0x30, 0);
-  if (m.r32(ship + 0x11c) != 0) fallback.call(0x7af06, {m.r32(ship + 0x11c), remains});
+  if (m.r32(ship + 0x11c) != 0) free_texture_swaps(m, fallback, m.r32(ship + 0x11c), remains != 0);  // 0x7af06
   m.w32(ship + 0x11c, 0);
-  fallback.call(0x93a87, {ship});
+  free_shield_anim(m, fallback, ship);  // 0x93a87
   if (m.r32(ship + 0x704) != 0) free_entity(m, fallback, m.r32(ship + 0x704), remains != 0);  // 0x95500
   m.w32(ship + 0x704, 0);
   if (m.r32(ship + 0x70c) != 0) free_entity(m, fallback, m.r32(ship + 0x70c), remains != 0);
   m.w32(ship + 0x70c, 0);
   if (m.r32(ship + 0x120) != 0) fallback.call(0x221b8, {m.r32(ship + 0x120)});  // SoundUnload
   if (m.r32(ship + 0x124) != 0) fallback.call(0x221b8, {m.r32(ship + 0x124)});
-  if (m.r8(ship + 0x29) & 4) fallback.call(0x85d5c, {ship, remains});
-  if (m.r8(ship + 0x29) & 2) fallback.call(0x8879a, {ship, remains});
-  fallback.call(0x7d070, {ship});
+  if (m.r8(ship + 0x29) & 4) free_torpedo_launcher(m, fallback, ship, remains);  // 0x85d5c
+  if (m.r8(ship + 0x29) & 2) free_phasers(m, fallback, ship, remains);           // 0x8879a
+  detach_tactics(m, fallback, ship);                                                // 0x7d070
   if (m.r32(ship + 0xc4) == 0 || remains != 0)
     fallback.call(0x27eac, {m.g(0xfcc9d)});  // "Instance skipped.\n"
   else
