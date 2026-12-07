@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/space_loop.h"
+#include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
 #include <cstring>
@@ -123,7 +124,7 @@ void space_panel(Mem& m, Fallback& fallback, std::uint32_t ebp) {
     const std::int32_t spread = std::int32_t(m.r32(m.g(0x210e94)));
     fallback.call(0xb0b03, {m.r32(m.r32(ebp - 0x1c) + 0x10), m.g(0xfb79d), std::uint32_t(spread / 0x2e)});
   }
-  fallback.call(0x31144, {m.r32(ebp - 0x14)});
+  draw_items(m, fallback, m.r32(ebp - 0x14));
   m.w8(ebp - 0x4, 0);
   m.w8(m.g(0x210e04), 0);
   m.w32(m.g(0x210e10), 0);

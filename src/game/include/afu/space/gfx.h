@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
 
 namespace afu::space {
 
@@ -28,5 +29,29 @@ void draw_sprite(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t sprite)
 void put_picture(Mem& m, std::int32_t x, std::int32_t y, std::uint32_t picture);
 // 0x315c7: a button's picture (+0x38 up, +0x3c down by byte +1) at (+8, +0xc), its rectangle marked.
 void draw_button_picture(Mem& m, std::uint32_t button);
+
+// The panel items (each a record drawn by its kind):
+// 0x318a5 a label (+0x10 text at (+0+1, +4+2) in font 2), 0x3191d the same in font 0, colour 0xad;
+// 0x317c4 a frame (words x0, y0, x1, y1, colour 0x84); 0x313bc / 0x3136a / 0x3174f / 0x314cc /
+// 0x3143f pictures; 0x32073 a filled box; 0x31649 a button with a caption.
+void draw_label(Mem& m, std::uint32_t label);
+void draw_label_plain(Mem& m, std::uint32_t label);
+void draw_frame(Mem& m, std::uint32_t frame);
+void draw_switch_picture(Mem& m, std::uint32_t item);
+void draw_still(Mem& m, std::uint32_t item);
+void draw_slider_pictures(Mem& m, std::uint32_t item);
+void draw_light(Mem& m, std::uint32_t light);
+void draw_pair_pictures(Mem& m, std::uint32_t item);
+void draw_cleared_box(Mem& m, std::uint32_t box);
+void draw_caption_button(Mem& m, std::uint32_t button);
+// 0x3228c: a gauge (+0 mark, +4 level, +0x10 x, +0x14 y, +0x18 flags, +0x28 picture, +0x2c extra):
+// bars of 5 (0x32116 with flag 0x400), ten cells (0x31c7e 0x40, 0x31e3a 0x1000, 0x319a4 0x100) or
+// the bar of 20 with the mark as a pointer and, with flag 0x200, the extra's +0x78 below.
+void draw_gauge(Mem& m, std::uint32_t gauge);
+// 0x328f5(x, y, text): text in font 2, its 100 x 20 box marked.
+void draw_text_box(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text);
+// 0x31144: every shown item of a list (count, then 0x54-byte entries: +0 shown, +0x1c kind,
+// +0x20 record); an unknown kind is reported (MonoPrint) and ends the list.
+void draw_items(Mem& m, Fallback& fallback, std::uint32_t list);
 
 }  // namespace afu::space

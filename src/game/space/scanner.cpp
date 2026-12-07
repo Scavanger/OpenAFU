@@ -61,7 +61,7 @@ void scanner_status(Mem& m, Fallback& fallback, std::uint32_t buffer) {
     const std::uint32_t systems = m.r32(m.r32(m.g(0x1896a8)) + 0x20);
     for (std::uint32_t k = 0; k < 8; ++k)
       if (m.r32(systems + 0x84c + 0x9c * k) != 0) m.w32(lights(m) + 0x3c + 0x40 * k, 1);
-    for (std::uint32_t k = 0; k < 8; ++k) fallback.call(0x314cc, {lights(m) + 0x40 * k});
+    for (std::uint32_t k = 0; k < 8; ++k) draw_light(m, lights(m) + 0x40 * k);
     for (const std::uint32_t item : {0x560u, 0x5b4u, 0x608u}) {
       const std::uint32_t view = m.r32(m.r32(m.g(0x1896a4)) + m.r32(m.g(0x210e18)) * 0x10 + 0x18);
       draw_button_picture(m, m.r32(view + item));
@@ -131,7 +131,7 @@ void select_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
   }
   fallback.call(0x75217, {7});
   fallback.call(0x75383, {voice, 0});
-  if (ri(m, m.g(0x210e18)) == 5 && ri(m, m.g(0x167744)) == 7) fallback.call(0x3143f, {m.r32(panel)});
+  if (ri(m, m.g(0x210e18)) == 5 && ri(m, m.g(0x167744)) == 7) draw_pair_pictures(m, m.r32(panel));
 }
 
 void log_message(Mem& m, Fallback& fallback, std::uint32_t log, std::uint32_t text) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/panels.h"
+#include "afu/space/gfx.h"
 
 #include "afu/space/math3d.h"
 #include "afu/space/stars.h"
@@ -21,12 +22,12 @@ void weapon_readouts(Mem& m, Fallback& fallback, std::int32_t shown) {
     const std::uint32_t w = panel() + r.widget;
     const std::uint32_t system = m.r32(w + 0x2c);
     m.w32(w, m.r32(system + 0x30));
-    if (m.r32(system + 0x30) != m.r32(m.g(r.last))) fallback.call(0x3228c, {w});
+    if (m.r32(system + 0x30) != m.r32(m.g(r.last))) draw_gauge(m, w);
     m.w32(m.g(r.last), m.r32(system + 0x30));
     fallback.call(0xb0b03, {m.g(0x210e58), m.g(r.format), m.r32(w + 4)});
     clear_rows(m, 0x10c, std::int32_t(r.y0), 0x122, std::int32_t(r.y1), 0);
     mark_dirty_rows(m, 0x10c, std::int32_t(r.y0), 0x122, std::int32_t(r.y1));
-    fallback.call(0x328f5, {0x10c, r.y0, m.g(0x210e58)});
+    draw_text_box(m, 0x10c, r.y0, m.g(0x210e58));
   }
 }
 
@@ -48,8 +49,8 @@ void system_gauges(Mem& m, Fallback& fallback, bool reset) {
     m.w32(value, m.r32(system + 0x30));
     m.w32(percent, m.r32(g));
     fallback.call(0xb0b03, {m.r32(label() + 0x10), m.g(0xfbf3d), m.r32(g)});
-    fallback.call(0x318a5, {label()});
-    fallback.call(0x3228c, {g});
+    draw_label(m, label());
+    draw_gauge(m, g);
   }
 }
 

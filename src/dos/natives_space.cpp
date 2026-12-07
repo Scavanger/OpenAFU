@@ -1054,6 +1054,77 @@ uint64_t native_button_picture(NativeCall& c) {  // 0x315c7
   space::draw_button_picture(m, c.arg(0));
   return 0;
 }
+uint64_t native_draw_label(NativeCall& c) {  // 0x318a5
+  GuestMem m(c);
+  space::draw_label(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_label_plain(NativeCall& c) {  // 0x3191d
+  GuestMem m(c);
+  space::draw_label_plain(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_frame(NativeCall& c) {  // 0x317c4
+  GuestMem m(c);
+  space::draw_frame(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_switch_picture(NativeCall& c) {  // 0x313bc
+  GuestMem m(c);
+  space::draw_switch_picture(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_still(NativeCall& c) {  // 0x3136a
+  GuestMem m(c);
+  space::draw_still(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_slider_pictures(NativeCall& c) {  // 0x3174f
+  GuestMem m(c);
+  space::draw_slider_pictures(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_light(NativeCall& c) {  // 0x314cc
+  GuestMem m(c);
+  space::draw_light(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_pair_pictures(NativeCall& c) {  // 0x3143f
+  GuestMem m(c);
+  space::draw_pair_pictures(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_cleared_box(NativeCall& c) {  // 0x32073
+  GuestMem m(c);
+  space::draw_cleared_box(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_caption_button(NativeCall& c) {  // 0x31649
+  GuestMem m(c);
+  space::draw_caption_button(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_gauge(NativeCall& c) {  // 0x3228c
+  GuestMem m(c);
+  space::draw_gauge(m, c.arg(0));
+  return 0;
+}
+uint64_t native_draw_text_box(NativeCall& c) {  // 0x328f5
+  GuestMem m(c);
+  space::draw_text_box(m, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_put_picture(NativeCall& c) {  // 0x36113
+  GuestMem m(c);
+  space::put_picture(m, int32_t(c.arg(0)), int32_t(c.arg(1)), c.arg(2));
+  return 0;
+}
+uint64_t native_draw_items(NativeCall& c) {  // 0x31144
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::draw_items(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

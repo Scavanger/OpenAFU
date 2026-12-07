@@ -3,6 +3,8 @@
 
 #include "afu/space/stars.h"
 
+#include <cstring>
+
 namespace afu::space {
 
 void gfx_set_colours(Mem& m, std::uint8_t main, std::uint8_t shadow) {
@@ -245,6 +247,303 @@ void draw_button_picture(Mem& m, std::uint32_t b) {
   if (pic == 0) return;
   put_picture(m, std::int32_t(m.r32(b + 8)), std::int32_t(m.r32(b + 0xc)), pic);
   mark_dirty_rows(m, std::int32_t(m.r32(b + 8)), std::int32_t(m.r32(b + 0xc)), std::int32_t(m.r32(b + 0x10)), std::int32_t(m.r32(b + 0x14)));
+}
+
+namespace {
+
+inline std::int32_t I(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
+inline void clear(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t v) {
+  clear_rows(m, x0, y0, x1, y1, v);
+}
+inline void vl(Mem& m, std::int32_t x, std::int32_t y0, std::int32_t y1, std::uint8_t c) {
+  vline(m, std::uint32_t(x), std::uint32_t(y0), std::uint32_t(y1), c);
+}
+inline void hl(Mem& m, std::int32_t y, std::int32_t x0, std::int32_t x1, std::uint8_t c) {
+  hline(m, std::uint32_t(y), std::uint32_t(x0), std::uint32_t(x1), c);
+}
+inline void clamp(Mem& m, std::uint32_t a, std::int32_t hi) {
+  if (I(m, a) > hi) m.w32(a, std::uint32_t(hi));
+  if (I(m, a) < 0) m.w32(a, 0);
+}
+
+void gauge_fives(Mem& m, std::uint32_t g) {  // 0x32116
+  const std::int32_t x = I(m, g + 0x10), y = I(m, g + 0x14);
+  clear(m, x, y, x + 0x79, y + 0x13, 0);
+  if (I(m, g + 4) != 0) {
+    const std::uint32_t n = std::uint32_t(I(m, g + 4) / 5);
+    for (std::uint32_t i = 0; i < n; ++i) clear(m, x + 6 * std::int32_t(i), y, x + 6 + 6 * std::int32_t(i), y + 0x11, 0xaf);
+  }
+  const std::int32_t n = I(m, g) / 5;
+  for (std::uint32_t i = 0; i < std::uint32_t(n); ++i)
+    clear(m, x + 1 + 6 * std::int32_t(i), y + 1, x + 5 + 6 * std::int32_t(i), y + 0x10, 0xad);
+  if (n < 0x14)
+    for (std::uint32_t i = std::uint32_t(n); i < 0x14; ++i)
+      clear(m, x + 1 + 6 * std::int32_t(i), y + 1, x + 5 + 6 * std::int32_t(i), y + 0x10, 0x84);
+}
+
+void gauge_cells_12(Mem& m, std::uint32_t g) {  // 0x31c7e
+  clamp(m, g, 10);
+  clamp(m, g + 4, 10);
+  const std::int32_t x = I(m, g + 0x10), y = I(m, g + 0x14);
+  if (m.r32(g + 0x28) != 0) put_picture(m, x, y, m.r32(g + 0x28));
+  for (std::uint32_t i = m.r32(g); i < 10; ++i) {
+    const std::int32_t k = 12 * std::int32_t(i);
+    clear(m, x + 2 + k, y + 2, x + 0xa + k, y + 0x14, 0x82);
+  }
+  if (m.r32(g + 4) != 0)
+    for (std::uint32_t i = 0; i < m.r32(g + 4); ++i) {
+      const std::int32_t a = x + 12 * std::int32_t(i), b = x + 12 * std::int32_t(i + 1);
+      vl(m, a, y + 1, y + 0x16, 0xaf);
+      vl(m, b, y + 1, y + 0x16, 0xaf);
+      hl(m, y + 1, a, b, 0xaf);
+      hl(m, y + 0x16, a, b, 0xaf);
+    }
+}
+
+void gauge_cells_10(Mem& m, std::uint32_t g) {  // 0x31e3a
+  clamp(m, g, 10);
+  clamp(m, g + 4, 10);
+  const std::int32_t x = I(m, g + 0x10), y = I(m, g + 0x14);
+  if (m.r32(g + 0x28) != 0) put_picture(m, x, y, m.r32(g + 0x28));
+  for (std::uint32_t i = m.r32(g + 4); i < 10; ++i) {
+    const std::int32_t k = 10 * std::int32_t(i);
+    clear(m, x + 1 + k, y + 1, x + 9 + k, y + 0x11, 0x84);
+    clear(m, x + 2 + k, y + 2, x + 8 + k, y + 0x10, 0x87);
+    clear(m, x + 3 + k, y + 3, x + 7 + k, y + 0xf, 0x85);
+  }
+  if (I(m, g) == I(m, g + 4) || I(m, g) <= 0) return;
+  const std::int32_t k = I(m, g) - 1, a = x + 10 * k, b = x + 10 * (k + 1);
+  vl(m, a, y + 1, y + 0x11, 0xad);
+  vl(m, b, y + 1, y + 0x11, 0xad);
+  hl(m, y + 1, a, b, 0xad);
+  hl(m, y + 0x12, a, b, 0xad);
+}
+
+void gauge_segments(Mem& m, std::uint32_t g) {  // 0x319a4
+  clamp(m, g + 4, 10);
+  const std::int32_t x = I(m, g + 0x10), y = I(m, g + 0x14);
+  for (std::uint32_t i = 0; i < m.r32(g + 4); ++i) {
+    const std::int32_t k = 10 * std::int32_t(i);
+    put_picture(m, x + k, y, m.r32(g + 0x28));
+    vl(m, x + 1 + k, y, y + 0x12, 0);
+    vl(m, x + 0xb + k, y, y + 0x12, 0);
+  }
+  hl(m, y - 1, x, x + 0x67, 0);
+  hl(m, y - 2, x, x + 0x67, 0);
+  hl(m, y, x, x + 0x67, 0);
+  hl(m, y + 0x12, x, x + 0x67, 0);
+  hl(m, y + 0x11, x, x + 0x67, 0);
+  if (I(m, g + 4) < 10)
+    for (std::uint32_t i = m.r32(g + 4); i < 10; ++i) {
+      const std::int32_t k = 10 * std::int32_t(i);
+      clear(m, x + k, y, x + 9 + k, y + 0xf, 0);
+      clear(m, x + 1 + k, y, x + 8 + k, y + 0xe, 0x84);
+    }
+  if (m.r32(g) != 0) {
+    const std::int32_t b = x + 10 * I(m, g), a = x - 9 + 10 * I(m, g);
+    vl(m, b, y, y + 0x11, 0xad);
+    vl(m, a, y, y + 0x11, 0xad);
+    hl(m, y, a, b, 0xad);
+    hl(m, y + 0x11, a, b, 0xad);
+  }
+}
+
+double rd(Mem& m, std::uint32_t a) {
+  const std::uint64_t v = std::uint64_t(m.r32(a)) | std::uint64_t(m.r32(a + 4)) << 32;
+  double d;
+  std::memcpy(&d, &v, 8);
+  return d;
+}
+
+}  // namespace
+
+void draw_gauge(Mem& m, std::uint32_t g) {
+  clamp(m, g + 4, 100);
+  clamp(m, g, 100);
+  const std::uint8_t f8 = m.r8(g + 0x18), f9 = m.r8(g + 0x19);
+  const std::int32_t x = I(m, g + 0x10), y = I(m, g + 0x14);
+  if (f9 & 4) {
+    gauge_fives(m, g);
+    mark_dirty_rows(m, x, y, x + 0x79, y + 0x13);
+    return;
+  }
+  if (f8 & 0x40) {
+    gauge_cells_12(m, g);
+    mark_dirty_rows(m, x, y, x + 0x7d, y + 0x19);
+    return;
+  }
+  if (f9 & 0x10) {
+    gauge_cells_10(m, g);
+    mark_dirty_rows(m, x, y, x + 0x65, y + 0x13);
+    return;
+  }
+  vl(m, x - 4, y, y + 0xf, 0xad);
+  vl(m, x - 3, y, y + 0xf, 0xad);
+  if (f9 & 1) {
+    gauge_segments(m, g);
+    mark_dirty_rows(m, x, y, x + 0x6c, y + 0x13);
+    return;
+  }
+  put_picture(m, x, y, m.r32(g + 0x28));
+  const std::int32_t level = I(m, g + 4), q = level / 5, r = level % 5;
+  if (q < 0x14) {
+    for (std::uint32_t i = std::uint32_t(q + 1); i < 0x14; ++i)
+      clear(m, x + 6 * std::int32_t(i), y, x + 4 + 6 * std::int32_t(i), y + 0xf, 0x84);
+    if (r >= 0)
+      for (std::uint32_t i = std::uint32_t(r); i < 5; ++i) vl(m, x + 6 * q + std::int32_t(i), y, y + 0xf, 0x84);
+  }
+  if (I(m, g + 4) == 0) {
+    vl(m, x - 2, y, y + 0xf, 0);
+    vl(m, x - 1, y, y + 0xf, 0);
+  }
+  if (m.r32(g) != 0) {
+    const float a = float(double(I(m, g)) / rd(m, m.g(0xf3e29)));
+    const float b = float(double(a) * rd(m, m.g(0xf3e31)));
+    const std::uint32_t e = std::uint32_t(std::int32_t(b)) + m.r32(g + 0x10);  // frndint (chop), fistp
+    const std::uint32_t ux = m.r32(g + 0x10);
+    const std::int32_t ei = std::int32_t(e);
+    if (e > ux) {
+      for (std::uint32_t i = 0; i < 7; ++i) hl(m, y + std::int32_t(i), x - 2, ei, 0xad);
+      if (!(ux + 4 > e)) hl(m, y + 6, x - 2, ei - 5, 0xa9);
+      if (ux + 3 < e) hl(m, y + 6, ei - 4, ei, 0xad);
+      if (ux + 2 < e) hl(m, y + 7, ei - 3, ei, 0xad);
+      if (ux + 1 < e) hl(m, y + 8, ei - 2, ei, 0xad);
+      if (e > ux) hl(m, y + 9, ei - 1, ei, 0xad);
+    }
+    vl(m, ei, y, y + 0xa, 0xae);
+  }
+  if ((m.r8(g + 0x19) & 2) && m.r32(g + 0x2c) != 0) {
+    const std::uint32_t p = m.r32(g + 0x2c);
+    clear(m, x, y + 0x13, x + 4, y + 0x17, 0xd);
+    std::uint32_t n = std::uint32_t(I(m, p + 0x78) / 5);
+    if (n < 1) n = 1;
+    for (std::uint32_t i = 1; i <= n; ++i) clear(m, x + 6 * std::int32_t(i), y + 0x13, x + 4 + 6 * std::int32_t(i), y + 0x17, 0x23);
+    for (std::uint32_t i = n; i < 0x14; ++i) clear(m, x + 6 * std::int32_t(i), y + 0x13, x + 4 + 6 * std::int32_t(i), y + 0x17, 0x10);
+    mark_dirty_rows(m, x, y + 0x13, x + 0x77, y + 0x1a);
+  }
+  mark_dirty_rows(m, x, y, x + 0x77, y + 0x11);
+}
+
+void draw_label(Mem& m, std::uint32_t b) {
+  gfx_save_state(m);
+  gfx_set_target(m, 2);
+  if (m.r32(b + 0x10) != 0) gfx_text(m, m.r32(b) + 1, m.r32(b + 4) + 2, m.r32(b + 0x10));
+  mark_dirty_rows(m, I(m, b) + 1, I(m, b + 4) + 2, I(m, b + 8) + 1, I(m, b + 0xc) + 2);
+  gfx_restore_state(m);
+}
+
+void draw_label_plain(Mem& m, std::uint32_t b) {
+  gfx_save_state(m);
+  gfx_set_target(m, 0);
+  gfx_set_colours(m, 0xad, 0);
+  if (m.r32(b + 0x10) != 0) gfx_text(m, m.r32(b) + 1, m.r32(b + 4) + 2, m.r32(b + 0x10));
+  mark_dirty_rows(m, I(m, b) + 1, I(m, b + 4) + 2, I(m, b + 8) + 1, I(m, b + 0xc) + 2);
+  gfx_restore_state(m);
+}
+
+void draw_frame(Mem& m, std::uint32_t f) {
+  const std::int32_t x0 = std::int16_t(m.r16(f)), y0 = std::int16_t(m.r16(f + 2)), x1 = std::int16_t(m.r16(f + 4)),
+                     y1 = std::int16_t(m.r16(f + 6));
+  vl(m, x0, y0, y1, 0x84);
+  vl(m, x1, y0, y1, 0x84);
+  hl(m, y0, x0, x1, 0x84);
+  hl(m, y1, x0, x1, 0x84);
+  mark_dirty_rows(m, x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+}
+
+void draw_switch_picture(Mem& m, std::uint32_t d) {  // 0x313bc
+  if (m.r32(d + 4) == 0 || m.r32(d + 8) == 0) return;
+  put_picture(m, I(m, d + 0x10), I(m, d + 0x14), m.r32(d + (m.r8(d) == 0 ? 8 : 4)));
+  mark_dirty_rows(m, I(m, d + 0x10), I(m, d + 0x14), I(m, d + 0x18), I(m, d + 0x1c));
+}
+
+void draw_still(Mem& m, std::uint32_t d) {  // 0x3136a
+  if (m.r32(d + 0x18) == 0) return;
+  put_picture(m, I(m, d), I(m, d + 4), m.r32(d + 0x18));
+  mark_dirty_rows(m, I(m, d), I(m, d + 4), I(m, d + 8), I(m, d + 0xc));
+}
+
+void draw_slider_pictures(Mem& m, std::uint32_t d) {  // 0x3174f
+  put_picture(m, I(m, d + 8), I(m, d + 0xc), m.r32(d + 0x48));
+  put_picture(m, I(m, d + 0x18), I(m, d + 0x1c), m.r32(d + 0x60));
+  m.w8(d, 0);
+  m.w32(d + 4, 0);
+  mark_dirty_rows(m, I(m, d + 8), I(m, d + 0xc), I(m, d + 0x10), I(m, d + 0x14));
+}
+
+void draw_light(Mem& m, std::uint32_t d) {  // 0x314cc
+  if (m.r32(d + 0x30) == 0 || m.r32(d + 0x34) == 0 || m.r32(d + 0x38) == 0) return;
+  const std::uint32_t k = m.r32(d + 0x3c);
+  std::uint32_t pic;
+  if (k == 0) pic = m.r32(d + 0x30);
+  else if (k < 2) pic = m.r32(d + 0x34);
+  else if (k == 2) pic = m.r32(d + 0x38);
+  else {
+    m.w32(d + 0x3c, 0);
+    pic = m.r32(d + 0x30);
+  }
+  put_picture(m, I(m, d), I(m, d + 4), pic);
+  mark_dirty_rows(m, I(m, d), I(m, d + 4), I(m, d + 8), I(m, d + 0xc));
+}
+
+void draw_pair_pictures(Mem& m, std::uint32_t d) {  // 0x3143f
+  if (m.r32(d + 0x30) == 0 || m.r32(d + 0x34) == 0) return;
+  put_picture(m, 0x86, 0x13a, m.r32(d + 0x30));
+  mark_dirty_rows(m, 0x86, 0x13a, 0xf5, 0x1a2);
+  put_picture(m, 0xfe, 0x13a, m.r32(d + 0x34));
+  mark_dirty_rows(m, 0xfe, 0x13a, 0x16d, 0x1a2);
+}
+
+void draw_cleared_box(Mem& m, std::uint32_t d) {  // 0x32073
+  const bool thick = m.r8(d) != 0;  // inset 6 in black, else inset 2 in the colour at +0x14
+  const std::int32_t in = thick ? 6 : 2;
+  clear(m, I(m, d + 4) + in, I(m, d + 8) + in, I(m, d + 0xc) - in, I(m, d + 0x10) - in, thick ? 0 : m.r8(d + 0x14));
+  mark_dirty_rows(m, I(m, d + 4), I(m, d + 8), I(m, d + 0xc), I(m, d + 0x10));
+}
+
+void draw_caption_button(Mem& m, std::uint32_t b) {  // 0x31649
+  clear(m, I(m, b + 8) + 1, I(m, b + 0xc) + 1, I(m, b + 0x10), I(m, b + 0x14), 0);
+  const std::uint32_t pic = m.r32(b + (m.r8(b + 1) != 0 ? 0x3c : 0x38));
+  if (pic == 0) return;
+  put_picture(m, I(m, b + 8), I(m, b + 0xc), pic);
+  if (m.r32(b + 0x4c) != 0) {
+    gfx_set_target(m, 2);
+    gfx_text(m, m.r32(b + 0x50) + (m.r32(b + 0x48) != 0 ? 0xf : 0), m.r32(b + 0x54), m.r32(b + 0x4c));
+  }
+  mark_dirty_rows(m, I(m, b + 8), I(m, b + 0xc), I(m, b + 0x10), I(m, b + 0x14));
+}
+
+void draw_text_box(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text) {
+  gfx_save_state(m);
+  gfx_set_target(m, 2);
+  gfx_text(m, x, y, text);
+  gfx_restore_state(m);
+  mark_dirty_rows(m, std::int32_t(x), std::int32_t(y), std::int32_t(x + 100), std::int32_t(y + 0x14));
+}
+
+void draw_items(Mem& m, Fallback& fallback, std::uint32_t list) {
+  for (std::uint32_t i = 0; i < m.r32(list); ++i) {
+    const std::uint32_t e = m.r32(list + 4) + i * 0x54;
+    if (m.r8(e) == 0) continue;
+    const std::uint32_t r = m.r32(e + 0x20);
+    switch (m.r32(e + 0x1c)) {
+      case 1: draw_button_picture(m, r); break;
+      case 2: draw_label(m, r); break;
+      case 3: draw_frame(m, r); break;
+      case 4: draw_gauge(m, r); break;
+      case 5: draw_switch_picture(m, r); break;
+      case 6: draw_still(m, r); break;
+      case 7: draw_slider_pictures(m, r); break;
+      case 8: draw_light(m, r); break;
+      case 9: draw_pair_pictures(m, r); break;
+      case 10: draw_cleared_box(m, r); break;
+      case 11: draw_caption_button(m, r); break;
+      case 12: draw_label_plain(m, r); break;
+      default:
+        fallback.call(0x27eac, {m.g(0xf3e00), i, m.r32(e + 0x1c)});
+        i = m.r32(list);
+    }
+  }
 }
 
 }  // namespace afu::space

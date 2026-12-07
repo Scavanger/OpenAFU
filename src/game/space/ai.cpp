@@ -123,7 +123,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
           clear_rows(m, ri(m, p), ri(m, p + 4), ri(m, p + 8), ri(m, p + 0xc), 0);
           fallback.call(0xb0b03, {m.r32(p + 0x10), m.g(0xf8f24), std::uint32_t(n * 5)});  // sprintf "%-2d"
           fallback.call(0x27eac, {m.g(0xf8f29), std::uint32_t(n * 5)});                     // "spread: %d\n"
-          fallback.call(0x318a5, {p});
+          draw_label(m, p);
         }
       }
     }
