@@ -16,15 +16,23 @@
 
 namespace afu::space {
 
+// `esp`: each original routine's entry stack pointer (FirePhasers / FireTorpedoes keep buffers in
+// their frames).
 // 0x7d458(context): the ship's turn: from the page's event queue (0x7d9b2) when the buffer has
 // been read through, else the next token(s) (0x7d59e).
-void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context);
+void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp);
 // 0x7d59e: the token at hand.
-void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context);
+void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp);
 // 0x7d9b2: every event of the page whose condition holds runs its token.
-void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context);
+void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp);
 // 0x7dd74: an event token: queued, and run now when its condition holds.
-void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context);
+void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp);
+
+// The handlers of the tables done natively: returns false for one that is not (then called through).
+bool tactic_command(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint32_t esp);
+bool tactic_condition(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint8_t& out);
+constexpr std::uint32_t kTacticNative[] = {0x7e7f0, 0x7e80f, 0x7f88c, 0x7f4d3, 0x7f62b, 0x7f4f9, 0x7f5d3, 0x7f97f, 0x7e20e,
+                                           0x7f53f, 0x7f653, 0x7f9f5, 0x7fc81, 0x7fca9, 0x809a0, 0x80e37, 0x7fc29};
 
 // The tables' function addresses (program addresses) and the call sites that call through them.
 constexpr std::uint32_t kTacticConditions = 0x1662bc, kTacticCommands = 0x166374;

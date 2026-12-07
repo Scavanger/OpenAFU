@@ -1327,25 +1327,25 @@ uint64_t native_battle_stations(NativeCall& c) {  // 0x7a560
 uint64_t native_run_tactics(NativeCall& c) {  // 0x7d458
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::run_tactics(m, fallback, c.arg(0));
+  space::run_tactics(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_tactics_step(NativeCall& c) {  // 0x7d59e
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::tactics_step(m, fallback, c.arg(0));
+  space::tactics_step(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_tactics_events(NativeCall& c) {  // 0x7d9b2
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::tactics_events(m, fallback, c.arg(0));
+  space::tactics_events(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_tactics_event(NativeCall& c) {  // 0x7dd74
   GuestMem m(c);
   GuestFallback fallback(c);
-  space::tactics_event(m, fallback, c.arg(0));
+  space::tactics_event(m, fallback, c.arg(0), c.esp);
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c

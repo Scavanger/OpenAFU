@@ -1,10 +1,131 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/tactics.h"
 
+#include "afu/space/camera.h"
+#include "afu/space/flight.h"
 #include "afu/space/lists.h"
+#include "afu/space/scanner.h"
+#include "afu/space/weapons.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
+
+namespace {
+
+bool debug_on(Mem& m) { return m.r32(m.g(0x210d90)) != 0; }
+std::uint32_t turn_ship(Mem& m) { return m.r32(m.g(0x210d9c)); }
+
+}  // namespace
+
+bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std::uint32_t esp) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  switch (fn) {
+    case 0x7e7f0:  // unknown DO command
+      print({m.g(0xfa397)});
+      return true;
+    case 0x7e80f:  // set bearing (nothing)
+      if (debug_on(m)) print({m.g(0xfa3cd)});
+      return true;
+    case 0x7f88c:  // debug on / off
+      m.w32(m.g(0x210d90), m.r32(a));
+      return true;
+    case 0x7f4d3:  // print
+      print({m.g(0xfa812), a + 4});
+      return true;
+    case 0x7f62b:  // set story (nothing)
+      if (debug_on(m)) print({m.g(0xfa849)});
+      return true;
+    case 0x7f4f9:  // message into the ship's log
+      if (debug_on(m)) print({m.g(0xfa81f), a + 4});
+      log_message(m, fb, m.r32(turn_ship(m) + 0x1c), a + 4);  // 0x92bc8
+      return true;
+    case 0x7f5d3:  // evade on / off
+      if (m.r32(a) != 0)
+        start_evasion(m, fb, turn_ship(m));  // 0x7c554
+      else
+        fb.call(0x7c5af, {turn_ship(m)});
+      push_camera_request(m, fb, turn_ship(m), 5, std::int32_t(m.r32(turn_ship(m) + 0xc8) | 0x10000));  // 0x8f45c
+      return true;
+    case 0x7f97f:  // menu
+      if (debug_on(m)) {
+        print({m.g(0xfa9dd)});
+        print({m.g(0xfa9eb), a + 0x10});
+        print({m.g(0xfaa01), m.r32(a + 4)});
+      }
+      if (m.r32(a + 0xc) != 0)
+        fb.call(0x9705a, {a});
+      else
+        fb.call(0x970d5, {m.r32(a + 4)});
+      return true;
+    case 0x7e20e:  // warp out (transporter ships)
+      if (m.r32(turn_ship(m) + 0x24) == 0 && (m.r8(turn_ship(m) + 0x28) & 0x80) == 0 && m.r32(m.g(0x210d8c)) == 0 &&
+          (std::int32_t(m.r32(turn_ship(m) + 0x15)) >> 24) == 2)
+        fb.call(m.r32(a) == 2 ? 0x8ef28 : 0x8e8c1, {turn_ship(m)});
+      return true;
+    case 0x7f53f:  // target the first ship of a kind
+      if (debug_on(m)) print({m.g(0xfa835), m.r32(a)});
+      for (std::uint32_t i = 0; i < m.r32(m.r32(m.g(0x211380))); ++i) {
+        const std::uint32_t s = m.r32(m.r32(m.g(0x211380)) + 0x10 + 4 * i);
+        if ((std::int32_t(m.r32(s + 0x15)) >> 24) != std::int32_t(m.r32(a))) continue;
+        if (m.r32(turn_ship(m) + 0x548) == s) continue;  // already its target: look further
+        m.w32(turn_ship(m) + 0x548, s);
+        break;
+      }
+      return true;
+    case 0x7f653:  // fire phasers (0x10) / torpedoes (0x11)
+      if (debug_on(m)) {
+        print({m.g(0xfa85c)});
+        print({m.g(0xfa86b), m.r32(a)});
+      }
+      if ((std::int32_t(m.r32(turn_ship(m) + 0x15)) >> 24) == 2 && (m.r8(m.r32(m.g(0x210da0)) + 0x2b) & 8)) return true;
+      if (m.r32(a) == 0x10)
+        fire_phasers(m, fb, turn_ship(m), esp - 0x10 - 8 - 4 - 4);  // 0x8743d
+      else if (m.r32(a) == 0x11)
+        fire_torpedoes(m, fb, turn_ship(m), 0, 0, esp - 0x10 - 8 - 0xc - 4);  // 0x85e1a
+      return true;
+    case 0x7f9f5: {  // engage at a warp factor
+      static const std::uint32_t kText[4] = {0xfaa27, 0xfaa2c, 0xfaa30, 0xfaa36};
+      if (debug_on(m)) {
+        print({m.g(0xfaa17)});
+        if (m.r32(a) <= 3) print({m.g(kText[m.r32(a)])});
+      }
+      if (m.r32(a) == 2) m.w8(m.g(0x210d94), 1);
+      if (m.r32(a) == 3) {
+        if (m.r8(m.g(0x210d94)) != 0) m.w8(m.g(0x210d95), 1);
+        m.w8(m.g(0x210d94), 0);
+      }
+      fb.call(0x97545, {m.r32(a)});
+      return true;
+    }
+    default: return false;
+  }
+}
+
+bool tactic_condition(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std::uint8_t& out) {
+  auto print = [&](std::initializer_list<std::uint32_t> args) { fb.call(0x27eac, args); };
+  switch (fn) {
+    case 0x7fc81:  // unknown WHEN command
+      print({m.g(0xfab39)});
+      out = 0;
+      return true;
+    case 0x7fca9:  // when story
+      if (debug_on(m)) print({m.g(0xfab71)});
+      out = 0;
+      return true;
+    case 0x809a0:  // when orientation
+      if (debug_on(m)) print({m.g(0xfaf01)});
+      out = 0;
+      return true;
+    case 0x80e37:  // one chance in n
+      out = random_below(m, m.r32(a)) == 1 ? 1 : 0;  // 0x281dd
+      return true;
+    case 0x7fc29:  // when fired upon
+      if (debug_on(m)) print({m.g(0xfab20)});
+      out = (m.r8(turn_ship(m) + 0x28) & 1) != 0 ? 1 : 0;
+      return true;
+    default: return false;
+  }
+}
 
 namespace {
 
@@ -12,6 +133,8 @@ struct T {
   Mem& m;
   Fallback& fb;
   std::uint32_t ctx;
+  std::uint32_t esp;     // the original routine's entry stack pointer
+  std::uint32_t frame;   // its locals and argument: a callee's entry esp is esp - frame
   std::uint32_t r(std::uint32_t o) { return m.r32(ctx + o); }
   void w(std::uint32_t o, std::uint32_t v) { m.w32(ctx + o, v); }
   bool debug() { return m.r32(m.g(0x210d90)) != 0; }
@@ -22,9 +145,15 @@ struct T {
   // The token after `t`: t + 0xc + its length.
   std::uint32_t after(std::uint32_t t) { return t + m.r32(t + 8) + 0xc; }
   // Through the command table: (*[0x166374 + 4·sub])(token + 0xc).
-  void command(std::uint32_t t) { fb.call(m.r32(m.g(kTacticCommands) + m.r32(t + 4) * 4) - m.shift, {t + 0xc}); }
+  void command(std::uint32_t t) {
+    const std::uint32_t fn = m.r32(m.g(kTacticCommands) + m.r32(t + 4) * 4) - m.shift;
+    if (!tactic_command(m, fb, fn, t + 0xc, esp - frame)) fb.call(fn, {t + 0xc});
+  }
   bool condition(std::uint32_t t) {
-    return std::uint8_t(fb.call(m.r32(m.g(kTacticConditions) + m.r32(t + 4) * 4) - m.shift, {t + 0xc})) != 0;
+    const std::uint32_t fn = m.r32(m.g(kTacticConditions) + m.r32(t + 4) * 4) - m.shift;
+    std::uint8_t v;
+    if (!tactic_condition(m, fb, fn, t + 0xc, v)) v = std::uint8_t(fb.call(fn, {t + 0xc}));
+    return v != 0;
   }
   void pop_return(std::uint32_t text) {  // the return stack's top becomes the token at hand
     const std::uint32_t v = m.r32(r(0x6c));
@@ -276,8 +405,8 @@ bool run_branch(T& t, std::uint32_t c, std::uint32_t ev, BranchSet set) {
 
 }  // namespace
 
-void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context) {
-  T t{m, fallback, context};
+void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp) {
+  T t{m, fallback, context, esp, 0x10 + 0x28 + 8};
   const std::uint32_t ev = t.r(0xc);
   const std::uint32_t act = t.r(0xc) + 0xc + m.r32(ev + 8);
   m.w32(t.queue_slot(), list_push_front(m, fallback, t.queue(), ev));  // 0x2b4c5
@@ -297,8 +426,8 @@ void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context) {
   }
 }
 
-void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context) {
-  T t{m, fallback, context};
+void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp) {
+  T t{m, fallback, context, esp, 0x10 + 0x18 + 8};
   const std::uint32_t c = t.r(0xc);
   if (t.r(0xc) >= t.r(8)) {
     if (t.r(0x6c) != 0) {
@@ -313,7 +442,7 @@ void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context) {
     return;
   }
   switch (m.r32(c)) {
-    case 0: tactics_event(m, fallback, context); break;
+    case 0: tactics_event(m, fallback, context, esp - t.frame); break;
     case 1: run_command(t, c, true, true); break;
     case 2:
       if (!run_branch(t, c, 0, BranchSet::Step)) t.print({m.g(0xf9e8f), t.name()});
@@ -333,8 +462,8 @@ void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context) {
   }
 }
 
-void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context) {
-  T t{m, fallback, context};
+void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp) {
+  T t{m, fallback, context, esp, 0x10 + 0x2c + 8};
   if (t.queue() == 0) {
     t.w(0x58, 1);
     return;
@@ -360,8 +489,8 @@ void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context) {
   }
 }
 
-void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context) {
-  T t{m, fallback, context};
+void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp) {
+  T t{m, fallback, context, esp, 0x10 + 8};
   m.w32(m.g(0x210d90), t.r(0x1c));
   m.w32(m.g(0x210d9c), t.r(0x24));
   m.w32(m.g(0x210da0), m.r32(m.r32(m.g(0x210d9c)) + 0x548));
@@ -370,12 +499,12 @@ void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context) {
   if (t.r(0x58) == 0 && t.queue() != 0) {
     if (t.debug()) t.print({m.g(0xf9de2)});  // "TACTIC> Source is queue.\n"
     t.w(0x58, 0);
-    tactics_events(m, fallback, context);
+    tactics_events(m, fallback, context, esp - t.frame);
   } else {
     if (t.debug()) t.print({m.g(0xf9dfc)});  // "TACTIC> Source is buffer.\n"
     do {
       t.w(0x58, 1);
-      tactics_step(m, fallback, context);
+      tactics_step(m, fallback, context, esp - t.frame);
     } while (m.r8(m.g(0x210d94)) != 0);
   }
   t.w(0x1c, m.r32(m.g(0x210d90)));
