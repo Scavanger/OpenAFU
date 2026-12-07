@@ -481,7 +481,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   };
   auto camera = [&](std::uint32_t object, std::int32_t view) { request_camera(m, object, view); };
   while (key != 0) {
-    const std::int32_t mapped = std::int32_t(fallback.call(0x97f95, {key}));
+    const std::int32_t mapped = key_binding(m, key);  // 0x97f95
     if (mapped == -1) {
       const std::uint32_t k = key;
       if (k < 0x600) {
@@ -620,7 +620,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           if (player() != 0) {
             m.w8(player() + 0x29, m.r8(player() + 0x29) | 0x20);
             camera(player(), 0);
-            if (m.r32(player() + 0x110) == 0) fallback.call(0x7c554, {player()});
+            if (m.r32(player() + 0x110) == 0) start_evasion(m, fallback, player());  // 0x7c554
             else effect_ends(m, fallback, player());
           }
           m.w32(m.g(0x20fb74), 0);
@@ -803,6 +803,19 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
       fallback.call(0x6b9c3, {m.r32(m.r32(m.g(0x1896a4)) + 0x90)});
   }
   return done;
+}
+
+std::int32_t key_binding(Mem& m, std::uint32_t key) {
+  const std::uint32_t i = m.g(0x2113e0);
+  for (m.w32(i, 0); m.r32(i) <= 0xf; m.w32(i, m.r32(i) + 1))
+    if (m.r32(m.g(0x211404) + 4 * m.r32(i)) == key) return std::int32_t(m.r32(i));
+  return -1;
+}
+
+void start_evasion(Mem& m, Fallback& fallback, std::uint32_t ship) {
+  if (m.r32(ship + 0x110) == 0x4000 || !(m.r8(ship + 0x29) & 0x20)) return;
+  m.w32(ship + 0x114, 0x444);
+  fallback.call(0x75090, {0x3e, 0});
 }
 
 }  // namespace afu::space

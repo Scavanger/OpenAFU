@@ -966,6 +966,16 @@ uint64_t native_redraw_panels(NativeCall& c) {  // 0x826ff
   space::redraw_panels(m);
   return 0;
 }
+uint64_t native_key_binding(NativeCall& c) {  // 0x97f95 (key)
+  GuestMem m(c);
+  return std::uint32_t(space::key_binding(m, c.arg(0)));
+}
+uint64_t native_start_evasion(NativeCall& c) {  // 0x7c554 (ship)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::start_evasion(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_cycle_target(NativeCall& c) {  // 0x951c1 (step)
   GuestMem m(c);
   GuestFallback fallback(c);

@@ -71,6 +71,12 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
 // cheats. Released turns ease off over 0xfc3b0.. ticks; a change on a scripted ship's helm
 // updates the bridge display. All clamped to ±100. `esp`: the original's entry esp.
 void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t esp);
+// 0x97f95: which of the 16 key bindings (0x211404) a key is (-1: none); the index is left in
+// 0x2113e0 as the original leaves it.
+std::int32_t key_binding(Mem& m, std::uint32_t key);
+// 0x7c554: a ship that takes heavy hits (+0x29 bit 0x20, not in state 0x4000) starts its 0x444
+// tick manoeuvre (+0x114) with Data's warning (75090 0x3e).
+void start_evasion(Mem& m, Fallback& fallback, std::uint32_t ship);
 // 0x82e27: the space screen's input for a frame: the mouse (27bff into 0x210dc4), the flight keys
 // (8c86c), then the panel buttons (list: count, 0x54-byte records: +0 shown, +4..+0x10 box,
 // +0x1c kind, +0x20 data, +0x24 sound, +0x28 next time, +0x34 hover, +0x38/+0x3c/+0x40 click
