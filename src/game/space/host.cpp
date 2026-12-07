@@ -55,8 +55,30 @@ void ArenaMem::map(std::uint32_t address, std::uint32_t size) {
 }
 
 void ArenaMem::watched() {}
+void ArenaMem::read_watched() {}
+
+void ArenaMem::note_read(std::uint32_t a, std::size_t n) {
+  for (std::size_t k = 0; k < n; ++k, ++a) {
+    auto it = written_.find(a >> 12);
+    if (it != written_.end() && it->second[a & 4095]) continue;
+    if (!inputs.count(a)) {
+      if (a - watch < 4) read_watched();
+      std::uint8_t* p = table_[a >> 12];
+      inputs[a] = p ? p[a & 4095] : 0;
+    }
+  }
+}
+
+void ArenaMem::note_write(std::uint32_t a, std::size_t n) {
+  for (std::size_t k = 0; k < n; ++k, ++a) {
+    auto& w = written_[a >> 12];
+    if (w.empty()) w.resize(4096);
+    w[a & 4095] = true;
+  }
+}
 
 std::uint32_t ArenaMem::r32(std::uint32_t a) {
+  if (trace) note_read(a, 4);
   if ((a & (kPage - 1)) <= kPage - 4) {
     std::uint32_t v;
     std::memcpy(&v, at(a, false), 4);
@@ -66,6 +88,7 @@ std::uint32_t ArenaMem::r32(std::uint32_t a) {
 }
 
 void ArenaMem::w32(std::uint32_t a, std::uint32_t v) {
+  if (trace) note_write(a, 4);
   if (a + 4 - watch < 8) watched();
   if ((a & (kPage - 1)) <= kPage - 4) {
     std::memcpy(at(a, true), &v, 4);
@@ -75,6 +98,7 @@ void ArenaMem::w32(std::uint32_t a, std::uint32_t v) {
 }
 
 void ArenaMem::read(std::uint32_t a, void* out, std::size_t n) {
+  if (trace) note_read(a, n);
   auto* d = static_cast<std::uint8_t*>(out);
   while (n) {
     const std::size_t chunk = std::min<std::size_t>(n, kPage - (a & (kPage - 1)));
@@ -86,6 +110,7 @@ void ArenaMem::read(std::uint32_t a, void* out, std::size_t n) {
 }
 
 void ArenaMem::write(std::uint32_t a, const void* in, std::size_t n) {
+  if (trace) note_write(a, n);
   if (watch - a < n || a - watch < 4) watched();
   auto* s = static_cast<const std::uint8_t*>(in);
   while (n) {
@@ -98,6 +123,7 @@ void ArenaMem::write(std::uint32_t a, const void* in, std::size_t n) {
 }
 
 void ArenaMem::fill(std::uint32_t a, std::uint8_t v, std::size_t n) {
+  if (trace) note_write(a, n);
   if (watch - a < n || a - watch < 4) watched();
   while (n) {
     const std::size_t chunk = std::min<std::size_t>(n, kPage - (a & (kPage - 1)));

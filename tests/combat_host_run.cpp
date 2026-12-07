@@ -42,6 +42,7 @@ struct Services final : space::CombatServices {
       std::fprintf(stderr, "no file %s\n", name.c_str());
       return std::nullopt;
     }
+    if (std::getenv("AFU_FILES")) std::fprintf(stderr, "file %s\n", it->second.string().c_str());
     std::FILE* f = std::fopen(it->second.string().c_str(), "rb");
     if (!f) return std::nullopt;
     std::vector<std::uint8_t> v;
@@ -166,6 +167,7 @@ int main(int argc, char** argv) {
   }
   if (const char* e = std::getenv("AFU_EVERY")) sv.every = std::atoi(e);
   space::CombatHost host(m, sv);
+  m.trace = std::getenv("AFU_INPUTS") != nullptr;
   std::map<std::uint32_t, int> missing;
   host.on_missing = [&](std::uint32_t a, const std::vector<std::uint32_t>& args) {
     if (missing[a]++ < 3) {
@@ -195,6 +197,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "stopped: %s\n", e.what());
     rc = 1;
   }
+  if (m.trace)
+    if (std::FILE* f = std::fopen(std::getenv("AFU_INPUTS"), "w")) {
+      for (auto& [a, v] : m.inputs) std::fprintf(f, "%08x %02x\n", a, v);
+      std::fclose(f);
+    }
   for (auto& [a, n] : missing) std::fprintf(stderr, "missing %x x%d\n", a, n);
   return rc;
 }

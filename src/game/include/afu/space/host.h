@@ -34,14 +34,25 @@ class ArenaMem final : public Mem {
   ArenaMem();
   void map(std::uint32_t address, std::uint32_t size);
   bool mapped(std::uint32_t address) const { return table_[address >> 12] != nullptr; }
-  std::uint8_t r8(std::uint32_t a) override { return *at(a, false); }
+  std::uint8_t r8(std::uint32_t a) override {
+    if (trace) note_read(a, 1);
+    return *at(a, false);
+  }
   void w8(std::uint32_t a, std::uint8_t v) override {
+    if (trace) note_write(a, 1);
     if (a - watch < 4) watched();
     *at(a, true) = v;
   }
   // Debugging: writes to [watch, watch + 4) call watched().
   std::uint32_t watch = 0xffffffff;
   static void watched();
+  static void read_watched();  // the first read of [watch, watch + 4) while tracing
+  // Debugging: bytes read before anything wrote them (address → value then).
+  bool trace = false;
+  std::map<std::uint32_t, std::uint8_t> inputs;
+  void note_read(std::uint32_t a, std::size_t n);
+  void note_write(std::uint32_t a, std::size_t n);
+  std::map<std::uint32_t, std::vector<bool>> written_;
   std::uint32_t r32(std::uint32_t a) override;
   // No stack history here: an uninitialised local reads as non-zero (the original's always held
   // something its callees left).
