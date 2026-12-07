@@ -284,7 +284,7 @@ void Shadow::on_callee_return() {
 }
 
 void Shadow::on_loop_exit(uint32_t original) {
-  const uint32_t esp = m_.cpu().r[machine::ESP];
+  const uint32_t esp = m_.cpu().r[machine::ESP] - uint32_t(entries_[original].sig.loop_exit_esp_delta);
   for (size_t i = frames_.size(); i-- > 0;)
     if (frames_[i]->fn == original && frames_[i]->entry_esp == esp) {
       on_return(frames_[i]->id);

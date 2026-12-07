@@ -170,10 +170,10 @@ address	size	module	name	callees	status
 08166c	1093	space/space.cpp		32	to do
 0826a4	91	space/space.cpp or space/spcutil.cpp		0	to do
 0826ff	91	space/space.cpp or space/spcutil.cpp	RedrawPanels	0	done (shadow)
-0827c4	1245	space/space.cpp or space/spcutil.cpp		33	to do
+0827c4	1245	space/space.cpp or space/spcutil.cpp	SpaceLoop / SpaceStart	33	ported; pieces shadowed as ranges (start untested: no pre-combat state with its clicks)
 082ca1	390	space/space.cpp or space/spcutil.cpp		7	to do
 082e27	1366	space/space.cpp or space/spcutil.cpp	SpaceInput	18	done (shadow)
-0833f1	69	space/space.cpp or space/spcutil.cpp		2	to do
+0833f1	69	space/space.cpp or space/spcutil.cpp	ClearPanelArea	2	done (shadow)
 083436	6304	space/spcutil.cpp		22	to do
 084cd6	359	space/spcutil.cpp		10	to do
 084e3d	136	space/spcutil.cpp		3	to do
@@ -254,7 +254,7 @@ address	size	module	name	callees	status
 08f45c	401	space/camera.cpp or space/scanner.cpp		1	done (shadow; automatic cameras off in this fight)
 08f5ed	44	space/camera.cpp or space/scanner.cpp		1	to do
 08f619	121	space/camera.cpp or space/scanner.cpp		1	to do
-08f692	314	space/camera.cpp or space/scanner.cpp	PickCameraRequest	0	done (shadow 224/224)
+08f692	314	space/camera.cpp or space/scanner.cpp	PickCameraRequest	0	done (clock reads fixed)
 08f7cc	162	space/camera.cpp or space/scanner.cpp	UpdateCamera	4	done (shadow 2447/2447 with CAMS; every shot native)
 08f86e	182	space/camera.cpp or space/scanner.cpp		4	to do
 08f924	288	space/camera.cpp or space/scanner.cpp	CycleCamera	1	done (shadow, KEYS/CAMS)
@@ -539,3 +539,6 @@ address	size	module	name	callees	status
 091175		space	CameraAboveShips		done (shadow, KEYS/CAMS)
 090537		space	CameraLookAtPoint		done (shadow, KEYS/CAMS)
 0907ae		space	CameraFlyIn		done (shadow, KEYS/CAMS)
+082915		space	SpaceFrame		done (shadow, loop pass)
+082859		space	SpacePanel		done (shadow, range)
+082c57		space	SpaceLeave		done (shadow, range)

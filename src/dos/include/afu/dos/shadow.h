@@ -100,6 +100,8 @@ struct Signature {
   // memory. Shadow mode only.
   bool loop = false;
   std::vector<uint32_t> loop_exits = {};
+  // A range that ends at one of `loop_exits` with ESP = entry ESP + this (a prologue: negative).
+  int32_t loop_exit_esp_delta = 0;
 };
 
 class Shadow {

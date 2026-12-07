@@ -90,4 +90,71 @@ void space_frame(Mem& m, Fallback& fallback, std::uint32_t ebp) {
   fallback.call(0x756a4, {});
 }
 
+void clear_panel_area(Mem& m) {
+  clear_rows(m, 0x7d, 0x12e, 0x1dd, 0x1da, 0);  // 0x14a94
+  mark_dirty_rows(m, 0x7d, 0x12e, 0x1dd, 0x1da);  // 0x345ba
+}
+
+void space_start(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10;
+  m.w32(ebp - 0x14, 0);
+  m.w8(ebp - 0x4, 0);
+  m.w32(ebp - 0xc, 1);
+  m.w32(ebp - 0x8, 0);
+  const std::int32_t view = std::int32_t(m.r32(m.g(0x210e18)));
+  if (view <= -1 || view >= 6) m.w32(m.g(0x210e18), 3);
+  m.w32(m.g(0x210df8), 0);
+  m.w32(m.g(0x167eec), 1);
+  const std::uint32_t v = fallback.call(0x13b74, {});
+  fallback.call(0x74bb4, {m.g(0xfb790), 0, 8, 1, v});  // "ENTERPRI.RAC"
+  fallback.call(0x27a54, {m.r32(m.g(0x1896a0)) + 4});
+  fallback.call(0x27af4, {m.r32(m.g(0x1896a0)) + 4});
+}
+
+void space_panel(Mem& m, Fallback& fallback, std::uint32_t ebp) {
+  const std::uint32_t screens = m.g(0x1896a4), view = m.g(0x210e18);
+  m.w32(ebp - 0x14, m.r32(screens) + 0x14 + m.r32(view) * 0x10);
+  fallback.call(0x2891e, {m.r32(m.r32(screens) + 0x7c), 6});
+  m.w8(m.r32(m.r32(screens) + 0x7c) + m.r32(view) * 0x40, 1);
+  clear_panel_area(m);  // 0x833f1
+  if (m.r32(view) == 1) {
+    m.w32(ebp - 0x1c, m.r32(m.r32(m.r32(screens) + 0x28) + 0x9f8));
+    const std::int32_t spread = std::int32_t(m.r32(m.g(0x210e94)));
+    fallback.call(0xb0b03, {m.r32(m.r32(ebp - 0x1c) + 0x10), m.g(0xfb79d), std::uint32_t(spread / 0x2e)});
+  }
+  fallback.call(0x31144, {m.r32(ebp - 0x14)});
+  m.w8(ebp - 0x4, 0);
+  m.w8(m.g(0x210e04), 0);
+  m.w32(m.g(0x210e10), 0);
+  m.w32(m.g(0x210e0c), m.r32(m.g(0x159554)));
+  m.w32(m.g(0x167744), 7);
+}
+
+bool space_leave(Mem& m, Fallback& fallback, std::uint32_t ebp) {
+  const std::uint32_t esp = ebp - 0x30;
+  target_display(m, fallback, 0x10, esp - 8);  // 0x91ebb
+  if (m.r32(m.r32(m.g(0x211380))) <= 1) {
+    m.w8(m.g(0x210d54), 0);
+    alert_off(m, fallback);  // 0x7865d
+  }
+  if (m.r32(m.g(0x210df8)) == 0) return false;
+  fallback.call(0x22ce4, {0});
+  m.w32(ebp - 0x18, m.r32(m.g(0x210ae8)));
+  return true;
+}
+
+std::uint32_t space_loop(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10;
+  space_start(m, fallback, esp);
+  for (;;) {
+    space_panel(m, fallback, ebp);
+    for (;;) {
+      space_frame(m, fallback, ebp);
+      if (m.r32(m.g(0x210df8)) != 0) break;
+      if (m.r8(ebp - 0x4) != 0 || m.r8(m.g(0x210e04)) != 0) break;
+    }
+    if (space_leave(m, fallback, ebp)) return m.r32(ebp - 0x18);
+  }
+}
+
 }  // namespace afu::space

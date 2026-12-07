@@ -628,6 +628,16 @@ uint64_t native_window_dispatch(NativeCall& c) {
   return uint32_t(window_dispatch(c, c.arg(0), uint8_t(c.arg(1)), c.arg(2), c.arg(3), 0));
 }
 
+// A stretch of a function compared like a call (from its address to one of `exits`, the stack
+// pointer then entry + delta).
+Signature range_signature(std::vector<Signature::Callee> callees, std::vector<uint32_t> exits, int32_t delta) {
+  Signature s{0, Signature::Returns::Nothing, false, std::move(callees)};
+  s.loop = true;
+  s.loop_exits = std::move(exits);
+  s.loop_exit_esp_delta = delta;
+  return s;
+}
+
 // The main loop's pass (0x82915 → itself, or 0x82c57 when leaving).
 std::vector<Signature::Callee> button_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t list);
 Signature space_frame_signature() {
@@ -833,6 +843,10 @@ const Known kNatives[] = {
     {0x7bd96, "WreckFrame", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}, {0x9518c, 1}, {0x95500, 2}, {0xba96c, 1}, {0x27714, 3}, {0x951c1, 1}, {0x75090, 2}, {0x76fb9, 1}, {0x945f9, 1}, {0x23940, 2}, {0x2b76f, 2}, {0x333ad, 4}, {0x27eac, 4}}}, native_wreck_frame, {"ObjectChain", "FreeAnimTexture"}},
     {0x8512e, "EnemyEscaped", {0, Signature::Returns::Nothing, false, {{0x75090, 2}}}, native_enemy_escaped, {"AlertOff"}},
     {0x91ebb, "TargetDisplay", {1, Signature::Returns::Nothing, false, {{0x148f8, 0}, {0x33d84, 0}, {0x33dde, 1}, {0x33d12, 2}, {0x91889, 2}, {0x91aa7, 2}, {0x93538, 2}, {0xb0b03, 4}, {0x33e04, 3}, {0x933cd, 4}, {0x92cc3, 1}, {0x33db1, 0}}}, native_target_display},
+    {0x833f1, "ClearPanelArea", {0, Signature::Returns::Nothing, false}, native_clear_panel_area, {"ClearRows", "MarkDirtyRows"}},
+    {0x827c4, "SpaceStart", range_signature({{0x13b74, 0}, {0x74bb4, 5}, {0x27a54, 1}, {0x27af4, 1}}, {0x82859}, -0x40), native_space_start},
+    {0x82859, "SpacePanel", range_signature({{0x2891e, 2}, {0xb0b03, 3}, {0x31144, 1}}, {0x82915}, 0), native_space_panel, {"ClearPanelArea"}},
+    {0x82c57, "SpaceLeave", range_signature({{0x22ce4, 1}}, {0x82859, 0x82c97}, 0), native_space_leave, {"TargetDisplay", "AlertOff"}},
     {0x82915, "SpaceFrame", space_frame_signature(), native_space_frame,
      {"ClearRows", "MarkDirtyRows", "UpdateStars", "BeginFrame", "UpdateCamera", "ShipFrame", "EnemyEscaped", "WreckFrame", "Torpedoes",
       "SensorDisplay", "WeaponReadouts", "SystemGauges", "TargetDisplay", "SelfDestructCountdown", "ScannerStatus", "SpaceInput", "DestroyShip"}},

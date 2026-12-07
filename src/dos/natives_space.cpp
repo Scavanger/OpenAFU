@@ -872,6 +872,29 @@ uint64_t native_target_display(NativeCall& c) {  // 0x91ebb (mode)
   return 0;
 }
 
+uint64_t native_clear_panel_area(NativeCall& c) {  // 0x833f1
+  GuestMem m(c);
+  space::clear_panel_area(m);
+  return 0;
+}
+uint64_t native_space_start(NativeCall& c) {  // 0x827c4..0x82859
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::space_start(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_space_panel(NativeCall& c) {  // 0x82859..0x82915
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::space_panel(m, fallback, c.ebp);
+  return 0;
+}
+uint64_t native_space_leave(NativeCall& c) {  // 0x82c57..
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::space_leave(m, fallback, c.ebp);
+  return 0;
+}
 uint64_t native_space_frame(NativeCall& c) {  // 0x82915: a pass of the main loop 0x827c4
   GuestMem m(c);
   GuestFallback fallback(c);
