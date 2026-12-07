@@ -112,4 +112,14 @@ void load_screen_pictures(Mem& m, Fallback& fallback);
 // 0x84ec5(esp): the space screen's background shown and the panelled 3D view set up.
 void show_space_screen(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0x964d2(name, flags): a ship kind from its name (names over 10 characters are cut at 10), its
+// flags or'ed in; -2 for the exit / warp / enter markers, -1 unknown.
+std::int32_t ship_kind_of(Mem& m, std::uint32_t name, std::uint32_t flags);
+// 0x932db(esp): every ship's description (+0x14) into its message log, split at "\n".
+void ship_descriptions(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0x88da0(name, esp): a texture from a picture file (IMG / LBM / PCX by its extension), or 0.
+std::uint32_t load_picture_texture(Mem& m, Fallback& fallback, std::uint32_t name, std::uint32_t esp);
+// 0x7aa35(name, esp): a texture set file (count, 0x24-byte entries naming pictures), or 0.
+std::uint32_t load_texture_set(Mem& m, Fallback& fallback, std::uint32_t name, std::uint32_t esp);
+
 }  // namespace afu::space

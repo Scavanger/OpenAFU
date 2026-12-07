@@ -2,6 +2,7 @@
 #include "afu/space/setup.h"
 
 #include "afu/space/camera.h"
+#include "afu/space/decode.h"
 #include "afu/space/camera3d.h"
 #include "afu/space/fx.h"
 #include "afu/space/gfx.h"
@@ -713,6 +714,161 @@ void show_space_screen(Mem& m, Fallback& fb, std::uint32_t esp) {
   fb.call(0x2769f, {});
   fb.call(0x28149, {});
   fb.call(0xb1b79, {m.r32(m.g(0x159554)) & 0xff});  // srand
+}
+
+namespace {
+
+std::uint32_t str_len(Mem& m, std::uint32_t p) {  // 0xb14e0
+  std::uint32_t n = 0;
+  while (m.r8(p + n) != 0) ++n;
+  return n;
+}
+std::int32_t str_icmp(Mem& m, std::uint32_t a, std::uint32_t b) {  // 0xb2dfb / 0xb2e10
+  for (;; ++a, ++b) {
+    std::uint8_t x = m.r8(a), y = m.r8(b);
+    if (x >= 'A' && x <= 'Z') x = std::uint8_t(x + 0x20);
+    if (y >= 'A' && y <= 'Z') y = std::uint8_t(y + 0x20);
+    if (x != y || y == 0) return std::int32_t(x) - std::int32_t(y);
+  }
+}
+std::uint32_t str_str(Mem& m, std::uint32_t s, std::uint32_t t) {  // 0xbfbd0
+  const std::uint32_t n = str_len(m, t), len = str_len(m, s);
+  if (n == 0) return s;
+  for (std::uint32_t i = 0; i + n <= len; ++i) {
+    bool ok = true;
+    for (std::uint32_t k = 0; k < n && ok; ++k) ok = m.r8(s + i + k) == m.r8(t + k);
+    if (ok) return s + i;
+  }
+  return 0;
+}
+
+}  // namespace
+
+std::int32_t ship_kind_of(Mem& m, std::uint32_t name, std::uint32_t flags) {
+  if (str_len(m, name) > 10) m.w8(name + 10, 0);
+  struct K { std::uint32_t text; int how; std::uint32_t bits; std::int32_t kind; };
+  // how: 0 or into byte 1, 1 or into the dword, 2 set the dword
+  static const K kKinds[] = {{0xfd146, 0, 0xfe, 0},        {0xfd14d, 0, 0xfe, 1},        {0xfd155, 0, 0xde, 2},
+                             {0xfd160, 1, 0x0800fe00, 3},  {0xfd168, 1, 0x08007e00, 9},  {0xfd16f, 0, 0x86, 4},
+                             {0xfd175, 1, 0x0800de00, 5},  {0xfd17d, 1, 0x08008000, 6},  {0xfd186, 0, 0xfe, 7},
+                             {0xfd18f, 1, 0x08008000, 8},  {0xfd197, 2, 0x10000, -2},    {0xfd19c, 2, 0x20000, -2},
+                             {0xfd1a1, 2, 0x40000, -2}};
+  for (const K& k : kKinds) {
+    if (str_icmp(m, name, m.g(k.text)) != 0) continue;
+    if (k.how == 0) m.w8(flags + 1, std::uint8_t(m.r8(flags + 1) | k.bits));
+    else if (k.how == 1) m.w32(flags, m.r32(flags) | k.bits);
+    else m.w32(flags, k.bits);
+    return k.kind;
+  }
+  return -1;
+}
+
+void ship_descriptions(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t buf = esp - 0x10 - 0x110;
+  for (std::uint32_t i = 0; i < m.r32(gl(m, 0x211380)); ++i) {
+    const std::uint32_t s = m.r32(gl(m, 0x211380) + 0x10 + 4 * i);
+    if (m.r32(s + 0x14) == 0) continue;
+    for (std::uint32_t k = 0;; ++k) {  // strcpy 0xb14f9
+      const std::uint8_t c = m.r8(m.r32(s + 0x14) + k);
+      m.w8(buf + k, c);
+      if (c == 0) break;
+    }
+    std::uint32_t p = buf;
+    for (std::uint32_t q = str_str(m, p, m.g(0xfc7bc)); q != 0; q = str_str(m, p, m.g(0xfc7bc))) {
+      m.w8(q++, 0);
+      m.w8(q++, 0);
+      if (m.r8(p) != 0) log_message(m, fb, m.r32(s + 0x1c), p);  // 0x92bc8
+      while (m.r8(q) == ' ') m.w8(q++, 0);
+      p = q;
+    }
+    if (m.r8(p) != 0) log_message(m, fb, m.r32(s + 0x1c), p);
+  }
+}
+
+std::uint32_t load_picture_texture(Mem& m, Fallback& fb, std::uint32_t name, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, info = ebp - 0x2c, ext = ebp - 8;
+  if (fb.call(0x9a7ed, {name, m.g(0xfbfac)}) == 0) return 0;
+  std::uint32_t at = str_len(m, name) - 3;
+  for (std::uint32_t j = 0; j < 3; ++j, ++at) {
+    std::uint32_t c = std::uint32_t(std::int32_t(std::int8_t(m.r8(name + at))));
+    if (std::int32_t(c) >= 'a' && std::int32_t(c) <= 'z') c -= 0x20;  // toupper 0xb2de9
+    m.w8(ext + j, std::uint8_t(c));
+  }
+  m.w32(info + 0xc, 0);
+  m.w32(info + 0x10, 0);
+  auto same3 = [&](std::uint32_t t) {  // strnicmp 0xb1809
+    for (std::uint32_t k = 0; k < 3; ++k) {
+      std::uint8_t x = m.r8(ext + k), y = m.r8(m.g(t) + k);
+      if (x >= 'A' && x <= 'Z') x = std::uint8_t(x + 0x20);
+      if (y >= 'A' && y <= 'Z') y = std::uint8_t(y + 0x20);
+      if (x != y) return false;
+      if (x == 0) return true;
+    }
+    return true;
+  };
+  const std::uint32_t callee = esp - 0x10 - 0x2c - 8;
+  std::int16_t r = std::int16_t(m.r32(ebp - 4));  // its -4: unset for another extension
+  if (same3(0xfbfaf)) r = std::int16_t(decode_gif(m, fb, info, callee));  // 0xbeb94
+  else if (same3(0xfbfb3)) r = std::int16_t(decode_lbm(m, fb, info, callee));  // 0xbf428
+  else if (same3(0xfbfb7)) r = std::int16_t(decode_pcx(m, fb, info));  // 0xbfa1c
+  std::uint32_t t = 0;
+  if (r == 0) {
+    t = fb.call(0x276ec, {0x1c, name, m.g(0xfbfbb), 0x94});
+    if (t == 0) {
+      free_block(m, fb, m.r32(info + 0xc), 0xfbfd0, 0x98);
+      return 0;
+    }
+    free_block(m, fb, m.r32(info + 0xc), 0xfbfe5, 0x9c);
+    m.w32(t, 0);
+    m.w32(t + 0xc, std::uint32_t(std::int32_t(std::int16_t(m.r16(info)))));
+    m.w32(t + 0x10, std::uint32_t(std::int32_t(std::int16_t(m.r16(info + 2)))));
+    m.w32(t + 0x14, m.r32(info + 0x10));
+    m.w32(t + 0x18, 0);
+  }
+  fb.call(0x9a8fb, {});
+  return t;
+}
+
+std::uint32_t load_texture_set(Mem& m, Fallback& fb, std::uint32_t name, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, count_at = ebp - 4, size_at = ebp - 8, tmp = ebp - 0xc;
+  const std::uint32_t f = fb.call(0x9a7ed, {name, m.g(0xf967b)});
+  m.w32(tmp, f);
+  if (f == 0) {
+    fb.call(0x27eac, {m.g(0xf96ae), m.g(0xf968e), m.g(0xf967e), 0x13d});
+    return 0;
+  }
+  m.w32(count_at, 0);
+  const std::uint32_t rec = fb.call(0x276ec, {0x10, m.g(0xf96db), m.g(0xf96cb), 0x141});
+  fb.call(0x9a9ce, {size_at, 4});
+  const std::uint32_t data = fb.call(0x276ec, {m.r32(size_at), m.g(0xf96f2), m.g(0xf96e2), 0x145});
+  if (data == 0) fatal(m, fb, 0xf971c, 0xf96f6, 0xf9730, 0xf9720, 0x146, 0xf9754);
+  fb.call(0x9a9ce, {count_at, 4});
+  fb.call(0x9a9ce, {tmp, 2});
+  fb.call(0x9aae3, {0x1e, 0});
+  fb.call(0x9a9ce, {data, m.r32(size_at)});
+  fb.call(0x9a8fb, {});
+  const std::uint32_t count = m.r32(count_at);
+  m.w32(rec, count);
+  m.w32(rec + 4, fb.call(0x276ec, {count * 4, m.g(0xf978a), m.g(0xf977a), 0x157}));
+  m.w32(rec + 8, fb.call(0x276ec, {count * 4, m.g(0xf97a2), m.g(0xf9792), 0x158}));
+  m.w32(rec + 0xc, fb.call(0x276ec, {count * 4, m.g(0xf97b9), m.g(0xf97a9), 0x159}));
+  for (std::int32_t i = 0; i < std::int32_t(m.r32(count_at)); ++i) {
+    m.w32(tmp, std::uint32_t(i));
+    const std::uint32_t e = data + std::uint32_t(i) * 0x24, k = std::uint32_t(i) * 4;
+    if (m.r8(e + 0x10) != 0) {
+      m.w32(m.r32(rec + 4) + k, load_picture_texture(m, fb, e + 0x10, esp - 0x10 - 0x1c - 8));  // 0x88da0
+      m.w32(m.r32(rec + 8) + k, 0);
+      m.w32(m.r32(rec + 0xc) + k, 0);
+      fb.call(0x27eac, {m.g(0xf97c0), m.r32(m.r32(m.r32(rec + 4) + k))});
+    } else {
+      m.w32(m.r32(rec + 4) + k, 0);
+      m.w32(m.r32(rec + 8) + k, 0);
+      m.w32(m.r32(rec + 0xc) + k, 0);
+    }
+  }
+  free_block(m, fb, data, 0xf97d4, 0x16d);
+  fb.call(0x279a4, {});
+  return rec;
 }
 
 }  // namespace afu::space

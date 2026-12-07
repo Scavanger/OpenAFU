@@ -1900,6 +1900,26 @@ uint64_t native_show_space_screen(NativeCall& c) {  // 0x84ec5
   space::show_space_screen(m, fallback, c.esp);
   return 0;
 }
+uint64_t native_ship_kind_of(NativeCall& c) {  // 0x964d2
+  GuestMem m(c);
+  return uint32_t(space::ship_kind_of(m, c.arg(0), c.arg(1)));
+}
+uint64_t native_ship_descriptions(NativeCall& c) {  // 0x932db
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::ship_descriptions(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_load_picture_texture(NativeCall& c) {  // 0x88da0
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::load_picture_texture(m, fallback, c.arg(0), c.esp);
+}
+uint64_t native_load_texture_set(NativeCall& c) {  // 0x7aa35
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::load_texture_set(m, fallback, c.arg(0), c.esp);
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);
