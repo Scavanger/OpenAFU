@@ -680,7 +680,7 @@ void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp) {
     else
       fallback.call(0x329bc, {0x96 + 0xe * i, 0x1b7, m.r32(glyphs + 0x200)});
   }
-  fallback.call(0x345ba, {0x91, 0x1aa, 0xff, 0x1be});
+  mark_dirty_rows(m, 0x91, 0x1aa, 0xff, 0x1be);  // 0x345ba
 }
 
 }  // namespace afu::space

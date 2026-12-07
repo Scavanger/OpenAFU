@@ -18,6 +18,7 @@
 #include "afu/space/sensors.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
+#include "afu/space/space_loop.h"
 #include "afu/space/pipeline.h"
 #include "afu/space/raster.h"
 #include "afu/space/stars.h"
@@ -868,6 +869,13 @@ uint64_t native_target_display(NativeCall& c) {  // 0x91ebb (mode)
   GuestMem m(c);
   GuestFallback fallback(c);
   space::target_display(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+
+uint64_t native_space_frame(NativeCall& c) {  // 0x82915: a pass of the main loop 0x827c4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::space_frame(m, fallback, c.ebp);
   return 0;
 }
 

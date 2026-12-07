@@ -721,7 +721,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
     if (hit == 0) {
       if (m.r8(m.r32(m.g(0x1896a4)) + 0x74) != 0) {
         const std::uint32_t ship = fallback.call(0x84f9c, {mouse});
-        if (ship != 0xffffffffu) fallback.call(0x95059, {ship});
+        if (ship != 0xffffffffu) choose_target(m, fallback, ship);  // 0x95059
       }
       if (m.r8(released) != 0 || m.r8(down) != 0) {
         m.w8(clicked, 0);
@@ -775,7 +775,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
           if (m.r8(flags) & 1) {
             fallback.call(0x14964, {0});
             fallback.call(0x1499c, {m.g(0xfb7ae), 0x61});
-            fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+            mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);  // 0x345ba
             r = fallback.call(0x6ad1a, {});
           } else {
             r = fallback.call(0x6abeb, {});
@@ -791,7 +791,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
           } else {
             fallback.call(0x14964, {0});
             fallback.call(0x1499c, {m.g(0xfb7b9), 0x61});  // "spc00a.pic"
-            fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+            mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);  // 0x345ba
             const std::uint32_t v = fallback.call(0x13b74, {});
             fallback.call(0x74bb4, {m.g(0xfb7c4), 0, 8, 1, v});  // "ENTERPRI.RAC"
             m.w8(m.g(0x210e04), 1);

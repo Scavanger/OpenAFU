@@ -39,8 +39,12 @@ void pick_camera_request(Mem& m) {
   std::int32_t best = -1;
   for (std::int32_t i = 0; i < 0x32; ++i) {
     const std::uint32_t e = table + 0x18 * std::uint32_t(i);
-    const std::int32_t d = std::int32_t(m.r32(e + 0x10) - std::uint32_t(clock(m)));
-    const std::int32_t ad = d > 0 ? d : -d;
+    // |due − clock| reads the clock twice, as the original does.
+    std::int32_t ad = std::int32_t(m.r32(e + 0x10) - std::uint32_t(clock(m)));
+    if (ad > 0)
+      ad = std::int32_t(m.r32(e + 0x10) - std::uint32_t(clock(m)));
+    else
+      ad = -std::int32_t(m.r32(e + 0x10) - std::uint32_t(clock(m)));
     if (ad > 0x4434) m.w32(e + 0x10, std::uint32_t(clock(m)));
     if (std::int32_t(m.r32(e + 0x10)) > clock(m) && best < std::int32_t(m.r32(e + 0xc))) {
       best = std::int32_t(m.r32(e + 0xc));

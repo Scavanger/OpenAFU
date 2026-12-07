@@ -94,6 +94,12 @@ struct Signature {
   // game's memory (guest addresses) and the entry ESP, the program addresses to treat as declared
   // callees for this call.
   std::function<std::vector<Callee>(const std::function<uint32_t(uint32_t)>&, uint32_t)> dynamic_callees = {};
+  // A loop body instead of a function: the address is a loop head inside a function; one "call" is
+  // one pass, from the head back to it (or to one of `loop_exits`) at the same stack pointer. The
+  // native gets ESP/EBP as at the head; the function's locals (above ESP) are compared like any
+  // memory. Shadow mode only.
+  bool loop = false;
+  std::vector<uint32_t> loop_exits = {};
 };
 
 class Shadow {
@@ -139,6 +145,7 @@ class Shadow {
   void on_return(uint64_t frame_id);
   void on_interrupt(bool entering);
   void on_callee_entry(uint32_t address);
+  void on_loop_exit(uint32_t original);
   void on_callee_return();
 
   DosMachine& m_;
@@ -150,6 +157,7 @@ class Shadow {
   static constexpr size_t kMaxFrames = 8;
   struct CalleeCall {  // a call to a declared callee, for playing back to the native
     uint32_t address = 0, eax = 0;
+    size_t reads_at = 0;  // the original's clock reads before this call (for the debug log)
     std::vector<uint32_t> args;
     std::vector<std::pair<uint32_t, uint8_t>> writes;  // bytes the callee changed
   };

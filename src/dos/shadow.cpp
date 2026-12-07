@@ -214,6 +214,8 @@ void Shadow::add(uint32_t original, std::string name, Signature sig, NativeFn fn
   e.mode = mode;
   if (mode == Mode::Off) return;
   m_.cpu().add_probe(original + DosMachine::kProgramShift, [this, original](Cpu&) { on_entry(original); });
+  for (uint32_t exit : entries_[original].sig.loop_exits)
+    m_.cpu().add_probe(exit + DosMachine::kProgramShift, [this, original](Cpu&) { on_loop_exit(original); });
   for (const auto& callee : entries_[original].sig.callees) {
     if (!callee_probes_.insert(callee.address).second) continue;
     const uint32_t address = callee.address;
@@ -240,6 +242,7 @@ void Shadow::on_callee_entry(uint32_t address) {
   Cpu& c = m_.cpu();
   CalleeCall call;
   call.address = address;
+  call.reads_at = owner->clock_reads.size();
   const uint32_t esp = c.r[machine::ESP];
   for (int i = 0; i < args; ++i) call.args.push_back(m_.memory().read32(esp + 4 + 4 * uint32_t(i)));
   owner->callee_calls.push_back(std::move(call));
@@ -280,9 +283,31 @@ void Shadow::on_callee_return() {
   callee_journal_.clear();
 }
 
+void Shadow::on_loop_exit(uint32_t original) {
+  const uint32_t esp = m_.cpu().r[machine::ESP];
+  for (size_t i = frames_.size(); i-- > 0;)
+    if (frames_[i]->fn == original && frames_[i]->entry_esp == esp) {
+      on_return(frames_[i]->id);
+      return;
+    }
+}
+
 void Shadow::on_entry(uint32_t original) {
   Entry& e = entries_[original];
   Cpu& c = m_.cpu();
+  if (e.sig.loop) {
+    // The end of the previous pass (back at the head with the same stack pointer).
+    for (size_t i = frames_.size(); i-- > 0;)
+      if (frames_[i]->fn == original && frames_[i]->entry_esp == c.r[machine::ESP]) {
+        on_return(frames_[i]->id);
+        break;
+      }
+    if (e.mode == Mode::Replace) {
+      ++e.stats.calls;
+      ++e.stats.not_handled;
+      return;
+    }
+  }
   ++e.stats.calls;
   if (e.mode == Mode::Replace) {
     // On a copy of the pages it writes; the writes reach the game only if the native code finished.
@@ -361,10 +386,12 @@ void Shadow::on_entry(uint32_t original) {
   f->entry_outside = m_.outside_events();
   f->entry_ms = m_.game_time_ms();
   m_.memory().start_journal(&f->journal);
-  const uint32_t ret = m_.memory().read32(f->entry_esp);
-  const uint32_t after = f->entry_esp + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
-  const uint64_t id = f->id;
-  f->return_watch = c.watch_return(ret, after, [this, id](Cpu&) { on_return(id); });
+  if (!e.sig.loop) {
+    const uint32_t ret = m_.memory().read32(f->entry_esp);
+    const uint32_t after = f->entry_esp + 4 + (e.sig.callee_pops ? 4 * uint32_t(e.sig.stack_args) : 0);
+    const uint64_t id = f->id;
+    f->return_watch = c.watch_return(ret, after, [this, id](Cpu&) { on_return(id); });
+  }
   frames_.push_back(std::move(f));
 }
 
@@ -437,7 +464,10 @@ void Shadow::compare(Frame& f) {
     const uint32_t stack_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
     call.guest_call = [&](uint32_t fn, const std::vector<uint32_t>& args) -> uint32_t {
       char b[200];
-      std::snprintf(b, sizeof b, " %x@%u", fn, g.clock_reads);
+      if (next_call < callee_calls.size())
+        std::snprintf(b, sizeof b, " %x@%u/%zu", fn, g.clock_reads, callee_calls[next_call].reads_at);
+      else
+        std::snprintf(b, sizeof b, " %x@%u", fn, g.clock_reads);
       call_trace += b;
       if (next_call >= callee_calls.size()) {
         std::snprintf(b, sizeof b, "native called %x, the original made no more calls", fn);
@@ -479,7 +509,7 @@ void Shadow::compare(Frame& f) {
     // Not compared: the function's own stack frame (below the return address) and its argument slots,
     // which belong to it during the call.
     const uint32_t frame_low = f.entry_esp >= 0x10000 ? f.entry_esp - 0x10000 : 0;
-    const uint32_t frame_high = f.entry_esp + 4 + 4 * uint32_t(e.sig.stack_args);
+    const uint32_t frame_high = e.sig.loop ? f.entry_esp : f.entry_esp + 4 + 4 * uint32_t(e.sig.stack_args);
     std::map<uint32_t, uint8_t> changed;
     uint8_t now_page[Memory::kPageSize];
     for (const auto& [page, before] : f.journal) {
