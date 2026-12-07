@@ -1920,6 +1920,63 @@ uint64_t native_load_texture_set(NativeCall& c) {  // 0x7aa35
   GuestFallback fallback(c);
   return space::load_texture_set(m, fallback, c.arg(0), c.esp);
 }
+uint64_t native_str_cmp_wrap(NativeCall& c) {  // 0x9ab62
+  GuestMem m(c);
+  return uint32_t(space::str_cmp(m, c.arg(0), c.arg(1)));
+}
+uint64_t native_find_model(NativeCall& c) {  // 0xbb1c4
+  GuestMem m(c);
+  return space::find_model(m, c.arg(0));
+}
+uint64_t native_start3d(NativeCall& c) {  // 0xbcbdc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::start_3d(m, fallback);
+}
+uint64_t native_build_shade_table(NativeCall& c) {  // 0xc0384
+  GuestMem m(c);
+  space::build_shade_table(m);
+  return 0;
+}
+uint64_t native_set_light_colour(NativeCall& c) {  // 0xbd8b0
+  GuestMem m(c);
+  space::set_light_colour(m, int32_t(c.arg(0)), int32_t(c.arg(1)), int32_t(c.arg(2)));
+  return 0;
+}
+uint64_t native_add_direction_light(NativeCall& c) {  // 0xbd8fc
+  GuestMem m(c);
+  return space::add_direction_light(m, c.arg(0), c.arg(1), [&] { float f; const uint32_t b = c.arg(2); std::memcpy(&f, &b, 4); return f; }());
+}
+uint64_t native_add_point_light(NativeCall& c) {  // 0xbd970
+  GuestMem m(c);
+  return space::add_point_light(m, c.arg(0), c.arg(1), [&] { float f; const uint32_t b = c.arg(2); std::memcpy(&f, &b, 4); return f; }());
+}
+uint64_t native_build_colour_cube(NativeCall& c) {  // 0xc065c
+  GuestMem m(c);
+  space::build_colour_cube(m);
+  return 0;
+}
+uint64_t native_build_blend_table(NativeCall& c) {  // 0xbfca0
+  GuestMem m(c);
+  space::build_blend_table(m);
+  return 0;
+}
+uint64_t native_build_fade_table(NativeCall& c) {  // 0xbfff4
+  GuestMem m(c);
+  space::build_fade_table(m);
+  return 0;
+}
+uint64_t native_build_haze_table(NativeCall& c) {  // 0xc01f4
+  GuestMem m(c);
+  space::build_haze_table(m, int32_t(c.arg(0)), int32_t(c.arg(1)), int32_t(c.arg(2)));
+  return 0;
+}
+uint64_t native_set3d_palette(NativeCall& c) {  // 0xc00c8
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::set_3d_palette(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

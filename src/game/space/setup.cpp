@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/setup.h"
+#include <algorithm>
 
 #include "afu/space/camera.h"
 #include "afu/space/decode.h"
@@ -869,6 +870,194 @@ std::uint32_t load_texture_set(Mem& m, Fallback& fb, std::uint32_t name, std::ui
   free_block(m, fb, data, 0xf97d4, 0x16d);
   fb.call(0x279a4, {});
   return rec;
+}
+
+std::int32_t str_cmp(Mem& m, std::uint32_t a, std::uint32_t b) {
+  if (a == b) return 0;
+  for (;; ++a, ++b) {
+    const std::uint8_t x = m.r8(a), y = m.r8(b);
+    if (x != y) return x < y ? -1 : 1;
+    if (x == 0) return 0;
+  }
+}
+
+std::uint32_t find_model(Mem& m, std::uint32_t name) {
+  for (std::uint32_t e = m.r32(m.g(0x23699c)); e != 0; e = m.r32(e + 0x5c))
+    if (str_cmp(m, e, name) == 0) return e;  // 0x9ab62
+  return 0;
+}
+
+std::uint32_t start_3d(Mem& m, Fallback& fb) {
+  if (m.r32(m.g(0x16cb84)) == 0) {
+    const std::uint32_t p = fb.call(0x9a789, {0x10000});
+    m.w32(m.g(0x16cb80), p);
+    if (p == 0) {
+      fb.call(0x9a7bf, {m.r32(m.g(0x16cb7c))});
+      m.w32(m.g(0x16cb7c), 0);
+      m.w32(m.g(0x16cb78), 0);
+      return 1;
+    }
+  }
+  if (depth_buffer(m, fb) != 0) {  // 0xbcc68
+    fb.call(0x9a7bf, {m.r32(m.g(0x16cb80))});
+    m.w32(m.g(0x16cb80), 0);
+    return 1;
+  }
+  default_ambient(m);
+  clear_caches(m);
+  set_render_flags(m, 0);
+  return 0;
+}
+
+namespace {
+std::uint32_t cube_index(Mem& m, std::uint32_t r, std::uint32_t g, std::uint32_t b) {
+  return std::uint32_t(m.r16(m.g(0x23c584) + 2 * r)) + m.r16(m.g(0x245d84) + 2 * g) + m.r16(m.g(0x245b84) + 2 * b);
+}
+std::uint8_t cube_colour(Mem& m, std::uint32_t r, std::uint32_t g, std::uint32_t b) {
+  return m.r8(m.g(0x23db84) + cube_index(m, r, g, b));
+}
+std::uint32_t red(Mem& m, std::uint32_t c) { return m.r8(m.g(0x24e284) + c); }
+std::uint32_t green(Mem& m, std::uint32_t c) { return m.r8(m.g(0x23c484) + c); }
+std::uint32_t blue(Mem& m, std::uint32_t c) { return m.r8(m.g(0x23d884) + c); }
+}  // namespace
+
+void build_shade_table(Mem& m) {
+  if (m.r32(m.g(0x2114bc)) != 0) return;
+  const std::int32_t mr = std::int32_t(m.r32(m.g(0x237098))), mg = std::int32_t(m.r32(m.g(0x237094))),
+                     mb = std::int32_t(m.r32(m.g(0x237090)));
+  for (std::uint32_t c = 0; c < 0x100; ++c) {
+    std::int32_t r = std::int32_t(red(m, c) << 17), g = std::int32_t(green(m, c) << 17), b = std::int32_t(blue(m, c) << 17);
+    const std::int32_t dr = r >> 5, dg = g >> 5, db = b >> 5;
+    std::uint32_t out = m.g(0x250384) + c;
+    for (int k = 0; k < 0x21; ++k, out -= 0x100) {
+      const std::int32_t x = std::min(r >> 16, mr), y = std::min(g >> 16, mg), z = std::min(b >> 16, mb);
+      m.w8(out, cube_colour(m, std::uint32_t(x), std::uint32_t(y), std::uint32_t(z)));
+      r -= dr;
+      g -= dg;
+      b -= db;
+    }
+  }
+}
+
+void set_light_colour(Mem& m, std::int32_t r, std::int32_t g, std::int32_t b) {
+  m.w32(m.g(0x237098), std::uint32_t(r));
+  m.w32(m.g(0x237094), std::uint32_t(g));
+  m.w32(m.g(0x237090), std::uint32_t(b));
+  m.w32(m.g(0x237084), std::uint32_t(g >> 3));
+  m.w32(m.g(0x23708c), std::uint32_t(r >> 3));
+  m.w32(m.g(0x237080), std::uint32_t(b >> 3));
+  build_shade_table(m);
+}
+
+namespace {
+std::uint32_t add_light(Mem& m, std::uint32_t kind, std::uint32_t x, std::uint32_t y, float z) {
+  const std::uint32_t n = m.r32(m.g(0x23707c));
+  if (n == 10) return 0;
+  const std::uint32_t e = m.g(0x236f64) + n * 0x1c;
+  m.w32(e, kind);
+  m.w32(e + 4, x);
+  m.wf(e + 8, -z);
+  m.w32(e + 0xc, y);
+  if (kind != 0) {
+    float v[3];
+    m.rfv(e + 4, v, 3);
+    normalize(v, v);  // 0xb8250
+    for (std::uint32_t k = 0; k < 3; ++k) m.wf(e + 4 + 4 * k, v[k]);
+  }
+  m.w32(m.g(0x23707c), n + 1);
+  return 1;
+}
+}  // namespace
+std::uint32_t add_direction_light(Mem& m, std::uint32_t x, std::uint32_t y, float z) { return add_light(m, 1, x, y, z); }
+std::uint32_t add_point_light(Mem& m, std::uint32_t x, std::uint32_t y, float z) { return add_light(m, 0, x, y, z); }
+
+void build_colour_cube(Mem& m) {
+  std::uint32_t buf = m.r32(m.g(0x16cb80));
+  if (buf == 0) buf = m.r32(m.g(0x2114ac));
+  for (std::uint32_t i = 0; i < 0x4000; ++i) m.w32(buf + 4 * i, 0x7fff7fff);
+  const std::uint32_t cube = m.g(0x23db84);
+  for (std::uint32_t c = 0; c < 0x100; ++c) {
+    const std::int32_t r = std::int32_t(red(m, c) >> 3), g = std::int32_t(green(m, c) >> 3), b = std::int32_t(blue(m, c) >> 3);
+    m.w16(m.g(0x23d984) + 2 * c, m.r8(cube + std::uint32_t((r << 10) | (g << 5) | b)));
+    std::uint32_t p = buf, cell = 0;
+    std::int32_t plane = r * r + g * g + b * b, dr = 1 - 2 * r;
+    for (int x = 0; x < 32; ++x) {
+      std::int32_t row = plane, dg = 1 - 2 * g;
+      plane += dr;
+      dr += 2;
+      for (int y = 0; y < 32; ++y) {
+        std::int16_t d = std::int16_t(row);
+        const std::int16_t db = std::int16_t(1 - 2 * b);
+        for (int z = 0; z < 32; ++z) {
+          if (d < std::int16_t(m.r16(p + 2 * std::uint32_t(z)))) {
+            m.w8(cube + cell + std::uint32_t(z), std::uint8_t(c));
+            m.w16(p + 2 * std::uint32_t(z), std::uint16_t(d));
+          }
+          d = std::int16_t(d + db + 2 * z);
+        }
+        p += 0x40;
+        cell += 0x20;
+        row += dg;
+        dg += 2;
+      }
+    }
+  }
+}
+
+void build_blend_table(Mem& m) {
+  std::uint32_t out = m.g(0x250484);
+  for (std::uint32_t a = 0; a < 0x100; ++a)
+    for (std::uint32_t b = 0; b < 0x100; ++b)
+      m.w8(out++, cube_colour(m, (red(m, a) + red(m, b)) >> 1, (green(m, a) + green(m, b)) >> 1, (blue(m, a) + blue(m, b)) >> 1));
+}
+
+void build_fade_table(Mem& m) {
+  for (std::uint32_t c = 0; c < 0x100; ++c) {
+    std::uint32_t r = 0, g = 0, b = 0, out = m.g(0x245f84) + 2 * c;
+    for (int k = 0; k < 0x40; ++k, out += 0x200) {
+      m.w16(out, std::uint16_t(cube_index(m, r >> 6, g >> 6, b >> 6)));
+      r += red(m, c);
+      g += green(m, c);
+      b += blue(m, c);
+    }
+  }
+}
+
+void build_haze_table(Mem& m, std::int32_t r, std::int32_t g, std::int32_t b) {
+  const std::uint32_t idx = cube_index(m, std::uint32_t(r), std::uint32_t(g), std::uint32_t(b));
+  m.w32(m.g(0x26048c), std::uint32_t(r));
+  m.w32(m.g(0x260494), std::uint32_t(g));
+  m.w32(m.g(0x260484), std::uint32_t(b));
+  m.w32(m.g(0x260490), idx);
+  m.w32(m.g(0x260488), m.r8(m.g(0x23db84) + idx) * 0x01010101u);
+  if (m.r32(m.g(0x2114bc)) != 0) return;
+  for (std::uint32_t c = 0; c < 0x100; ++c) {
+    std::int32_t x = std::int32_t(red(m, c) << 16), y = std::int32_t(green(m, c) << 16), z = std::int32_t(blue(m, c) << 16);
+    const std::int32_t dx = ((r << 16) - x) >> 4, dy = ((g << 16) - y) >> 4, dz = ((b << 16) - z) >> 4;
+    std::uint32_t out = m.g(0x23c784) + c;
+    for (int k = 0; k < 0x11; ++k, out += 0x100) {
+      m.w8(out, cube_colour(m, std::uint32_t(x >> 16), std::uint32_t(y >> 16), std::uint32_t(z >> 16)));
+      x += dx;
+      y += dy;
+      z += dz;
+    }
+  }
+}
+
+void set_3d_palette(Mem& m, Fallback& fb, std::uint32_t pal) {
+  fb.call(0xc04b8, {pal});
+  if (m.r32(m.g(0x2114bc)) == 0) {
+    build_colour_cube(m);
+    build_blend_table(m);
+    build_fade_table(m);
+  }
+  build_haze_table(m, 0xff, 0xff, 0xff);
+  set_light_colour(m, 0xff, 0xff, 0xff);
+  for (std::uint32_t c = 0; c < 0x100; ++c) {
+    m.w8(m.g(0x24df84) + c, m.r8(pal + 3 * c));
+    m.w8(m.g(0x24e084) + c, m.r8(pal + 3 * c + 1));
+    m.w8(m.g(0x24e184) + c, m.r8(pal + 3 * c + 2));
+  }
 }
 
 }  // namespace afu::space

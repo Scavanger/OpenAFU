@@ -122,4 +122,23 @@ std::uint32_t load_picture_texture(Mem& m, Fallback& fallback, std::uint32_t nam
 // 0x7aa35(name, esp): a texture set file (count, 0x24-byte entries naming pictures), or 0.
 std::uint32_t load_texture_set(Mem& m, Fallback& fallback, std::uint32_t name, std::uint32_t esp);
 
+// 0xb2860 strcmp: 0, or -1 / 1 by the first differing byte (unsigned).
+std::int32_t str_cmp(Mem& m, std::uint32_t a, std::uint32_t b);
+// 0xbb1c4: the loaded model with this name, or 0.
+std::uint32_t find_model(Mem& m, std::uint32_t name);
+// 0xbcbdc: the 3D library's work and depth buffers and default state; 1 if out of memory.
+std::uint32_t start_3d(Mem& m, Fallback& fallback);
+// 0xbd8b0(r, g, b): the light colour and its shading table (0xc0384).
+void set_light_colour(Mem& m, std::int32_t r, std::int32_t g, std::int32_t b);
+void build_shade_table(Mem& m);  // 0xc0384
+// 0xbd8fc / 0xbd970 (x, y, z): a directional (normalised) / point light; 0 when there are 10.
+std::uint32_t add_direction_light(Mem& m, std::uint32_t x, std::uint32_t y, float z);
+std::uint32_t add_point_light(Mem& m, std::uint32_t x, std::uint32_t y, float z);
+// 0xc00c8(palette): the 3D library's colour tables for a 256-colour palette.
+void set_3d_palette(Mem& m, Fallback& fallback, std::uint32_t pal);
+void build_colour_cube(Mem& m);                                    // 0xc065c
+void build_blend_table(Mem& m);                                    // 0xbfca0
+void build_fade_table(Mem& m);                                     // 0xbfff4
+void build_haze_table(Mem& m, std::int32_t r, std::int32_t g, std::int32_t b);  // 0xc01f4
+
 }  // namespace afu::space
