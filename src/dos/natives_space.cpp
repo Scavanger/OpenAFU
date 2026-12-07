@@ -2162,6 +2162,18 @@ uint64_t native_setup_encounter(NativeCall& c) {  // 0x95753
   space::setup_encounter(m, fallback, c.arg(0), c.esp);
   return 0;
 }
+uint64_t native_load_options(NativeCall& c) {  // 0x9a387
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_options(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_release_bridge_sounds(NativeCall& c) {  // 0x6231d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::release_bridge_sounds(m, fallback, int16_t(c.arg(0)));
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

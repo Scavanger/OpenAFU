@@ -1951,4 +1951,81 @@ void setup_encounter(Mem& m, Fallback& fb, std::uint32_t screen, std::uint32_t e
   if (m.r32(L + 0xc) != 0) m.w32(m.r32(L + 0xc) + 0x7b8, m.r32(m.g(0x159554)) + 0x369);
 }
 
+void load_options(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, path = ebp - 0x110, text = ebp - 0x210, magic = ebp - 0xc;
+  bool bad = false;
+  fb.call(0xb0b03, {path, m.g(0xfd69c), m.g(0x189560)});
+  const std::uint32_t f = fb.call(0xb0d1e, {path, m.g(0xfd6b3)});
+  if (f != 0) {
+    fb.call(0xb0dcd, {magic, 4, 1, f});
+    if (m.r32(magic) != 0x41322314) {
+      bad = true;
+    } else {
+      fb.call(0xb0dcd, {m.g(0x211488), 4, 1, f});
+      fb.call(0xb0dcd, {m.g(0x168384), 4, 1, f});
+      fb.call(0xb0dcd, {m.g(0x21148c), 4, 1, f});
+      fb.call(0xb0dcd, {m.g(0x211484), 4, 1, f});
+      fb.call(0xb0dcd, {m.g(0x211404), 4, 0x10, f});
+      fb.call(0xb0dcd, {magic, 4, 1, f});
+      if (m.r32(magic) != 0x41322314) bad = true;
+    }
+    fb.call(0xb0f7e, {f});
+  }
+  if (bad) {
+    fb.call(0xb0b03, {text, m.g(0xfd6b6), path});
+    fb.call(0x27eac, {m.g(0xfd6eb), text});
+    fb.call(0x27eac, {m.g(0xfd701), m.g(0xfd6ef), 0x6d7});
+    const std::uint32_t r = fb.call(0x12e60, {});
+    fb.call(0x1422c, {0, text, r});
+  }
+  m.w32(m.g(0x210e08), m.r32(m.g(0x211488)));
+  m.w32(m.g(0x210e48), m.r32(m.g(0x168384)) == 0 ? 1 : 0);
+  m.w32(m.g(0x211388), m.r32(m.g(0x21148c)));
+  const std::uint32_t L = m.r32(m.g(0x211380));
+  for (std::uint32_t i = 0; i < m.r32(L); ++i)
+    m.w32(m.r32(m.r32(m.r32(L + 0x10 + 4 * i) + 0xc4) + 0x18) + 4, m.r32(m.g(0x21148c)));
+}
+
+void release_bridge_sounds(Mem& m, Fallback& fb, std::int16_t mode) {
+  auto drop = [&](std::uint32_t h) {
+    if (h != 0) fb.call(0x279d0, {fb.call(0x240f2, {h, 0})});
+  };
+  static const std::uint32_t kExtra[] = {0x210954, 0x210958, 0x21095c, 0x210948};
+  if (mode == 1) {
+    for (std::uint32_t i = 0; i < 5; ++i) {
+      const std::uint32_t e = m.g(0x160c20) + i * 0x18;
+      if (m.r32(e + 0x14) == 0) continue;
+      const std::uint32_t r = fb.call(0xa908e, {m.r32(e)});
+      if (r != 0 && m.r32(r + 0xe8) == m.r32(e + 0x14)) {
+        m.w32(r + 0xe8, 0);
+        m.w32(r + 0xec, 0xffffffff);
+      }
+      drop(m.r32(e + 0x14));
+      m.w32(e + 0x14, 0);
+    }
+    for (std::uint32_t a : kExtra) {
+      if (m.r32(m.g(a)) == 0) continue;
+      drop(m.r32(m.g(a)));
+      m.w32(m.g(a), 0);
+    }
+    m.w32(m.g(0x160cb0), 0xffffffff);
+  } else {
+    for (std::uint32_t i = 0; i < 5; ++i) {
+      const std::uint32_t h = m.r32(m.g(0x160c34) + i * 0x18);
+      if (h != 0) fb.call(0x24090, {h});
+    }
+    if (m.r32(m.g(0x210954)) != 0) {
+      fb.call(0x24090, {m.r32(m.g(0x210954))});
+      fb.call(0x24090, {m.r32(m.g(0x210958))});
+      fb.call(0x24090, {m.r32(m.g(0x21095c))});
+    }
+    if (m.r32(m.g(0x210948)) != 0) fb.call(0x24090, {m.r32(m.g(0x210948))});
+    if (mode == 0) fb.call(0x1bdea, {m.g(0x18aa44)});
+  }
+  if (m.r32(m.g(0x21096c)) != 0) {
+    fb.call(0x221b8, {m.r32(m.g(0x21096c))});
+    m.w32(m.g(0x21096c), 0);
+  }
+}
+
 }  // namespace afu::space

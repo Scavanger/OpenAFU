@@ -292,6 +292,8 @@ uint64_t native_new_ship_lists(NativeCall& c);
 uint64_t native_str_dup(NativeCall& c);
 uint64_t native_create_ship(NativeCall& c);
 uint64_t native_setup_encounter(NativeCall& c);
+uint64_t native_load_options(NativeCall& c);
+uint64_t native_release_bridge_sounds(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
 uint64_t native_unpack_picture(NativeCall& c);

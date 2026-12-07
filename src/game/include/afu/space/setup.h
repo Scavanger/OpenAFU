@@ -189,4 +189,9 @@ std::uint32_t create_ship(Mem& m, Fallback& fallback, std::int32_t kind, std::ui
 // player's ship (kind 2) first, the 3D palette from it, the camera behind it, then Engage(2).
 void setup_encounter(Mem& m, Fallback& fallback, std::uint32_t screen, std::uint32_t esp);
 
+// 0x9a387(esp): the options file (savegame\options.dat) read: detail, music, palette, sound.
+void load_options(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0x6231d(mode): the bridge's voice and picture resources released (mode 1) or marked (else).
+void release_bridge_sounds(Mem& m, Fallback& fallback, std::int16_t mode);
+
 }  // namespace afu::space
