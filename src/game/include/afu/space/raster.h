@@ -21,6 +21,9 @@ class RasterHost {
 // 0xbde24: the span filler for the set-up triangle chosen (by kind, gradients, translucency) and
 // run over `rows` rows. Fillers not native yet go to host.filler.
 void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows);
+// 0xbe0ac: the same for the two-pass draw: no depth test or write (its own 100 fillers and the
+// row steppers 0xbe304 / 0xbe3a8).
+void fill_triangle_no_depth(Mem& m, RasterHost& host, std::int32_t rows);
 
 // 0xbcd70 (two_pass false) / 0xbceb8 (true): (list, colour, style, count, translucency).
 void draw_polygon(Mem& m, RasterHost& host, bool two_pass, std::uint32_t list, std::uint32_t colour,

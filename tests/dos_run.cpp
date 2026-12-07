@@ -463,6 +463,7 @@ int main(int argc, char** argv) {
           mm.memory().write32(0x16cad0 + 0x7ff0000, (pend_bits & 8) ? 1 : (snap_detail == 1 ? 2 : snap_detail));
           std::fprintf(stderr, "%9.0f filler test: kind %d bits %d\n", mm.game_time_ms(), pend_kind, pend_bits);
           pend_kind = -1;
+          const uint32_t routine = (pend_bits & 16) ? 0xbe0ac : 0xbde24;  // 16: the two-pass (no depth) spans
           const uint8_t stub[] = {0x83, 0xc4, 4, 0x61, 0xcf};  // ADD ESP,4; POPAD; IRETD
           mm.memory().write(0x3040, stub, sizeof stub);
           const uint32_t saved[11] = {c.r[afu::machine::EDI], c.r[afu::machine::ESI], c.r[afu::machine::EBP], c.r[afu::machine::ESP],
@@ -471,7 +472,11 @@ int main(int argc, char** argv) {
           for (int i = 10; i >= 0; --i) c.push32(saved[i]);
           c.push32(snap_rows);
           c.push32(0x3040);
-          c.eip = 0xbde24 + 0x7ff0000;
+          // Through a JMP so the routine's entry probes (the shadow's) see the call.
+          const uint32_t target = routine + 0x7ff0000, rel = target - (0x3050 + 5);
+          const uint8_t jmp[] = {0xe9, uint8_t(rel), uint8_t(rel >> 8), uint8_t(rel >> 16), uint8_t(rel >> 24)};
+          mm.memory().write(0x3050, jmp, sizeof jmp);
+          c.eip = 0x3050;
           restore = true;
         });
         m.cpu().add_probe(0x3040, [&mm, lo, n](afu::machine::Cpu&) {

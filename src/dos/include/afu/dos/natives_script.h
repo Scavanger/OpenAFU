@@ -84,6 +84,7 @@ uint64_t native_start_evasion(NativeCall& c);
 uint64_t native_object_under_mouse(NativeCall& c);
 uint64_t native_space_input(NativeCall& c);
 uint64_t native_space_frame(NativeCall& c);
+uint64_t native_fill_triangle_no_depth(NativeCall& c);
 uint64_t native_clear_panel_area(NativeCall& c);
 uint64_t native_space_start(NativeCall& c);
 uint64_t native_space_panel(NativeCall& c);

@@ -26,7 +26,7 @@ void NativePipeline::draw(bool two_pass, std::uint32_t list, std::uint32_t colou
 }
 void NativePipeline::order_submeshes(std::uint32_t program) { fallback_.call(0xc7d84, {program, 1}); }
 void NativePipeline::spans(bool two_pass, std::int32_t rows) {
-  if (two_pass) fallback_.call(0xbe0ac, {std::uint32_t(rows)});
+  if (two_pass) fill_triangle_no_depth(m_, *this, rows);  // 0xbe0ac
   else fill_triangle(m_, *this, rows);
 }
 void NativePipeline::filler(std::uint32_t original) { fallback_.call(original, {}); }

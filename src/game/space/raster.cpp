@@ -307,9 +307,12 @@ struct Spans {
     if (st & kTex) tex_step();
     return true;
   }
-  // 0xbe43c (flipped: the long edge on the left) / 0xbe504: the next row's edges. False: done.
+  // 0xbe43c (flipped: the long edge on the left) / 0xbe504: the next row's edges, with depth;
+  // 0xbe304 / 0xbe3a8 the same without depth. False: done.
   bool edge_step() {
-    const bool flipped = gv(0x2370b0) - m.shift == 0xbe43c;
+    const std::uint32_t routine = gv(0x2370b0) - m.shift;
+    const bool flipped = routine == 0xbe43c || routine == 0xbe304;
+    const bool depth = routine == 0xbe43c || routine == 0xbe504;
     const std::uint32_t a4 = gv(0x2370a4), a8 = gv(0x2370a8);
     std::int32_t upper = at(0xc);
     if (upper != 0) {
@@ -317,7 +320,7 @@ struct Spans {
       if (upper != 0) {
         if (flipped) { add(0x18, at(0x24)); add(0x14, at(0x1c)); }
         else { add(0x18, at(0x1c)); add(0x14, at(0x24)); }
-        add(0x2c, at(0x38));
+        if (depth) add(0x2c, at(0x38));
         run_helper(a4);
         return true;
       }
@@ -325,12 +328,14 @@ struct Spans {
       if (flipped) {
         put(0x18, at(0x20));
         add(0x14, at(0x1c));
-        add(0x2c, at(0x38));
+        if (depth) add(0x2c, at(0x38));
         run_helper(a4);
       } else {
         add(0x18, at(0x1c));
-        put(0x2c, at(0x30));
-        put(0x38, at(0x34));
+        if (depth) {
+          put(0x2c, at(0x30));
+          put(0x38, at(0x34));
+        }
         run_helper(a8);
       }
       return true;
@@ -341,7 +346,7 @@ struct Spans {
     if (lower == 0) return false;
     if (flipped) { add(0x14, at(0x1c)); add(0x18, at(0x28)); }
     else { add(0x18, at(0x1c)); add(0x14, at(0x28)); }
-    add(0x2c, at(0x38));
+    if (depth) add(0x2c, at(0x38));
     run_helper(a4);
     return true;
   }
@@ -358,6 +363,7 @@ struct FillerSpec {
   bool translucent;        // blended with the screen (d+0xf0 / d+0xf4 tables into 0x23db84)
   bool fog_none_check;     // a constant fog row equal to the table's first row skips the fog look-up
 };
+// With the z-buffer (0xbde24's tables).
 const FillerSpec kFillers[] = {
     {0xcb580, 2, 0, 0, 1, 1, 0},
     {0xcb758, 2, 0, 1, 1, 1, 0},
@@ -461,12 +467,127 @@ const FillerSpec kFillers[] = {
     {0xd65e0, 0, 0, 0, 0, 0, 0},
 };
 
-struct Filler {
-  bool tex, shade, fog, shade_var, fog_var, zero_skip, doubled, translucent, fog_none_check;
+// Without depth (0xbe0ac's tables 0x188c6c / 0x188bac / 0x188dec / 0x188d2c): every pixel drawn.
+const FillerSpec kFillersNoDepth[] = {
+    {0xd66c0, 2, 0, 0, 1, 1, 0},
+    {0xd67f8, 2, 0, 1, 1, 1, 0},
+    {0xd695c, 2, 1, 0, 1, 1, 0},
+    {0xd6abc, 2, 1, 1, 1, 1, 0},
+    {0xd6c50, 9, 0, 0, 1, 1, 0},
+    {0xd6d68, 9, 0, 1, 1, 1, 0},
+    {0xd6eb0, 6, 0, 0, 1, 1, 0},
+    {0xd6fc8, 6, 1, 0, 1, 1, 0},
+    {0xd7110, 11, 0, 0, 1, 1, 0},
+    {0xd7218, 1, 0, 0, 1, 1, 0},
+    {0xd7344, 1, 0, 1, 1, 1, 0},
+    {0xd74a4, 1, 1, 0, 1, 1, 0},
+    {0xd7604, 1, 1, 1, 1, 1, 0},
+    {0xd7790, 8, 0, 0, 1, 1, 0},
+    {0xd78b0, 8, 0, 1, 1, 1, 0},
+    {0xd79f8, 5, 0, 0, 1, 1, 0},
+    {0xd7b18, 5, 1, 0, 1, 1, 0},
+    {0xd7c5c, 10, 0, 0, 1, 1, 0},
+    {0xd7d68, 3, 0, 0, 1, 1, 0},
+    {0xd7e38, 3, 0, 1, 1, 1, 0},
+    {0xd7f48, 3, 1, 0, 1, 1, 0},
+    {0xd8074, 3, 1, 1, 1, 1, 0},
+    {0xd81c4, 7, 0, 0, 1, 1, 0},
+    {0xd8298, 7, 1, 0, 1, 1, 0},
+    {0xd8398, 0, 0, 0, 1, 1, 0},
+    {0xd8470, 2, 0, 0, 1, 0, 1},
+    {0xd85b0, 2, 0, 1, 1, 0, 0},
+    {0xd86b4, 2, 1, 0, 1, 0, 1},
+    {0xd8838, 2, 1, 1, 1, 0, 0},
+    {0xd8964, 9, 0, 0, 1, 0, 1},
+    {0xd8a94, 9, 0, 1, 1, 0, 0},
+    {0xd8b9c, 6, 0, 0, 1, 0, 0},
+    {0xd8c7c, 6, 1, 0, 1, 0, 0},
+    {0xd8d80, 11, 0, 0, 1, 0, 0},
+    {0xd8e50, 1, 0, 0, 1, 0, 1},
+    {0xd8f88, 1, 0, 1, 1, 0, 0},
+    {0xd9088, 1, 1, 0, 1, 0, 1},
+    {0xd9200, 1, 1, 1, 1, 0, 0},
+    {0xd9328, 8, 0, 0, 1, 0, 1},
+    {0xd9450, 8, 0, 1, 1, 0, 0},
+    {0xd9554, 5, 0, 0, 1, 0, 0},
+    {0xd9630, 5, 1, 0, 1, 0, 0},
+    {0xd9730, 10, 0, 0, 1, 0, 0},
+    {0xd97f8, 3, 0, 0, 1, 0, 0},
+    {0xd98d4, 3, 0, 1, 1, 0, 0},
+    {0xd9994, 3, 1, 0, 1, 0, 1},
+    {0xd9aa4, 3, 1, 1, 1, 0, 0},
+    {0xd9b8c, 7, 0, 0, 1, 0, 0},
+    {0xd9c60, 7, 1, 0, 1, 0, 0},
+    {0xd9d18, 0, 0, 0, 1, 0, 0},
+    {0xd9dc0, 2, 0, 0, 0, 1, 0},
+    {0xd9ed8, 2, 0, 1, 0, 1, 0},
+    {0xda024, 2, 1, 0, 0, 1, 0},
+    {0xda170, 2, 1, 1, 0, 1, 0},
+    {0xda2e4, 9, 0, 0, 0, 1, 0},
+    {0xda3e0, 9, 0, 1, 0, 1, 0},
+    {0xda510, 6, 0, 0, 0, 1, 0},
+    {0xda60c, 6, 1, 0, 0, 1, 0},
+    {0xda73c, 11, 0, 0, 0, 1, 0},
+    {0xda830, 1, 0, 0, 0, 1, 0},
+    {0xda93c, 1, 0, 1, 0, 1, 0},
+    {0xdaa7c, 1, 1, 0, 0, 1, 0},
+    {0xdabbc, 1, 1, 1, 0, 1, 0},
+    {0xdad2c, 8, 0, 0, 0, 1, 0},
+    {0xdae2c, 8, 0, 1, 0, 1, 0},
+    {0xdaf58, 5, 0, 0, 0, 1, 0},
+    {0xdb054, 5, 1, 0, 0, 1, 0},
+    {0xdb180, 10, 0, 0, 0, 1, 0},
+    {0xdb26c, 3, 0, 0, 0, 1, 0},
+    {0xdb32c, 3, 0, 1, 0, 1, 0},
+    {0xdb424, 3, 1, 0, 0, 1, 0},
+    {0xdb518, 3, 1, 1, 0, 1, 0},
+    {0xdb64c, 7, 0, 0, 0, 1, 0},
+    {0xdb6f8, 7, 1, 0, 0, 1, 0},
+    {0xdb7e0, 0, 0, 0, 0, 1, 0},
+    {0xdb890, 2, 0, 0, 0, 0, 1},
+    {0xdb99c, 2, 0, 1, 0, 0, 0},
+    {0xdba88, 2, 1, 0, 0, 0, 1},
+    {0xdbbd4, 2, 1, 1, 0, 0, 0},
+    {0xdbce0, 9, 0, 0, 0, 0, 1},
+    {0xdbde0, 9, 0, 1, 0, 0, 0},
+    {0xdbecc, 6, 0, 0, 0, 0, 0},
+    {0xdbf8c, 6, 1, 0, 0, 0, 0},
+    {0xdc074, 11, 0, 0, 0, 0, 0},
+    {0xdc13c, 1, 0, 0, 0, 0, 1},
+    {0xdc4d8, 1, 0, 1, 0, 0, 0},
+    {0xdc83c, 1, 1, 0, 0, 0, 1},
+    {0xdccdc, 1, 1, 1, 0, 0, 0},
+    {0xdd0c8, 8, 0, 0, 0, 0, 1},
+    {0xdd1c0, 8, 0, 1, 0, 0, 0},
+    {0xdd2a8, 5, 0, 0, 0, 0, 0},
+    {0xdd364, 5, 1, 0, 0, 0, 0},
+    {0xdd448, 10, 0, 0, 0, 0, 0},
+    {0xdd4fc, 3, 0, 0, 0, 0, 0},
+    {0xdd5a4, 3, 0, 1, 0, 0, 0},
+    {0xdd648, 3, 1, 0, 0, 0, 1},
+    {0xdd724, 3, 1, 1, 0, 0, 0},
+    {0xdd7ec, 7, 0, 0, 0, 0, 0},
+    {0xdd884, 7, 1, 0, 0, 0, 0},
+    {0xdd928, 0, 0, 0, 0, 0, 0},
 };
+
+struct Filler {
+  bool chain;  // 0xdb32c / 0xd7e38: each pixel's fog look-up takes the previous pixel's result (the
+               // original keeps it in the register that held the lit colour)
+  bool depth, tex, shade, fog, shade_var, fog_var, zero_skip, doubled, translucent, fog_none_check;
+};
+bool filler_spec(const FillerSpec& k, bool depth, Filler& f);
 bool filler_of(std::uint32_t original, Filler& f) {
-  for (const FillerSpec& k : kFillers) {
-    if (k.address != original) continue;
+  for (const FillerSpec& k : kFillers)
+    if (k.address == original) return filler_spec(k, true, f);
+  for (const FillerSpec& k : kFillersNoDepth)
+    if (k.address == original) return filler_spec(k, false, f);
+  return false;
+}
+bool filler_spec(const FillerSpec& k, bool depth, Filler& f) {
+  {
+    f.chain = k.address == 0xdb32c || k.address == 0xd7e38;
+    f.depth = depth;
     const std::uint32_t kind = k.kind;
     f.tex = kind == 1 || kind == 2 || kind == 5 || kind == 6 || kind >= 8;
     f.shade = kind == 1 || kind == 2 || kind == 3 || kind == 5 || kind == 6 || kind == 7;
@@ -479,7 +600,6 @@ bool filler_of(std::uint32_t original, Filler& f) {
     f.fog_none_check = k.fog_none_check;
     return true;
   }
-  return false;
 }
 
 // A span filler: for each row of the set-up triangle (0xbde24) the span from d+0x14 to d+0x18
@@ -495,17 +615,19 @@ void run_filler(Mem& m, const Filler& f) {
     const std::int32_t xl = s.at(0x14) >> 16;
     const std::int32_t w = (s.at(0x18) >> 16) - xl;
     if (w > 0) {
-      const std::uint32_t mark = s.gv(0x236f5c);
-      if (m.r8(mark) == 0) {
-        const std::uint32_t n = s.gv(0x211eec), zrow = s.gv(0x236f58);
-        m.w8(mark, 1);
-        for (std::uint32_t k = 0; k < n; ++k) m.w32(zrow + 4 * k, 0);
+      if (f.depth) {
+        const std::uint32_t mark = s.gv(0x236f5c);
+        if (m.r8(mark) == 0) {
+          const std::uint32_t n = s.gv(0x211eec), zrow = s.gv(0x236f58);
+          m.w8(mark, 1);
+          for (std::uint32_t k = 0; k < n; ++k) m.w32(zrow + 4 * k, 0);
+        }
       }
       const std::uint32_t pitch = f.doubled ? s.gv(0x2114c0) : 0;
       std::uint32_t scr = s.gv(0x236f54) + std::uint32_t(xl) * (f.doubled ? 2u : 1u);
-      std::uint32_t zp = s.gv(0x236f58) + std::uint32_t(xl) * 4;
-      std::uint32_t z = std::uint32_t(s.at(0x2c));
-      const std::uint32_t zstep = std::uint32_t(s.at(0x3c));
+      std::uint32_t zp = f.depth ? s.gv(0x236f58) + std::uint32_t(xl) * 4 : 0;
+      std::uint32_t z = f.depth ? std::uint32_t(s.at(0x2c)) : 0;
+      const std::uint32_t zstep = f.depth ? std::uint32_t(s.at(0x3c)) : 0;
       std::uint32_t row = std::uint32_t(s.at(0x60)), lfrac = std::uint32_t(s.at(0x40));
       const std::uint32_t lstep = s.gv(0x2370c4), lfstep = s.gv(0x2370cc);
       std::uint32_t frow = std::uint32_t(s.at(0x88)), ffrac = std::uint32_t(s.at(0x68));
@@ -513,13 +635,18 @@ void run_filler(Mem& m, const Filler& f) {
       const bool no_fog = f.fog && !f.fog_var && f.fog_none_check && frow == fog_base;
       std::uint32_t tp = std::uint32_t(s.at(0xe8)), uf = std::uint32_t(s.at(0x90)), vf = std::uint32_t(s.at(0x94));
       const std::uint32_t us = s.gv(0x2370ac), vs = s.gv(0x2370b8), whole = s.gv(0x2370d8), width = s.gv(0x2370b4);
+      std::uint32_t chained = f.chain ? m.r8(row + colour) : 0;
       for (std::int32_t k = 0; k < w; ++k) {
         const std::uint32_t src = f.tex ? m.r8(tp) : colour;
-        if (!(f.zero_skip && src == 0) && z > m.r32(zp)) {
-          m.w32(zp, z);
+        if (!(f.zero_skip && src == 0) && (!f.depth || z > m.r32(zp))) {
+          if (f.depth) m.w32(zp, z);
           std::uint32_t v = src;
-          if (f.shade) v = m.r8(row + v);
-          if (f.fog && !no_fog) v = m.r8(frow + v);
+          if (f.chain) {
+            v = chained = m.r8(frow + chained);
+          } else {
+            if (f.shade) v = m.r8(row + v);
+            if (f.fog && !no_fog) v = m.r8(frow + v);
+          }
           if (f.translucent) {
             const std::int32_t dst = std::int8_t(m.r8(scr));
             const std::uint32_t a = m.r16(std::uint32_t(s.at(0xf0)) + std::uint32_t(dst * 2));
@@ -567,8 +694,10 @@ void run_filler(Mem& m, const Filler& f) {
     }
     if (!s.edge_step()) break;
     s.sv(0x236f54, s.gv(0x236f54) + s.gv(0x211f14));
-    s.sv(0x236f58, s.gv(0x236f58) + s.gv(0x211ed4) * 4);
-    s.sv(0x236f5c, s.gv(0x236f5c) + 1);
+    if (f.depth) {
+      s.sv(0x236f58, s.gv(0x236f58) + s.gv(0x211ed4) * 4);
+      s.sv(0x236f5c, s.gv(0x236f5c) + 1);
+    }
     const std::uint32_t left = s.gv(0x2370e4) - 1;
     s.sv(0x2370e4, left);
     if (left == 0) break;
@@ -577,7 +706,7 @@ void run_filler(Mem& m, const Filler& f) {
 
 }  // namespace
 
-void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows) {
+static void fill_spans(Mem& m, RasterHost& host, std::int32_t rows, bool depth) {
   const std::uint32_t d = m.r32(m.g(0x236f50));
   Spans s{m, d};
   const std::uint32_t kind = m.r32(d + 8) & 0x1f;
@@ -611,17 +740,24 @@ void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows) {
   }
   s.sv(0x2370a4, m.r32(m.g(0x16cbb8) + kind * 4));
   s.sv(0x2370a8, m.r32(m.g(0x16cb88) + kind * 4));
-  s.sv(0x2370b0, m.g((m.r8(d + 8) & 0x40) ? 0xbe43c : 0xbe504));
+  if (depth)
+    s.sv(0x2370b0, m.g((m.r8(d + 8) & 0x40) ? 0xbe43c : 0xbe504));
+  else
+    s.sv(0x2370b0, m.g((m.r8(d + 8) & 0x40) ? 0xbe304 : 0xbe3a8));
   s.sv(0x2370e4, std::uint32_t(rows));
   s.sv(0x2370dc, flags);
   s.sv(0x236f50, d);
   const bool translucent = m.r8(d + 8) & 0x20;
-  const std::uint32_t table = s.gv(0x16cad0) == 1 ? (translucent ? 0x1888ac : 0x18896c) : (translucent ? 0x188a2c : 0x188aec);
+  const std::uint32_t table = depth ? (s.gv(0x16cad0) == 1 ? (translucent ? 0x1888ac : 0x18896c) : (translucent ? 0x188a2c : 0x188aec))
+                                    : (s.gv(0x16cad0) == 1 ? (translucent ? 0x188bac : 0x188c6c) : (translucent ? 0x188d2c : 0x188dec));
   const std::uint32_t target = m.r32(m.g(table) + index * 4) - m.shift;
   Filler f;
   if (filler_of(target, f)) run_filler(m, f);
   else host.filler(target);
 }
+
+void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows) { fill_spans(m, host, rows, true); }
+void fill_triangle_no_depth(Mem& m, RasterHost& host, std::int32_t rows) { fill_spans(m, host, rows, false); }
 
 void begin_frame(Mem& m) {
   m.w32(m.g(0x2369c8), 0);
