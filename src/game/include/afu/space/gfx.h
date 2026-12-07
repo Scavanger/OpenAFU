@@ -54,4 +54,13 @@ void draw_text_box(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text)
 // +0x20 record); an unknown kind is reported (MonoPrint) and ends the list.
 void draw_items(Mem& m, Fallback& fallback, std::uint32_t list);
 
+// 0x333ad(width, height, source, out): a packed picture unpacked to out (a 16-bit width and height,
+// then the pixels). Source header dword: type in the high half, a default colour in the low byte.
+// Type 4: raw bytes, the header's byte see-through (skipped); 3: the picture is the header's
+// address minus the next dword (then type 1 or 2); 2: runs and literals in 10/13/18-bit codes;
+// 1: a delta coder (colour steps from the last colour, runs, default-colour rows). Hand asm,
+// ported register for register: whole dwords are stored past the end of short runs, and the run
+// filler 0x33115 leaves its computed jump address in 0x103f84.
+void unpack_picture(Mem& m, std::uint32_t width, std::uint32_t height, std::uint32_t source, std::uint32_t out);
+
 }  // namespace afu::space

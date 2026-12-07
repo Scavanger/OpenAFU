@@ -164,6 +164,7 @@ uint64_t native_engineering_voice(NativeCall& c);
 uint64_t native_double_view(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
+uint64_t native_unpack_picture(NativeCall& c);
 uint64_t native_target_arrow(NativeCall& c);
 uint64_t native_cloak_step(NativeCall& c);
 uint64_t native_weapons_lock(NativeCall& c);

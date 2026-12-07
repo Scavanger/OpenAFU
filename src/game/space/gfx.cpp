@@ -546,4 +546,206 @@ void draw_items(Mem& m, Fallback& fallback, std::uint32_t list) {
   }
 }
 
+namespace {
+
+std::uint32_t replicate(std::uint32_t c) { return (c & 0xff) * 0x01010101u; }
+
+// 0x33115: ecx bytes of eax from edi (whole dwords; up to 3 bytes past the end); returns the new edi.
+std::uint32_t fill_run(Mem& m, std::uint32_t edi, std::uint32_t eax, std::int32_t ecx) {
+  std::int32_t ebx = std::int32_t(edi & 3);
+  if (ebx != 0) {
+    m.w32(edi, eax);
+    ebx -= 4;
+    edi -= std::uint32_t(ebx);
+    ecx += ebx;
+    if (ecx <= 0) return edi + std::uint32_t(ecx);
+  }
+  for (;;) {
+    ebx = ecx;
+    ecx -= 0x80;
+    if (ecx <= 0) break;
+    for (std::uint32_t o = 0; o < 0x80; o += 4) m.w32(edi + 0x7c - o, eax);
+    edi += 0x80;
+  }
+  const std::uint32_t k = std::uint32_t(-ecx) >> 2;
+  m.w32(m.g(0x103f84), m.g(0x331d6) + 3 * k);
+  for (std::uint32_t o = 0x7c - 4 * k;; o -= 4) {
+    m.w32(edi + o, eax);
+    if (o == 0) break;
+  }
+  return edi + std::uint32_t(ebx);
+}
+
+}  // namespace
+
+void unpack_picture(Mem& m, std::uint32_t width, std::uint32_t height, std::uint32_t src, std::uint32_t out) {
+  std::uint32_t head = m.r32(src);
+  std::uint32_t type = head >> 16;
+  std::uint32_t p = src + 4;
+  if (type == 4) {  // 0x3337d
+    const std::uint8_t key = m.r8(src);
+    m.w16(out, std::uint16_t(width));
+    m.w16(out + 2, std::uint16_t(height));
+    std::uint32_t edi = out + 4;
+    std::uint32_t n = width * height;
+    do {
+      const std::uint8_t b = m.r8(p++);
+      if (b != key) m.w8(edi, b);
+      ++edi;
+    } while (--n != 0);
+    return;
+  }
+  if (type == 3) {
+    src -= m.r32(src + 4);
+    p = src + 4;
+    head = m.r32(src);
+    type = head >> 16;
+  }
+  if (type != 1 && type != 2) return;
+  auto refill = [&](std::uint32_t& bits, std::int32_t& nbits) {
+    while (nbits <= 0x18) {
+      bits |= std::uint32_t(m.r8(p++)) << (0x18 - nbits);
+      nbits += 8;
+    }
+  };
+  m.w16(out, std::uint16_t(width));
+  m.w16(out + 2, std::uint16_t(height));
+  std::uint32_t edi = out + 4;
+  std::int32_t remaining = std::int32_t(width * height);
+  const std::uint32_t fallback_colour = replicate(head);
+  std::uint32_t bits = 0;
+  std::int32_t nbits = 0;
+  if (type == 2) {  // 0x33240
+    while (remaining > 0) {
+      refill(bits, nbits);
+      switch (bits >> 30) {  // (bits >> 28) & ~3 as a byte offset into 0x104188
+        case 0: {  // 0x332b2
+          const std::int32_t n = std::int32_t((bits >> 22) & 0xff) + 1;
+          remaining -= n;
+          nbits -= 10;
+          bits <<= 10;
+          edi = fill_run(m, edi, fallback_colour, n);
+          break;
+        }
+        case 1:  // 0x332d4
+          --remaining;
+          m.w8(edi++, std::uint8_t(bits >> 22));
+          nbits -= 10;
+          bits <<= 10;
+          break;
+        case 2: {  // 0x332e7
+          const std::uint32_t c = replicate(bits >> 22);
+          std::int32_t n = std::int32_t((bits >> 19) & 7) + 1;
+          remaining -= n;
+          nbits -= 13;
+          bits <<= 13;
+          for (;;) {
+            if (n >= 4) {
+              m.w32(edi, c);
+              edi += 4;
+              n -= 4;
+              if (n != 0) continue;
+            } else if (n < 2) {
+              m.w8(edi++, std::uint8_t(c));
+            } else if (n == 2) {
+              m.w16(edi, std::uint16_t(c));
+              edi += 2;
+            } else {
+              m.w16(edi, std::uint16_t(c));
+              m.w8(edi + 2, std::uint8_t(c));
+              edi += 3;
+            }
+            break;
+          }
+          break;
+        }
+        case 3: {  // 0x33344
+          const std::int32_t n = std::int32_t((bits >> 14) & 0xff) + 1;
+          remaining -= n;
+          const std::uint32_t c = replicate(bits >> 22);
+          nbits -= 18;
+          bits <<= 18;
+          edi = fill_run(m, edi, c, n);
+          break;
+        }
+      }
+    }
+    return;
+  }
+  if (type != 1) return;
+  std::uint32_t last = 0xffffffff;  // 0x333f5
+  while (remaining > 0) {
+    refill(bits, nbits);
+    const std::uint32_t code = bits >> 26;
+    if (code < 32) {  // 0x335bc
+      --remaining;
+      std::uint8_t a = std::uint8_t((bits >> 28) & 7);
+      std::uint32_t b = last;
+      if ((a & 4) == 0) {
+        ++b;
+        a = std::uint8_t(a + std::uint8_t(b));
+      } else {
+        --b;
+        a &= 3;
+        a = std::uint8_t(-std::uint8_t(a - std::uint8_t(b)));
+      }
+      last = replicate(a);
+      bits <<= 4;
+      nbits -= 4;
+      m.w8(edi++, a);
+    } else if (code < 48) {  // 0x33570
+      const std::int32_t n = std::int32_t((bits >> 25) & 7) + 1;
+      remaining -= n;
+      std::uint8_t a = std::uint8_t((bits >> 28) & 3);
+      const std::uint8_t b = std::uint8_t(last + 1);
+      if ((a & 2) == 0)
+        a = std::uint8_t(a + b);
+      else
+        a = std::uint8_t(-std::uint8_t(a - b));
+      last = replicate(a);
+      bits <<= 7;
+      nbits -= 7;
+      m.w32(edi, last);
+      m.w32(edi + 4, last);
+      edi += std::uint32_t(n);
+    } else if (code < 56) {  // 0x33535
+      const std::int32_t n = std::int32_t((bits >> 21) & 1) + 1;
+      remaining -= n;
+      last = replicate(((bits >> 22) & 0x7f) + 0x80);
+      bits <<= 11;
+      nbits -= 11;
+      m.w32(edi, last);
+      edi += std::uint32_t(n);
+    } else if (code < 60) {  // 0x3350e
+      const std::int32_t n = std::int32_t((bits >> 23) & 0x1f) + 1;
+      remaining -= n;
+      last = fallback_colour;
+      bits <<= 9;
+      nbits -= 9;
+      edi = fill_run(m, edi, fallback_colour, n);
+    } else if (code < 62) {  // 0x334ca
+      const std::int32_t n = std::int32_t((bits >> 16) & 0xf) + 1;
+      remaining -= n;
+      last = replicate(((bits >> 20) & 0x7f) + 0x80);
+      bits <<= 16;
+      nbits -= 16;
+      for (std::uint32_t o = 0; o < 16; o += 4) m.w32(edi + o, last);
+      edi += std::uint32_t(n);
+    } else if (code == 62) {  // 0x3348f
+      const std::int32_t n = std::int32_t((bits >> 10) & 0xff) + 1;
+      remaining -= n;
+      last = replicate(bits >> 18);
+      bits <<= 22;
+      nbits -= 22;
+      edi = fill_run(m, edi, last, n);
+    } else {  // 0x33471: a row of the default colour
+      remaining -= std::int32_t(width);
+      last = fallback_colour;
+      bits <<= 7;
+      nbits -= 7;
+      edi = fill_run(m, edi, fallback_colour, std::int32_t(width));
+    }
+  }
+}
+
 }  // namespace afu::space

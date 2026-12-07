@@ -111,7 +111,7 @@ std::int32_t animate_texture(Mem& m, Fallback& fallback, std::uint32_t r) {
   }
   const std::uint32_t anim = m.r32(r);
   if (m.r8(r + 0x1c) != 0) {
-    fallback.call(0x333ad, {m.r32(anim + 0x14), m.r32(anim + 0x18), m.r32(anim + 4 * m.r32(r + 0x14) + 0x1c), m.r32(r + 0x18)});
+    unpack_picture(m, m.r32(anim + 0x14), m.r32(anim + 0x18), m.r32(anim + 4 * m.r32(r + 0x14) + 0x1c), m.r32(r + 0x18));  // 0x333ad
     m.w32(m.r32(r + 8) + 0x14, m.r32(r + 0x18));
   } else {
     m.w32(m.r32(r + 8) + 0x14, m.r32(m.r32(r) + 4 * m.r32(r + 0x14) + 0x1c));
