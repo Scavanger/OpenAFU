@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/engineering.h"
+#include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 
 #include "afu/space/ai.h"
@@ -393,8 +394,8 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
   if (left > ri(m, m.g(0x164bdc))) return;
   wi(m, m.g(0x164bdc), left);
   auto warn = [&](std::uint32_t line) {
-    fallback.call(0x75090, {0x6b, 0});
-    fallback.call(0x75383, {line, 0});
+    sound_by_id(m, fallback, std::int32_t(0x6b), std::uint8_t(0));
+    sound_after(m, fallback, std::int32_t(line), std::uint8_t(0));
   };
   if (left > 0x30 && left < 0x34) warn(0x5c);
   else if (left > 0x17 && left < 0x1b) warn(0x5d);
@@ -404,7 +405,7 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
       wi(m, m.g(0x210d40), clock() + 0x16bc);
       warn(0x5f);
     } else {
-      fallback.call(0x75090, {0x6b, 0});
+      sound_by_id(m, fallback, std::int32_t(0x6b), std::uint8_t(0));
       if (clock() > ri(m, m.g(0x210d40))) {
         wi(m, m.g(0x210ae8), 0x1fe);
         wi(m, m.g(0x210df8), 1);

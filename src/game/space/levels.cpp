@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/levels.h"
+#include "afu/space/sound.h"
 
 #include "afu/space/gfx.h"
 #include "afu/space/scanner.h"
@@ -58,8 +59,8 @@ void battle_stations(Mem& m, Fallback& fallback) {
     if (m.r32(s + 0x88) != 0) m.w32(m.r32(s + 0x88), 100);
   }
   if (m.r8(m.g(0x210d61)) == 0 && (m.r32(m.g(0x167744)) == 7 || m.r32(m.g(0x167744)) == 9)) {
-    fallback.call(0x7515c, {0x18, 0x1b4, 0});
-    fallback.call(0x7515c, {0x60, 0x2d7, 0});
+    sound_later(m, fallback, std::int32_t(0x18), std::int32_t(0x1b4), std::uint8_t(0));
+    sound_later(m, fallback, std::int32_t(0x60), std::int32_t(0x2d7), std::uint8_t(0));
   }
   m.w8(m.g(0x210d61), 1);
   m.w8(m.g(0x210d58), 1);

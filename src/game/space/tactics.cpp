@@ -355,18 +355,7 @@ void call_label(T& t) {  // 0x7e443
   }
   if (t.m.r32(a + 4) == 0) t.print({t.m.g(0xfa195), t.m.g(0xfa184), t.m.g(0xfa16f), 0x5c7});
   const std::uint32_t target = t.r(4) + t.m.r32(a + 4);
-  // 0x2b4fa ListPushBack
-  const std::uint32_t node = list_node_alloc(t.m, t.fb);
-  t.m.w32(node, target);
-  t.m.w32(node + 8, 0);
-  std::uint32_t list = t.r(0x6c);
-  if (list == 0) {
-    list = node;
-  } else {
-    std::uint32_t last = list;
-    while (t.m.r32(last + 8) != 0) last = t.m.r32(last + 8);
-    t.m.w32(last + 8, node);
-  }
+  const std::uint32_t list = list_push_back(t.m, t.fb, t.r(0x6c), target);  // 0x2b4fa
   t.w(0x6c, list);
   t.w(0x10, target);
 }

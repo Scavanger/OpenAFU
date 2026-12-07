@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
+#include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
@@ -62,7 +63,7 @@ void effect_ends(Mem& m, Fallback& fallback, std::uint32_t object) {
   if (m.r32(object + 0x110) == 0) return;
   if (m.r8(object + 0x29) & 0x20) {
     m.w32(object + 0x114, 0xfffffbbcu);
-    fallback.call(0x75090, {0x3f, 0});
+    sound_by_id(m, fallback, std::int32_t(0x3f), std::uint8_t(0));
   }
   m.w32(object + 0x7c0, 0);
 }
@@ -260,7 +261,7 @@ void start_explosion(Mem& m, Fallback& fallback, std::uint32_t object) {
   const std::uint32_t n = random_below(m, 4);
   m.w8(m.g(0xf9564), std::uint8_t(n + 0x30));  // "nEXPLO.MAC"
   const std::uint32_t volume = effects_volume(m);
-  fallback.call(0x74bb4, {m.g(0xf9564), 2, 8, 1, volume});
+  play_sound(m, fallback, m.g(0xf9564), std::int32_t(2), 8, std::uint8_t(1), volume);
   for (std::uint32_t k = 0; k < 3; ++k) m.w32(m.r32(object + 0x704) + 4 + 4 * k, m.r32(object + 0x12c + 4 * k));
   m.w8(object + 0x708, 1);
 }
@@ -278,7 +279,7 @@ void shield_hit(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t si
     return;
   }
   const std::uint32_t volume = effects_volume(m);
-  fallback.call(0x74bb4, {m.g(0xfc966), 2, 8, 1, volume});  // "SHELDHT2.MAC"
+  play_sound(m, fallback, m.g(0xfc966), std::int32_t(2), 8, std::uint8_t(1), volume);  // "SHELDHT2.MAC"
   push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
   attach_anim_texture(m, m.r32(m.r32(ship + 0x70c) + 0xb0), m.r32(m.r32(ship + 0x70c) + 0x30), m.g(0xfc973));  // "SHIELD.LBM"
   if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2 && std::int32_t(game_rand(m)) < 0x4000) {
@@ -384,7 +385,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.w32(m.r32(ship + 0xcc) + 0x104, 2);
   }
   start_explosion(m, fallback, ship);
-  fallback.call(0x75090, {0x70, 1});
+  sound_by_id(m, fallback, std::int32_t(0x70), std::uint8_t(1));
   const std::uint32_t palette = m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + 4);
   for (std::uint32_t i = 0; i < 6; ++i) {
     m.w8(ext + 3, std::uint8_t('1' + i));
@@ -454,10 +455,10 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   m.w32(debris + 0x420, m.r32(ship + 0x118));
   m.w32(debris + 0x42c, ship);
   m.w32(m.g(0x210d88), list_push_front(m, fallback, m.r32(m.g(0x210d88)), debris));  // 0x2b4c5
-  fallback.call(0x7515c, {0x6c, 0x246, 0});
-  fallback.call(0x7515c, {0x6d, 0x369, 0});
-  fallback.call(0x7515c, {0x6e, 0x48c, 1});
-  fallback.call(0x7515c, {0x6f, 0x5af, 0});
+  sound_later(m, fallback, std::int32_t(0x6c), std::int32_t(0x246), std::uint8_t(0));
+  sound_later(m, fallback, std::int32_t(0x6d), std::int32_t(0x369), std::uint8_t(0));
+  sound_later(m, fallback, std::int32_t(0x6e), std::int32_t(0x48c), std::uint8_t(1));
+  sound_later(m, fallback, std::int32_t(0x6f), std::int32_t(0x5af), std::uint8_t(0));
   m.w8(ship + 0x28, m.r8(ship + 0x28) | 0x80);
   if ((m.r8(ship + 0x2a) & 8) && m.r32(ship + 0x548) != 0) {
     const std::uint32_t target = m.r32(m.r32(ship + 0x548) + 0x564);
@@ -568,7 +569,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       if (m.r8(m.r32(slot) + 1) == 0) {
         if (si(m.r32(slot) + 0x28) < clock()) {
           m.w8(m.r32(slot) + 1, 1);
-          fallback.call(0x7515c, {0x6e, 0x48, 1});
+          sound_later(m, fallback, std::int32_t(0x6e), std::int32_t(0x48), std::uint8_t(1));
         }
       } else if (m.r32(m.r32(slot) + 0x30) != 0) {
         if (animate_texture(m, fallback, m.r32(m.r32(slot) + 0x30)) == 0) {
@@ -621,7 +622,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
     static const std::uint8_t voice[10] = {0x50, 0x54, 0, 0x53, 0x4f, 0x51, 0, 0x52, 0, 0x53};
     const std::uint8_t what = m.r8(m.r32(w + 0x42c) + 0x18);
     if (what < 10 && voice[what] != 0 && !((what == 0 || what == 4) && m.r8(m.g(0x167f90)) == 0))
-      fallback.call(0x75090, {voice[what], 1});
+      sound_by_id(m, fallback, std::int32_t(voice[what]), std::uint8_t(1));
     const std::uint32_t obj = m.r32(w + 0x42c);
     if (m.r32(obj + 0xcc) != 0 && m.r32(m.r32(obj + 0xcc) + 0x44) != 0) {
       const std::uint32_t rec = frame - 0x3c;
@@ -671,9 +672,9 @@ void self_destruct_countdown(Mem& m, Fallback& fallback, std::uint32_t esp) {
     fallback.call(0xb0b03, {buf, m.g(0xf9b18), 0});  // "%08d"
   }
   auto between = [&](std::uint32_t a, std::uint32_t b) { return left < m.rf(m.g(a)) && left > m.rf(m.g(b)); };
-  if (between(0xf9b1d, 0xf9b21)) fallback.call(0x7515c, {0x58, 0x123, 0});
-  if (between(0xf9b25, 0xf9b29)) fallback.call(0x75090, {0x57, 0});
-  if (between(0xf9b2d, 0xf9b31)) fallback.call(0x75090, {0x59, 0});
+  if (between(0xf9b1d, 0xf9b21)) sound_later(m, fallback, std::int32_t(0x58), std::int32_t(0x123), std::uint8_t(0));
+  if (between(0xf9b25, 0xf9b29)) sound_by_id(m, fallback, std::int32_t(0x57), std::uint8_t(0));
+  if (between(0xf9b2d, 0xf9b31)) sound_by_id(m, fallback, std::int32_t(0x59), std::uint8_t(0));
   if (m.r32(m.g(0x210e18)) != 3 || m.r32(m.g(0x167744)) != 7) return;
   const std::uint32_t glyphs = m.r32(m.r32(m.g(0x1896a4)) + 0xc);
   for (std::uint32_t i = 0; i < 8; ++i) {

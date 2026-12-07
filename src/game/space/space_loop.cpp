@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/space_loop.h"
+#include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
@@ -89,7 +90,7 @@ void space_frame(Mem& m, Fallback& fallback, std::uint32_t ebp) {
   const std::uint32_t sd = m.r32(m.g(0x210d8c));
   if (sd != 0 && !(std::int32_t(sd) >= std::int32_t(m.r32(clk))) && m.r32(running) != 0)
     destroy_ship(m, fallback, m.r32(m.r32(m.g(0x211380)) + 0xc), esp - 8 - 0x10);  // 0x7b1c7
-  fallback.call(0x756a4, {});
+  sound_service(m, fallback);
 }
 
 void clear_panel_area(Mem& m) {
@@ -108,7 +109,7 @@ void space_start(Mem& m, Fallback& fallback, std::uint32_t esp) {
   m.w32(m.g(0x210df8), 0);
   m.w32(m.g(0x167eec), 1);
   const std::uint32_t v = effects_volume(m);
-  fallback.call(0x74bb4, {m.g(0xfb790), 0, 8, 1, v});  // "ENTERPRI.RAC"
+  play_sound(m, fallback, m.g(0xfb790), std::int32_t(0), 8, std::uint8_t(1), v);  // "ENTERPRI.RAC"
   fallback.call(0x27a54, {m.r32(m.g(0x1896a0)) + 4});
   fallback.call(0x27af4, {m.r32(m.g(0x1896a0)) + 4});
 }

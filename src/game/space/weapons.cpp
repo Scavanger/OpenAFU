@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/weapons.h"
+#include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 #include "afu/space/small.h"
 
@@ -79,7 +80,7 @@ std::uint32_t retarget_torpedo(Mem& m, Fallback& fallback, std::uint32_t t) {
     angles_between(sp, tp, a);
     const std::int32_t dx = (a[0] - ri(m, t + 0x3c)) & 0x3fff, dy = (a[1] - ri(m, t + 0x40)) & 0x3fff;
     if ((dx < 0x564 || dx > 0x3b4c) && (dy < 0x564 || dy > 0x3b4c)) {
-      if (ri(m, m.r32(t + 0x4c) + 0x1c) == 2) fallback.call(0x75090, {0x26, 0});
+      if (ri(m, m.r32(t + 0x4c) + 0x1c) == 2) sound_by_id(m, fallback, std::int32_t(0x26), std::uint8_t(0));
       return s;
     }
   }
@@ -113,7 +114,7 @@ void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp) {
       const float reach = float(double(range) - double(m.rf(target + 0x2c)));
       if (double(length(v)) > double(reach)) {
         if (m.r8(target + 0x708) == 0) start_explosion(m, fallback, target);
-        if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) fallback.call(0x75090, {0x21, 0});
+        if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) sound_by_id(m, fallback, std::int32_t(0x21), std::uint8_t(0));
         std::uint32_t where = hit_side(m, m.r32(t + 0x4c), m.r32(t + 0x50) + 0x12c);
         // hit_side's last local (-0x88 of its frame, esp - 0x100 here): the y difference. 6def7
         // reads the same stack slot uninitialised for some hits, so it is left as the original's.
@@ -133,7 +134,7 @@ void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp) {
     if (clock() > ri(m, t + 0x20) || m.r32(m.r32(t + 0x50) + 0x24) != 0) {
       m.w8(t + 1, 0);
       wi(m, m.g(0x210e90), ri(m, m.g(0x210e90)) - 1);
-      if (ri(m, m.r32(t + 0x4c) + 0x1c) == 2) fallback.call(0x75090, {0x1f, 0});
+      if (ri(m, m.r32(t + 0x4c) + 0x1c) == 2) sound_by_id(m, fallback, std::int32_t(0x1f), std::uint8_t(0));
       continue;
     }
     {
@@ -166,7 +167,7 @@ void torpedoes(Mem& m, Fallback& fallback, std::uint32_t esp) {
         angles_between(tgt, me, a);
         const std::int32_t da = (a[0] - ri(m, t + 0x3c)) & 0x3fff, db = (a[1] - ri(m, t + 0x40)) & 0x3fff;
         if (ri(m, t + 8) < 0x6d6) wi(m, t + 8, ri(m, t + 8) + 0x1e);
-        if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) fallback.call(0x75090, {0x25, 0});
+        if (std::int32_t(m.r32(m.r32(t + 0x4c) + 0x15)) >> 24 == 2) sound_by_id(m, fallback, std::int32_t(0x25), std::uint8_t(0));
         if (da != 0 || db != 0) {
           if (!heavy_impact(m, m.r32(t + 0x50))) {
             if (range < 800) {
@@ -418,7 +419,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
   const float d = distance(a, b);
   if (double(d) > double(m.rf(m.g(0xfbd0e)))) {
-    if (players) fallback.call(0x75090, {0x28, 0});
+    if (players) sound_by_id(m, fallback, std::int32_t(0x28), std::uint8_t(0));
     if (kind(ship) != 6) return;
   }
   for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
@@ -461,7 +462,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.w32(beam + 0x28, y);
     m.w32(beam + 0x30, clock() + 0x123);
   }
-  if (missed && players) fallback.call(0x7515c, {0x1c, 0x91, 0});
+  if (missed && players) sound_later(m, fallback, std::int32_t(0x1c), std::int32_t(0x91), std::uint8_t(0));
   if (m.r32(ship + 0x594) == 0) return;
   if (!(m.r8(ship + 0x28) & 4)) {
     const std::uint32_t k = players ? 2 : 3;
@@ -479,7 +480,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   } else {
     m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) & 0xfd);
   }
-  fallback.call(0x75090, {players ? 0x1eu : 0x1au, 0});
+  sound_by_id(m, fallback, std::int32_t(players ? 0x1eu : 0x1au), std::uint8_t(0));
   if (m.r32(ship + 0x120) != 0) {
     const double loud = double(ri(m, m.g(0x102ac4)));
     float volume = float(loud);
@@ -498,7 +499,7 @@ void fire_phasers(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       const double c = m.rd(m.g(0xfbd36));
       volume = float((c - double(far)) / c * loud);
     }
-    fallback.call(0x74bb4, {m.r32(ship + 0x120), 1, 8, 0, std::uint32_t(chop(double(volume)))});
+    play_sound(m, fallback, m.r32(ship + 0x120), std::int32_t(1), 8, std::uint8_t(0), std::uint32_t(chop(double(volume))));
   }
   push_camera_request(m, fallback, ship, 0, std::int32_t(m.r32(ship + 0xc8) | 0x4000));
 }
@@ -553,21 +554,21 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
     if (m.r32(m.r32(record + 0x20) + (tube == 7 ? 0x6e4 : 0x648)) == 0) return;
     if (count != 0) {
       m.w32(record + 0xa0, std::uint32_t(ri(m, record + 0xa0) - count));
-      fallback.call(0x75090, {0x1a, 0});
+      sound_by_id(m, fallback, std::int32_t(0x1a), std::uint8_t(0));
     }
   }
   if (count <= 0) {
     const std::uint32_t t = m.r32(m.r32(m.g(0x1896a4)) + 0x88);
     if (kind(ship) == 2 && m.r32(t + 0x120) == 0 && m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x88) + 0x150) == 0 &&
         m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0)
-      fallback.call(0x75090, {0x20, 0});
+      sound_by_id(m, fallback, std::int32_t(0x20), std::uint8_t(0));
     return;
   }
   float a[3], b[3];
   m.rfv(ship + 0x12c, a, 3);
   m.rfv(m.r32(ship + 0x548) + 0x12c, b, 3);
   if (!(double(distance(a, b)) >= double(m.rf(m.g(0xfbc73))))) {
-    if (kind(ship) == 2 && m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0) fallback.call(0x75090, {0x27, 0});
+    if (kind(ship) == 2 && m.r8(m.r32(m.g(0x1896a4)) + 0x75) == 0) sound_by_id(m, fallback, std::int32_t(0x27), std::uint8_t(0));
     return;
   }
   if (count > 1) {
@@ -663,7 +664,7 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
     m.w8(m.r32(ship + 0x548) + 0x28, m.r8(m.r32(ship + 0x548) + 0x28) & 0xfd);
   }
   push_camera_request(m, fallback, ship, 0, std::int32_t(m.r32(ship + 0xc8) | 0x4000));
-  if (kind(ship) == 2) fallback.call(0x7515c, {0x22, 0x91, 0});
+  if (kind(ship) == 2) sound_later(m, fallback, std::int32_t(0x22), std::int32_t(0x91), std::uint8_t(0));
   if (m.r32(ship + 0x124) != 0) {
     const double loud = double(ri(m, m.g(0x102ac4)));
     float volume;
@@ -681,7 +682,7 @@ void fire_torpedoes(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint8_t
       const double c = m.rd(m.g(0xfbcdc));
       volume = float((c - double(far)) / c * loud);
     }
-    fallback.call(0x74bb4, {m.r32(ship + 0x124), 1, 8, 0, std::uint32_t(chop(double(volume)))});
+    play_sound(m, fallback, m.r32(ship + 0x124), std::int32_t(1), 8, std::uint8_t(0), std::uint32_t(chop(double(volume))));
   }
 }
 
@@ -701,7 +702,7 @@ void weapons_lock(Mem& m, Fallback& fallback, bool on, std::uint32_t esp) {
   const std::uint32_t eng = m.r32(m.r32(ships + 0xc) + 0x564);
   const std::uint32_t flags = m.r32(m.r32(ships + 0xc) + 0x28);
   if ((flags & 0x800000) || (flags & 0x1000000) || m.r32(ships) <= 1) {
-    fallback.call(0x75090, {0x6b, 0});
+    sound_by_id(m, fallback, std::int32_t(0x6b), std::uint8_t(0));
     m.w8(m.g(0x210d60), 0);
     m.w8(button + 1, 0);
     redraw();
@@ -715,7 +716,7 @@ void weapons_lock(Mem& m, Fallback& fallback, bool on, std::uint32_t esp) {
       m.w32(s + 0x90, m.r32(s + 0x38));
     }
   }
-  fallback.call(0x75383, {0x1b, 0});
+  sound_after(m, fallback, std::int32_t(0x1b), std::uint8_t(0));
   const std::uint32_t enemy = m.r32(ships + 4);
   if (enemy != 0 && m.r32(enemy + 0xd0) != 0) ship_event(m, fallback, enemy, 0, esp - 0x10 - 0x1c - 8 - 4);  // 0x770b2
 }

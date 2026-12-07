@@ -114,6 +114,17 @@ std::uint32_t list_push_front(Mem& m, Fallback& fallback, std::uint32_t list, st
   return n;
 }
 
+std::uint32_t list_push_back(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t item) {
+  const std::uint32_t n = list_node_alloc(m, fallback);
+  m.w32(n, item);
+  m.w32(n + 8, 0);
+  if (list == 0) return n;
+  std::uint32_t last = list;
+  while (m.r32(last + 8) != 0) last = m.r32(last + 8);
+  m.w32(last + 8, n);
+  return list;
+}
+
 void list_free_all(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t fn) {
   if (list == 0) return;
   std::uint32_t n = list;

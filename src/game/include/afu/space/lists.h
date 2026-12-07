@@ -20,6 +20,8 @@ std::uint32_t list_node_alloc(Mem& m, Fallback& fallback);
 void list_node_free(Mem& m, Fallback& fallback, std::uint32_t node);
 // 0x2b4c5 ListPushFront(list, item): a new node in front; returns it.
 std::uint32_t list_push_front(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t item);
+// 0x2b4fa ListPushBack(list, item): a new node at the end; returns the list.
+std::uint32_t list_push_back(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t item);
 // 0x2b5fd ListFreeAll(list, fn): every node freed, fn (a program address, 0 none) called with each item.
 void list_free_all(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t fn);
 // 0x2b76f ListRemove(list, item): the first node with the item taken out; returns the list.

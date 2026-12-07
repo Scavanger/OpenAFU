@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ai.h"
+#include "afu/space/sound.h"
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
 
@@ -385,8 +386,8 @@ void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::ui
     if ((m.r32(ship + 0x1a8) & 0x7fffffff) == 0 && condition < 0x14 && m.r32(ship + 0x7a8) == 0 && m.r32(ship + 0x7c4) == 0) {
       log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf8e63));  // "Engaging self-destruct mechanism."
       wi(m, ship + 0x7a8, ri(m, m.g(0x159554)) + 0x16bc);
-      fallback.call(0x7515c, {0x80, 0x246, 1});
-      fallback.call(0x7515c, {0x80, 0x5af, 1});
+      sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x246), std::uint8_t(1));
+      sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x5af), std::uint8_t(1));
     }
   }
   wi(m, ship + 0x44, condition);
@@ -645,7 +646,7 @@ bool script_effects(Mem& m, Fallback& fallback) {
       if (request() == 0xd) leave();
       break;
     case 1:  // 8
-      fallback.call(0x75090, {0x5a, 1});
+      sound_by_id(m, fallback, std::int32_t(0x5a), std::uint8_t(1));
       break;
     case 3:  // 10
       clear_script_request(m);
@@ -719,7 +720,7 @@ void enemy_escaped(Mem& m, Fallback& fallback) {
     case 7: line = 0x75; break;
     default: break;
   }
-  if (line != 0) fallback.call(0x75090, {line, 0});
+  if (line != 0) sound_by_id(m, fallback, std::int32_t(line), std::uint8_t(0));
   m.w8(m.g(0x210d54), 0);
   alert_off(m, fallback);  // 0x7865d
 }

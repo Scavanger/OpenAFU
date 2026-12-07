@@ -163,8 +163,10 @@ void free_torpedo_launcher(Mem& m, Fallback& fallback, std::uint32_t s, std::uin
 }
 
 void free_phasers(Mem& m, Fallback& fallback, std::uint32_t s, std::uint32_t keep) {
+  fallback.call(0x279a4, {});  // an empty routine, called as the original does (other natives declare it)
   if (m.r32(s + 0x598) != 0) free_anim(m, fallback, m.r32(s + 0x598));
   m.w32(s + 0x598, 0);
+  fallback.call(0x279a4, {});
   for (std::uint32_t i = 0; i < m.r32(s + 0x590); ++i) {
     const std::uint32_t e = s + i * 0x3c;
     if (m.r32(e + 0x5a4) != 0) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
+#include "afu/space/sound.h"
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
 #include "afu/space/ui.h"
@@ -542,7 +543,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           changed = true;
           break;
         case 8:
-          fallback.call(0x75090, {10, 0});
+          sound_by_id(m, fallback, std::int32_t(10), std::uint8_t(0));
           changed = true;
           m.w32(state + 0x14, 1);
           pitched = yawed = rolled = false;
@@ -693,7 +694,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
       m.w32(p + 0x60, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x3c));
       m.w32(p + 0x64, m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0xc) + 0x38));
     }
-    if (m.r8(player() + 0x554) == 0) fallback.call(0x75090, {0xb, 0});
+    if (m.r8(player() + 0x554) == 0) sound_by_id(m, fallback, std::int32_t(0xb), std::uint8_t(0));
   }
   for (const std::uint32_t field : {r + 4, r, r + 8, state + 0x10}) {
     if (double(m.rf(field)) <= m.rd(m.g(0xfc3bc)) || std::isnan(m.rf(field))) m.wf(field, -100.0f);
@@ -736,7 +737,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
     } else if (clock() > std::int32_t(m.r32(hit + 0x28))) {
       if (m.r32(hit + 0x24) != 0) {
         const std::uint32_t v = effects_volume(m);
-        fallback.call(0x74bb4, {m.r32(hit + 0x24), 1, 8, 0, v});
+        play_sound(m, fallback, m.r32(hit + 0x24), std::int32_t(1), 8, std::uint8_t(0), v);
       }
       if (m.r32(hit + 0x38) != 0) fallback.call(m.r32(hit + 0x38) - m.shift, {m.r32(hit + 0x20)});
       if (m.r32(hit + 0x44) != 0) refresh_group(m, fallback, hit);  // 0x2abf8
@@ -798,7 +799,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
             fallback.call(0x1499c, {m.g(0xfb7b9), 0x61});  // "spc00a.pic"
             mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);  // 0x345ba
             const std::uint32_t v = effects_volume(m);
-            fallback.call(0x74bb4, {m.g(0xfb7c4), 0, 8, 1, v});  // "ENTERPRI.RAC"
+            play_sound(m, fallback, m.g(0xfb7c4), std::int32_t(0), 8, std::uint8_t(1), v);  // "ENTERPRI.RAC"
             m.w8(m.g(0x210e04), 1);
           }
         }
@@ -820,7 +821,7 @@ std::int32_t key_binding(Mem& m, std::uint32_t key) {
 void start_evasion(Mem& m, Fallback& fallback, std::uint32_t ship) {
   if (m.r32(ship + 0x110) == 0x4000 || !(m.r8(ship + 0x29) & 0x20)) return;
   m.w32(ship + 0x114, 0x444);
-  fallback.call(0x75090, {0x3e, 0});
+  sound_by_id(m, fallback, std::int32_t(0x3e), std::uint8_t(0));
 }
 
 }  // namespace afu::space

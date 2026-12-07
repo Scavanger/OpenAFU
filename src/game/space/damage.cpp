@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/damage.h"
+#include "afu/space/sound.h"
 #include "afu/space/lists.h"
 #include "afu/space/small.h"
 
@@ -122,7 +123,7 @@ void damage_voice(Mem& m, Fallback& fallback, std::uint32_t part) {
   if (part == 0) return;
   static const std::uint8_t voice[14] = {0, 0x47, 0x2f, 0x2b, 0x30, 0x49, 0x49, 0x32, 0x2e, 0, 0, 0x2d, 0x47, 0x2a};
   const std::uint32_t kind = m.r32(part + 0x20);
-  if (kind < 14 && voice[kind] != 0) fallback.call(0x75090, {voice[kind], 0});
+  if (kind < 14 && voice[kind] != 0) sound_by_id(m, fallback, std::int32_t(voice[kind]), std::uint8_t(0));
 }
 
 void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, std::uint32_t esp) {
@@ -150,7 +151,7 @@ void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, 
   if (std::int32_t(random_below(m, 100)) < 0x14) {
     log(0xf7fa2);  // "Shields temporarily offline"
     camera();
-    fallback.call(0x75090, {players ? 0x32u : 0x37u, 0});
+    sound_by_id(m, fallback, std::int32_t(players ? 0x32u : 0x37u), std::uint8_t(0));
     for (std::uint32_t i = 0; i < m.r32(record + 0x24); ++i) {
       const std::uint32_t s = m.r32(record + 0x20) + i * 0x9c;
       if (si(m, s + 0x20) != 7) continue;
@@ -171,16 +172,16 @@ void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, 
       if (m.r32(ship + 0x11c) != 0) swap();
       clear_gauge(s);
     }
-    if (players) fallback.call(0x75383, {0x29, 0});
+    if (players) sound_after(m, fallback, std::int32_t(0x29), std::uint8_t(0));
   }
   if (std::int32_t(random_below(m, 100)) < 0xf) {
     log(0xf7fce);  // "All major systems offline"
     camera();
     if (players) {
-      fallback.call(0x75090, {0x33, 1});
-      fallback.call(0x75383, {0x34, 1});
+      sound_by_id(m, fallback, std::int32_t(0x33), std::uint8_t(1));
+      sound_after(m, fallback, std::int32_t(0x34), std::uint8_t(1));
     } else {
-      fallback.call(0x75090, {0x36, 0});
+      sound_by_id(m, fallback, std::int32_t(0x36), std::uint8_t(0));
     }
     for (std::uint32_t i = 0; i < m.r32(record + 0x24); ++i) {
       const std::uint32_t s = m.r32(record + 0x20) + i * 0x9c;
@@ -207,7 +208,7 @@ void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, 
     m.w32(r + 0x30, 0);
     m.w32(r + 0x34, 0);
     m.w32(r + 0x60, m.r32(r + 0x70));
-    if (players) fallback.call(0x75090, {0x49, 0});
+    if (players) sound_by_id(m, fallback, std::int32_t(0x49), std::uint8_t(0));
     clear_gauge(r);
   }
   if (std::int32_t(random_below(m, 100)) < 0xf) {
@@ -224,7 +225,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
   const std::uint32_t ship = m.r32(record + 0x4c);
   bool players = false;
   if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2) {
-    fallback.call(0x75090, {(clock() & 1) ? 0x12u : 0x13u, 1});
+    sound_by_id(m, fallback, std::int32_t((clock() & 1) ? 0x12u : 0x13u), std::uint8_t(1));
     players = true;
   }
   m.w32(m.g(0x162a24), m.r32(ship + 0x1c));
@@ -240,7 +241,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
   if (!(si(m, shield + 0x30) >= 0x28 || (amount >> 1) > si(m, shield + 0x30))) return;
   if (si(m, shield + 0x30) >= amount) {
     m.w32(shield + 0x30, std::uint32_t(si(m, shield + 0x30) - amount));
-    if (players) fallback.call(0x75090, {0x7e, 1});
+    if (players) sound_by_id(m, fallback, std::int32_t(0x7e), std::uint8_t(1));
     if (si(m, said_at()) < clock()) {
       const double left = double(si(m, shield + 0x30)) / m.rd(m.g(0xf7e27));
       std::uint64_t bits;
@@ -256,7 +257,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
       if (hurt != 0 && players) damage_voice(m, fallback, hurt);
       push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
     } else if (players) {
-      fallback.call(0x75090, {0x31, 0});
+      sound_by_id(m, fallback, std::int32_t(0x31), std::uint8_t(0));
     }
     ship_status(m, fallback, ship, frame - 0x8c - 8);
     return;
@@ -269,7 +270,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
   if (players) {
     const std::uint32_t sound = (clock() & 1) ? 0xf7e2f : 0xf7e3c;  // "hullhit1.mac" / "hullhit2.mac"
     const std::uint32_t volume = effects_volume(m);
-    fallback.call(0x74bb4, {m.g(sound), 2, 8, 1, volume});
+    play_sound(m, fallback, m.g(sound), std::int32_t(2), 8, std::uint8_t(1), volume);
   }
   amount -= si(m, shield + 0x30);
   m.w32(shield + 0x30, 0);
@@ -331,7 +332,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   const std::uint32_t ship = m.r32(record + 0x4c);
   bool players = false;
   if (std::int32_t(m.r32(ship + 0x15)) >> 24 == 2) {
-    fallback.call(0x75090, {0x12, 1});
+    sound_by_id(m, fallback, std::int32_t(0x12), std::uint8_t(1));
     players = true;
   }
   m.w32(m.g(0x162a24), m.r32(ship + 0x1c));
@@ -354,7 +355,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
       say(text);
       m.w32(said_at(), std::uint32_t(clock() + 0x246));
     }
-    if (players) fallback.call(0x75090, {(clock() & 1) ? 0x31u : 0x7eu, 0});
+    if (players) sound_by_id(m, fallback, std::int32_t((clock() & 1) ? 0x31u : 0x7eu), std::uint8_t(0));
     ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
@@ -372,7 +373,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   if (players) {
     const std::uint32_t sound = (clock() & 1) ? 0xf7e8d : 0xf7e9a;  // "hullhit1.mac" / "hullhit2.mac"
     const std::uint32_t volume = effects_volume(m);
-    fallback.call(0x74bb4, {m.g(sound), 2, 8, 1, volume});
+    play_sound(m, fallback, m.g(sound), std::int32_t(2), 8, std::uint8_t(1), volume);
   }
   bool decks = true;
   if (!(si(m, shield + 0x70) - 5 > si(m, shield + 0x60))) {

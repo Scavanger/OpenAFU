@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/scanner.h"
+#include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 
 #include <cstring>
@@ -129,8 +130,8 @@ void select_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
     m.w32(m.r32(panel) + 0x30, 0);
     m.w32(m.r32(panel) + 0x34, 0);
   }
-  fallback.call(0x75217, {7});
-  fallback.call(0x75383, {voice, 0});
+  stop_category(m, fallback, 7);
+  sound_after(m, fallback, std::int32_t(voice), std::uint8_t(0));
   if (ri(m, m.g(0x210e18)) == 5 && ri(m, m.g(0x167744)) == 7) draw_pair_pictures(m, m.r32(panel));
 }
 

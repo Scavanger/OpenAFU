@@ -22,6 +22,7 @@
 #include "afu/space/release.h"
 #include "afu/space/levels.h"
 #include "afu/space/tactics.h"
+#include "afu/space/sound.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -1346,6 +1347,63 @@ uint64_t native_tactics_event(NativeCall& c) {  // 0x7dd74
   GuestMem m(c);
   GuestFallback fallback(c);
   space::tactics_event(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+uint64_t native_play_sound(NativeCall& c) {  // 0x74bb4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::play_sound(m, fallback, c.arg(0), int32_t(c.arg(1)), c.arg(2), uint8_t(c.arg(3)), c.arg(4));
+}
+uint64_t native_free_channel(NativeCall& c) {  // 0x75719
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::free_channel(m, fallback, uint8_t(c.arg(0))));
+}
+uint64_t native_sound_busy(NativeCall& c) {  // 0x759d9
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::sound_busy(m, fallback, c.arg(0));
+}
+uint64_t native_sound_by_id(NativeCall& c) {  // 0x75090
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sound_by_id(m, fallback, int32_t(c.arg(0)), uint8_t(c.arg(1)));
+  return 0;
+}
+uint64_t native_sound_later(NativeCall& c) {  // 0x7515c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sound_later(m, fallback, int32_t(c.arg(0)), int32_t(c.arg(1)), uint8_t(c.arg(2)));
+  return 0;
+}
+uint64_t native_stop_category(NativeCall& c) {  // 0x75217
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::stop_category(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_sound_after(NativeCall& c) {  // 0x75383
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sound_after(m, fallback, int32_t(c.arg(0)), uint8_t(c.arg(1)));
+  return 0;
+}
+uint64_t native_sound_service(NativeCall& c) {  // 0x756a4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::sound_service(m, fallback);
+  return 0;
+}
+uint64_t native_channel_queues(NativeCall& c) {  // 0x75451
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::channel_queues(m, fallback);
+  return 0;
+}
+uint64_t native_delayed_sounds(NativeCall& c) {  // 0x752e0
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::delayed_sounds(m, fallback);
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/models.h"
+#include "afu/space/sound.h"
 
 #include "afu/space/ai.h"
 #include "afu/space/fx.h"
@@ -236,7 +237,7 @@ void remove_ship(Mem& m, Fallback& fallback, std::uint32_t ship) {
       m.w32(p + 0xc, 0);
       m.w32(p + 0x14, 1);
       fallback.call(0x7a2cc, {0});
-      fallback.call(0x7515c, {0, 0x5af, 0});
+      sound_later(m, fallback, std::int32_t(0), std::int32_t(0x5af), std::uint8_t(0));
     }
   } else {
     const std::uint32_t player = m.r32(list() + 0xc);
