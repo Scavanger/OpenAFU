@@ -687,7 +687,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   ease(rolled, r + 8, 0x2112c0, 0xfc3b8, state + 0x2c);
   if (changed && m.r8(player() + 0x554) != 0) {
     const std::uint32_t p = m.r32(m.r32(m.g(0x1896a4)) + 0x90);
-    fallback.call(0x97545, {0});
+    engage(m, fallback, 0);
     if (m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0) toggle_delegate(m, fallback, 0, callee_esp - 8);  // 0x6b9c3
     if (m.r32(m.g(0x210e18)) == 3 && m.r32(m.g(0x167744)) == 7) {
       delegate_slider(m, p);  // 0x6b8c6

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ui.h"
+#include "afu/space/tactics.h"
 
 #include "afu/space/gfx.h"
 #include "afu/space/stars.h"
@@ -107,7 +108,7 @@ void toggle_button(Mem& m, Fallback& fallback, std::uint32_t b) {
       put_picture(m, I(m, b + 8), I(m, b + 0xc), m.r32(b + 0x38));
       mark(m, b, 0);
       m.w8(b + 1, 0);
-      fallback.call(0x97545, {0});
+      engage(m, fallback, 0);
     } else {
       put_picture(m, I(m, b + 8), I(m, b + 0xc), m.r32(b + 0x3c));
       mark(m, b, 0);

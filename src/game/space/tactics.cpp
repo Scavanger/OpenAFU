@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstring>
 
+#include "afu/space/ai.h"
 #include "afu/space/camera.h"
+#include "afu/space/gfx.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/lists.h"
@@ -127,7 +129,7 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
         if (m.r8(m.g(0x210d94)) != 0) m.w8(m.g(0x210d95), 1);
         m.w8(m.g(0x210d94), 0);
       }
-      fb.call(0x97545, {m.r32(a)});
+      engage(m, fb, m.r32(a));
       return true;
     }
     default: return false;
@@ -603,6 +605,54 @@ void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_
   }
   t.w(0x1c, m.r32(m.g(0x210d90)));
   if (m.r32(m.g(0x210d90)) != 0) t.print({m.g(0xf9e17)});
+}
+
+void restart_tactics(Mem& m, Fallback& fallback, std::uint32_t t) {
+  if (t == 0 || m.r32(t + 0x6c) == 0) return;
+  for (std::uint32_t i = 0; i < 10; ++i) {
+    const std::uint32_t q = t + 0x2c + 4 * i;
+    if (m.r32(q) != 0) {
+      list_free_all(m, fallback, m.r32(q), 0);  // 0x2b5fd
+      m.w32(q, 0);
+    }
+  }
+  m.w32(t + 0x54, 0);
+  std::uint32_t n = m.r32(t + 0x6c);
+  while (m.r32(n + 8) != 0) n = m.r32(n + 8);
+  const std::uint32_t v = m.r32(n);
+  list_free_all(m, fallback, m.r32(t + 0x6c), 0);
+  m.w32(t + 0x6c, 0);
+  m.w32(t + 0xc, v);
+}
+
+void engage(Mem& m, Fallback& fallback, std::uint32_t cmd) {
+  auto player = [&] { return m.r32(m.r32(m.g(0x211380)) + 0xc); };
+  const std::uint32_t held = m.g(0x2113c4);
+  if (cmd == 0 || cmd == 1) {
+    if (m.r32(held) != 0) return;
+    const std::uint32_t b = m.r32(m.r32(m.r32(m.g(0x1896a4)) + 0x58) + 0xcec);
+    if (m.r32(m.g(0x210e18)) == 4 && m.r32(m.g(0x167744)) == 7) {
+      draw_sprite(m, std::uint32_t(std::int32_t(m.r32(b + 0x18)) >> 1) + m.r32(b + 8),
+                  std::uint32_t(std::int32_t(m.r32(b + 0x1c)) >> 1) + m.r32(b + 0xc), m.r32(b + (cmd == 0 ? 0x38 : 0x3c)));  // 0x329bc
+      mark_dirty_rows(m, std::int32_t(m.r32(b + 8)), std::int32_t(m.r32(b + 0xc)) - 1, std::int32_t(m.r32(b + 0x10)),
+                      std::int32_t(m.r32(b + 0x14)));
+    }
+    m.w8(b + 1, std::uint8_t(cmd));
+    m.w8(player() + 0x554, std::uint8_t(cmd));
+    if (m.r32(held) == 0 && m.r32(player() + 0x550) != 0) restart_tactics(m, fallback, m.r32(player() + 0x550));  // 0x7e149
+    if (cmd == 0) {
+      m.w32(player() + 0x160, 0);
+      m.w32(player() + 0x164, 0);
+      m.w32(player() + 0x168, 0);
+    }
+  } else if (cmd == 2) {
+    m.w32(held, 1);
+  } else if (cmd == 3) {
+    if (m.r8(m.g(0x210d95)) != 0 && m.r32(m.g(0x210d5c)) == 4) delegate_script(m, fallback, m.r32(player() + 0x550));  // 0x7d55e
+    m.w32(held, 0);
+  } else {
+    fallback.call(0x27eac, {m.g(0xfd39b), cmd});  // "ERROR: Unknown engage command (%d?).\n"
+  }
 }
 
 }  // namespace afu::space

@@ -1492,6 +1492,18 @@ uint64_t native_double_view(NativeCall& c) {  // 0xbdc60
   space::double_view(m);
   return 0;
 }
+uint64_t native_engage(NativeCall& c) {  // 0x97545
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::engage(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_restart_tactics(NativeCall& c) {  // 0x7e149
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::restart_tactics(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

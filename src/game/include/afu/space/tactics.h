@@ -28,6 +28,15 @@ void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context, std::uint
 // 0x7dd74: an event token: queued, and run now when its condition holds.
 void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context, std::uint32_t esp);
 
+// 0x97545(command): the "engage" control of the player's ship: 0 manual (the ship's orders cleared),
+// 1 the computer flies it (+0x554), each redrawing the Engage button on the helm panel and
+// restarting the script from the bottom of its return stack (0x7e149) unless held; 2 hold, 3
+// release (a waiting script restarted at power level 4, 0x7d55e).
+void engage(Mem& m, Fallback& fallback, std::uint32_t command);
+// 0x7e149(context): the script's event queues and return stack dropped; it goes on from the
+// stack's oldest return address.
+void restart_tactics(Mem& m, Fallback& fallback, std::uint32_t context);
+
 // The handlers of the tables done natively: returns false for one that is not (then called through).
 bool tactic_command(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint32_t esp);
 bool tactic_condition(Mem& m, Fallback& fallback, std::uint32_t fn, std::uint32_t args, std::uint8_t& out, std::uint32_t esp);
