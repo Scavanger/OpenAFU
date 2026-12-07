@@ -79,6 +79,13 @@ void alert_on(Mem& m, Fallback& fallback);
 // gone, hittable): the old one's mark (+0xc8) back to 1, the new one's 2, the target box
 // (91368), the player's ship's target; returns it (or 0).
 std::uint32_t choose_target(Mem& m, Fallback& fallback, std::uint32_t index);
+// 0x951c1: the next (step 1) or previous (-1) object of the scene as the target (95059), up to 9
+// tries from the current one ([[0x211380]] +8); none: no target, the target box emptied, the
+// panel redrawn. Returns the new target (or 0).
+std::uint32_t cycle_target(Mem& m, Fallback& fallback, std::int32_t step);
+// 0x84f9c: the scene object whose screen mark (+0x71c, +0x720) is within 8 pixels of the mouse
+// (record: +0xc x, +0x10 y); -1 for none.
+std::uint32_t object_under_mouse(Mem& m, std::uint32_t mouse);
 // 0x78440: a ship looks for a target: the first object (not its target or itself) that is not
 // cloaked, within 0xf8ff8 when the ship can look (+0x28 bit 4), hittable, and over 0x28 stronger
 // (+0x44) than its target; else, with no target and others about, the last one seen (for the

@@ -607,7 +607,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       fallback.call(0x27714, {m.r32(w + i * 0x7c + 0x18), m.g(0xf9ab7), 0x3a1});  // Free
     }
     const std::uint32_t list = m.r32(m.g(0x211380));
-    if (m.r32(list + 4) == m.r32(w + 0x42c)) fallback.call(0x951c1, {1});
+    if (m.r32(list + 4) == m.r32(w + 0x42c)) cycle_target(m, fallback, 1);  // 0x951c1
     if (m.r32(m.r32(m.g(0x211380))) == 1) {
       m.w32(m.r32(m.g(0x211380)) + 4, 0);
       m.w32(m.r32(m.r32(m.g(0x1896a4)) + 0x98) + 0x30, 0);

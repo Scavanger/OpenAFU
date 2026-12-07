@@ -558,7 +558,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           cycle_camera(m);  // 0x8f924
           break;
         case 13:
-          fallback.call(0x951c1, {(m.r8(input + 4) & 3) ? 0xffffffffu : 1u});
+          cycle_target(m, fallback, (m.r8(input + 4) & 3) ? -1 : 1);  // 0x951c1
           break;
         case 14:
           repeat(0x2112a0, 0x2112a0, [&] { fallback.call(0x8a7d2, {}); });
@@ -720,7 +720,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
   if (m.r8(clicked) != 0 || m.r8(down) != 0) {
     if (hit == 0) {
       if (m.r8(m.r32(m.g(0x1896a4)) + 0x74) != 0) {
-        const std::uint32_t ship = fallback.call(0x84f9c, {mouse});
+        const std::uint32_t ship = object_under_mouse(m, mouse);  // 0x84f9c
         if (ship != 0xffffffffu) choose_target(m, fallback, ship);  // 0x95059
       }
       if (m.r8(released) != 0 || m.r8(down) != 0) {

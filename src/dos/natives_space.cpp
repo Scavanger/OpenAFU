@@ -966,6 +966,15 @@ uint64_t native_redraw_panels(NativeCall& c) {  // 0x826ff
   space::redraw_panels(m);
   return 0;
 }
+uint64_t native_cycle_target(NativeCall& c) {  // 0x951c1 (step)
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::cycle_target(m, fallback, std::int32_t(c.arg(0)));
+}
+uint64_t native_object_under_mouse(NativeCall& c) {  // 0x84f9c (mouse record)
+  GuestMem m(c);
+  return space::object_under_mouse(m, c.arg(0));
+}
 uint64_t native_cycle_camera(NativeCall& c) {  // 0x8f924
   GuestMem m(c);
   space::cycle_camera(m);

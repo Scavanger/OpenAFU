@@ -75,6 +75,8 @@ uint64_t native_camera_circle(NativeCall& c, bool behind);
 uint64_t native_camera_hold(NativeCall& c);
 uint64_t native_camera_above_ships(NativeCall& c);
 uint64_t native_cycle_camera(NativeCall& c);
+uint64_t native_cycle_target(NativeCall& c);
+uint64_t native_object_under_mouse(NativeCall& c);
 uint64_t native_space_input(NativeCall& c);
 uint64_t native_space_frame(NativeCall& c);
 uint64_t native_clear_panel_area(NativeCall& c);

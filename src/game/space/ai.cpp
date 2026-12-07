@@ -722,4 +722,38 @@ void enemy_escaped(Mem& m, Fallback& fallback) {
   alert_off(m, fallback);  // 0x7865d
 }
 
+std::uint32_t cycle_target(Mem& m, Fallback& fallback, std::int32_t step) {
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  std::uint32_t chosen = 0, index = m.r32(ships + 8);
+  std::int32_t tries = 0;
+  do {
+    index += std::uint32_t(step);
+    if (!(index < m.r32(ships)))
+      index = 0;
+    else if (std::int32_t(index) < 0)
+      index = m.r32(ships);
+    if (m.r32(ships + 0x10 + 4 * index) != 0) chosen = choose_target(m, fallback, index);  // 0x95059
+    ++tries;
+  } while (chosen == 0 && tries <= 8);
+  if (chosen == 0) {
+    m.w32(ships + 4, 0);
+    const std::uint32_t box = m.r32(m.r32(m.g(0x1896a4)) + 0x98);
+    m.w32(box + 0x30, 0);
+    m.w32(box + 0x34, 0);
+    m.w8(m.g(0x210e04), 1);
+  }
+  return chosen;
+}
+
+std::uint32_t object_under_mouse(Mem& m, std::uint32_t mouse) {
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  const std::int32_t x = std::int32_t(m.r32(mouse + 0xc)), y = std::int32_t(m.r32(mouse + 0x10));
+  for (std::uint32_t i = 0; i < m.r32(ships); ++i) {
+    const std::uint32_t o = m.r32(ships + 0x10 + 4 * i);
+    const std::int32_t ox = std::int32_t(m.r32(o + 0x71c)), oy = std::int32_t(m.r32(o + 0x720));
+    if (ox - 8 < x && x < ox + 8 && oy - 8 < y && y < oy + 8) return i;
+  }
+  return 0xffffffffu;
+}
+
 }  // namespace afu::space
