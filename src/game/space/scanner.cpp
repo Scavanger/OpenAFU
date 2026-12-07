@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/scanner.h"
+#include "afu/space/levels.h"
 #include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 
@@ -136,7 +137,7 @@ void select_target(Mem& m, Fallback& fallback, std::uint32_t ship) {
 }
 
 void log_message(Mem& m, Fallback& fallback, std::uint32_t log, std::uint32_t text) {
-  if (m.r32(m.g(0x211370)) == 0) fallback.call(0x92b4e, {});
+  if (m.r32(m.g(0x211370)) == 0) new_message_logs(m, fallback);  // 0x92b4e
   if (m.r32(m.g(0x21137c)) & (1u << (log & 0x1f))) return;
   const std::uint32_t l = m.r32(m.g(0x211370)) + log * 0x30c;
   std::uint32_t dst = l + m.r32(l + 0x304) * 0x33, src = text, n = 0x32;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ai.h"
+#include "afu/space/levels.h"
 #include "afu/space/sound.h"
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
@@ -486,7 +487,7 @@ void delegate_script(Mem& m, Fallback& fallback, std::uint32_t script) {
 void alert_off(Mem& m, Fallback& fallback) {
   if (m.r8(m.g(0x210d54)) != 0) return;
   if (m.r8(m.g(0x210df4)) & 4) redraw_panels(m);  // 0x826ff
-  if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d1b4, {});
+  if (m.r8(m.g(0x210df4)) & 1) weapon_buttons_on(m);  // 0x6d1b4
   if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
   m.w32(m.g(0x210dc0), 0);
 }
@@ -495,8 +496,8 @@ void alert_on(Mem& m, Fallback& fallback) {
   if (m.r8(m.g(0x210d54)) != 0) return;
   const std::uint32_t objects = m.r32(m.g(0x211380));
   if (objects != 0 && m.r32(objects) == 2 && std::int32_t(m.r32(m.r32(objects + 0x14) + 0x15)) >> 24 == 8) return;
-  if (m.r8(m.g(0x210df4)) & 4) fallback.call(0x826a4, {});
-  if (m.r8(m.g(0x210df4)) & 1) fallback.call(0x6d13c, {});
+  if (m.r8(m.g(0x210df4)) & 4) reset_panel_buttons(m);  // 0x826a4
+  if (m.r8(m.g(0x210df4)) & 1) weapon_buttons_off(m);  // 0x6d13c
   if (m.r32(m.g(0x210dc0)) != 0) m.w8(m.g(0x210e04), 1);
   m.w32(m.g(0x210dc0), 1);
 }

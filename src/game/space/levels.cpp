@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/levels.h"
+
+#include <cmath>
 #include "afu/space/sound.h"
 
 #include "afu/space/gfx.h"
@@ -91,6 +93,53 @@ void toggle_delegate(Mem& m, Fallback& fallback, std::uint32_t slider, std::uint
     for (std::uint32_t o : {0x1b8u, 0x1bcu, 0x1c0u, 0x160u, 0x164u, 0x168u}) m.w32(player() + o, 0);
   }
   if (slider != 0) delegate_slider(m, slider);  // 0x6b8c6
+}
+
+void weapon_buttons_off(Mem& m) {
+  for (std::uint32_t i = 0; i < 5; ++i) {
+    const std::uint32_t b = m.r32(m.r32(m.g(0x1896a0)) + i * 16 + 0x38);
+    m.w8(b, 0);
+    m.w8(b + 0xa8, 1);
+    m.w32(b + 0xe8, m.g(0x79e7c));
+  }
+  m.w8(m.g(0x210e04), 1);
+}
+
+void weapon_buttons_on(Mem& m) {
+  for (std::uint32_t i = 0; i < 5; ++i) {
+    const std::uint32_t b = m.r32(m.r32(m.g(0x1896a0)) + i * 16 + 0x38);
+    m.w8(b, 1);
+    m.w8(b + 0xa8, 0);
+    m.w32(b + 0xe8, 0);
+  }
+  m.w8(m.g(0x210e04), 1);
+}
+
+void reset_panel_buttons(Mem& m) {
+  for (std::uint32_t i = 0; i < 6; ++i) {
+    const std::uint32_t b = m.r32(m.r32(m.g(0x1896a4)) + i * 16 + 0x18);
+    m.w8(b, 0);
+    m.w8(b + 0x930, 1);
+  }
+  m.w8(m.g(0x210e04), 1);
+}
+
+void new_message_logs(Mem& m, Fallback& fallback) {
+  m.w32(m.g(0x211370), fallback.call(0x276ec, {0x2184, m.g(0xfc799), m.g(0xfc784), 0x3d6}));  // AllocZeroed
+  for (std::uint32_t k = 0; k < 4; ++k) m.w8(m.r32(m.g(0x211370)) + k, 0);  // memset(p, 0, 4)
+}
+
+std::int32_t system_percent(Mem& m, std::uint32_t s) {
+  const double q = double(std::int32_t(m.r32(s + 0x30))) / double(std::int32_t(m.r32(s + 0x38)));
+  return std::int32_t(std::trunc(q * m.rd(m.g(0xf8163))));  // 0xb6dca, fistp
+}
+
+std::int32_t shields_percent(Mem& m, std::uint32_t eng) {
+  if (eng == 0) eng = m.r32(m.g(0x1896a8));
+  const std::int32_t a = system_percent(m, m.r32(eng + 0x20) + 0xea0), b = system_percent(m, m.r32(eng + 0x20) + 0xf3c),
+                     c = system_percent(m, m.r32(eng + 0x20) + 0xfd8);
+  const std::int32_t ab = a > b ? a : b;
+  return ab > c ? ab : c;
 }
 
 void battle_stations(Mem& m, Fallback& fallback) {

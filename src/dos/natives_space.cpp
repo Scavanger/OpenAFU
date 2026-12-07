@@ -1452,6 +1452,35 @@ uint64_t native_toggle_weapons_lock(NativeCall& c) {  // 0x794a0
   space::toggle_weapons_lock(m, fallback, c.esp);
   return 0;
 }
+uint64_t native_weapon_buttons_off(NativeCall& c) {  // 0x6d13c
+  GuestMem m(c);
+  space::weapon_buttons_off(m);
+  return 0;
+}
+uint64_t native_weapon_buttons_on(NativeCall& c) {  // 0x6d1b4
+  GuestMem m(c);
+  space::weapon_buttons_on(m);
+  return 0;
+}
+uint64_t native_reset_panel_buttons(NativeCall& c) {  // 0x826a4
+  GuestMem m(c);
+  space::reset_panel_buttons(m);
+  return 0;
+}
+uint64_t native_new_message_logs(NativeCall& c) {  // 0x92b4e
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::new_message_logs(m, fallback);
+  return 0;
+}
+uint64_t native_system_percent(NativeCall& c) {  // 0x6f1f1
+  GuestMem m(c);
+  return uint32_t(space::system_percent(m, c.arg(0)));
+}
+uint64_t native_shields_percent(NativeCall& c) {  // 0x6f508
+  GuestMem m(c);
+  return uint32_t(space::shields_percent(m, c.arg(0)));
+}
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
   GuestFallback fallback(c);

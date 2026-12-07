@@ -27,4 +27,17 @@ void delegate_slider(Mem& m, std::uint32_t slider);
 // 0x794a0: Weapons Lock toggled (0x794f3).
 void toggle_weapons_lock(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0x6d13c / 0x6d1b4: the five weapon buttons ([0x1896a0] + 0x38 + 16·i) off (greyed, their press
+// handler 0x79e7c) / on.
+void weapon_buttons_off(Mem& m);
+void weapon_buttons_on(Mem& m);
+// 0x826a4: the six panel buttons ([0x1896a4] + 0x18 + 16·i) reset.
+void reset_panel_buttons(Mem& m);
+// 0x92b4e: the message logs (0x2184 bytes at [0x211370]).
+void new_message_logs(Mem& m, Fallback& fallback);
+// 0x6f1f1(system): its level in percent of its maximum (+0x30 / +0x38 · [0xf8163], chopped).
+std::int32_t system_percent(Mem& m, std::uint32_t system);
+// 0x6f508(engineering, 0 = the player's): the highest of the three shield systems' percents.
+std::int32_t shields_percent(Mem& m, std::uint32_t eng);
+
 }  // namespace afu::space

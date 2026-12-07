@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/sound.h"
+#include "afu/space/levels.h"
 
 #include "afu/space/lists.h"
 #include "afu/space/small.h"
@@ -167,7 +168,7 @@ std::uint8_t sound_busy(Mem& m, Fallback& fb, std::uint32_t cat) {
   if (list == 0 || m.r32(list + 0xc) == 0) return 0;
   const std::uint32_t player = m.r32(m.r32(m.g(0x211380)) + 0xc);
   if ((m.r8(player + 0x28) & 0x80) != 0 || m.r32(m.r32(m.r32(m.g(0x211380)) + 0xc) + 0x24) != 0) return 1;
-  if (cat == 7 && fb.call(0x6f508, {0}) == 0) return 1;
+  if (cat == 7 && shields_percent(m, 0) == 0) return 1;
   for (std::uint32_t i = 0; i < 3; ++i) {
     Channel c{m, i};
     if (c.sound() == 0) continue;
