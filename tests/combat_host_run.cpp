@@ -3,10 +3,13 @@
 // room's entry (afu-dos-run with AFU_SNAP_AT=80e90), the platform layer from space::CombatHost.
 //   afu-combat-host arena.bin out-prefix data-folder...
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <cstdlib>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -27,6 +30,10 @@ struct Services final : space::CombatServices {
   std::map<std::string, fs::path> files;  // lower-case base name → path
   std::string out;
   int frames = 0;
+  std::uint32_t milliseconds() override { return std::uint32_t(frames) * 33; }
+  int every = 30;  // write every n-th frame
+  space::Mem* mem = nullptr;
+  int leave_at = 900;
   std::optional<std::vector<std::uint8_t>> load(const std::string& name) {
     std::string base = name;
     if (auto k = base.find_last_of("\\/"); k != std::string::npos) base = base.substr(k + 1);
@@ -48,7 +55,9 @@ struct Services final : space::CombatServices {
   std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) override { return load(name); }
   std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) override { return load(name); }
   void present(const std::uint8_t* px, const std::uint8_t* pal) override {
-    const std::string name = out + "." + std::to_string(frames++) + ".ppm";
+    if (frames > 4000) throw std::runtime_error("too many frames");
+    if (frames++ % every != 0) return;
+    const std::string name = out + "." + std::to_string(frames - 1) + ".ppm";
     if (std::FILE* f = std::fopen(name.c_str(), "wb")) {
       std::fprintf(f, "P6\n640 480\n255\n");
       for (int i = 0; i < 640 * 480; ++i)
@@ -56,6 +65,62 @@ struct Services final : space::CombatServices {
       std::fclose(f);
     }
   }
+  std::map<std::int32_t, std::unique_ptr<script::Object>> objects;
+  static std::vector<script::Entry> entries(const std::vector<ResultBlock>& blocks) {
+    std::vector<script::Entry> out;
+    for (std::size_t k = 0; k < blocks.size(); ++k) {
+      script::Entry e;
+      e.condition = blocks[k].condition;
+      e.results = blocks[k].results;
+      e.order = std::int32_t(k);
+      out.push_back(std::move(e));
+    }
+    return out;
+  }
+  script::Object* object(std::int32_t id) override {
+    if (auto it = objects.find(id); it != objects.end()) return it->second.get();
+    char name[32];
+    std::snprintf(name, sizeof name, "o_%06x.bst", unsigned(id));
+    auto f = load(name);
+    if (!f) return nullptr;
+    auto file = parse_object_file(*f);
+    if (!file) return nullptr;
+    auto o = std::make_unique<script::Object>();
+    o->m = file->header;
+    o->m.resize(0x108);
+    for (int k = 0; k < 4; ++k) o->lists[std::size_t(k)] = entries(file->lists[std::size_t(k)]);
+    std::snprintf(name, sizeof name, "p_%06x.bst", unsigned(id));
+    if (auto pf = files.count(name) ? load(name) : std::nullopt)
+      if (auto p = parse_phaser_file(*pf)) {
+        o->phaser = p->image;
+        o->phaser_lists[0] = entries(p->stun);
+        o->phaser_lists[1] = entries(p->gtp);
+        o->phaser_lists[2] = entries(p->kill);
+      }
+    script::Object* raw = o.get();
+    objects[id] = std::move(o);
+    return raw;
+  }
+  // Scripted clicks: AFU_CLICK="frame:x:y,..." (pressed at that frame, released the next).
+  std::vector<std::array<int, 3>> clicks;
+  space::MouseState mouse() override {
+    space::MouseState ms;
+    for (auto& c : clicks) {
+      if (frames == c[0]) {
+        ms.x = ms.down_x = c[1];
+        ms.y = ms.down_y = c[2];
+        ms.buttons = 1;
+        ms.left_downs = 1;
+      } else if (frames == c[0] + 1) {
+        ms.x = c[1];
+        ms.y = c[2];
+        ms.left_ups = 1;
+      }
+    }
+    return ms;
+  }
+  std::uint8_t comm[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  std::uint8_t* comm_globals() override { return comm; }
   void mono(const std::string& t) override { std::fprintf(stderr, "mono: %s", t.c_str()); if (t.empty() || t.back() != '\n') std::fputc('\n', stderr); }
 };
 
@@ -73,6 +138,7 @@ int main(int argc, char** argv) {
       if (e.is_regular_file()) sv.files.emplace(lower(e.path().filename().string()), e.path());
   space::ArenaMem m;
   m.shift = 0x7ff0000;
+  if (const char* w = std::getenv("AFU_WATCH")) m.watch = std::uint32_t(std::stoul(w, nullptr, 16));
   std::uint32_t esp = 0, clock = 0;
   {
     std::FILE* f = std::fopen(argv[1], "rb");
@@ -87,6 +153,18 @@ int main(int argc, char** argv) {
     }
     std::fclose(f);
   }
+  sv.mem = &m;
+  if (const char* c = std::getenv("AFU_CLICK")) {
+    std::string list = c;
+    for (std::size_t p = 0; p < list.size();) {
+      std::size_t q = list.find(',', p);
+      if (q == std::string::npos) q = list.size();
+      int f = 0, x = 0, y = 0;
+      if (std::sscanf(list.substr(p, q - p).c_str(), "%d:%d:%d", &f, &x, &y) == 3) sv.clicks.push_back({f, x, y});
+      p = q + 1;
+    }
+  }
+  if (const char* e = std::getenv("AFU_EVERY")) sv.every = std::atoi(e);
   space::CombatHost host(m, sv);
   std::map<std::uint32_t, int> missing;
   host.on_missing = [&](std::uint32_t a, const std::vector<std::uint32_t>& args) {
@@ -96,6 +174,15 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, " )\n");
     }
   };
+  std::vector<std::string> recent;
+  host.on_call = [&](std::uint32_t a, const std::vector<std::uint32_t>& args) {
+    char b[160];
+    int n = std::snprintf(b, sizeof b, "f%d %x(", sv.frames, a);
+    for (auto x : args) n += std::snprintf(b + n, sizeof b - std::size_t(n), " %x", x);
+    std::snprintf(b + n, sizeof b - std::size_t(n), " )");
+    recent.push_back(b);
+    if (recent.size() > 30) recent.erase(recent.begin());
+  };
   int rc = 0;
   try {
     const std::uint32_t room = space::combat_room(m, host, esp);
@@ -103,6 +190,7 @@ int main(int argc, char** argv) {
   } catch (space::ArenaFault& e) {
     std::fprintf(stderr, "arena fault at %08x (%s)\n", e.address, e.write ? "write" : "read");
     rc = 1;
+    for (auto& r : recent) std::fprintf(stderr, "  %s\n", r.c_str());
   } catch (std::exception& e) {
     std::fprintf(stderr, "stopped: %s\n", e.what());
     rc = 1;

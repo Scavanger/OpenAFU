@@ -49,6 +49,9 @@ class Mem {
   // A value read again late in a routine that an interrupt may have changed meanwhile (the game
   // clock): the current value.
   virtual std::uint32_t live32(std::uint32_t a) { return r32(a); }
+  // An uninitialised local the original reads (whatever its stack held): the bytes there here;
+  // a memory without the original's stack history gives its own stand-in.
+  virtual std::uint32_t stale32(std::uint32_t a) { return r32(a); }
   // A program address (a global of the original) in this memory.
   std::uint32_t g(std::uint32_t original) const { return original + shift; }
   std::uint32_t shift = 0;

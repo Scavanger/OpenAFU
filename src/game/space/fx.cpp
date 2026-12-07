@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
+#include "afu/space/setup.h"
 #include "afu/space/sound.h"
 #include "afu/space/gfx.h"
 #include "afu/space/lists.h"
@@ -633,7 +634,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       m.w32(rec + 0xc, 0);
       m.w32(rec + 0x10, 0xffffffff);
       m.w32(rec + 0x14, 0xffffffff);
-      fallback.call(0x76fb9, {rec});
+      kill_event(m, fallback, rec);  // 0x76fb9
     }
     remove_ship(m, fallback, m.r32(w + 0x42c));  // 0x945f9
     m.w32(w + 0x42c, 0);

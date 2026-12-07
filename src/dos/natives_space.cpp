@@ -2209,6 +2209,12 @@ uint64_t native_empty75693(NativeCall& c) {  // 0x75693
   (void)0;
   return 0;
 }
+uint64_t native_kill_event(NativeCall& c) {  // 0x76fb9
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::kill_event(m, fallback, c.arg(0));
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

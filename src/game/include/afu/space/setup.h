@@ -207,4 +207,8 @@ std::uint8_t room_teardown(Mem& m, Fallback& fallback, std::uint32_t esp);
 // 0x80e90(esp): room 7, the battle: set up, prepared, fought (0x827c4), taken down; the next room.
 std::uint32_t combat_room(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0x76fb9(event): a ship object's kill list run once (phaser data +0x18), the object marked
+// killed (+5 bit 0x40) and not active, then the script effects (0x76ca6).
+void kill_event(Mem& m, Fallback& fallback, std::uint32_t event);
+
 }  // namespace afu::space

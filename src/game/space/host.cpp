@@ -1,7 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/host.h"
+#include "afu/space/math3d.h"
+#include "afu/space/camera.h"
+#include "afu/space/camera3d.h"
+#include "afu/space/clip.h"
+#include "afu/space/emit.h"
+#include "afu/space/flight.h"
+#include "afu/space/engineering.h"
+#include "afu/space/fx.h"
+#include "afu/space/ai.h"
+#include "afu/space/weapons.h"
+#include "afu/space/damage.h"
+#include "afu/space/sensors.h"
+#include "afu/space/gfx.h"
+#include "afu/space/menu.h"
+#include "afu/space/lists.h"
+#include "afu/space/models.h"
+#include "afu/space/release.h"
+#include "afu/space/levels.h"
+#include "afu/space/tactics.h"
+#include "afu/space/decode.h"
+#include "afu/space/setup.h"
+#include "afu/space/widgets.h"
+#include "afu/space/viewport.h"
+#include "afu/space/sound.h"
+#include "afu/space/ui.h"
+#include "afu/space/panels.h"
+#include "afu/space/scanner.h"
+#include "afu/space/space_loop.h"
+#include "afu/space/submesh_program.h"
+#include "afu/space/pipeline.h"
+#include "afu/space/raster.h"
+#include "afu/space/stars.h"
+#include "afu/space/render3d.h"
+#include "afu/space/view3d.h"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -19,6 +54,8 @@ void ArenaMem::map(std::uint32_t address, std::uint32_t size) {
   }
 }
 
+void ArenaMem::watched() {}
+
 std::uint32_t ArenaMem::r32(std::uint32_t a) {
   if ((a & (kPage - 1)) <= kPage - 4) {
     std::uint32_t v;
@@ -29,6 +66,7 @@ std::uint32_t ArenaMem::r32(std::uint32_t a) {
 }
 
 void ArenaMem::w32(std::uint32_t a, std::uint32_t v) {
+  if (a + 4 - watch < 8) watched();
   if ((a & (kPage - 1)) <= kPage - 4) {
     std::memcpy(at(a, true), &v, 4);
     return;
@@ -48,6 +86,7 @@ void ArenaMem::read(std::uint32_t a, void* out, std::size_t n) {
 }
 
 void ArenaMem::write(std::uint32_t a, const void* in, std::size_t n) {
+  if (watch - a < n || a - watch < 4) watched();
   auto* s = static_cast<const std::uint8_t*>(in);
   while (n) {
     const std::size_t chunk = std::min<std::size_t>(n, kPage - (a & (kPage - 1)));
@@ -59,6 +98,7 @@ void ArenaMem::write(std::uint32_t a, const void* in, std::size_t n) {
 }
 
 void ArenaMem::fill(std::uint32_t a, std::uint8_t v, std::size_t n) {
+  if (watch - a < n || a - watch < 4) watched();
   while (n) {
     const std::size_t chunk = std::min<std::size_t>(n, kPage - (a & (kPage - 1)));
     std::memset(at(a, true), v, chunk);
@@ -172,10 +212,32 @@ std::string guest_format(Mem& m, std::uint32_t fmt, const std::uint32_t* args, s
   return out;
 }
 
+namespace {
+using std::int16_t;
+using std::int32_t;
+using std::int8_t;
+using std::uint16_t;
+using std::uint32_t;
+using std::uint64_t;
+using std::uint8_t;
+// A space native by its original address (the adapters of src/dos/natives_space.cpp).
+std::optional<std::uint64_t> space_native(std::uint32_t address, Mem& m, Fallback& fallback, const std::vector<std::uint32_t>& args,
+                                          std::uint32_t esp) {
+  auto a = [&](std::size_t i) { return i < args.size() ? args[i] : 0u; };
+  (void)esp;
+  switch (address) {
+#include "host_natives.inc"
+    default: return std::nullopt;
+  }
+}
+}  // namespace
+
 CombatHost::CombatHost(ArenaMem& m, CombatServices& services) : m_(m), services_(services) {}
 
 std::uint32_t CombatHost::alloc(std::uint32_t size) {
-  const std::uint32_t n = (size + 15) & ~15u;
+  // Rounded and padded: some of the game's code writes a little past what it asked for, which the
+  // original's heap blocks absorbed.
+  const std::uint32_t n = ((size + 15) & ~15u) + 64;
   const std::uint32_t p = heap_ + 16;
   heap_ = p + n;
   if (heap_ > heap_end_) {
@@ -188,6 +250,129 @@ std::uint32_t CombatHost::alloc(std::uint32_t size) {
 }
 
 void CombatHost::free(std::uint32_t p) { (void)p; }
+
+// The 0x108-byte object, its 0x28-byte phaser data and their lists, laid out as the original's
+// loader does: a list is {data, 0, next} nodes; an entry is {condition, results list, 0, order}.
+std::uint32_t CombatHost::place_image(RecordImage& image) {
+  const std::uint32_t p = alloc(std::uint32_t(std::max<std::size_t>(image.size(), 4)));
+  if (!image.empty()) m_.write(p, image.data(), image.size());
+  images_[p] = &image;
+  return p;
+}
+
+std::uint32_t CombatHost::place_results(std::vector<Result>& list) {
+  std::uint32_t head = 0, tail = 0;
+  for (Result& r : list) {
+    const std::uint32_t n = alloc(0xc);
+    m_.w32(n, place_image(r.image));
+    if (tail) m_.w32(tail + 8, n);
+    else head = n;
+    tail = n;
+  }
+  if (head) result_lists_[head] = &list;
+  return head;
+}
+
+std::uint32_t CombatHost::place_entries(std::vector<script::Entry>& list) {
+  std::uint32_t head = 0, tail = 0;
+  for (script::Entry& e : list) {
+    const std::uint32_t entry = alloc(0x18);
+    if (e.condition) m_.w32(entry, place_image(*e.condition));
+    m_.w32(entry + 4, place_results(e.results));
+    m_.w32(entry + 0xc, std::uint32_t(e.order));
+    const std::uint32_t n = alloc(0xc);
+    m_.w32(n, entry);
+    if (tail) m_.w32(tail + 8, n);
+    else head = n;
+    tail = n;
+  }
+  if (head) entry_lists_[head] = &list;
+  return head;
+}
+
+namespace {
+bool object_pointer_field(std::size_t k) { return (k >= 0x44 && k < 0x48) || (k >= 0xd8 && k < 0xe8); }
+bool phaser_pointer_field(std::size_t k) { return k >= 0x10 && k < 0x1c; }
+}  // namespace
+
+std::uint32_t CombatHost::place_object(script::Object& o) {
+  for (const Placed& p : objects_)
+    if (p.o == &o) return p.at;
+  const std::uint32_t at = alloc(0x108);
+  Placed pl{&o, at, 0};
+  for (std::size_t k = 0; k < 0x108 && k < o.m.size(); ++k)
+    if (!object_pointer_field(k)) m_.w8(at + std::uint32_t(k), o.m[k]);
+  for (int l = 0; l < 4; ++l) m_.w32(at + 0xd8 + 4 * std::uint32_t(l), place_entries(o.lists[std::size_t(l)]));
+  if (o.phaser) {
+    pl.phaser = alloc(0x28);
+    for (std::size_t k = 0; k < 0x28; ++k)
+      if (!phaser_pointer_field(k)) m_.w8(pl.phaser + std::uint32_t(k), (*o.phaser)[k]);
+    for (int l = 0; l < 3; ++l) m_.w32(pl.phaser + 0x10 + 4 * std::uint32_t(l), place_entries(o.phaser_lists[std::size_t(l)]));
+    m_.w32(at + 0x44, pl.phaser);
+  }
+  objects_.push_back(pl);
+  return at;
+}
+
+void CombatHost::sync_objects(bool to_arena) {
+  for (const Placed& p : objects_) {
+    for (std::size_t k = 0; k < 0x108 && k < p.o->m.size(); ++k) {
+      if (object_pointer_field(k)) continue;
+      if (to_arena) m_.w8(p.at + std::uint32_t(k), p.o->m[k]);
+      else p.o->m[k] = m_.r8(p.at + std::uint32_t(k));
+    }
+    if (p.phaser && p.o->phaser)
+      for (std::size_t k = 0; k < 0x28; ++k) {
+        if (phaser_pointer_field(k)) continue;
+        if (to_arena) m_.w8(p.phaser + std::uint32_t(k), (*p.o->phaser)[k]);
+        else (*p.o->phaser)[k] = m_.r8(p.phaser + std::uint32_t(k));
+      }
+  }
+  if (std::uint8_t* g = services_.comm_globals()) {
+    if (to_arena) m_.write(m_.g(0x21157c), g, 9);
+    else m_.read(m_.g(0x21157c), g, 9);
+  }
+}
+
+void CombatHost::finish() {
+  sync_objects(false);
+  objects_.clear();
+  entry_lists_.clear();
+  result_lists_.clear();
+  images_.clear();
+}
+
+script::ConditionContext CombatHost::context(std::uint32_t event) {
+  script::ConditionContext ctx;
+  ctx.event = m_.r8(event);
+  const std::uint32_t self = m_.r32(event + 4);
+  for (const Placed& p : objects_)
+    if (p.at == self) ctx.self = p.o;
+  ctx.other = std::int32_t(m_.r32(event + 8));
+  ctx.who = std::int32_t(m_.r32(event + 0xc));
+  ctx.x = std::int32_t(m_.r32(event + 0x10));
+  ctx.y = std::int32_t(m_.r32(event + 0x14));
+  return ctx;
+}
+
+std::uint32_t CombatHost::scratch(std::uint32_t size) {
+  // A few bytes the host's own routines pass by address (below the natives' scratch stack).
+  if (!scratch_base_) {
+    scratch_base_ = 0x2ff00000;
+    m_.map(0x2fe00000, 0x200000);
+  }
+  scratch_top_ = (scratch_top_ + size + 15) & 0xffff;
+  return scratch_base_ + scratch_top_;
+}
+
+void CombatHost::tick() {
+  if (!clock_started_) {
+    clock_base_ = m_.r32(m_.g(0x159554));
+    clock_started_ = true;
+  }
+  const std::uint64_t ms = services_.milliseconds();
+  m_.w32(m_.g(0x159554), clock_base_ + std::uint32_t(ms * 728 / 10000) * 4);
+}
 
 std::string CombatHost::text(std::uint32_t p) {
   std::string s;
@@ -202,6 +387,7 @@ std::string CombatHost::text(std::uint32_t p) {
 std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint32_t> list) {
   const std::vector<std::uint32_t> args(list);
   auto arg = [&](std::size_t i) { return i < args.size() ? args[i] : 0u; };
+  if (on_call) on_call(a, args);
   switch (a) {
     // --- memory
     case 0x276ec: case 0x279a8: case 0x279e0: case 0x9a789: return alloc(arg(0));
@@ -294,10 +480,227 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
     case 0x35064:
       for (std::uint32_t k = 0; k < 4; ++k) m_.w16(m_.g(0x159518) + 2 * k, std::uint16_t(m_.r32(arg(0) + 4 * k)));
       return 0;
-    case 0x28149: return 0;  // the monochrome debug screen cleared
-    default:
+    case 0x28149: case 0x30846: return 0;  // the monochrome debug screen
+    case 0x2769f: {  // the back buffer to the screen
+      std::vector<std::uint8_t> px(640 * 480);
+      m_.read(m_.r32(m_.g(0x10534c)), px.data(), px.size());
+      services_.present(px.data(), dac_);
+      tick();
+      return 0;
+    }
+    case 0x33bda: {  // (palette, count, first): the DAC from palette + first × 3
+      const std::uint32_t first = arg(2) & 0xffff, count = arg(1) & 0xffff;
+      for (std::uint32_t k = first * 3; k < (first + count) * 3 && k < 768; ++k) dac_[k] = m_.r8(arg(0) + k);
+      return 0;
+    }
+    case 0x148f8: return call(0x33bda, {m_.g(0x20f6e8), 0x100, 0});
+    case 0x14874: {  // (colours, count, first, keep): into the palette buffer 0x20f6e8 unless keep, then shown
+      const std::uint32_t src = arg(0), count = arg(1), first = arg(2);
+      if ((arg(3) & 0xff) == 0) {
+        for (std::uint32_t k = 0; k < count * 3; ++k) m_.w8(m_.g(0x20f6e8) + first * 3 + k, m_.r8(src + k));
+        if (m_.r8(m_.g(0x1896c4)) != 0) {
+          m_.w8(m_.g(0x1896c4), 0);
+          return call(0x33bda, {m_.g(0x20f6e8), 0x100, 0});
+        }
+        return call(0x33bda, {m_.g(0x20f6e8), count, first});
+      }
+      m_.w8(m_.g(0x1896c4), 1);
+      return call(0x33bda, {src, count, first});
+    }
+    case 0x14910:  // the palette's upper half (0x20f868) from its file, once
+      if (m_.r32(m_.g(0x1896b0)) == 0) {
+        const std::uint32_t d = call(0x2160c, {m_.g(0xf0c08), 0});
+        if (d) for (std::uint32_t k = 0; k < 0x180; ++k) m_.w8(m_.g(0x20f868) + k, m_.r8(d + k));
+        m_.w32(m_.g(0x1896b0), 1);
+      }
+      return 0;
+    case 0x1499c: {  // (name, flags): a full-screen picture into the back buffer (palette by flags)
+      const std::uint32_t name = arg(0), flags = arg(1);
+      if (flags & 0x20) m_.w32(m_.g(0x1896b0), 0);
+      call(0x14910, {});
+      const std::uint32_t size_at = scratch(4);
+      const std::uint32_t data = call(0x2160c, {name, size_at});
+      if ((flags & 0x40) == 0) call(0x14964, {0x80});
+      const std::uint32_t hi = flags & 0xff;  // the original tests the low byte (in dh and ah)
+      std::uint32_t skip = 0;
+      if ((hi & 1) && !(hi & 0x80)) {
+        skip = ((hi & 2) ? 0x80 : 0x100) * 3;
+        if (flags & 0x20) m_.w8(m_.g(0x1896c4), 1);
+        call(0x14874, {data, 0x80, 0, 0});
+      } else if ((hi & 1) && (hi & 0x80)) {
+        skip = (hi & 2) ? 0x180 : 0x300;
+      }
+      const std::uint32_t size = m_.r32(size_at);
+      if (data && size > skip)
+        for (std::uint32_t k = 0; k < size - skip; ++k) m_.w8(m_.r32(m_.g(0x10534c)) + k, m_.r8(data + skip + k));
+      free(data);
+      return 0;
+    }
+    case 0xc04b8: {  // the 3D library's colour tables for a palette, and the DAC in mode 0
+      const std::uint32_t pal = arg(0), mode = m_.r32(m_.g(0x2114bc));
+      if (mode > 3) return 0;
+      for (std::uint32_t c = 0; c < 0x100; ++c) {
+        const std::uint8_t r = m_.r8(pal + 3 * c), g = m_.r8(pal + 3 * c + 1), b = m_.r8(pal + 3 * c + 2);
+        m_.w8(m_.g(0x24e284) + c, r);
+        m_.w8(m_.g(0x23c484) + c, g);
+        m_.w8(m_.g(0x23d884) + c, b);
+        const std::uint32_t q = c >> 3;
+        if (mode == 1 || mode == 2) {
+          const std::int32_t rs = std::int8_t(r), gs = std::int8_t(g), bs = std::int8_t(b);
+          const std::int32_t cube = mode == 1 ? (((rs >> 3) << 5 | (gs >> 3)) << 5) | (bs >> 3)
+                                              : (((rs >> 3) << 6 | (gs >> 2)) << 5) | (bs >> 3);
+          m_.w16(m_.g(0x23d984) + 2 * c, std::uint16_t(cube));
+          m_.w16(m_.g(0x23c584) + 2 * c, std::uint16_t(q << (mode == 1 ? 10 : 11)));
+        } else {
+          m_.w16(m_.g(0x23c584) + 2 * c, std::uint16_t(q << 10));
+        }
+        m_.w16(m_.g(0x245b84) + 2 * c, std::uint16_t(q));
+        m_.w16(m_.g(0x245d84) + 2 * c, std::uint16_t(q << 5));
+      }
+      if (mode == 0)
+        for (std::uint32_t c = 0; c < 0x100; ++c) {
+          dac_[3 * c] = std::uint8_t(m_.r8(m_.g(0x24e284) + c) >> 2);
+          dac_[3 * c + 1] = std::uint8_t(m_.r8(m_.g(0x23c484) + c) >> 2);
+          dac_[3 * c + 2] = std::uint8_t(m_.r8(m_.g(0x23d884) + c) >> 2);
+        }
+      return 0;
+    }
+    case 0x14964: {  // (colour): the back buffer filled, every row marked, shown
+      m_.fill(m_.r32(m_.g(0x10534c)), std::uint8_t(arg(0)), 0x4b000);
+      return call(0x2769f, {});
+    }
+    // --- input (the game's mouse record: +0 shown, +1 event, +2 double click, +3 first click,
+    // +8 its time, +0xc / +0x10 position, +0x1c buttons, +0x20 / +0x24 left presses / releases,
+    // +0x28 / +0x2c right)
+    case 0x27a54: {
+      const std::uint32_t r = arg(0);
+      m_.w32(r + 0xc, 0x140);
+      m_.w32(r + 0x10, 0xf0);
+      m_.w32(r + 0x1c, 0);
+      m_.w8(r + 1, 0);
+      m_.w8(r + 2, 0);
+      m_.w8(r, 1);
+      m_.w8(r + 5, 1);
+      for (std::uint32_t f = 0x20; f <= 0x2c; f += 4) m_.w32(r + f, 0);
+      return 0;
+    }
+    case 0x27b5e: case 0x27af4: {
+      const std::uint32_t r = arg(0);
+      m_.w32(r + 0x1c, 0);
+      m_.w8(r + 1, 0);
+      m_.w8(r + 3, 0);
+      m_.w32(r + 8, 0);
+      for (std::uint32_t f = 0x20; f <= 0x2c; f += 4) m_.w32(r + f, 0);
+      return 0;
+    }
+    case 0x27bff: {
+      const std::uint32_t r = arg(0);
+      const MouseState ms = services_.mouse();
+      const std::uint32_t clock = m_.r32(m_.g(0x159554));
+      m_.w8(r + 1, 0);
+      const std::uint32_t presses = ms.left_downs + ms.right_downs;
+      m_.w32(r + 0x24, ms.left_ups);
+      m_.w32(r + 0x20, ms.left_downs);
+      m_.w32(r + 0x2c, ms.right_ups);
+      m_.w32(r + 0x28, ms.right_downs);
+      m_.w32(r + 0x1c, ms.buttons);
+      if (presses == 0) {
+        m_.w32(r + 0xc, std::uint32_t(ms.x));
+        m_.w32(r + 0x10, std::uint32_t(ms.y));
+      } else {
+        m_.w32(r + 0xc, std::uint32_t(ms.down_x));
+        m_.w32(r + 0x10, std::uint32_t(ms.down_y));
+        if (m_.r32(r + 0x1c) == 0) m_.w32(r + 0x1c, 1);
+      }
+      m_.w8(r, 1);
+      if (presses != 0 || m_.r32(r + 0x1c) != 0) {
+        m_.w8(r + 1, 1);
+        if (m_.r8(r + 3) != 0) {
+          const std::uint32_t t = m_.r32(r + 8);
+          const bool twice = t + 0x18 < clock && t + 0x5a > clock;
+          m_.w8(r + 2, twice ? 1 : 0);
+          m_.w8(r + 3, twice ? 0 : 1);
+        } else {
+          m_.w8(r + 3, 1);
+        }
+        m_.w32(r + 8, clock);
+      }
+      return 0;
+    }
+    case 0x28500: return services_.key();
+    // --- sound (the engine's own mixer; not connected yet: silent)
+    case 0x21f54: case 0x221b8: case 0x22350: case 0x22474: case 0x225b8: case 0x226b0: case 0x22708: case 0x22828:
+    case 0x22ce4: case 0x234a4: case 0x24090: case 0x240f2: case 0xc0a56:
+      return 0;
+    // --- natives the ported code still reaches by address
+    case 0x7a2cc: case 0x93831: case 0xb9dc8: case 0xba96c: {
+      if (!scratch_base_) scratch(4);
+      const std::uint32_t esp = native_stack_;
+      native_stack_ -= 0x1000;
+      if (a == 0x7a2cc) set_power_level(m_, *this, esp, std::int32_t(arg(0)));
+      else if (a == 0x93831) shield_effect(m_, *this, arg(0), 0);
+      else if (a == 0xb9dc8) load_texture(m_, *this, esp, arg(0), arg(1), arg(2));
+      else release_model(m_, *this, arg(0));
+      native_stack_ += 0x1000;
+      return 0;
+    }
+    // --- the script layer (objects in the arena, scripts on the engine)
+    case 0xa908e: {
+      const std::int32_t id = std::int32_t(arg(0));
+      if (id < 0 || id > 0x610000 || id == 0x10) return 0;
+      for (const Placed& p : objects_)
+        if (std::int32_t(m_.r32(p.at)) == id) return p.at;
+      script::Object* o = services_.object(id);
+      return o ? place_object(*o) : 0;
+    }
+    case 0xa8ae4: {
+      for (std::size_t i = 0; i < objects_.size(); ++i)
+        if (objects_[i].at == arg(0)) {
+          sync_objects(false);
+          script::Object* o = objects_[i].o;
+          objects_.erase(objects_.begin() + std::ptrdiff_t(i));
+          services_.release(*o);
+          break;
+        }
+      return 0;
+    }
+    case 0xa5939: case 0xa27a7: case 0xa26ec: {
+      const script::ConditionContext ctx = context(arg(0));
+      sync_objects(false);
+      std::uint32_t r = 0;
+      if (a == 0xa5939) {
+        auto it = images_.find(arg(1));
+        r = it == images_.end() ? 0x8000 : services_.evaluate(ctx, *it->second);
+      } else if (a == 0xa27a7) {
+        auto it = result_lists_.find(arg(1));
+        if (it != result_lists_.end()) r = services_.run_results(ctx, *it->second);
+      } else {
+        auto it = entry_lists_.find(arg(1));
+        if (it != entry_lists_.end()) r = services_.run_entries(ctx, *it->second);
+      }
+      sync_objects(true);
+      return r;
+    }
+    case 0xa92ee: {
+      script::Object* self = nullptr;
+      for (const Placed& p : objects_)
+        if (p.at == arg(0)) self = p.o;
+      sync_objects(false);
+      const std::uint32_t r = services_.execute(self, std::uint8_t(arg(1)), std::int32_t(arg(2)), std::int32_t(arg(3)),
+                                                std::int32_t(arg(4)), std::int32_t(arg(5)));
+      sync_objects(true);
+      return r;
+    }
+    default: {
+      if (!scratch_base_) scratch(4);
+      const std::uint32_t esp = native_stack_;
+      native_stack_ -= 0x2000;
+      const auto r = space_native(a, m_, *this, args, esp);
+      native_stack_ += 0x2000;
+      if (r) return std::uint32_t(*r);
       if (on_missing) on_missing(a, args);
       return 0;
+    }
   }
 }
 

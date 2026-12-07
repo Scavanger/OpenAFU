@@ -409,7 +409,7 @@ bool read_anim_frames(Mem& m, Fallback& fb, std::uint32_t a, std::uint32_t esp) 
     return false;
   }
   std::uint32_t p = m.r32(a + 0x7c) + 0xc;
-  std::uint32_t size = m.r32(esp - 0x28);
+  std::uint32_t size = m.stale32(esp - 0x28);  // never set before the loop: what 0x2160c left there
   while (p < m.r32(a + 0x80) && size != 0) {
     std::uint32_t q = p;
     const std::uint32_t id = m.r32(q);
@@ -2163,7 +2163,7 @@ std::uint8_t room_teardown(Mem& m, Fallback& fb, std::uint32_t esp) {
       m.w32(event + 0xc, 0);
       m.w32(event + 0x10, 0xffffffff);
       m.w32(event + 0x14, 0xffffffff);
-      fb.call(0x76fb9, {event});
+      kill_event(m, fb, event);  // 0x76fb9
     }
   }
   free_explosions(m, fb);  // 0x7a9d3
@@ -2247,6 +2247,16 @@ std::uint32_t combat_room(Mem& m, Fallback& fb, std::uint32_t esp) {
   // 0x71e95: empty
   m.w32(m.g(0x167744), m.r32(m.g(0x210ae8)));
   return m.r32(m.g(0x210ae8));
+}
+
+void kill_event(Mem& m, Fallback& fb, std::uint32_t event) {
+  const std::uint32_t o = m.r32(event + 4);
+  const std::uint32_t ph = m.r32(o + 0x44);
+  if (ph == 0 || m.r32(ph + 0x18) == 0 || (m.r8(o + 5) & 0x40) != 0) return;
+  fb.call(0xa26ec, {event, m.r32(ph + 0x18)});  // RunEntries
+  m.w8(o + 5, std::uint8_t(m.r8(o + 5) | 0x40));
+  m.w8(o + 4, std::uint8_t(m.r8(o + 4) & 0xdf));
+  script_effects(m, fb);  // 0x76ca6
 }
 
 }  // namespace afu::space

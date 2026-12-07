@@ -8,11 +8,15 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "afu/records.h"
+#include "afu/script/condition.h"
+#include "afu/script/object.h"
 #include "afu/space/mem.h"
 #include "afu/space/pipeline.h"
 
@@ -31,8 +35,20 @@ class ArenaMem final : public Mem {
   void map(std::uint32_t address, std::uint32_t size);
   bool mapped(std::uint32_t address) const { return table_[address >> 12] != nullptr; }
   std::uint8_t r8(std::uint32_t a) override { return *at(a, false); }
-  void w8(std::uint32_t a, std::uint8_t v) override { *at(a, true) = v; }
+  void w8(std::uint32_t a, std::uint8_t v) override {
+    if (a - watch < 4) watched();
+    *at(a, true) = v;
+  }
+  // Debugging: writes to [watch, watch + 4) call watched().
+  std::uint32_t watch = 0xffffffff;
+  static void watched();
   std::uint32_t r32(std::uint32_t a) override;
+  // No stack history here: an uninitialised local reads as non-zero (the original's always held
+  // something its callees left).
+  std::uint32_t stale32(std::uint32_t a) override {
+    const std::uint32_t v = r32(a);
+    return v != 0 ? v : 0xcccccccc;
+  }
   void w32(std::uint32_t a, std::uint32_t v) override;
   void read(std::uint32_t a, void* out, std::size_t n);
   void write(std::uint32_t a, const void* in, std::size_t n);
@@ -48,9 +64,21 @@ class ArenaMem final : public Mem {
   std::vector<std::unique_ptr<std::uint8_t[]>> pages_;
 };
 
+// The mouse since the last look: where it is, its buttons, and the presses and releases between.
+struct MouseState {
+  std::int32_t x = 320, y = 240;
+  std::uint32_t buttons = 0;  // bit 0 left, bit 1 right
+  std::uint32_t left_downs = 0, right_downs = 0, left_ups = 0, right_ups = 0;
+  std::int32_t down_x = 320, down_y = 240;  // where the last press was
+};
+
 // What the engine around combat supplies.
 class CombatServices {
  public:
+  // The mouse (counts since the previous call) and the next key: (scan code << 8 | character) << 16
+  // | shift state, 0 when none.
+  virtual MouseState mouse() { return {}; }
+  virtual std::uint32_t key() { return 0; }
   virtual ~CombatServices() = default;
   // A game file by its DOS name ("OBJECT\\ENTPRISE.3DV", any case); nullopt if there is none.
   virtual std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) = 0;
@@ -60,6 +88,32 @@ class CombatServices {
   virtual void present(const std::uint8_t* pixels, const std::uint8_t* palette) = 0;
   // Debug text the original printed on its monochrome screen.
   virtual void mono(const std::string& text) { (void)text; }
+  // Milliseconds since the battle began (the game clock 0x159554 follows it: 72.8 Hz, by 4).
+  virtual std::uint32_t milliseconds() = 0;
+
+  // The script layer. Objects stay the engine's; the host copies them into the arena while the
+  // battle runs and copies the changes back before every script call and at the end.
+  virtual script::Object* object(std::int32_t id) { (void)id; return nullptr; }       // 0xa908e
+  virtual void release(script::Object& o) { (void)o; }                                // 0xa8ae4
+  virtual std::uint32_t evaluate(const script::ConditionContext& ctx, RecordImage& condition) {  // 0xa5939
+    (void)ctx; (void)condition;
+    return 0x8000;
+  }
+  virtual std::uint32_t run_results(const script::ConditionContext& ctx, std::vector<Result>& results) {  // 0xa27a7
+    (void)ctx; (void)results;
+    return 0;
+  }
+  virtual std::uint32_t run_entries(const script::ConditionContext& ctx, std::vector<script::Entry>& entries) {  // 0xa26ec
+    (void)ctx; (void)entries;
+    return 0;
+  }
+  virtual std::uint32_t execute(script::Object* self, std::uint8_t event, std::int32_t who, std::int32_t other,
+                                std::int32_t x, std::int32_t y) {  // 0xa92ee
+    (void)self; (void)event; (void)who; (void)other; (void)x; (void)y;
+    return 0;
+  }
+  // The 9 bytes at 0x21157c the scripts' screen and communicate results leave for combat.
+  virtual std::uint8_t* comm_globals() { return nullptr; }
 };
 
 // Watcom printf over the arena: `fmt` and the arguments as the original pushed them (a double
@@ -76,9 +130,35 @@ class CombatHost final : public Fallback {
   void free(std::uint32_t p);
   // Routines the host does not supply yet are reported here (address, arguments); the result is 0.
   std::function<void(std::uint32_t, const std::vector<std::uint32_t>&)> on_missing;
+  // Every call (for tracing).
+  std::function<void(std::uint32_t, const std::vector<std::uint32_t>&)> on_call;
+
+ public:
+  // Copies every object between the engine and the arena (to_arena: the engine's values in).
+  void sync_objects(bool to_arena);
+  // The battle is over: the objects' last values back to the engine, the arena copies dropped.
+  void finish();
 
  private:
   std::string text(std::uint32_t p);  // a NUL-terminated string in the arena
+  std::uint32_t place_object(script::Object& o);
+  std::uint32_t place_entries(std::vector<script::Entry>& list);
+  std::uint32_t place_results(std::vector<Result>& list);
+  std::uint32_t place_image(RecordImage& image);
+  script::ConditionContext context(std::uint32_t event);
+  struct Placed { script::Object* o; std::uint32_t at, phaser; };
+  std::vector<Placed> objects_;
+  std::uint8_t dac_[768] = {};  // the VGA palette shown
+  std::uint32_t clock_base_ = 0;
+  bool clock_started_ = false;
+  void tick();
+  std::uint32_t scratch(std::uint32_t size);
+  std::uint32_t scratch_base_ = 0, scratch_top_ = 0;
+  // The stack the natives the host runs itself get (their frames lie below it).
+  std::uint32_t native_stack_ = 0x2ffe0000;
+  std::map<std::uint32_t, std::vector<script::Entry>*> entry_lists_;
+  std::map<std::uint32_t, std::vector<Result>*> result_lists_;
+  std::map<std::uint32_t, RecordImage*> images_;
   ArenaMem& m_;
   CombatServices& services_;
   std::uint32_t heap_ = 0x30000000, heap_end_ = 0x30000000;

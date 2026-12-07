@@ -301,6 +301,7 @@ uint64_t native_combat_room(NativeCall& c);
 uint64_t native_empty71e95(NativeCall& c);
 uint64_t native_empty75682(NativeCall& c);
 uint64_t native_empty75693(NativeCall& c);
+uint64_t native_kill_event(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
 uint64_t native_unpack_picture(NativeCall& c);
