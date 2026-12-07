@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -56,7 +57,27 @@ struct Services final : space::CombatServices {
   }
   std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) override { return load(name); }
   std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) override { return load(name); }
+  // AFU_FNPTRS=starts.txt: at frame 5 (the battle set up), every word in the program's data and the
+  // heap that holds one of these code addresses (hex, one a line), as "where value"
+  void scan_pointers() {
+    std::FILE* f = std::fopen(std::getenv("AFU_FNPTRS"), "r");
+    if (!f) return;
+    std::set<std::uint32_t> starts;
+    for (unsigned a; std::fscanf(f, "%x", &a) == 1;) starts.insert(a + 0x7ff0000);
+    std::fclose(f);
+    auto* am = static_cast<space::ArenaMem*>(mem);
+    auto scan = [&](std::uint32_t from, std::uint32_t to) {
+      for (std::uint32_t a = from; a + 4 <= to; a += 4) {
+        if (!am->mapped(a)) { a = (a | 0xfff) - 3; continue; }
+        const std::uint32_t v = am->r32(a);
+        if (starts.count(v)) std::printf("fnptr %08x %x\n", a, v - 0x7ff0000);
+      }
+    };
+    scan(0x7ff0000 + 0xe0000, 0x7ff0000 + 0x2621b0);
+    scan(0x30000000, 0x34000000);
+  }
   void present(const std::uint8_t* px, const std::uint8_t* pal) override {
+    if (frames == 5 && std::getenv("AFU_FNPTRS")) scan_pointers();
     if (frames > 4000) throw std::runtime_error("too many frames");
     if (frames++ % every != 0) return;
     const std::string name = out + "." + std::to_string(frames - 1) + ".ppm";

@@ -664,6 +664,12 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
     }
     case 0x28500: return services_.key();
     // --- sound (the engine's own mixer; not connected yet: silent)
+    // --- the engineering room inside combat
+    case 0x6abeb: case 0x6ad1a: return services_.engineering();
+    case 0x6aa01:  // the room kept open from combat closed (0x210df4 bits 0 and 1), the panel shown again
+      m_.w8(m_.g(0x210df4), std::uint8_t(m_.r8(m_.g(0x210df4)) & 0xfc));
+      m_.w8(m_.r32(m_.g(0x1896a0)), 1);
+      return 1;
     case 0x21f54: case 0x221b8: case 0x22350: case 0x22474: case 0x225b8: case 0x226b0: case 0x22708: case 0x22828:
     case 0x22ce4: case 0x234a4: case 0x24090: case 0x240f2: case 0xc0a56:
       return 0;

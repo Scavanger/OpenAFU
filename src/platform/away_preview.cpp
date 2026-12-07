@@ -38,6 +38,7 @@
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
 #include "film_player.h"
+#include "combat_screen.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
 #include "afu/bridge/transporter.h"
@@ -242,6 +243,8 @@ struct Shared {
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
   std::FILE* log = nullptr;  // openafu-away.log next to the program: what happened, for bug reports
+  afu::space::CombatState combat;   // what lasts from battle to battle (P +0x75, 0x16642c)
+  std::vector<std::uint8_t> program;  // STTNG.OVL: combat's arena starts from its globals
 };
 Shared g;
 constexpr int kReload = 2;
@@ -1412,12 +1415,70 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     if (sounds) sounds->set_bed("engamb.rac", 0x3fff, true);
   };
-  // the room's buttons: BRIDGE (0) back to the bridge; TACTICAL (7) is space combat, not native yet
+  // Space combat (room 7, 0x80e90): asked for here, run at the top of the next pass of the main loop
+  // (outside the scripts and the room handlers), modal: the battle has the window until it leaves.
+  bool combat_pending = false;
+  std::function<void(int)> after_combat;
+  auto enter_combat = [&] {
+    if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
+    if (g.program.empty())
+      if (auto f = find_game_file(folders, "sttng.ovl")) g.program = std::move(*f);
+    if (g.program.empty()) {
+      log_line("combat: STTNG.OVL is not among the game's files");
+      show_notice("Tactical");
+      return;
+    }
+    afu::space::CombatState& cs = g.combat;
+    cs.ship = &*host.ship;
+    cs.difficulty = g.difficulty;
+    cs.sound_on = sounds != nullptr;
+    cs.effects_volume = g.effects_volume;
+    cs.music_volume = g.music_volume;
+    cs.clock = std::uint32_t(r.room.clock);
+    if (const char* e = SDL_getenv("AFU_ENCOUNTER")) host.ship->encounter = std::atoi(e);  // tests: this encounter
+    host.set_world_i32(0x20, 7);  // the ship's room
+    if (sounds) sounds->set_bed("", 0, false);
+    CombatScreenIo io;
+    io.window = window;
+    io.renderer = renderer;
+    io.texture = texture;
+    io.folders = folders;
+    io.save_root = save_dir.parent_path();
+    io.host = &host;
+    io.log = [&](const std::string& t) { log_line(t); };
+    io.ticks = [] { return std::uint64_t(test_ticks()); };
+    io.eng_difficulty = &g.eng_difficulty;
+    log_line("combat begins");
+    const Uint64 began = test_ticks();
+    int room = 0;
+    try {
+      room = run_combat(io, cs, g.program);
+    } catch (const std::exception& e) {
+      log_line(std::string("combat stopped: ") + e.what());
+      notice = "Combat stopped: " + std::string(e.what());
+      notice_until = r.room.clock + 0x123 * 5;
+      room = 0;
+    }
+    // the game clock went on meanwhile (as during a film)
+    const long ticks = long(double(test_ticks() - began) * 72.8 / 1000.0);
+    r.room.clock += std::int32_t(ticks * 4);
+    ticks_done += ticks;
+    log_line("combat ends: room " + std::to_string(room));
+    if (room == -1) {  // the window was closed during the battle
+      running = false;
+      return;
+    }
+    host.ship_hold = false;
+    if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
+    host.set_world_i32(0x20, (room & 0xff) == 0xfe ? host.world_i32(0x20) : room);
+    if (after_combat) after_combat(room);
+  };
+  // the room's buttons: BRIDGE (0) back to the bridge; TACTICAL (7) is space combat
   auto close_engineering = [&](int result) {
     eng.open = false;
     host.ship_hold = false;
     if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
-    if (result == 7) show_notice("Tactical");
+    if (result == 7) combat_pending = true;
   };
   // engineering's voices (0x75090; 0x75383 plays at once too while no list is chosen, 0x164be0 = -1)
   auto engine_voices = [&] {
@@ -1569,7 +1630,7 @@ static int session(int argc, char** argv) {
     };
     const std::string talk = "@95," + std::to_string(conv) + "," + std::to_string(sit);
     if (conv == -1) {
-      if (kind == 10 || kind == 0x10) { clear(); show_notice("Tactical"); }  // combat (7)
+      if (kind == 10 || kind == 0x10) { clear(); combat_pending = true; }  // combat (7)
       else if (kind >= 0xb && kind <= 0x11) clear();
       return;
     }
@@ -1604,7 +1665,7 @@ static int session(int argc, char** argv) {
         });
         break;
       case 9: clear(); open_transporter(); break;  // 0x616d9: the conversation is dropped, result 1 (the transporter room)
-      case 10: case 0x10: clear(); show_notice("Tactical"); break;
+      case 10: case 0x10: clear(); combat_pending = true; break;
       case 0xb: case 0xc: case 0xd: case 0xe: case 0xf: case 0x11: clear(); break;
       default: break;
     }
@@ -1713,14 +1774,14 @@ static int session(int argc, char** argv) {
       std::string sound;
       const int code = afu::bridge::computer_press(comp, x, y, r.room.clock, sound);
       if (!sound.empty()) play_sound(sound.c_str());
-      if (code != 0) {  // back to the bridge (1), astrogation (2); tactical (3) is not native yet
+      if (code != 0) {  // back to the bridge (1), astrogation (2), tactical (3)
         comp.open = false;
         comp_second_voice = -1;
         afu::bridge::end_ship_room(comp_room, r);
         host.ship_hold = false;
         if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
         if (code == 2) open_astro();
-        if (code == 3) show_notice("Tactical");
+        if (code == 3) combat_pending = true;
       }
       return;
     }
@@ -1852,7 +1913,7 @@ static int session(int argc, char** argv) {
           }
         }
         break;
-      case 7: play_sound("tactical.mac"); show_notice("Tactical"); break;
+      case 7: play_sound("tactical.mac"); combat_pending = true; break;
       case 0x30: {  // the conference lounge (0x5fe31 screen 4)
         play_sound("dooropen.rac");
         door(bridge.lounge_door, 1);
@@ -2174,7 +2235,23 @@ static int session(int argc, char** argv) {
       music_pending = true;
     });
   }
+  // where combat leaves to: the bridge (0), engineering (9), the transporter room (1), the holodeck
+  // (10); (n << 8) | 0xfe ends the game (n: which ending; 0x1fe the ship lost)
+  after_combat = [&](int room) {
+    if ((room & 0xff) == 0xfe) end_game(room >> 8);
+    else if (room == 9) open_engineering();
+    else if (room == 1) open_transporter();
+    else if (room == 10) {
+      holo.door = sounds ? sounds->play_file("holodoor.mac", 0, 0x7fff) : 0;
+      holo.phase = 1;
+    }
+  };
   while (running) {
+    if (combat_pending) {
+      combat_pending = false;
+      enter_combat();
+      if (!running) break;
+    }
     const int now_ms = int(test_ticks() - g.test_start);
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
       fx_ms = -1;

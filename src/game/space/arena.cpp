@@ -36,6 +36,44 @@ bool world_pointer_field(std::size_t at) {
   return (at >= 0xc && at < 0x10) || (at >= 0xd0 && at < 0xd4);  // +0xc the enemy's record, +0xd0 the encounter table
 }
 
+void write_ship(ArenaMem& m, Fallback& fallback, const engineering::ShipSystems& ship) {
+  const std::uint32_t E = m.r32(m.g(0x1896a8));
+  m.fill(E, 0, 0x1e);
+  m.write(E, ship.name.data(), ship.name.size());
+  const std::uint32_t count = std::uint32_t(std::min<std::size_t>(ship.units.size(), 35));
+  const std::uint32_t units = m.r32(E + 0x20);
+  for (std::uint32_t k = 0; k < count; ++k)
+    for (std::size_t at = 0; at < 0x9c; ++at)
+      if (!unit_pointer_field(at)) m.w8(units + k * 0x9c + std::uint32_t(at), ship.units[k].m[at]);
+  m.w32(E + 0x24, count);
+  m.w32(E + 0x50, std::uint32_t(ship.kind));
+  m.w32(E + 0x54, std::uint32_t(ship.ai_at));
+  for (std::size_t at = 0; at < 0x68; ++at)
+    if (!power_pointer_field(at)) m.w8(E + 0x58 + std::uint32_t(at), ship.power[at]);
+  m.write(E + 0xc0, ship.c0.data(), ship.c0.size());
+  engineering_readouts(m, fallback, E);  // the units' bar pointers (0x6f0e4)
+  for (std::uint32_t k = 0; k < 70; ++k) {
+    m.w32(m.g(0x161364) + k * 0x30, std::uint32_t(ship.bars[k].marker));
+    m.w32(m.g(0x161364) + k * 0x30 + 4, std::uint32_t(ship.bars[k].level));
+  }
+  m.w8(m.r32(m.g(0x1896a0)) + 0xac, ship.delegate);
+  // The ship's other state (saved with it, or the simulation's own).
+  m.w32(m.g(0x210dc0), std::uint32_t(ship.dc0));
+  m.w32(m.g(0x167f8c), std::uint32_t(ship.encounter));
+  m.w8(m.g(0x210d60), ship.d60);
+  m.w8(m.g(0x210d61), ship.d61);
+  m.w32(m.g(0x210e94), std::uint32_t(ship.e94));
+  m.w32(m.g(0x210d5c), std::uint32_t(ship.d5c));
+  m.w32(m.g(0x164bdc), std::uint32_t(ship.life_warn));
+  m.w32(m.g(0x210d40), std::uint32_t(ship.breach_at));
+  m.w32(m.g(0x210d48), std::uint32_t(ship.blink_at));
+  m.w8(m.g(0x210d44), ship.blink ? 1 : 0);
+  m.w8(m.g(0x210ae4), ship.offline ? 1 : 0);
+  m.w8(m.g(0x210d58), ship.shields_raised ? 1 : 0);
+  for (std::uint32_t k = 0; k < ship.voice_next.size(); ++k)
+    m.w32(m.g(0x164c4c) + k * 0x14 + 0xc, std::uint32_t(ship.voice_next[k]));
+}
+
 void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>& program, const CombatState& st) {
   if (!st.ship) throw std::runtime_error("combat: no ship");
   engineering::ShipSystems& ship = *st.ship;
@@ -98,40 +136,7 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   // The Enterprise's engineering record (0x70513(0)) with the engine's values.
   const std::uint32_t E = make_engineering(m, host, 0);
   m.w32(m.g(0x1896a8), E);
-  m.fill(E, 0, 0x1e);
-  m.write(E, ship.name.data(), ship.name.size());
-  const std::uint32_t count = std::uint32_t(std::min<std::size_t>(ship.units.size(), 35));
-  const std::uint32_t units = m.r32(E + 0x20);
-  for (std::uint32_t k = 0; k < count; ++k)
-    for (std::size_t at = 0; at < 0x9c; ++at)
-      if (!unit_pointer_field(at)) m.w8(units + k * 0x9c + std::uint32_t(at), ship.units[k].m[at]);
-  m.w32(E + 0x24, count);
-  m.w32(E + 0x50, std::uint32_t(ship.kind));
-  m.w32(E + 0x54, std::uint32_t(ship.ai_at));
-  for (std::size_t at = 0; at < 0x68; ++at)
-    if (!power_pointer_field(at)) m.w8(E + 0x58 + std::uint32_t(at), ship.power[at]);
-  m.write(E + 0xc0, ship.c0.data(), ship.c0.size());
-  engineering_readouts(m, host, E);  // the units' bar pointers (0x6f0e4)
-  for (std::uint32_t k = 0; k < 70; ++k) {
-    m.w32(m.g(0x161364) + k * 0x30, std::uint32_t(ship.bars[k].marker));
-    m.w32(m.g(0x161364) + k * 0x30 + 4, std::uint32_t(ship.bars[k].level));
-  }
-
-  // The ship's other state (saved with it, or the simulation's own).
-  m.w32(m.g(0x210dc0), std::uint32_t(ship.dc0));
-  m.w32(m.g(0x167f8c), std::uint32_t(ship.encounter));
-  m.w8(m.g(0x210d60), ship.d60);
-  m.w8(m.g(0x210d61), ship.d61);
-  m.w32(m.g(0x210e94), std::uint32_t(ship.e94));
-  m.w32(m.g(0x210d5c), std::uint32_t(ship.d5c));
-  m.w32(m.g(0x164bdc), std::uint32_t(ship.life_warn));
-  m.w32(m.g(0x210d40), std::uint32_t(ship.breach_at));
-  m.w32(m.g(0x210d48), std::uint32_t(ship.blink_at));
-  m.w8(m.g(0x210d44), ship.blink ? 1 : 0);
-  m.w8(m.g(0x210ae4), ship.offline ? 1 : 0);
-  m.w8(m.g(0x210d58), ship.shields_raised ? 1 : 0);
-  for (std::uint32_t k = 0; k < ship.voice_next.size(); ++k)
-    m.w32(m.g(0x164c4c) + k * 0x14 + 0xc, std::uint32_t(ship.voice_next[k]));
+  write_ship(m, host, ship);
 
   // The world record (0xaaa9c); its values come from the engine before every script call.
   const std::uint32_t world = host.alloc(0xec);
@@ -142,8 +147,7 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   host.sync_objects(true);
 }
 
-void read_back(ArenaMem& m, CombatState& st) {
-  engineering::ShipSystems& ship = *st.ship;
+void read_ship(ArenaMem& m, engineering::ShipSystems& ship) {
   const std::uint32_t E = m.r32(m.g(0x1896a8));
   const std::uint32_t units = m.r32(E + 0x20);
   const std::uint32_t count = std::uint32_t(std::min<std::size_t>(ship.units.size(), m.r32(E + 0x24)));
@@ -160,10 +164,7 @@ void read_back(ArenaMem& m, CombatState& st) {
     ship.bars[k].level = std::int32_t(m.r32(m.g(0x161364) + k * 0x30 + 4));
   }
   ship.delegate = m.r8(m.r32(m.g(0x1896a0)) + 0xac);
-  const std::uint32_t P = m.r32(m.g(0x1896a4));
-  ship.a4_74 = m.r8(P + 0x74);
-  st.auto_weapons = m.r8(P + 0x75) != 0;
-  st.combat_difficulty = std::int32_t(m.r32(m.g(0x16642c)));
+  ship.a4_74 = m.r8(m.r32(m.g(0x1896a4)) + 0x74);
   ship.dc0 = std::int32_t(m.r32(m.g(0x210dc0)));
   ship.encounter = std::int32_t(m.r32(m.g(0x167f8c)));
   ship.d60 = m.r8(m.g(0x210d60));
@@ -179,6 +180,12 @@ void read_back(ArenaMem& m, CombatState& st) {
   ship.game_over = m.r32(m.g(0x210df8)) != 0 && m.r32(m.g(0x210ae8)) == 0x1fe;
   for (std::uint32_t k = 0; k < ship.voice_next.size(); ++k)
     ship.voice_next[k] = std::int32_t(m.r32(m.g(0x164c4c) + k * 0x14 + 0xc));
+}
+
+void read_back(ArenaMem& m, CombatState& st) {
+  read_ship(m, *st.ship);
+  st.auto_weapons = m.r8(m.r32(m.g(0x1896a4)) + 0x75) != 0;
+  st.combat_difficulty = std::int32_t(m.r32(m.g(0x16642c)));
   st.clock = m.r32(m.g(0x159554));
 }
 

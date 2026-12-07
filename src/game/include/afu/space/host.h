@@ -128,6 +128,10 @@ class CombatServices {
   virtual std::uint8_t* comm_globals() { return nullptr; }
   // The world record (0x2115b8, 0xec bytes) the scripts read and change; empty when there is none.
   virtual std::span<std::uint8_t> world() { return {}; }
+  // The engineering room from combat's ENGINEERING button (0x6abeb, its loop 0x6ad1a): runs it until
+  // the player leaves; 0 to the bridge, 7 back to combat, (n << 8) | 0xfe the game ends. The arena's
+  // Enterprise is the engine's to change meanwhile (space::read_ship / write_ship).
+  virtual std::uint32_t engineering() { return 7; }
 };
 
 // Watcom printf over the arena: `fmt` and the arguments as the original pushed them (a double

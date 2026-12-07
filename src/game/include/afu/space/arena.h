@@ -36,6 +36,11 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
 // into `state`.
 void read_back(ArenaMem& m, CombatState& state);
 
+// The Enterprise's record, units and state between the arena and the engine (when combat hands
+// over to the engineering room and takes it back).
+void write_ship(ArenaMem& m, Fallback& fallback, const engineering::ShipSystems& ship);
+void read_ship(ArenaMem& m, engineering::ShipSystems& ship);
+
 // The world record's fields the arena owns (pointers): left out when copying it either way.
 bool world_pointer_field(std::size_t at);
 
