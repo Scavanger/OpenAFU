@@ -4,6 +4,7 @@
 #include "afu/space/gfx.h"
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
+#include "afu/space/levels.h"
 #include "afu/space/small.h"
 
 #include <cstring>
@@ -741,6 +742,55 @@ void cloak_step(Mem& m, std::uint32_t ship, bool uncloak) {
     for (std::int32_t k = 0; k < 9; ++k) show_submesh(m, model, k + to * 9 + 0xc);
   }
   m.w8(ship + 0x2b, m.r8(ship + 0x2b) | 0x10);
+}
+
+void redraw_space_screen(Mem& m, Fallback& fallback) {
+  fallback.call(0x237a0, {0x7fff});
+  fallback.call(0x14964, {0});
+  const std::int32_t view = std::int32_t(m.r32(m.g(0x167744)));
+  if (view == 9) {
+    fallback.call(0x1499c, {m.g(0xf8f0a), 0x21});
+  } else if (view == 7) {
+    fallback.call(0x1499c, {m.g(0xf8f15), 0x21});
+    const std::uint32_t x0 = m.r32(m.g(0x16838c)), y0 = m.r32(m.g(0x168390));
+    const std::uint32_t x1 = m.r32(m.g(0x168394)) - 1, y1 = m.r32(m.g(0x168398)) - 1;
+    fallback.call(0x14a94, {x0, y0, x1, y1, 0});
+    fallback.call(0x345ba, {m.r32(m.g(0x16838c)), m.r32(m.g(0x168390)), m.r32(m.g(0x168394)) - 1, m.r32(m.g(0x168398)) - 1});
+  }
+  fallback.call(0x345ba, {0, 0, 0x27f, 0x1df});
+  m.w8(m.g(0x210e04), 1);
+}
+
+void passage_frame(Mem& m, Fallback& fallback, std::uint32_t obj, std::uint32_t esp) {
+  if (std::int32_t(m.r32(obj + 0x7cc)) > std::int32_t(m.r32(m.g(0x159554)))) return;
+  m.w32(obj + 0x7cc, m.r32(m.g(0x159554)) + 0x12);
+  m.w32(obj + 0x150, m.r32(obj + 0x150) + 0x10);
+  auto player = [&] { return m.r32(m.r32(m.g(0x211380)) + 0xc); };
+  float p[3], q[3];
+  for (int k = 0; k < 3; ++k) {
+    p[k] = m.rf(obj + 0x12c + 4 * k);
+    q[k] = m.rf(player() + 0x12c + 4 * k);
+  }
+  if (double(distance(p, q)) >= m.rd(m.g(0xfd1a7))) return;  // 0xb81ec; 5000.0
+  const std::uint32_t pl = player();
+  if (m.r32(pl + 0x24) != 0) return;
+  fallback.call(0x23940, {2, 2});
+  const std::uint32_t buf = esp - 0x10 - 0x18;
+  fallback.call(0x19dc1, {0x13, buf});
+  fallback.call(0x1a1c6, {buf});
+  if (m.r8(m.g(0x18955b)) == 0) fallback.call(0xc0a56, {3});
+  redraw_space_screen(m, fallback);  // 0x77265
+  fallback.call(0x148f8, {});
+  fallback.call(0x345ba, {0, 0, m.r32(m.g(0x105340)) - 1, m.r32(m.g(0x105344)) - 1});
+  m.w8(m.g(0x210e04), 1);
+  set_system_levels(m, fallback, 0, 0x100e, 1);  // 0x6ed42
+  m.wf(pl + 0x12c, float(double(m.rf(obj + 0x12c)) + double(m.rf(m.g(0xfd1af)))));
+  m.w32(pl + 0x130, m.r32(obj + 0x130));
+  m.w32(pl + 0x134, m.r32(obj + 0x134));
+  m.w8(pl + 0x1c4, 0);
+  for (std::uint32_t o : {0x144u, 0x148u, 0x14cu, 0x150u, 0x154u, 0x158u, 0x16cu}) m.w32(pl + o, 0);
+  fallback.call(0xb1560, {pl + 0x1c8, 0, 0x2d0});  // memset
+  request_camera(m, player(), 0);  // 0x8f3d6
 }
 
 }  // namespace afu::space

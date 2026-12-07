@@ -1518,6 +1518,24 @@ uint64_t native_t7ff9c(NativeCall& c) { return native_tactic_condition<0x7ff9c>(
 uint64_t native_t80700(NativeCall& c) { return native_tactic_condition<0x80700>(c); }
 uint64_t native_t809d1(NativeCall& c) { return native_tactic_condition<0x809d1>(c); }
 uint64_t native_t80be4(NativeCall& c) { return native_tactic_condition<0x80be4>(c); }
+uint64_t native_redraw_space_screen(NativeCall& c) {  // 0x77265
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::redraw_space_screen(m, fallback);
+  return 0;
+}
+uint64_t native_set_system_levels(NativeCall& c) {  // 0x6ed42
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::set_system_levels(m, fallback, c.arg(0), c.arg(1), c.arg(2));
+  return 0;
+}
+uint64_t native_passage_frame(NativeCall& c) {  // 0x9677d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::passage_frame(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

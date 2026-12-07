@@ -40,4 +40,10 @@ std::int32_t system_percent(Mem& m, std::uint32_t system);
 // 0x6f508(engineering, 0 = the player's): the highest of the three shield systems' percents.
 std::int32_t shields_percent(Mem& m, std::uint32_t eng);
 
+// 0x6ed42(ship (0: [0x1896a8]), kind (1..0xd, or 0x100e every system), mode): the ship's systems of
+// that kind (35 of 0x9c bytes at [ship+0x20], kind at +0x20) set: mode & 0xf00: level (+0x60) = mode's
+// low byte; else 1 off, 2 the normal level (+0x70), 3 up and 4 down by three times it ([0xf8046],
+// [0xf804a]); the timer +0x30 cleared. Another kind: a MonoPrint.
+void set_system_levels(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t kind, std::uint32_t mode);
+
 }  // namespace afu::space

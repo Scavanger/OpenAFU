@@ -389,7 +389,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
   const std::uint32_t callee_esp = esp - 0x34;
   auto kind = [&] { return std::int32_t(m.r32(ship + 0x15)) >> 24; };
   if (m.r32(ship + 0x24) != 0) return;
-  if (kind() == 6) fallback.call(0x9677d, {ship});
+  if (kind() == 6) passage_frame(m, fallback, ship, callee_esp);  // 0x9677d
   if (m.r32(ship + 0x564) != 0) engineering_update(m, fallback, m.r32(ship + 0x564), callee_esp);
   if (m.r32(ship + 0x7a8) != 0) detonation_countdown(m, fallback, ship, callee_esp);
   if (m.r32(ship + 0x7c4) != 0 && std::int32_t(m.r32(ship + 0x7c4)) < std::int32_t(m.r32(m.g(0x159554))))

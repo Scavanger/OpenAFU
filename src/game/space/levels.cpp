@@ -5,6 +5,7 @@
 #include "afu/space/sound.h"
 
 #include "afu/space/gfx.h"
+#include "afu/space/math3d.h"
 #include "afu/space/ai.h"
 #include "afu/space/scanner.h"
 #include "afu/space/small.h"
@@ -165,6 +166,33 @@ void battle_stations(Mem& m, Fallback& fallback) {
   }
   m.w8(m.g(0x210d61), 1);
   m.w8(m.g(0x210d58), 1);
+}
+
+void set_system_levels(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t kind, std::uint32_t mode) {
+  if (ship == 0) ship = m.r32(m.g(0x1896a8));
+  const std::uint32_t sys = m.r32(ship + 0x20);
+  if (!((std::int32_t(kind) > 0 && std::int32_t(kind) < 0xe) || kind == 0x100e)) {
+    fallback.call(0x27eac, {m.g(0xf807a), m.g(0xf8065), m.g(0xf804e), 0x45a});  // "ERROR: %s FILE: %s LINE: %d"
+    return;
+  }
+  for (std::uint32_t i = 0; i < 0x23; ++i) {
+    const std::uint32_t e = sys + i * 0x9c;
+    if (m.r32(e + 0x20) != kind && kind != 0x100e) continue;
+    if (mode & 0xf00) {
+      m.w32(e + 0x60, mode & 0xff);
+      m.w32(e + 0x30, 0);
+      continue;
+    }
+    m.w32(e + 0x30, 0);
+    const double normal = double(std::int32_t(m.r32(e + 0x70)));
+    switch (mode) {
+      case 1: m.w32(e + 0x60, 0); break;
+      case 2: m.w32(e + 0x60, m.r32(e + 0x70)); break;
+      case 3: m.w32(e + 0x60, m.r32(e + 0x60) + std::uint32_t(truncate_to_int(normal * double(m.rf(m.g(0xf8046)))))); break;
+      case 4: m.w32(e + 0x60, m.r32(e + 0x60) - std::uint32_t(truncate_to_int(normal * double(m.rf(m.g(0xf804a)))))); break;
+      default: break;
+    }
+  }
 }
 
 }  // namespace afu::space

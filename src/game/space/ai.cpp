@@ -642,7 +642,7 @@ bool script_effects(Mem& m, Fallback& fallback) {
           m.w32(m.g(0x210df8), 1);
         }
       } while (request() == 7 && m.r32(m.g(0x210df8)) == 0);
-      fallback.call(0x77265, {});
+      redraw_space_screen(m, fallback);  // 0x77265
       talked = true;
       if (request() == 0xd) leave();
       break;

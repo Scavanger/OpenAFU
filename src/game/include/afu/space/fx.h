@@ -124,4 +124,15 @@ bool attach_anim_texture(Mem& m, std::uint32_t object, std::uint32_t texture, st
 // (0x210ae8 = 0x1fe). `esp`: the original's entry esp.
 void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0x77265: the space screen's frame picture back (screen library 0x237a0, 0x14964, 0x1499c,
+// 0x14a94, 0x345ba by fallback; the panel picture in tactical view) and a full redraw (0x210e04).
+void redraw_space_screen(Mem& m, Fallback& fallback);
+// 0x9677d(object): a kind-6 object (the passage): every 0x12 ticks it turns (+0x150 += 0x10 as a
+// dword); when the player's ship (not leaving) comes within 5000 the screen fades (0x23940), a
+// message and sound play (0x19dc1 / 0x1a1c6 with a buffer in the original's frame, 0xc0a56(3)
+// unless 0x18955b), the screen is redrawn, every system goes off (0x6ed42) and the player's ship
+// is put 24000 before the object, stopped, its record from +0x1c8 cleared (0xb1560) and the
+// camera on it. `esp`: the original's entry stack pointer.
+void passage_frame(Mem& m, Fallback& fallback, std::uint32_t object, std::uint32_t esp);
+
 }  // namespace afu::space
