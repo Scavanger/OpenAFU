@@ -198,4 +198,13 @@ void release_bridge_sounds(Mem& m, Fallback& fallback, std::int16_t mode);
 // at +0x14) and put on the list 0x210d98; 0 if it cannot be loaded or is not one.
 std::uint32_t load_tactics_file(Mem& m, Fallback& fallback, std::uint32_t name);
 
+// 0x8166c(esp): the space screen set up: 3D library, pictures, panels, the encounter's ships,
+// view, lights, explosions, readouts and the options; 1.
+std::uint8_t room_setup(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0x8136a(esp): the space screen taken down: scripts told of the ships still there, everything
+// freed; 1.
+std::uint8_t room_teardown(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0x80e90(esp): room 7, the battle: set up, prepared, fought (0x827c4), taken down; the next room.
+std::uint32_t combat_room(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/setup.h"
+#include "afu/space/panels.h"
+#include "afu/space/space_loop.h"
+#include "afu/space/weapons.h"
 #include <algorithm>
 #include <cstring>
 
@@ -2075,6 +2078,175 @@ std::uint32_t load_tactics_file(Mem& m, Fallback& fb, std::uint32_t name) {
   } while (m.r32(t + 0xc) < m.r32(t + 8));
   m.w32(t + 0xc, m.r32(t + 4) + 0x6b);
   return t;
+}
+
+std::uint8_t room_setup(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t inner = esp - 0x10 - 4;
+  m.w8(m.g(0x210d54), 0);
+  release_bridge_sounds(m, fb, 1);  // 0x6231d
+  mouse_track_on(m);                // 0x75682 (empty), 0x28274
+  std::uint32_t P = m.r32(m.g(0x1896a4));
+  if (P == 0 || m.r8(P + 0xa8) != 0xcf) fatal(m, fb, 0xfb206, 0xfb1e5, 0xfb21d, 0xfb20a, 0x240, 0xfb241);
+  make_camera_records(m, fb);  // 0x8f250
+  if (start_3d(m, fb) != 0) fatal(m, fb, 0xfb289, 0xfb262, 0xfb2a0, 0xfb28d, 0x24b, 0xfb2c4);  // 0xbcbdc
+  screen_view(m, fb);                 // 0x9a6cf
+  set_ambient(m, 0x3f0ccccd);         // 0xbd8f0
+  load_screen_pictures(m, fb);        // 0x84cd6
+  P = m.r32(m.g(0x1896a4));
+  if (m.r32(P + 0xc) == 0) {
+    fb.call(0x27eac, {m.g(0xfb329), m.g(0xfb2fe), m.g(0xfb2eb), 0x258});
+    shut_down_3d(m, fb);  // 0xbccf8
+    fatal(m, fb, 0xfb365, 0xfb346, 0xfb37c, 0xfb369, 0x25c, 0xfb3a0);
+  }
+  show_space_screen(m, fb, inner - 4);  // 0x84ec5
+  make_stars(m, fb);                    // 0x85210
+  P = m.r32(m.g(0x1896a4));
+  m.w32(P + 0xa4, fb.call(0x276ec, {0x1c, m.g(0xfb3d2), m.g(0xfb3bf), 0x274}));
+  if (m.r32(P + 0xa4) == 0) fatal(m, fb, 0xfb403, 0xfb3d9, 0xfb41a, 0xfb407, 0x277, 0xfb43e);
+  const std::uint32_t fonts = m.r32(P + 0xa4);
+  m.w32(fonts + 4, m.r32(m.g(0x210924)));
+  m.w32(fonts + 8, m.r32(m.g(0x210930)));
+  m.w32(fonts + 0xc, m.r32(m.g(0x21092c)));
+  m.w32(fonts, fb.call(0x21f54, {m.g(0xfb468), 0, 0}));
+  m.w32(fonts + 0x10, fb.call(0x21f54, {m.g(0xfb472), 0, 0}));
+  m.w32(fonts + 0x14, fb.call(0x21f54, {m.g(0xfb47f), 0, 0}));
+  m.w32(fonts + 0x18, fb.call(0x21f54, {m.g(0xfb48c), 0, 0}));
+  m.w32(m.g(0x210df4), m.r32(m.g(0x210df4)) | 4);
+  m.w32(m.g(0x210e08), 0);
+  m.w32(m.g(0x210e18), 3);
+  if (build_space_panels(m, fb, inner - 4) == 0) fatal(m, fb, 0xfb4ac, 0xfb499, 0xfb4c3, 0xfb4b0, 0x28d, 0xfb4e7);  // 0x83436
+  play_sound(m, fb, m.g(0xfb4fa), 0, 8, 1, game_clock(m));  // 0x74bb4
+  new_ship_lists(m, fb, inner - 4);  // 0x95595
+  const std::uint32_t screen = m.r32(m.g(0x167f8c));
+  if (screen != 0xffffffff && screen != 0x50) {
+    m.w32(m.g(0x210dc0), 1);
+    setup_encounter(m, fb, screen, inner - 8);  // 0x95753
+  } else {
+    m.w32(m.g(0x210dc0), 0);
+    setup_encounter(m, fb, screen == 0x50 ? 0x50 : 8, inner - 8);
+  }
+  view_rectangle(m, 0.0f, 0.0f, 1.0f, 1.0f, 0.5f, 0.5f, 0xaab);  // 0xb9744
+  add_render_flags(m, 0x4000);                                  // 0xbb480
+  add_direction_light(m, 0, 0xbf800000, 1.0f);                   // 0xbd8fc
+  make_scanner_buffer(m, fb);                                   // 0x85a80
+  sensors_init(m);                                              // 0x894b4
+  load_explosions(m, fb, inner - 4);                            // 0x7a941
+  set_clip(m, fb, 0, 0, 0x27f, 0x1df);                          // 0x14840
+  system_gauges(m, fb, true);                                   // 0x88919
+  weapon_readouts(m, fb, 1);                                    // 0x86fac
+  m.w32(m.g(0x210df4), m.r32(m.g(0x210df4)) | 4);
+  m.w32(m.r32(m.g(0x1896a4)), 0);
+  default_keys(m);              // 0x97f53
+  load_options(m, fb, inner - 4);  // 0x9a387
+  m.w8(m.g(0x210d58), 0);
+  return 1;
+}
+
+std::uint8_t room_teardown(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, event = ebp - 0x28;
+  std::uint32_t P = m.r32(m.g(0x1896a4));
+  fb.call(0x27714, {m.r32(m.r32(P + 0x84) + 0x10), m.g(0xfb195), 0x1ae});
+  fb.call(0x279a4, {});
+  mouse_track_off(m);  // 0x28294
+  play_sound(m, fb, 0, 3, 8, 0, game_clock(m));  // 0x74bb4: everything stopped
+  // 0x75693: empty
+  if (m.r32(m.g(0x20fc54)) == 0) {
+    const std::uint32_t L = m.r32(m.g(0x211380));
+    for (std::uint32_t i = 0; i < m.r32(L); ++i) {
+      const std::uint32_t s = m.r32(L + 0x10 + 4 * i);
+      if (s == 0) continue;
+      if ((m.r8(s + 0x28) & 0x80) == 0 && m.r32(s + 0x24) == 0) continue;
+      if (m.r32(s + 0xcc) == 0) continue;
+      m.w8(event, 6);
+      m.w32(event + 4, m.r32(s + 0xcc));
+      m.w32(event + 8, 0xffffffff);
+      m.w32(event + 0xc, 0);
+      m.w32(event + 0x10, 0xffffffff);
+      m.w32(event + 0x14, 0xffffffff);
+      fb.call(0x76fb9, {event});
+    }
+  }
+  free_explosions(m, fb);  // 0x7a9d3
+  while (m.r32(m.r32(m.g(0x211380))) > 0) remove_ship(m, fb, m.r32(m.r32(m.g(0x211380)) + 0x10));  // 0x945f9
+  free_all_tactics(m, fb);       // 0x7ce40
+  clear_target_displays(m);      // 0x91c78
+  free_stars(m, fb);             // 0x8529c
+  free_scanner_buffer(m, fb);    // 0x85b0f
+  free_message_log(m, fb);       // 0x92b94
+  free_presets(m, fb);           // 0x7a497
+  P = m.r32(m.g(0x1896a4));
+  const std::uint32_t fonts = m.r32(P + 0xa4);
+  for (std::uint32_t f : {0x18u, 0x14u, 0x10u, 0u})
+    if (m.r32(fonts + f) != 0) fb.call(0x221b8, {m.r32(fonts + f)});
+  for (std::uint32_t f : {0x18u, 0x14u, 0x10u, 0u, 0xcu}) m.w32(fonts + f, 0);
+  fb.call(0x279a4, {});
+  fb.call(0x27714, {m.r32(P + 0xa4), m.g(0xfb1a8), 0x206});
+  for (std::uint32_t i = 0; i < 6; ++i) fb.call(0x27714, {m.r32(P + 0x18 + 0x10 * i), m.g(0xfb1bb), 0x20f});
+  free_screen_pictures(m, fb);  // 0x84e3d
+  place_blips(m);               // 0x962ea
+  free_ship_list(m, fb);        // 0x956e6
+  free_camera_records(m, fb);   // 0x8f36d
+  shut_down_3d(m, fb);          // 0xbccf8
+  m.w32(m.g(0x210df4), m.r32(m.g(0x210df4)) & 0xf7);
+  m.w32(m.g(0x210df4), m.r32(m.g(0x210df4)) & 0xfb);
+  m.w32(m.g(0x210dc0), 0);
+  m.w32(m.r32(m.g(0x1896a4)), 1);
+  m.w32(m.g(0x166430), 0xffffffff);
+  fb.call(0x27eac, {m.g(0xfb1ce)});
+  return 1;
+}
+
+std::uint32_t combat_room(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, inner = ebp - 0x18;
+  bool hostile = false;
+  room_setup(m, fb, inner - 4);  // 0x8166c
+  std::uint32_t P = m.r32(m.g(0x1896a4));
+  if (m.r32(m.g(0x18955c)) != m.r32(m.g(0x16642c))) {
+    const std::uint32_t d = m.r32(m.g(0x18955c));
+    if (d == 0) m.w8(P + 0x75, 1);
+    else if (d == 1 || d == 2) m.w8(P + 0x75, 0);
+    m.w32(m.g(0x16642c), d);
+  }
+  if (P != 0 && m.r32(P) != 0) delegate_slider(m, m.r32(P + 0x90));  // 0x6b8c6
+  const std::uint32_t L0 = m.r32(m.g(0x211380));
+  if (m.r8(P + 0x75) != 0 && L0 != 0 && m.r32(L0) > 1) {
+    for (std::uint32_t i = 1; i < m.r32(L0); ++i)
+      if ((m.r8(m.r32(L0 + 0x10 + 4 * i) + 0x2b) & 8) == 0) hostile = true;
+    if (hostile) {
+      battle_stations(m, fb);  // 0x7a560
+      m.w8(m.g(0x210d60), 0);
+      toggle_weapons_lock(m, fb, inner - 4);  // 0x794a0
+      full_sliders(m);                        // 0x79164
+      m.w32(m.r32(m.r32(P + 0x28) + 0xe3c) + 4, 0x64);
+      m.w32(m.r32(m.r32(P + 0x28) + 0xe90) + 4, 0x64);
+      if (m.r32(m.g(0x210d5c)) != 4) set_power_level(m, fb, inner - 8, 4);  // 0x7a2cc
+    }
+  }
+  clear_target_slot(m);  // 0x8f5ed
+  m.w32(m.g(0x210ae8), 7);
+  m.w32(m.g(0x210df8), 0);
+  if (m.r32(m.g(0x210dc0)) != 0) alert_on(m, fb);  // 0x785e7
+  else alert_off(m, fb);                           // 0x7865d
+  const std::uint32_t L = m.r32(m.g(0x211380));
+  if (m.r32(L) > 1) choose_target(m, fb, m.r32(L) - 1);  // 0x95059
+  ship_descriptions(m, fb, inner - 4);  // 0x932db
+  place_camera(m, inner - 4);           // 0x8f86e
+  request_camera(m, m.r32(L + 0xc), 0);  // 0x8f3d6
+  P = m.r32(m.g(0x1896a4));
+  if (P != 0 && m.r32(P) != 0) delegate_slider(m, m.r32(P + 0x90));
+  weapons_lock(m, fb, m.r8(m.g(0x210d60)) != 0, inner - 8);  // 0x794f3
+  raise_shields(m, fb, m.r8(m.g(0x210d61)) != 0);             // 0x79303
+  choose_power_level(m, fb, std::int32_t(m.r32(m.g(0x210d5c))), inner - 8);  // 0x7a025
+  acquire_target(m, fb, m.r32(L + 0xc));  // 0x78440
+  if (m.r32(m.r32(L + 0xc) + 0x548) != 0) m.w32(L + 4, m.r32(m.r32(L + 0xc) + 0x548));
+  space_battle(m, fb, inner - 4);  // 0x827c4
+  const std::uint32_t f = m.r32(m.g(0x210df4));
+  if ((f & 1) != 0 && (f & 2) == 0) fb.call(0x6aa01, {});
+  if ((m.r32(m.g(0x210df4)) & 2) != 0 && m.r32(m.g(0x210ae8)) == 9) return m.r32(m.g(0x210ae8));
+  room_teardown(m, fb, inner - 4);  // 0x8136a
+  // 0x71e95: empty
+  m.w32(m.g(0x167744), m.r32(m.g(0x210ae8)));
+  return m.r32(m.g(0x210ae8));
 }
 
 }  // namespace afu::space

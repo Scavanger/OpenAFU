@@ -31,6 +31,9 @@ void space_panel(Mem& m, Fallback& fallback, std::uint32_t ebp);
 // the player is alone, and when leaving the screen the leaving (22ce4) with the reason
 // [0x210ae8] kept for the return (local -0x18); returns 1 when leaving.
 bool space_leave(Mem& m, Fallback& fallback, std::uint32_t ebp);
+// 0x827c4 whole: the start, then each view mode's panel and its frames until the input is done,
+// the screen is told to close (0x210e04) or the battle is left (0x210df8); the leaving reason.
+std::uint32_t space_battle(Mem& m, Fallback& fallback, std::uint32_t esp);
 // 0x827c4: the whole loop, as the original runs it (returns [0x210ae8]).
 std::uint32_t space_loop(Mem& m, Fallback& fallback, std::uint32_t esp);
 

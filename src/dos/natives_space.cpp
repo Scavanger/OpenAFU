@@ -2179,6 +2179,36 @@ uint64_t native_load_tactics_file(NativeCall& c) {  // 0x7d0c1
   GuestFallback fallback(c);
   return space::load_tactics_file(m, fallback, c.arg(0));
 }
+uint64_t native_room_setup(NativeCall& c) {  // 0x8166c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::room_setup(m, fallback, c.esp));
+}
+uint64_t native_room_teardown(NativeCall& c) {  // 0x8136a
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return uint32_t(space::room_teardown(m, fallback, c.esp));
+}
+uint64_t native_combat_room(NativeCall& c) {  // 0x80e90
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::combat_room(m, fallback, c.esp);
+}
+uint64_t native_empty71e95(NativeCall& c) {  // 0x71e95
+  GuestMem m(c);
+  (void)0;
+  return 0;
+}
+uint64_t native_empty75682(NativeCall& c) {  // 0x75682
+  GuestMem m(c);
+  (void)0;
+  return 0;
+}
+uint64_t native_empty75693(NativeCall& c) {  // 0x75693
+  GuestMem m(c);
+  (void)0;
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

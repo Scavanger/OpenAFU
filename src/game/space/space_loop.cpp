@@ -160,4 +160,18 @@ std::uint32_t space_loop(Mem& m, Fallback& fallback, std::uint32_t esp) {
   }
 }
 
+std::uint32_t space_battle(Mem& m, Fallback& fallback, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10;
+  space_start(m, fallback, esp);  // 0x827c4..0x82859
+  for (;;) {
+    space_panel(m, fallback, ebp);  // 0x82859..0x82915
+    for (;;) {
+      space_frame(m, fallback, ebp);  // 0x82915..0x82c52
+      if (m.r8(ebp - 4) != 0 || m.r8(m.g(0x210e04)) != 0 || m.r32(m.g(0x210df8)) != 0) break;
+    }
+    if (space_leave(m, fallback, ebp)) break;  // 0x82c57..
+  }
+  return m.r32(ebp - 0x18);
+}
+
 }  // namespace afu::space
