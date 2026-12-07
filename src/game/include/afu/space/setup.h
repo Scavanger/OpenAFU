@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The start and end of a battle: the space screen's set-up 0x8166c (ships 0x95595 / 0x95753, the
+// panel 0x83436, stars, sensors) and tear-down 0x8136a, and the room 0x80e90 around the main loop.
+#pragma once
+
+#include <cstdint>
+
+#include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
+
+namespace afu::space {
+
+// 0x751e0(n): sound category n of the table 0x164c4c stopped (with sound on, 0x189558).
+void stop_table_category(Mem& m, Fallback& fallback, std::uint32_t n);
+// 0x71eb4(ship (0: [0x1896a8]), out): the ship's systems' +0x48 / +0x4c cleared and its power
+// readout record `out` set up (the player's systems 0x21, 0x22, 0x20; others 0x11, 0x12, 0x13).
+void power_readout_init(Mem& m, std::uint32_t ship, std::uint32_t out);
+// 0x7c71b(object, value): every material's +4 and the object's +0x110 set (its fade).
+void set_fade(Mem& m, std::uint32_t object, std::uint32_t value);
+// 0x7a497: the five preset files 0x210d64 released (0x21655).
+void free_presets(Mem& m, Fallback& fallback);
+// 0x8f36d: the camera's records 0x211340 / 0x211344 freed.
+void free_camera_records(Mem& m, Fallback& fallback);
+// 0x91c78: the two target displays (0x211374 / 0x211378) cleared and forgotten.
+void clear_target_displays(Mem& m);
+// 0x92b94: the message log 0x211370 freed.
+void free_message_log(Mem& m, Fallback& fallback);
+// 0x956e6: the ship list 0x211380 and the list 0x211384 freed.
+void free_ship_list(Mem& m, Fallback& fallback);
+// 0x96267(ship, list): the ship's sixteen slots +0xd0 from a list's non-null items.
+void ship_slots(Mem& m, std::uint32_t ship, std::uint32_t list);
+// 0x9640a: the ships listed on the mono screen (MonoPrint).
+void print_ships(Mem& m, Fallback& fallback);
+// 0x96723(record): the value of its first dword in the table 0x1680b8 (key, value; -1 ends), or 0.
+std::uint32_t lookup_1680b8(Mem& m, std::uint32_t record);
+// 0x977aa: the tactics menu emptied and its seven buttons reset.
+void reset_menu(Mem& m, Fallback& fallback);
+// 0x97f53: the sixteen key bindings 0x211404 from their defaults 0x1680f4.
+void default_keys(Mem& m);
+// 0xbb638(position, out): a game position to the render frame (x, z, -y).
+void to_render_frame(Mem& m, std::uint32_t position, std::uint32_t out);
+// 0xbcbdc etc.: the 3D library's small setters.
+void set_render_flags(Mem& m, std::uint32_t v);  // 0xbb48c
+void add_render_flags(Mem& m, std::uint32_t v);  // 0xbb480
+void set_ambient(Mem& m, std::uint32_t v);       // 0xbd8f0
+void default_ambient(Mem& m);                    // 0xbd9bc
+void clear_caches(Mem& m);                       // 0xba070 (+ 0xc8670)
+// 0x8529c / 0x85b0f: the star field / the scanner buffer freed (0x279d0).
+void free_stars(Mem& m, Fallback& fallback);
+void free_scanner_buffer(Mem& m, Fallback& fallback);
+// 0x84e3d: the space screen's picture table and its panel picture resource freed.
+void free_screen_pictures(Mem& m, Fallback& fallback);
+// 0x852bb: 1500 stars: a colour 0..11 and a place within 0x770 of 0x167748 / 0x16774c.
+void scatter_stars(Mem& m);
+// 0x85210: the star field allocated (0x279e0), the random seed 0x4bc (0xb1b79), the stars set.
+void make_stars(Mem& m, Fallback& fallback);
+// 0x85a80: the scanner buffer allocated and cleared.
+void make_scanner_buffer(Mem& m, Fallback& fallback);
+// 0x6cf07: the engineering screen's five pictures, its table and its resource freed.
+void free_engineering_screen(Mem& m, Fallback& fallback);
+
+}  // namespace afu::space

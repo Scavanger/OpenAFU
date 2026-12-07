@@ -24,6 +24,7 @@
 #include "afu/space/levels.h"
 #include "afu/space/tactics.h"
 #include "afu/space/decode.h"
+#include "afu/space/setup.h"
 #include "afu/space/viewport.h"
 #include "afu/space/sound.h"
 #include "afu/space/ui.h"
@@ -1607,6 +1608,148 @@ uint64_t native_shut_down_3d(NativeCall& c) {  // 0xbccf8
   GuestMem m(c);
   GuestFallback fallback(c);
   space::shut_down_3d(m, fallback);
+  return 0;
+}
+uint64_t native_stop_table_category(NativeCall& c) {  // 0x751e0
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::stop_table_category(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_power_readout_init(NativeCall& c) {  // 0x71eb4
+  GuestMem m(c);
+  space::power_readout_init(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_set_fade(NativeCall& c) {  // 0x7c71b
+  GuestMem m(c);
+  space::set_fade(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_free_presets(NativeCall& c) {  // 0x7a497
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_presets(m, fallback);
+  return 0;
+}
+uint64_t native_free_camera_records(NativeCall& c) {  // 0x8f36d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_camera_records(m, fallback);
+  return 0;
+}
+uint64_t native_clear_target_displays(NativeCall& c) {  // 0x91c78
+  GuestMem m(c);
+  space::clear_target_displays(m);
+  return 0;
+}
+uint64_t native_free_message_log(NativeCall& c) {  // 0x92b94
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_message_log(m, fallback);
+  return 0;
+}
+uint64_t native_free_ship_list(NativeCall& c) {  // 0x956e6
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_ship_list(m, fallback);
+  return 0;
+}
+uint64_t native_ship_slots(NativeCall& c) {  // 0x96267
+  GuestMem m(c);
+  space::ship_slots(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_print_ships(NativeCall& c) {  // 0x9640a
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::print_ships(m, fallback);
+  return 0;
+}
+uint64_t native_lookup1680b8(NativeCall& c) {  // 0x96723
+  GuestMem m(c);
+  return space::lookup_1680b8(m, c.arg(0));
+}
+uint64_t native_reset_menu(NativeCall& c) {  // 0x977aa
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::reset_menu(m, fallback);
+  return 0;
+}
+uint64_t native_default_keys(NativeCall& c) {  // 0x97f53
+  GuestMem m(c);
+  space::default_keys(m);
+  return 0;
+}
+uint64_t native_to_render_frame(NativeCall& c) {  // 0xbb638
+  GuestMem m(c);
+  space::to_render_frame(m, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_set_render_flags(NativeCall& c) {  // 0xbb48c
+  GuestMem m(c);
+  space::set_render_flags(m, c.arg(0));
+  return 0;
+}
+uint64_t native_add_render_flags(NativeCall& c) {  // 0xbb480
+  GuestMem m(c);
+  space::add_render_flags(m, c.arg(0));
+  return 0;
+}
+uint64_t native_set_ambient(NativeCall& c) {  // 0xbd8f0
+  GuestMem m(c);
+  space::set_ambient(m, c.arg(0));
+  return 0;
+}
+uint64_t native_default_ambient(NativeCall& c) {  // 0xbd9bc
+  GuestMem m(c);
+  space::default_ambient(m);
+  return 0;
+}
+uint64_t native_clear_caches(NativeCall& c) {  // 0xba070
+  GuestMem m(c);
+  space::clear_caches(m);
+  return 0;
+}
+uint64_t native_free_stars(NativeCall& c) {  // 0x8529c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_stars(m, fallback);
+  return 0;
+}
+uint64_t native_free_scanner_buffer(NativeCall& c) {  // 0x85b0f
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_scanner_buffer(m, fallback);
+  return 0;
+}
+uint64_t native_free_screen_pictures(NativeCall& c) {  // 0x84e3d
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_screen_pictures(m, fallback);
+  return 0;
+}
+uint64_t native_scatter_stars(NativeCall& c) {  // 0x852bb
+  GuestMem m(c);
+  space::scatter_stars(m);
+  return 0;
+}
+uint64_t native_make_stars(NativeCall& c) {  // 0x85210
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::make_stars(m, fallback);
+  return 0;
+}
+uint64_t native_make_scanner_buffer(NativeCall& c) {  // 0x85a80
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::make_scanner_buffer(m, fallback);
+  return 0;
+}
+uint64_t native_free_engineering_screen(NativeCall& c) {  // 0x6cf07
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_engineering_screen(m, fallback);
   return 0;
 }
 uint64_t native_engage(NativeCall& c) {  // 0x97545
