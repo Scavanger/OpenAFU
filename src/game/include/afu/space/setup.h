@@ -194,4 +194,8 @@ void load_options(Mem& m, Fallback& fallback, std::uint32_t esp);
 // 0x6231d(mode): the bridge's voice and picture resources released (mode 1) or marked (else).
 void release_bridge_sounds(Mem& m, Fallback& fallback, std::int16_t mode);
 
+// 0x7d0c1(name): a tactics file loaded ("TACTICS" header, its pages; the "kernel" page's start
+// at +0x14) and put on the list 0x210d98; 0 if it cannot be loaded or is not one.
+std::uint32_t load_tactics_file(Mem& m, Fallback& fallback, std::uint32_t name);
+
 }  // namespace afu::space

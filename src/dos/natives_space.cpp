@@ -2174,6 +2174,11 @@ uint64_t native_release_bridge_sounds(NativeCall& c) {  // 0x6231d
   space::release_bridge_sounds(m, fallback, int16_t(c.arg(0)));
   return 0;
 }
+uint64_t native_load_tactics_file(NativeCall& c) {  // 0x7d0c1
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::load_tactics_file(m, fallback, c.arg(0));
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

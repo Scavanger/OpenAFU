@@ -315,7 +315,7 @@ void attach_tactics(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name
     fb.call(0x27eac, {m.g(0xf9c4e)});
     return;
   }
-  m.w32(ship + 0x550, fb.call(0x7d0c1, {name}));
+  m.w32(ship + 0x550, load_tactics_file(m, fb, name));  // 0x7d0c1
   if (m.r32(ship + 0x550) == 0) {
     fb.call(0x27eac, {m.g(0xf9c78), name});
     return;
@@ -2026,6 +2026,55 @@ void release_bridge_sounds(Mem& m, Fallback& fb, std::int16_t mode) {
     fb.call(0x221b8, {m.r32(m.g(0x21096c))});
     m.w32(m.g(0x21096c), 0);
   }
+}
+
+std::uint32_t load_tactics_file(Mem& m, Fallback& fb, std::uint32_t name) {
+  const std::uint32_t t = fb.call(0x276ec, {0x70, m.g(0xf9cd7), m.g(0xf9cc2), 0x233});
+  if (t == 0) fatal(m, fb, 0xf9d08, 0xf9cde, 0xf9d21, 0xf9d0c, 0x234, 0xf9d45);
+  m.w32(t + 0x14, 0);
+  m.w8(t + 0x18, 0);
+  m.w32(t + 0x54, 0);
+  m.w32(t + 4, fb.call(0x2160c, {name, t}));
+  if (m.r32(t + 4) == 0) {
+    fb.call(0x27714, {t, m.g(0xf9d6f), 0x25e});
+    fb.call(0x27eac, {m.g(0xf9d84), name});
+    return 0;
+  }
+  str_copy(m, t + 0x5c, name);
+  m.w32(t + 0xc, m.r32(t + 4));
+  m.w32(t + 8, m.r32(t + 4) + m.r32(t));
+  static const char kHead[] = "TACTICS";
+  bool ok = true;
+  for (std::uint32_t k = 0; k < 7 && ok; ++k) ok = m.r8(m.r32(t + 0xc) + k) == std::uint8_t(kHead[k]);
+  if (!ok) {
+    fb.call(0x27eac, {m.g(0xf9da5)});
+    for (std::uint32_t i = 0; i < 0x80; ++i) {
+      const std::uint32_t p = m.r32(t + 0xc);
+      m.w32(t + 0xc, p + 1);
+      fb.call(0x27eac, {m.g(0xf9dcb), m.r8(p)});
+      if ((i & 0x1f) == 0) fb.call(0x27eac, {m.g(0xf9dcf)});
+    }
+    return 0;
+  }
+  m.w32(t + 0xc, m.r32(t + 0xc) + 0x6b);
+  m.w8(t + 0x18, 0);
+  for (std::uint32_t i = 0; i < 10; ++i) m.w32(t + 0x2c + 4 * i, 0);
+  m.w32(m.g(0x210d98), list_push_front(m, fb, m.r32(m.g(0x210d98)), t));  // 0x2b4c5
+  m.w32(t + 0x58, 1);
+  m.w32(t + 0x1c, 0);
+  m.w32(t + 0x6c, 0);
+  m.w32(t + 0x10, 0);
+  do {
+    const std::uint32_t p = m.r32(t + 0xc);
+    if (m.r32(p) == 3) {
+      const std::uint32_t page = p + 0xc;
+      fb.call(0x27eac, {m.g(0xf9dd1), page + 8});
+      if (str_icmp(m, page + 8, m.g(0xf9ddb)) == 0) m.w32(t + 0x14, m.r32(t + 4) + m.r32(page));  // 0xb2e10
+    }
+    m.w32(t + 0xc, p + m.r32(p + 8) + 0xc);
+  } while (m.r32(t + 0xc) < m.r32(t + 8));
+  m.w32(t + 0xc, m.r32(t + 4) + 0x6b);
+  return t;
 }
 
 }  // namespace afu::space
