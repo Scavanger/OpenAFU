@@ -17,6 +17,7 @@
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
+#include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
 #include "afu/space/space_loop.h"
@@ -1124,6 +1125,40 @@ uint64_t native_draw_items(NativeCall& c) {  // 0x31144
   GuestFallback fallback(c);
   space::draw_items(m, fallback, c.arg(0));
   return 0;
+}
+uint64_t native_button_ready(NativeCall& c) {  // 0x28c01
+  GuestMem m(c);
+  return space::button_ready(m, c.arg(0)) ? 1 : 0;
+}
+uint64_t native_slider_ready(NativeCall& c) {  // 0x292cc
+  GuestMem m(c);
+  return space::slider_ready(m, c.arg(0)) ? 1 : 0;
+}
+uint64_t native_button_blink(NativeCall& c) {  // 0x28d24
+  GuestMem m(c);
+  space::button_blink(m, c.arg(0));
+  return 0;
+}
+uint64_t native_box_timer(NativeCall& c) {  // 0x28956
+  GuestMem m(c);
+  space::box_timer(m, c.arg(0));
+  return 0;
+}
+uint64_t native_toggle_button(NativeCall& c) {  // 0x2900e
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::toggle_button(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_refresh_group(NativeCall& c) {  // 0x2abf8
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::refresh_group(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_next_key(NativeCall& c) {  // 0x285a7
+  GuestMem m(c);
+  return space::next_key(m, c.arg(0));
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);

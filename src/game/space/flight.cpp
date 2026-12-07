@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
 #include "afu/space/gfx.h"
+#include "afu/space/ui.h"
 #include "afu/space/small.h"
 
 #include <cmath>
@@ -445,7 +446,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   const std::uint32_t callee_esp = esp - 0x10 - 0xec;
   bool pitched = false, yawed = false, rolled = false, changed = false;
   const std::uint32_t input = fallback.call(0x28429, {});
-  std::uint32_t key = fallback.call(0x285a7, {input});
+  std::uint32_t key = next_key(m, input);  // 0x285a7
   auto step_time = [&](std::uint32_t at, std::uint32_t c) {
     return float(double(clock() - si(at)) / double(m.rf(m.g(c))));
   };
@@ -658,7 +659,7 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
       }
       gfx_restore_state(m);
     }
-    key = fallback.call(0x285a7, {input});
+    key = next_key(m, input);  // 0x285a7
   }
   // Released axes ease back to rest.
   auto ease = [&](bool held, std::uint32_t field, std::uint32_t timer, std::uint32_t c, std::uint32_t stamp) {
@@ -737,7 +738,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
         fallback.call(0x74bb4, {m.r32(hit + 0x24), 1, 8, 0, v});
       }
       if (m.r32(hit + 0x38) != 0) fallback.call(m.r32(hit + 0x38) - m.shift, {m.r32(hit + 0x20)});
-      if (m.r32(hit + 0x44) != 0) fallback.call(0x2abf8, {hit});
+      if (m.r32(hit + 0x44) != 0) refresh_group(m, fallback, hit);  // 0x2abf8
       if (m.r32(hit + 0x3c) != 0) fallback.call(m.r32(hit + 0x3c) - m.shift, {m.r32(hit + 0x20)});
       if (m.r32(hit + 0x40) != 0) fallback.call(m.r32(hit + 0x40) - m.shift, {m.r32(hit + 0x20)});
       if (m.r32(hit + 0x1c) == 5) {
@@ -756,7 +757,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
   const std::uint32_t flags = m.g(0x210df4), leave = m.g(0x210df8), why = m.g(0x210ae8);
   for (std::uint32_t i = 0; i < m.r32(list); ++i) {
     const std::uint32_t b = m.r32(list + 4) + i * 0x54;
-    if (m.r32(b + 0x1c) == 1 && std::uint8_t(fallback.call(0x28c01, {m.r32(b + 0x20)})) != 0) {
+    if (m.r32(b + 0x1c) == 1 && button_ready(m, m.r32(b + 0x20))) {
       if (i == 0) {
         if ((m.r8(flags) & 1) && !(m.r8(flags) & 2)) fallback.call(0x6aa01, {});
         m.w32(leave, 1);
@@ -802,7 +803,7 @@ std::uint8_t space_input(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
         }
       }
     }
-    if (m.r32(b + 0x1c) == 7 && std::uint8_t(fallback.call(0x292cc, {m.r32(b + 0x20)})) != 0 && i == 0x22)
+    if (m.r32(b + 0x1c) == 7 && slider_ready(m, m.r32(b + 0x20)) && i == 0x22)
       fallback.call(0x6b9c3, {m.r32(m.r32(m.g(0x1896a4)) + 0x90)});
   }
   return done;
