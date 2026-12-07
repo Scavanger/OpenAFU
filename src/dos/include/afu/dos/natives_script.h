@@ -182,6 +182,7 @@ uint64_t native_depth_buffer(NativeCall& c);
 uint64_t native_screen_view(NativeCall& c);
 uint64_t native_load_screen_picture(NativeCall& c);
 uint64_t native_toggle_view(NativeCall& c);
+uint64_t native_power_bars(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
 uint64_t native_unpack_picture(NativeCall& c);

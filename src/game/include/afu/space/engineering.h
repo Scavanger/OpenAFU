@@ -43,6 +43,10 @@ void system_restore(Mem& m, std::uint32_t record, std::uint32_t system);
 // 7435b, on the player's ship), one run gently recovers. The reserve (record +0x90) gets half
 // of it, up to what the reserve system (0x20 / 0x11) holds; that system shows it.
 void power_plant(Mem& m, Fallback& fallback, std::uint32_t record);
+// 0x7205a(e): the engineering screen's three power bars (available +0x60, in use +0x38 - +0x60,
+// stored +0x64) with their numbers (sprintf 0xb0b03 into the original's frame at esp - 0x20), redrawn
+// only when one changed (last values 0x164bd0..0x164bd8).
+void power_bars(Mem& m, Fallback& fallback, std::uint32_t e, std::uint32_t esp);
 
 // 0x727c6: a ship's engineering for this frame (every ship, every frame). Normally: the power
 // plant (72df2), the engineer's decisions every 0x5af ticks (75adc for a computer engineer with

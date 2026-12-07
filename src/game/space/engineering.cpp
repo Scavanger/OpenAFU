@@ -351,7 +351,7 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
       if (kind == 2 || kind == 5 || kind == 6 || kind == 0xd) continue;
       wi(m, e + 0x60, ri(m, e + 0x60) + (ri(m, s + 0x34) - ri(m, s + 0x30)));
     }
-    fallback.call(0x7205a, {e});
+    power_bars(m, fallback, e, esp - 0x40);  // 0x7205a
     return;
   }
   power_plant(m, fallback, record);
@@ -414,6 +414,77 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
   } else {
     wi(m, m.g(0x210d40), 0);
   }
+}
+
+void power_bars(Mem& m, Fallback& fallback, std::uint32_t e, std::uint32_t esp) {
+  auto ri = [&](std::uint32_t a) { return std::int32_t(m.r32(a)); };
+  if (m.r32(m.g(0x164bd0)) == m.r32(e + 0x60) && m.r32(m.g(0x164bd4)) == m.r32(e + 0x38) &&
+      m.r32(m.g(0x164bd8)) == m.r32(e + 0x64))
+    return;
+  const std::uint32_t buf = esp - 0x20;
+  auto dashes = [&](std::uint32_t text) {  // strcpy 0xb14f9
+    for (std::uint32_t k = 0;; ++k) {
+      const std::uint8_t ch = m.r8(m.g(text) + k);
+      m.w8(buf + k, ch);
+      if (ch == 0) break;
+    }
+  };
+  auto number = [&](std::uint32_t format, std::int32_t v) {
+    fallback.call(0xb0b03, {buf, m.g(format), std::uint32_t(truncate_to_int(double(v) / m.rd(m.g(format + 3))))});
+  };
+  auto bar = [&](std::int32_t n, std::uint32_t x0, std::uint32_t x1, std::uint8_t colour) {
+    for (std::int32_t i = 0; i < n && i < 0x64; ++i)
+      if (i & 1) hline(m, std::uint32_t(0x163 - i), x0, x1, colour);  // 0x35106
+  };
+  gfx_save_state(m);
+  gfx_set_target(m, 0);
+  clear_rows(m, 0x94, 0xee, 0xee, 0x164, 0);  // 0x14a94
+  gfx_set_colours(m, 0xd, 0);
+  std::int32_t v = ri(e + 0x60);
+  if (v < 0) dashes(0xf84bc); else number(0xf84c0, v);
+  std::int32_t n = 0;
+  if (v > 0) {
+    if (v > 0x960) v = 0x960;
+    n = truncate_to_int(double(v) / double(m.rf(m.g(0xf84cb))) * m.rd(m.g(0xf84cf)));
+    bar(n, 0x9d, 0xb1, 0xd);
+    gfx_text(m, 0xa0, std::uint32_t(0x159 - n), buf);
+  } else {
+    gfx_text(m, 0xa0, 0x159, buf);
+  }
+  v = ri(e + 0x38) - ri(e + 0x60);
+  if (v > 0x960) {
+    fallback.call(0xb0b03, {buf, m.g(0xf84d7), 0x707});
+    v = 0x960;
+  } else if (v < 0) {
+    dashes(0xf84db);
+  } else {
+    number(0xf84df, v);
+  }
+  gfx_set_colours(m, 0x10, 0);
+  n = 0;
+  if (v > 0) {
+    n = truncate_to_int(double(v) / double(m.rf(m.g(0xf84ea))) * m.rd(m.g(0xf84ee)));
+    if (n > 0x61) n = 0x64;
+    bar(n, 0xb4, 0xcf, 0x10);
+    gfx_text(m, 0xb8, std::uint32_t(0x159 - n), buf);
+  } else {
+    gfx_text(m, 0xb8, 0x159, buf);
+  }
+  gfx_set_colours(m, 0x23, 0);
+  v = ri(e + 0x64);
+  if (v < 0) dashes(0xf84f6); else number(0xf84fa, v);
+  if (v > 0) {
+    n = truncate_to_int(double(v) / m.rd(m.g(0xf8505)) * m.rd(m.g(0xf850d)));
+    bar(n, 0xd2, 0xe6, 0x23);
+    gfx_text(m, 0xd2, std::uint32_t(0x159 - n), buf);
+  } else {
+    gfx_text(m, 0xd2, 0x159, buf);
+  }
+  mark_dirty_rows(m, 0x94, 0xee, 0xee, 0x164);  // 0x345ba
+  gfx_restore_state(m);
+  m.w32(m.g(0x164bd0), m.r32(e + 0x60));
+  m.w32(m.g(0x164bd4), m.r32(e + 0x38));
+  m.w32(m.g(0x164bd8), m.r32(e + 0x64));
 }
 
 }  // namespace afu::space

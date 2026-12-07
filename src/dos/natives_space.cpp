@@ -1581,6 +1581,12 @@ uint64_t native_toggle_view(NativeCall& c) {  // 0x79bf4
   space::toggle_view(m, fallback);
   return 0;
 }
+uint64_t native_power_bars(NativeCall& c) {  // 0x7205a
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::power_bars(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);
