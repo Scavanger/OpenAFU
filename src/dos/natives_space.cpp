@@ -20,6 +20,7 @@
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
 #include "afu/space/release.h"
+#include "afu/space/levels.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -1308,6 +1309,18 @@ uint64_t native_free_tactics(NativeCall& c) {  // 0x7cf24
   GuestMem m(c);
   GuestFallback fallback(c);
   space::free_tactics(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_set_power_level(NativeCall& c) {  // 0x7a2cc
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::set_power_level(m, fallback, c.esp, int32_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_battle_stations(NativeCall& c) {  // 0x7a560
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::battle_stations(m, fallback);
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c

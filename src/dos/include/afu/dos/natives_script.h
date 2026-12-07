@@ -130,6 +130,8 @@ uint64_t native_stop_torpedoes_of(NativeCall& c);
 uint64_t native_free_phasers(NativeCall& c);
 uint64_t native_detach_tactics(NativeCall& c);
 uint64_t native_free_tactics(NativeCall& c);
+uint64_t native_set_power_level(NativeCall& c);
+uint64_t native_battle_stations(NativeCall& c);
 uint64_t native_target_arrow(NativeCall& c);
 uint64_t native_cloak_step(NativeCall& c);
 uint64_t native_weapons_lock(NativeCall& c);

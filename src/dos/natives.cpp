@@ -824,6 +824,8 @@ const Known kNatives[] = {
     {0x8879a, "FreePhasers", {2, Signature::Returns::Nothing, false, {{0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}, {0x21655, 1}, {0x27714, 3}, {0xba96c, 1}}}, native_free_phasers, {"FreeAnim", "FreeAnimTexture"}},
     {0x7d070, "DetachTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x27714, 3}}}, native_detach_tactics, {"FreeTactics", "ListFreeAll"}},
     {0x7cf24, "FreeTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x27714, 3}}}, native_free_tactics, {"ListFreeAll"}},
+    {0x7a2cc, "SetPowerLevel", {1, Signature::Returns::Nothing, false, {{0x16894, 0}, {0x2160c, 2}, {0x7515c, 3}}}, native_set_power_level, {"BattleStations", "LogMessage"}},
+    {0x7a560, "BattleStations", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}}}, native_battle_stations, {"LogMessage"}},
     {0x9694c, "TargetArrow", {0, Signature::Returns::Nothing, false, {}}, native_target_arrow},
     {0x951c1, "CycleTarget", {1, Signature::Returns::Eax, false}, native_cycle_target, {"ChooseTarget"}},
     {0x84f9c, "ObjectUnderMouse", {1, Signature::Returns::Eax, false}, native_object_under_mouse},
