@@ -2,6 +2,7 @@
 #include "afu/space/fx.h"
 #include "afu/space/gfx.h"
 #include "afu/space/lists.h"
+#include "afu/space/models.h"
 #include "afu/space/small.h"
 
 #include <cstring>
@@ -601,7 +602,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
     const std::uint32_t keep = kind_shared(m, std::uint32_t(kind)) & 0xff;
     if (kind == 5 || kind == 4 || kind == 8) kind = 5;
     for (std::uint32_t i = 0; i < 6; ++i) {
-      fallback.call(0x95500, {m.r32(w + i * 4 + 0x2e8), keep});
+      free_entity(m, fallback, m.r32(w + i * 4 + 0x2e8), keep != 0);  // 0x95500
       m.w32(w + i * 4 + 0x2e8, 0);
       if (keep == 0) {
         m.w32(m.r32(m.r32(w + i * 0x7c + 0x18) + 8) + 0xc, 0);

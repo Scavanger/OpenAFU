@@ -18,6 +18,7 @@
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
 #include "afu/space/lists.h"
+#include "afu/space/models.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -1189,6 +1190,28 @@ uint64_t native_list_remove(NativeCall& c) {  // 0x2b76f: the new head is also l
   const uint32_t list = space::list_remove(m, fallback, c.arg(0), c.arg(1));
   if (c.arg(0) != 0) c.mem.w32(c.esp + 4, list);
   return list;
+}
+uint64_t native_load_model(NativeCall& c) {  // 0xba4a4
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::load_model(m, fallback, c.esp, c.arg(0));
+}
+uint64_t native_release_model(NativeCall& c) {  // 0xba96c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::release_model(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_create_entity(NativeCall& c) {  // 0x95298
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::create_entity(m, fallback, c.esp, c.arg(0));
+}
+uint64_t native_free_entity(NativeCall& c) {  // 0x95500
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::free_entity(m, fallback, c.arg(0), c.arg(1) != 0);
+  return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
