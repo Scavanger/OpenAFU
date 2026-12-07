@@ -640,12 +640,19 @@ Signature range_signature(std::vector<Signature::Callee> callees, std::vector<ui
 
 // The main loop's pass (0x82915 → itself, or 0x82c57 when leaving).
 std::vector<Signature::Callee> button_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t list);
+std::vector<Signature::Callee> tactic_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t);
 Signature space_frame_signature() {
   Signature s{0, Signature::Returns::Nothing, false, {{0xbdc60, 0}, {0x2769f, 0}, {0x33bda, 3}, {0x30846, 1}, {0x756a4, 0}}};
   s.loop = true;
   s.loop_exits = {0x82c57};
   // SpaceInput's button handlers: its list is the loop's local at ebp - 0x14 (esp + 0x1c).
-  s.dynamic_callees = [](const std::function<uint32_t(uint32_t)>& r32, uint32_t esp) { return button_handlers(r32, r32(esp + 0x1c)); };
+  // and the tactics interpreter's handlers (the ships' turns).
+  s.dynamic_callees = [](const std::function<uint32_t(uint32_t)>& r32, uint32_t esp) {
+    auto out = button_handlers(r32, r32(esp + 0x1c));
+    auto more = tactic_handlers(r32, esp);
+    out.insert(out.end(), more.begin(), more.end());
+    return out;
+  };
   return s;
 }
 
@@ -671,6 +678,26 @@ std::vector<Signature::Callee> list_free_callback(const std::function<uint32_t(u
   const uint32_t fn = r32(esp + 8);
   if (fn <= DosMachine::kProgramShift) return {};
   return {{fn - DosMachine::kProgramShift, 1, 0x2b636}, {fn - DosMachine::kProgramShift, 1, 0x2b66e}};
+}
+
+// The tactics interpreter's condition (0x1662bc, 0x33) and command (0x166374, 0x2e) handlers.
+std::vector<Signature::Callee> tactic_handlers(const std::function<uint32_t(uint32_t)>& r32, uint32_t) {
+  std::vector<Signature::Callee> out;
+  auto table = [&](uint32_t at, uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i) {
+      const uint32_t p = r32(at + DosMachine::kProgramShift + 4 * i);
+      if (p <= DosMachine::kProgramShift || p == 0xffffffffu) continue;
+      const uint32_t fn = p - DosMachine::kProgramShift;
+      // the commands the interpreter runs itself (never through the table): 7e5d1, 7e719, 7e28e,
+      // 7e409, 7e66a, 7e443, 7e837
+      static const uint32_t kOwn[] = {0x7e5d1, 0x7e719, 0x7e28e, 0x7e409, 0x7e66a, 0x7e443, 0x7e837};
+      if (std::find(std::begin(kOwn), std::end(kOwn), fn) != std::end(kOwn)) continue;
+      out.push_back({fn, 1, 0});
+    }
+  };
+  table(0x1662bc, 0x33);
+  table(0x166374, 0x2e);
+  return out;
 }
 
 struct Known {
@@ -826,6 +853,10 @@ const Known kNatives[] = {
     {0x7cf24, "FreeTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x27714, 3}}}, native_free_tactics, {"ListFreeAll"}},
     {0x7a2cc, "SetPowerLevel", {1, Signature::Returns::Nothing, false, {{0x16894, 0}, {0x2160c, 2}, {0x7515c, 3}}}, native_set_power_level, {"BattleStations", "LogMessage"}},
     {0x7a560, "BattleStations", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}}}, native_battle_stations, {"LogMessage"}},
+    {0x7d458, "RunTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_run_tactics, {"ListPushFront", "ListRemove", "ListFreeAll", "ListNodeAlloc", "Random"}},
+    {0x7d59e, "TacticsStep", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_tactics_step, {"ListPushFront", "ListRemove", "ListFreeAll", "ListNodeAlloc", "Random"}},
+    {0x7d9b2, "TacticsEvents", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_tactics_events, {"ListPushFront", "ListRemove", "ListFreeAll", "ListNodeAlloc", "Random"}},
+    {0x7dd74, "TacticsEvent", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_tactics_event, {"ListPushFront", "ListRemove", "ListFreeAll", "ListNodeAlloc", "Random"}},
     {0x9694c, "TargetArrow", {0, Signature::Returns::Nothing, false, {}}, native_target_arrow},
     {0x951c1, "CycleTarget", {1, Signature::Returns::Eax, false}, native_cycle_target, {"ChooseTarget"}},
     {0x84f9c, "ObjectUnderMouse", {1, Signature::Returns::Eax, false}, native_object_under_mouse},
@@ -856,8 +887,8 @@ const Known kNatives[] = {
     {0x74703, "GaugeWanted", {2, Signature::Returns::Nothing, false}, native_gauge_wanted},
     {0x74653, "GaugeWorking", {2, Signature::Returns::Nothing, false}, native_gauge_working},
     {0x727c6, "EngineeringUpdate", {1, Signature::Returns::Nothing, false, {{0x75090, 2}, {0x75383, 2}, {0x7205a, 1}, {0x7435b, 3}}}, native_engineering_update, {"ComputerEngineer"}},
-    {0x94c83, "ShipFrame", {1, Signature::Returns::Nothing, false, {{0x9677d, 1}, {0x7d458, 1}, {0x93831, 1}}}, native_ship_frame,
-     {"EngineeringUpdate", "ShipTactics", "ShipMotion", "ObjectEffectsOn", "ObjectChain", "EffectTimer", "ExplosionEffect", "FadeEffect", "DetonationCountdown", "PhaserBeams", "DestroyShip", "AcquireTarget"}},
+    {0x94c83, "ShipFrame", {1, Signature::Returns::Nothing, false, {{0x9677d, 1}, {0x93831, 1}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_ship_frame,
+     {"RunTactics", "EngineeringUpdate", "ShipTactics", "ShipMotion", "ObjectEffectsOn", "ObjectChain", "EffectTimer", "ExplosionEffect", "FadeEffect", "DetonationCountdown", "PhaserBeams", "DestroyShip", "AcquireTarget"}},
     {0x92bc8, "LogMessage", {2, Signature::Returns::Nothing, false, {{0x92b4e, 0}}}, native_log_message},
     {0x91368, "SelectTarget", {1, Signature::Returns::Nothing, false, {{0x75217, 1}, {0x75383, 2}}}, native_select_target},
     {0x9268d, "ScannerStatus", {0, Signature::Returns::Nothing, false, {{0x27eac, 2}, {0xb0b03, 4}}}, native_scanner_status},
@@ -944,7 +975,7 @@ const Known kNatives[] = {
     {0x75adc, "ComputerEngineer", {1, Signature::Returns::Nothing, false, {{0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}, {0x7515c, 3}}}, native_computer_engineer, {"EngineerDecides", "EnemyCondition", "LogMessage"}},
     {0x75d5e, "EngineerDecides", {2, Signature::Returns::Eax, false, {{0x27eac, 2}}}, native_engineer_decides, {"DestroyShip"}},
     {0x75c38, "EnemyCondition", {1, Signature::Returns::Eax, false, {{0x27eac, 2}}}, native_enemy_condition},
-    {0x77324, "ShipTactics", {1, Signature::Returns::Nothing, false, {{0x7d458, 1}, {0xb0b03, 3}, {0x27eac, 2}}}, native_ship_tactics, {"FireTorpedoes", "FirePhasers", "AcquireTarget", "SelectTarget", "AlertOff", "AlertOn", "WarpAway", "SuddenImpact", "FaceStrongShield", "DelegateScript", "FlankWeakShield"}},
+    {0x77324, "ShipTactics", {1, Signature::Returns::Nothing, false, {{0xb0b03, 3}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0x96eea, 1}, {0x96f8d, 1}}, tactic_handlers}, native_ship_tactics, {"RunTactics", "FireTorpedoes", "FirePhasers", "AcquireTarget", "SelectTarget", "AlertOff", "AlertOn", "WarpAway", "SuddenImpact", "FaceStrongShield", "DelegateScript", "FlankWeakShield"}},
     {0x7adc9, "ObjectEffectsOn", {1, Signature::Returns::Nothing, false, {{0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}}}, native_object_effects_on},
     {0x7acea, "ObjectEffectsOff", {1, Signature::Returns::Nothing, false}, native_object_effects_off},
     {0x7c78b, "EffectTimer", {1, Signature::Returns::Nothing, false, {{0x75090, 2}}}, native_effect_timer},

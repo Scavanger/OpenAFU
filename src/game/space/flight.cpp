@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/flight.h"
+#include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
 #include "afu/space/ui.h"
 #include "afu/space/small.h"
@@ -398,7 +399,7 @@ void ship_frame(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t es
       ship_tactics(m, fallback, ship, callee_esp);
     } else {
       if (m.r32(ship + 0x548) == 0) acquire_target(m, fallback, ship);
-      if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) fallback.call(0x7d458, {m.r32(ship + 0x550)});
+      if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0) run_tactics(m, fallback, m.r32(ship + 0x550));  // 0x7d458
     }
   } else {
     if (kind() == 9 && (m.r8(ship + 0x2b) & 0x10)) cloak_step(m, ship, false);  // 0x7cb69

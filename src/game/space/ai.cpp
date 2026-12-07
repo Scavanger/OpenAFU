@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ai.h"
+#include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
 
 #include <cstring>
@@ -27,7 +28,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   auto script_step = [&] {  // 0x7d458 every 0x12 ticks, when the ship follows its script
     if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0 && ri(m, ship + 0x7bc) < clock() && ri(m, ship + 0x7cc) < clock()) {
       wi(m, ship + 0x7cc, clock() + 0x12);
-      fallback.call(0x7d458, {m.r32(ship + 0x550)});
+      run_tactics(m, fallback, m.r32(ship + 0x550));  // 0x7d458
     }
   };
   if (kind(ship) == 6) return;
@@ -35,7 +36,7 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     const std::uint32_t t = m.r32(ship + 0x548);
     if (t == 0 || m.r32(t + 0x24) != 0 || ri(m, m.g(0x166430)) == 0x43) {
       if (m.r8(ship + 0x554) != 0 && m.r32(ship + 0x550) != 0 && ri(m, ship + 0x7cc) < clock()) {
-        fallback.call(0x7d458, {m.r32(ship + 0x550)});
+        run_tactics(m, fallback, m.r32(ship + 0x550));  // 0x7d458
         wi(m, ship + 0x7cc, clock() + 0x12);
       }
       return;

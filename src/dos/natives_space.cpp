@@ -21,6 +21,7 @@
 #include "afu/space/models.h"
 #include "afu/space/release.h"
 #include "afu/space/levels.h"
+#include "afu/space/tactics.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -1321,6 +1322,30 @@ uint64_t native_battle_stations(NativeCall& c) {  // 0x7a560
   GuestMem m(c);
   GuestFallback fallback(c);
   space::battle_stations(m, fallback);
+  return 0;
+}
+uint64_t native_run_tactics(NativeCall& c) {  // 0x7d458
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::run_tactics(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_tactics_step(NativeCall& c) {  // 0x7d59e
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::tactics_step(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_tactics_events(NativeCall& c) {  // 0x7d9b2
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::tactics_events(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_tactics_event(NativeCall& c) {  // 0x7dd74
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::tactics_event(m, fallback, c.arg(0));
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c

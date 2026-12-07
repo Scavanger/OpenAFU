@@ -612,7 +612,13 @@ void Shadow::compare(Frame& f) {
   }
   if (outcome == Outcome::Calls) {
     ++e.stats.different;
-    if (log_ && e.logged < 5) { ++e.logged; { char t[24]; std::snprintf(t, sizeof t, " [esp %x]", f.entry_esp); log_("native " + e.name + " differs from the original: " + problem + t); } }
+    if (log_ && e.logged < 5) { ++e.logged; { char t[24]; std::snprintf(t, sizeof t, " [esp %x]", f.entry_esp); std::string extra;
+      if (std::getenv("AFU_SHADOW_ALL")) {
+        extra = " | native calls:" + call_trace + " | original calls:";
+        char c[16];
+        for (const auto& cc : f.callee_calls) { std::snprintf(c, sizeof c, " %x", cc.address); extra += c; }
+      }
+      log_("native " + e.name + " differs from the original: " + problem + t + extra); } }
     return;
   }
   char b[160];

@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The tactics interpreter (0x7d458..0x7fc28): a ship's tactics script (+0x550 of the ship) is a
+// buffer of tokens (dword type, dword subtype, dword length, then the length's bytes); the
+// context: +4 the buffer, +8 its end, +0xc the token at hand, +0x10 the last label, +0x1c the
+// debug flag, +0x24 the ship, +0x2c the event queues (one list per page, 10 pages), +0x54 the
+// page, +0x58 "read from the buffer", +0x6c the return stack. Types: 0 an event (a condition
+// from table 0x1662bc and the token run when it holds; kept in the page's queue), 1 a command
+// (the table 0x166374, and a few handled here), 2 a branch, 3 the end of a block. While a
+// ship's turn runs: 0x210d90 debug, 0x210d9c the ship, 0x210da0 its target, 0x210da4 its name,
+// 0x210d94 "run again" (a transporter ship, kind 2, until 0x210d95 is set).
+#pragma once
+#include <cstdint>
+
+#include "afu/space/mem.h"
+#include "afu/space/pipeline.h"
+
+namespace afu::space {
+
+// 0x7d458(context): the ship's turn: from the page's event queue (0x7d9b2) when the buffer has
+// been read through, else the next token(s) (0x7d59e).
+void run_tactics(Mem& m, Fallback& fallback, std::uint32_t context);
+// 0x7d59e: the token at hand.
+void tactics_step(Mem& m, Fallback& fallback, std::uint32_t context);
+// 0x7d9b2: every event of the page whose condition holds runs its token.
+void tactics_events(Mem& m, Fallback& fallback, std::uint32_t context);
+// 0x7dd74: an event token: queued, and run now when its condition holds.
+void tactics_event(Mem& m, Fallback& fallback, std::uint32_t context);
+
+// The tables' function addresses (program addresses) and the call sites that call through them.
+constexpr std::uint32_t kTacticConditions = 0x1662bc, kTacticCommands = 0x166374;
+
+}  // namespace afu::space
