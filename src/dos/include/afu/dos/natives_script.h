@@ -286,6 +286,7 @@ uint64_t native_add_frame(NativeCall& c);
 uint64_t native_add_button(NativeCall& c);
 uint64_t native_add_meter(NativeCall& c);
 uint64_t native_ring_widgets(NativeCall& c);
+uint64_t native_build_space_panels(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
 uint64_t native_unpack_picture(NativeCall& c);

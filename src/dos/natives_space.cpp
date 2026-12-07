@@ -2130,6 +2130,11 @@ uint64_t native_ring_widgets(NativeCall& c) {  // 0x2ab93
   space::ring_widgets(m, c.arg(0), c.arg(1), c.arg(2));
   return 0;
 }
+uint64_t native_build_space_panels(NativeCall& c) {  // 0x83436
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::build_space_panels(m, fallback, c.esp);
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

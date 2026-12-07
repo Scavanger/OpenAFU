@@ -1010,6 +1010,7 @@ const Known kNatives[] = {
     {0x2a7cb, "AddButton", {3, Signature::Returns::Nothing, false}, native_add_button},
     {0x2aa87, "AddMeter", {3, Signature::Returns::Nothing, false}, native_add_meter},
     {0x2ab93, "RingWidgets", {3, Signature::Returns::Nothing, false}, native_ring_widgets},
+    {0x83436, "BuildSpacePanels", {0, Signature::Returns::Al, false, {{0x276ec, 4}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}}}, native_build_space_panels, {"PanelInit", "AddSliders", "AddLabels", "AddHotspots", "AddButtons", "AddToggles", "AddAreas", "AddArea", "AddDropAreas", "AddLists", "AddPicture", "AddFrame", "AddButton", "AddMeter", "RingWidgets", "SystemGaugeA", "SystemGaugeB", "InstallSpaceHandlers"}},
     {0x97545, "Engage", {1, Signature::Returns::Nothing, false, {{0x27eac, 2}}}, native_engage, {"RestartTactics", "DelegateScript", "ListFreeAll"}},
     {0x7e149, "RestartTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}}}, native_restart_tactics, {"ListFreeAll"}},
     {0x333ad, "UnpackPicture", {4, Signature::Returns::Nothing, false}, native_unpack_picture},

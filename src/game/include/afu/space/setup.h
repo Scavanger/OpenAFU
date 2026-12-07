@@ -169,4 +169,7 @@ void mouse_track_on(Mem& m);   // 0x28274 (+ 0x36b7e)
 void mouse_track_off(Mem& m);  // 0x28294 (+ 0x36b9c)
 void clear_target_slot(Mem& m);  // 0x8f5ed
 
+// 0x83436: the space screen's six panels and their widgets, from the screen layout ([0x1896a4]+0xc).
+std::uint8_t build_space_panels(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space
