@@ -23,6 +23,7 @@
 #include "afu/space/release.h"
 #include "afu/space/levels.h"
 #include "afu/space/tactics.h"
+#include "afu/space/decode.h"
 #include "afu/space/viewport.h"
 #include "afu/space/sound.h"
 #include "afu/space/ui.h"
@@ -1586,6 +1587,11 @@ uint64_t native_power_bars(NativeCall& c) {  // 0x7205a
   GuestFallback fallback(c);
   space::power_bars(m, fallback, c.arg(0), c.esp);
   return 0;
+}
+uint64_t native_decode_gif(NativeCall& c) {  // 0xbeb94
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::decode_gif(m, fallback, c.arg(0), c.esp);
 }
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);

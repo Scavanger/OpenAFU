@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/models.h"
+#include "afu/space/decode.h"
 #include "afu/space/sound.h"
 
 #include "afu/space/ai.h"
@@ -427,7 +428,7 @@ void load_texture(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t n
   m.w32(b + 0x5c, 0);
   m.w32(b + 0x60, 0);
   if (same_ext(m, ext, m.g(0x101d3c), 3))
-    r = std::int16_t(fallback.call(0xbeb94, {info}));  // IMG
+    r = std::int16_t(decode_gif(m, fallback, info, esp - 0x84));  // 0xbeb94 IMG
   else if (same_ext(m, ext, m.g(0x101d40), 3))
     r = std::int16_t(fallback.call(0xbf428, {info}));  // LBM
   else if (same_ext(m, ext, m.g(0x101d44), 3))
