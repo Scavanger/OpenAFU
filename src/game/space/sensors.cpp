@@ -292,4 +292,30 @@ void sensor_display(Mem& m, Fallback& fallback) {
   }
 }
 
+void sensor_zoom(Mem& m, bool in) {
+  const std::int32_t step = std::int32_t(m.r32(m.g(0x167aec)));
+  if (in ? !(step > 4) : !(step < 0x40)) return;
+  const std::uint32_t ships = m.r32(m.g(0x211380));
+  if (m.r8(m.r32(m.g(0x1896a4)) + 0x74) != 0) {
+    sensor_grid(m, ships + 0x10, m.r32(ships));         // 0x897a2
+    erase_sensor_marks(m, ships + 0x10, m.r32(ships));  // 0x8a4a4
+  }
+  const float scale = in ? 2.0f : 0.5f;
+  m.wf(m.g(0x167b00), scale);
+  m.w32(m.g(0x167ae8), std::uint32_t(truncate_to_int(double(std::int32_t(m.r32(m.g(0x167ae8)))) * double(scale))));
+  m.w32(m.g(0x167aec), std::uint32_t(truncate_to_int(double(std::int32_t(m.r32(m.g(0x167aec)))) * (1.0 / double(scale)))));
+  for (std::uint32_t a : {0x167af0u, 0x167af4u, 0x167af8u, 0x167afcu}) m.wf(m.g(a), float(double(scale) * double(m.rf(m.g(a)))));
+  m.w32(m.g(0x167b04), m.r32(m.g(0x167b04)) + (in ? 0xffffffffu : 1u));
+  for (std::uint32_t i = 0; i < m.r32(ships); ++i) {
+    const std::uint32_t ship = m.r32(ships + 0x10 + 4 * i), dots = ship + 0x768;
+    for (std::uint32_t k = 0; k < 5; ++k)
+      put_pixel(m, std::int32_t(m.r32(dots + 8 * k)), std::int32_t(m.r32(dots + 8 * k + 4)), 0x82);  // 0x3508c
+    if (m.r32(dots + 0x28) != 0)
+      draw_line(m, m.r32(dots + 0x28), m.r32(dots + 0x2c), m.r32(dots + 0x30), m.r32(dots + 0x34), 0x82);  // 0x34e62
+    for (std::uint32_t k = 0; k < 0x3c; ++k) m.w8(ship + 0x72c + k, 0);  // b1560
+    for (std::uint32_t k = 0; k < 0x3c; ++k) m.w8(ship + 0x768 + k, 0);
+  }
+  m.wf(m.g(0x167ee4), float(double(m.rf(m.g(0x167ee4))) + double(m.rf(m.g(in ? 0xfc1dc : 0xfc1e0)))));
+}
+
 }  // namespace afu::space

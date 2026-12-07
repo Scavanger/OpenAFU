@@ -976,6 +976,16 @@ uint64_t native_start_evasion(NativeCall& c) {  // 0x7c554 (ship)
   space::start_evasion(m, fallback, c.arg(0));
   return 0;
 }
+uint64_t native_sensor_zoom_in(NativeCall& c) {  // 0x8a5df
+  GuestMem m(c);
+  space::sensor_zoom(m, true);
+  return 0;
+}
+uint64_t native_sensor_zoom_out(NativeCall& c) {  // 0x8a7d2
+  GuestMem m(c);
+  space::sensor_zoom(m, false);
+  return 0;
+}
 uint64_t native_cycle_target(NativeCall& c) {  // 0x951c1 (step)
   GuestMem m(c);
   GuestFallback fallback(c);

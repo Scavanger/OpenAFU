@@ -16,6 +16,7 @@
 #include "afu/space/pipeline.h"
 #include "afu/space/render3d.h"
 #include "afu/space/scanner.h"
+#include "afu/space/sensors.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -561,10 +562,10 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
           cycle_target(m, fallback, (m.r8(input + 4) & 3) ? -1 : 1);  // 0x951c1
           break;
         case 14:
-          repeat(0x2112a0, 0x2112a0, [&] { fallback.call(0x8a7d2, {}); });
+          repeat(0x2112a0, 0x2112a0, [&] { sensor_zoom(m, false); });  // 0x8a7d2
           break;
         case 15:
-          repeat(0x2112a0, 0x2112a4, [&] { fallback.call(0x8a5df, {}); });
+          repeat(0x2112a0, 0x2112a4, [&] { sensor_zoom(m, true); });  // 0x8a5df
           break;
         default:
           break;

@@ -43,5 +43,11 @@ void sensor_torpedoes(Mem& m);
 // 0x80) or half blind (+0x2b 1); else all clear. The grid is drawn; the ships, trails and
 // torpedoes when the sensors are clear, else on a random efficiency% of frames.
 void sensor_display(Mem& m, Fallback& fallback);
+// 0x8a5df / 0x8a7d2: the sensor display's range halved (`in`: step [0x167aec] above 4) or
+// doubled (step under 0x40): the marks and grid erased when shown, the range, step and the four
+// scales (0x167af0..) by 2 / 0.5 ([0x167b00]), the mark size (0x167b04) one less / more, every
+// ship's trail and heading line erased (0x82) and cleared, the chase camera's distance
+// ([0x167ee4]) ± 0.75.
+void sensor_zoom(Mem& m, bool in);
 
 }  // namespace afu::space
