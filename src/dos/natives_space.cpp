@@ -2156,6 +2156,12 @@ uint64_t native_create_ship(NativeCall& c) {  // 0x93ac8
   GuestFallback fallback(c);
   return space::create_ship(m, fallback, int32_t(c.arg(0)), c.arg(1), c.arg(2), c.arg(3), c.esp);
 }
+uint64_t native_setup_encounter(NativeCall& c) {  // 0x95753
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::setup_encounter(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

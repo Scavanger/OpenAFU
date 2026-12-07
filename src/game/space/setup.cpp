@@ -18,6 +18,7 @@
 #include "afu/space/models.h"
 #include "afu/space/release.h"
 #include "afu/space/sound.h"
+#include "afu/space/tactics.h"
 #include "afu/space/stars.h"
 
 namespace afu::space {
@@ -1743,6 +1744,211 @@ std::uint32_t create_ship(Mem& m, Fallback& fb, std::int32_t kind, std::uint32_t
   m.w32(ship + 0x124, fb.call(0x21f54, {pic, 0, 0}));
   if (kind == 9) default_submeshes(m, ship);  // 0x7cd62
   return ship;
+}
+
+namespace {
+float as_float(std::uint32_t b) { float f; std::memcpy(&f, &b, 4); return f; }
+std::uint32_t float_bits(float f) { std::uint32_t b; std::memcpy(&b, &f, 4); return b; }
+}  // namespace
+
+void setup_encounter(Mem& m, Fallback& fb, std::uint32_t screen, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, inner = ebp - 0x88;
+  const std::uint32_t flags_at = ebp - 0x20, heading_at = ebp - 0x10, pos = ebp - 0x68, text = ebp - 0x44;
+  const std::uint32_t cam_x = ebp - 0x80, cam_y = ebp - 0x7c, cam_z = ebp - 0x78, lift = ebp - 0x30;
+  m.w32(flags_at, 0);
+  m.w32(m.g(0x166430), screen);
+  const std::uint32_t L = m.r32(m.g(0x211380));
+  if (L == 0 || m.r32(m.g(0x211384)) == 0) return;
+  for (std::uint32_t i = 0; i < 0x34; ++i) m.w8(m.g(0x21138c) + i, 0);  // memset 0xb1560
+  auto find = [&](std::uint32_t& rec) {
+    for (std::uint32_t n = m.r32(m.g(0x211384)); n != 0; n = m.r32(n + 8)) {
+      rec = m.r32(n);
+      if (m.r32(rec) == screen) return true;
+    }
+    return false;
+  };
+  std::uint32_t enc = m.r32(ebp - 0x3c);
+  if (!find(enc)) {
+    fb.call(0x27eac, {m.g(0xfcf87)});
+    fb.call(0x27eac, {m.g(0xfcf9d)});
+    fb.call(0xb0b03, {text, m.g(0xfcfb2), screen});
+    // sscanf 0xb5935(text, "%x", &screen): the decimal digits read again as hexadecimal
+    std::uint32_t p = text, v = 0;
+    while (m.r8(p) == ' ' || (m.r8(p) >= 9 && m.r8(p) <= 13)) ++p;
+    bool neg = false, any = false;
+    if (m.r8(p) == '-' || m.r8(p) == '+') neg = m.r8(p++) == '-';
+    for (;; ++p) {
+      const std::uint8_t c = m.r8(p);
+      std::uint32_t d;
+      if (c >= '0' && c <= '9') d = c - '0';
+      else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+      else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+      else break;
+      v = v * 16 + d;
+      any = true;
+    }
+    if (any) {
+      screen = neg ? 0u - v : v;
+      m.w32(esp + 4, screen);
+    }
+    if (!find(enc)) return;
+  }
+  m.w32(L + 0x30, 0);
+  m.w32(L + 0x34, 0);
+  m.w32(L + 0x38, 0);
+  if (m.r32(L) != 0) place_blips(m);  // 0x962ea
+  const std::uint32_t scan = play_sound(m, fb, m.g(0xfcfb8), 5, 8, 0, game_clock(m));  // 0x74bb4 "SCANN.MAC"
+  const std::uint32_t count = m.r32(enc + 4);
+  std::uint32_t made = 0, slot = 0;
+  m.w8(m.g(0x167f90), 1);
+  for (std::uint32_t i = 0; i < count; ++i) {
+    m.w32(flags_at, 0);
+    const std::uint32_t r = fb.call(0xa908e, {m.r32(enc + 0x2c + 4 * i)});
+    const std::int32_t kind = ship_kind_of(m, r + 0x48, flags_at);  // 0x964d2
+    const std::uint32_t id = m.r32(r);
+    if (id == 0x103401 || id == 0x103405 || id == 0x103406) m.w8(m.g(0x167f90), 0);
+    if (kind == -2) {
+      const std::uint32_t f = m.r32(flags_at);
+      if (f == 0x40000) { m.w32(L + 0x30, r); continue; }
+      if (f == 0x20000) { m.w32(L + 0x38, r); continue; }
+      if (f == 0x10000) {
+        m.w32(L + 0x34, r);
+        m.w32(m.r32(m.g(0x2115b8)) + 0xc, r);
+        continue;
+      }
+    }
+    if (kind == -1 || kind >= 0xb) continue;
+    if ((m.r8(r + 4) & 0x20) == 0) continue;
+    const std::uint32_t tactics = lookup_1680b8(m, r);  // 0x96723
+    if (kind > -1 && kind < 0xb) m.w32(m.g(0x21138c) + 4 * std::uint32_t(kind), m.r32(m.g(0x21138c) + 4 * std::uint32_t(kind)) + 1);
+    if (kind == 2) {
+      if (m.r32(L + 0x10) != 0) {
+        fb.call(0x27eac, {m.g(0xfcfc2), m.r32(esp + 4)});
+      } else {
+        m.w32(flags_at, 0xde00);
+        const std::uint32_t s = create_ship(m, fb, 2, 0xde00, tactics, 0, inner - 0x14);  // 0x93ac8
+        m.w32(L + 0xc, s);
+        m.w32(s + 0x1c, 0);
+        m.w32(L + 0x10, s);
+        if (std::int16_t(m.r16(r + 0xe)) != -1)
+          m.w32(heading_at, std::uint32_t(truncate_to_int(double(std::int16_t(m.r16(r + 0xe))) / m.rd(m.g(0xfcff3)) * m.rd(m.g(0xfcffb)))));
+        turn_ship(m, s, m.r32(heading_at), 0, 0);  // 0x94c31
+        const double radius = double(m.rf(s + 0x2c));
+        std::uint64_t bits;
+        std::memcpy(&bits, &radius, 8);
+        fb.call(0x27eac, {m.g(0xfd003), std::uint32_t(bits), std::uint32_t(bits >> 32)});
+        slot = 0;
+      }
+    } else {
+      const std::uint32_t s = create_ship(m, fb, kind, m.r32(flags_at), tactics, made, inner - 0x14);
+      m.w32(L + 4, s);
+      m.w32(s + 0x1c, made);
+      m.w32(L + 0x10 + 4 * made, s);
+      const float f1 = float((double(m.rf(s + 0x30)) + double(m.rf(s + 0x34)) + double(m.rf(s + 0x38))) / m.rd(m.g(0xfd00f)));
+      const float f = float(double(f1) / m.rd(m.g(0xfd017)));
+      scale_model(m, m.r32(m.r32(s + 0x704) + 0xb0), f);  // 0x96c73
+      scale_model(m, m.r32(m.r32(s + 0x70c) + 0xb0), f);
+      slot = made;
+      repair_all(m, m.r32(L + 4));  // 0x76aea
+      switch (kind) {
+        case 4: if (m.r8(m.g(0x167f90)) != 0) sound_by_id(m, fb, 0x38, 0); break;
+        case 0: if (m.r8(m.g(0x167f90)) != 0) sound_by_id(m, fb, 0x39, 0); break;
+        case 5: sound_by_id(m, fb, 0x3a, 0); break;
+        case 7: sound_by_id(m, fb, 0x3b, 0); break;
+        case 3: case 9: sound_by_id(m, fb, 0x3c, 0); break;
+        case 1: sound_by_id(m, fb, 0x3d, 0); break;
+        default: break;
+      }
+    }
+    const std::uint32_t s = m.r32(L + 0x10 + 4 * slot);
+    if (std::int16_t(m.r16(r + 0xe)) != -1)
+      m.w32(heading_at, std::uint32_t(truncate_to_int(double(std::int16_t(m.r16(r + 0xe))) / m.rd(m.g(0xfd01f)) * m.rd(m.g(0xfd027)))));
+    turn_ship(m, s, m.r32(heading_at), 0, 0);
+    m.wf(pos, float(std::int32_t(m.r32(r + 0x10) * 10)));
+    m.wf(pos + 4, float(std::int32_t(m.r32(r + 0x14) * 10)));
+    m.wf(pos + 8, float(std::int32_t(m.r32(r + 0x18) * 10)));
+    if (kind == 2) {
+      const double k = double(m.rf(m.g(0xfd02f)));
+      m.wf(cam_x, float(double(m.rf(pos)) * k));
+      m.wf(cam_y, float(double(m.rf(pos + 4)) * k));
+      m.wf(cam_z, float(double(m.rf(pos + 8)) * k));
+      const std::uint32_t box = m.r32(m.r32(m.r32(s + 0xc4) + 0x18) + 8) + 0x10;
+      m.wf(lift, float(double(as_float(float_max3(m, box))) * double(m.rf(m.g(0xfd033)))));
+    }
+    place_ship(m, s, pos);  // 0x94bc4
+    m.w32(s + 0x14, m.r8(r + 0x5c) != 0 ? str_dup(m, fb, r + 0x5c) : 0);  // 0x27a08
+    const std::int32_t level = std::int8_t(m.r8(r + 8));
+    if (level > 0 && level < 6) {
+      m.w32(s + 0x3c, std::uint32_t(level - 1));
+      if (slot == 0) choose_power_level(m, fb, std::int32_t(m.r32(s + 0x3c)), inner - 8);  // 0x7a025
+    } else if (slot == 0) {
+      m.w32(m.g(0x210d5c), 0);
+    } else {
+      m.w32(s + 0x3c, 0);
+    }
+    const std::int32_t fade = std::int16_t(m.r16(r + 0xa));
+    if (fade != -1 && fade != 0) {
+      set_fade(m, s, 0x4000);  // 0x7c71b
+      m.w32(s + 0x7c0, m.r32(m.g(0x159554)) + std::uint32_t(fade * 0x123));
+      m.w32(s + 0x7b8, m.r32(m.g(0x159554)) + std::uint32_t(fade * 0x91));
+      if (fade < 2) sound_later(m, fb, 0x3f, 0x123, 0);  // 0x7515c
+    } else {
+      m.w32(s + 0x110, 0);
+    }
+    std::int32_t power;
+    if (m.r32(r + 0x44) != 0) {
+      const std::uint32_t b = m.r8(m.r32(r + 0x44) + 8);
+      const float q = float(double(b) / m.rd(m.g(0xfd037)));
+      m.w32(s + 0x40, std::uint32_t(truncate_to_int(double(b) * double(q))));
+      m.w32(s + 0x44, 0x64);
+      power = std::int32_t(m.r8(m.r32(r + 0x44) + 6));
+    } else {
+      m.w32(s + 0x40, 0x32);
+      m.w32(s + 0x44, 0x64);
+      power = 0x64;
+    }
+    if (kind != 2) {
+      const std::uint32_t d = m.r32(m.g(0x18955c));
+      if (d == 0) power >>= 1;
+      else if (d == 2) power <<= 1;
+      if (power != 0x64) {
+        scale_systems(m, m.r32(s + 0x564), 0x100e, power);  // 0x708ba
+        fb.call(0x27eac, {m.g(0xfd03f), std::uint32_t(power)});
+      }
+    }
+    if (m.r32(r + 0xe0) != 0) ship_slots(m, s, m.r32(r + 0xe0));  // 0x96267
+    m.w32(m.r32(s + 0x564) + 0xd0, std::uint32_t(std::int32_t(std::int8_t(m.r8(r + 0x31)))));
+    m.w32(m.r32(s + 0x564) + 0xd4, std::uint32_t(std::int32_t(std::int8_t(m.r8(r + 0x32)))));
+    m.w32(s + 0xcc, r);
+    ++made;
+    fb.call(0x234a4, {});
+  }
+  play_sound(m, fb, scan, 6, 8, 0, game_clock(m));
+  m.w32(L, made);
+  for (std::uint32_t i = 1; i < made; ++i) m.w32(m.r32(L + 0x10 + 4 * i) + 0x548, m.r32(L + 0xc));
+  if (m.r32(L + 0x10) == 0) fatal(m, fb, 0xfd076, 0xfd056, 0xfd08f, 0xfd07a, 0x680, 0xfd0b3);
+  fb.call(0x234a4, {});
+  set_3d_palette(m, fb, m.r32(m.r32(m.r32(m.r32(m.r32(L + 0xc) + 0xc4) + 0x18) + 8)));  // 0xc00c8
+  fb.call(0x234a4, {});
+  const std::uint32_t C = m.r32(m.g(0x211344));
+  m.w32(C + 0x1c, m.r32(cam_x));
+  m.wf(C + 0x20, float(double(m.rf(cam_z)) - double(m.rf(lift))));
+  m.wf(C + 0x24, -m.rf(cam_y));
+  set_camera_position(m, C + 0x1c);  // 0xb96b0
+  m.w32(C + 4, 0);
+  m.w32(C + 8, 0);
+  m.w32(C + 0xc, 0);
+  set_camera_angles(m, 0, 0, 0, true);  // 0xb96f8
+  m.w32(C, 0);
+  print_ships(m, fb);  // 0x9640a
+  if (m.r32(L + 0x30) != 0) run_hook_effects(m, fb, m.r32(L + 0x30));  // 0x7696e
+  engage(m, fb, 2);  // 0x97545
+  const std::uint32_t P = m.r32(m.g(0x1896a4));
+  if (m.r32(P) == 0) {
+    for (std::uint32_t j = 0; j < 5; ++j) m.w8(m.r32(m.r32(P + 0x48) + (j + 0x23) * 0x54 + 0x20), 0);
+    m.w8(m.r32(m.r32(P + 0x48) + (m.r32(m.g(0x210d5c)) + 0x23) * 0x54 + 0x20), 1);
+  }
+  if (m.r32(L + 0xc) != 0) m.w32(m.r32(L + 0xc) + 0x7b8, m.r32(m.g(0x159554)) + 0x369);
 }
 
 }  // namespace afu::space

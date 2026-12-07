@@ -185,4 +185,8 @@ std::uint32_t str_dup(Mem& m, Fallback& fallback, std::uint32_t s);
 std::uint32_t create_ship(Mem& m, Fallback& fallback, std::int32_t kind, std::uint32_t flags, std::uint32_t tactics,
                           std::uint32_t shield, std::uint32_t esp);
 
+// 0x95753(screen, esp): the encounter of that screen set up: its ships created and placed, the
+// player's ship (kind 2) first, the 3D palette from it, the camera behind it, then Engage(2).
+void setup_encounter(Mem& m, Fallback& fallback, std::uint32_t screen, std::uint32_t esp);
+
 }  // namespace afu::space
