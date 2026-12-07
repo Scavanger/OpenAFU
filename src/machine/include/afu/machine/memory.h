@@ -18,8 +18,32 @@ struct PageFault {
   bool write;
 };
 
+// Finding a routine's inputs: while set, every byte read before anything wrote it is noted with
+// the value it held then (for listing what a part of the game takes from the rest).
+struct ReadTracer {
+  std::unordered_map<uint32_t, std::vector<uint8_t>> written;  // page → one flag per byte
+  std::unordered_map<uint32_t, uint8_t> inputs;                // address → value at the first read
+  void wrote(uint32_t a, size_t n) {
+    for (size_t k = 0; k < n; ++k, ++a) {
+      auto& w = written[a >> 12];
+      if (w.empty()) w.resize(4096);
+      w[a & 4095] = 1;
+    }
+  }
+  template <typename Read>
+  void read(uint32_t a, size_t n, Read byte) {
+    for (size_t k = 0; k < n; ++k, ++a) {
+      auto it = written.find(a >> 12);
+      if (it != written.end() && it->second[a & 4095]) continue;
+      inputs.try_emplace(a, byte(a));
+    }
+  }
+};
+
 class Memory {
  public:
+  void set_tracer(ReadTracer* t) { tracer_ = t; }
+  ReadTracer* tracer() const { return tracer_; }
   static constexpr uint32_t kPageBits = 12;
   static constexpr uint32_t kPageSize = 1u << kPageBits;
 
@@ -61,12 +85,17 @@ class Memory {
       if (pages_[i]) fn(uint32_t(i << kPageBits), static_cast<const uint8_t*>(pages_[i]));
   }
 
-  uint8_t read8(uint32_t a) const { return *page(a, false); }
+  uint8_t read8(uint32_t a) const {
+    if (tracer_) trace_read(a, 1);
+    return *page(a, false);
+  }
   uint16_t read16(uint32_t a) const {
+    if (tracer_) trace_read(a, 2);
     if ((a & (kPageSize - 1)) <= kPageSize - 2) { uint16_t v; std::memcpy(&v, page(a, false), 2); return v; }
     return uint16_t(read8(a) | read8(a + 1) << 8);
   }
   uint32_t read32(uint32_t a) const {
+    if (tracer_) trace_read(a, 4);
     if ((a & (kPageSize - 1)) <= kPageSize - 4) { uint32_t v; std::memcpy(&v, page(a, false), 4); return v; }
     return uint32_t(read16(a)) | uint32_t(read16(a + 2)) << 16;
   }
@@ -90,12 +119,17 @@ class Memory {
   void start_journal3(Journal* j) { journal3_ = j; any_journal_ = true; }
   void stop_journal3() { journal3_ = nullptr; any_journal_ = !journals_.empty() || journal2_; }
 
-  void write8(uint32_t a, uint8_t v) { *page(a, true) = v; }
+  void write8(uint32_t a, uint8_t v) {
+    if (tracer_) tracer_->wrote(a, 1);
+    *page(a, true) = v;
+  }
   void write16(uint32_t a, uint16_t v) {
+    if (tracer_) tracer_->wrote(a, 2);
     if ((a & (kPageSize - 1)) <= kPageSize - 2) { std::memcpy(page(a, true), &v, 2); return; }
     write8(a, uint8_t(v)); write8(a + 1, uint8_t(v >> 8));
   }
   void write32(uint32_t a, uint32_t v) {
+    if (tracer_) tracer_->wrote(a, 4);
     if ((a & (kPageSize - 1)) <= kPageSize - 4) { std::memcpy(page(a, true), &v, 4); return; }
     write16(a, uint16_t(v)); write16(a + 2, uint16_t(v >> 16));
   }
@@ -103,6 +137,7 @@ class Memory {
 
   // Bulk copies between host buffers and guest memory (may cross pages).
   void read(uint32_t a, void* dst, size_t n) const {
+    if (tracer_) trace_read(a, n);
     auto* d = static_cast<uint8_t*>(dst);
     while (n) {
       size_t chunk = std::min<size_t>(n, kPageSize - (a & (kPageSize - 1)));
@@ -110,6 +145,7 @@ class Memory {
     }
   }
   void write(uint32_t a, const void* src, size_t n) {
+    if (tracer_) tracer_->wrote(a, n);
     auto* s = static_cast<const uint8_t*>(src);
     while (n) {
       size_t chunk = std::min<size_t>(n, kPageSize - (a & (kPageSize - 1)));
@@ -118,6 +154,13 @@ class Memory {
   }
 
  private:
+  void trace_read(uint32_t a, size_t n) const {
+    ReadTracer* t = tracer_;
+    tracer_ = nullptr;  // the tracer reads the bytes itself
+    t->read(a, n, [this](uint32_t x) { const uint8_t* p = pages_[x >> kPageBits]; return p ? p[x & (kPageSize - 1)] : uint8_t(0); });
+    tracer_ = t;
+  }
+  mutable ReadTracer* tracer_ = nullptr;
   uint8_t* page(uint32_t a, bool write) const {
     uint8_t* p = pages_[a >> kPageBits];
     if (!p) throw PageFault{a, write};

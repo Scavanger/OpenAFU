@@ -31,6 +31,8 @@ target_link_libraries(afu-machine-lockstep PRIVATE afu-machine)
 # Runs the original game without a window (needs the user's game files; run by hand).
 add_executable(afu-dos-run dos_run.cpp)
 target_link_libraries(afu-dos-run PRIVATE afu-dos)
+add_executable(afu-combat-host combat_host_run.cpp)
+target_link_libraries(afu-combat-host PRIVATE afu-game)
 
 # Native sprite drawing against a snapshot of the original (development check tool).
 add_executable(afu-away-render away_render.cpp)

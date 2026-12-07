@@ -6,6 +6,7 @@
 // Environment: AFU_EVENTS="ms:m:x:y:buttons,ms:k:scancode,ms:shot,..." injects mouse moves/clicks,
 // key scan codes, extra pictures (out.ppm.<ms>.ppm) and machine snapshots ("ms:n", out.ppm.<ms>.snap)
 // at the given game times.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -160,6 +161,55 @@ int main(int argc, char** argv) {
   }
   // Probes (AFU_PROBE="a3ff5,a26ec"): print the registers whenever the game reaches these original addresses,
   // and the dword at +0x14 of every register that points at readable memory (script records keep an id there).
+  // AFU_TRACE_INPUTS=addr: list what a routine (an original address) reads that it did not write
+  // first, from its entry to its return: <write-folder>/inputs.<addr>.txt (address, value).
+  static afu::machine::ReadTracer tracer;
+  if (const char* ti = std::getenv("AFU_TRACE_INPUTS")) {
+    const uint32_t orig = uint32_t(std::stoul(ti, nullptr, 16));
+    const std::string out = std::string(argv[2]) + "/inputs." + ti + ".txt";
+    m.cpu().add_probe(orig + 0x7ff0000, [&m, orig, out](afu::machine::Cpu& c) {
+      if (c.mem.tracer()) return;
+      std::fprintf(stderr, "%9.0f tracing the inputs of %x\n", m.game_time_ms(), orig);
+      c.mem.set_tracer(&tracer);
+      const uint32_t sp = c.seg[afu::machine::SS].base + c.r[afu::machine::ESP];
+      c.watch_return(c.mem.read32(sp), c.r[afu::machine::ESP] + 4, [&m, out](afu::machine::Cpu& c2) {
+        c2.mem.set_tracer(nullptr);
+        std::vector<std::pair<uint32_t, uint8_t>> v(tracer.inputs.begin(), tracer.inputs.end());
+        std::sort(v.begin(), v.end());
+        if (FILE* f = std::fopen(out.c_str(), "w")) {
+          for (auto& [a, b] : v) std::fprintf(f, "%08x %02x\n", a, b);
+          std::fclose(f);
+        }
+        std::fprintf(stderr, "%9.0f inputs: %zu bytes -> %s\n", m.game_time_ms(), v.size(), out.c_str());
+      });
+    });
+  }
+  // AFU_SNAP_AT=addr: at the first entry of that original routine, write every mapped page and the
+  // stack pointer to <write-folder>/arena.<addr>.bin (for running native code on its own).
+  if (const char* sa = std::getenv("AFU_SNAP_AT")) {
+    const uint32_t orig = uint32_t(std::stoul(sa, nullptr, 16));
+    const std::string out = std::string(argv[2]) + "/arena." + sa + ".bin";
+    m.cpu().add_probe(orig + 0x7ff0000, [&m, out](afu::machine::Cpu& c) {
+      static bool done = false;
+      if (done) return;
+      done = true;
+      if (FILE* f = std::fopen(out.c_str(), "wb")) {
+        const uint32_t esp = c.r[afu::machine::ESP];
+        const uint32_t clock = c.mem.read32(0x7ff0000 + 0x159554);
+        std::fwrite("AFUARENA", 1, 8, f);
+        std::fwrite(&esp, 4, 1, f);
+        std::fwrite(&clock, 4, 1, f);
+        size_t pages = 0;
+        c.mem.for_each_page([&](uint32_t a, const uint8_t* p) {
+          std::fwrite(&a, 4, 1, f);
+          std::fwrite(p, 1, afu::machine::Memory::kPageSize, f);
+          ++pages;
+        });
+        std::fclose(f);
+        std::fprintf(stderr, "%9.0f arena: %zu pages, esp %08x -> %s\n", m.game_time_ms(), pages, esp, out.c_str());
+      }
+    });
+  }
   if (const char* pr = std::getenv("AFU_PROBE")) {
     std::string list = pr;
     for (size_t p = 0; p < list.size();) {
