@@ -7,6 +7,7 @@
 #include "afu/space/ai.h"
 #include "afu/space/camera.h"
 #include "afu/space/gfx.h"
+#include "afu/space/menu.h"
 #include "afu/space/flight.h"
 #include "afu/space/fx.h"
 #include "afu/space/lists.h"
@@ -59,9 +60,9 @@ bool tactic_command(Mem& m, Fallback& fb, std::uint32_t fn, std::uint32_t a, std
         print({m.g(0xfaa01), m.r32(a + 4)});
       }
       if (m.r32(a + 0xc) != 0)
-        fb.call(0x9705a, {a});
+        menu_add_group(m, fb, a);  // 0x9705a
       else
-        fb.call(0x970d5, {m.r32(a + 4)});
+        menu_end_group(m, fb, m.r32(a + 4), esp - 0x18);  // 0x970d5
       return true;
     case 0x7e20e:  // warp out (transporter ships)
       if (m.r32(turn_ship(m) + 0x24) == 0 && (m.r8(turn_ship(m) + 0x28) & 0x80) == 0 && m.r32(m.g(0x210d8c)) == 0 &&
@@ -404,7 +405,10 @@ void system_switch(T& t) {  // 0x7f8a7
     t.print({t.m.g(0xfa9b1), t.m.r32(a + 8)});
     t.print({t.m.g(0xfa9c7), t.m.r32(a + 4)});
   }
-  t.fb.call(t.m.r32(a + 0xc) != 0 ? 0x96eea : 0x96f8d, {a});
+  if (t.m.r32(a + 0xc) != 0)
+    menu_add_entry(t.m, t.fb, a);  // 0x96eea
+  else
+    menu_remove_entry(t.m, t.fb, a);  // 0x96f8d
   t.w(0xc, t.after(c));
 }
 

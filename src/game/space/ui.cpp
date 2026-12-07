@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/ui.h"
+#include "afu/space/menu.h"
 #include "afu/space/tactics.h"
 
 #include "afu/space/gfx.h"
@@ -90,7 +91,10 @@ void toggle_button(Mem& m, Fallback& fallback, std::uint32_t b) {
   if (m.r32(b + 0x48) == 0) {
     if (I(m, b + 4) >= clk(m)) return;
     const std::uint32_t sw = m.r32(b + 0x40);
-    fallback.call(m.r32(sw + 4) != 0 ? 0x96ea7 : 0x96e6e, {sw});
+    if (m.r32(sw + 4) != 0)
+      menu_close_group(m, fallback, sw);  // 0x96ea7
+    else
+      menu_open_group(m, fallback, sw);  // 0x96e6e
     put_picture(m, I(m, b + 8), I(m, b + 0xc), m.r32(b + 0x38));
     caption(m, b);
     m.w32(b + 4, std::uint32_t(clk(m) + 0x48));

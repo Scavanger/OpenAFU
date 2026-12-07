@@ -17,6 +17,7 @@
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
+#include "afu/space/menu.h"
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
 #include "afu/space/release.h"
@@ -1507,6 +1508,48 @@ uint64_t native_restart_tactics(NativeCall& c) {  // 0x7e149
 uint64_t native_unpack_picture(NativeCall& c) {  // 0x333ad
   GuestMem m(c);
   space::unpack_picture(m, c.arg(0), c.arg(1), c.arg(2), c.arg(3));
+  return 0;
+}
+uint64_t native_menu_rebuild(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_rebuild(m, fallback);
+  return 0;
+}
+uint64_t native_menu_add_group(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_add_group(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_menu_end_group(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_end_group(m, fallback, c.arg(0), c.esp);
+  return 0;
+}
+uint64_t native_menu_add_entry(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_add_entry(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_menu_remove_entry(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_remove_entry(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_menu_open_group(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_open_group(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_menu_close_group(NativeCall& c) {
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::menu_close_group(m, fallback, c.arg(0));
   return 0;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
