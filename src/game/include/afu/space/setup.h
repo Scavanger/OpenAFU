@@ -104,4 +104,12 @@ void raise_shields(Mem& m, Fallback& fallback, bool on);
 // 0x7a025(level, esp): the power preset `level` chosen from its button (sounds, battle stations at 4).
 void choose_power_level(Mem& m, Fallback& fallback, std::int32_t level, std::uint32_t esp);
 
+// 0x882a1(ship, name, esp): the ship's phaser banks by its type (+0x18): emitter places and beams
+// from tables, one emitter model per bank, the beam animation; 0 for an unknown type.
+std::uint8_t make_phaser_banks(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t name, std::uint32_t esp);
+// 0x84cd6: the space screen's picture resource (0x210dfc) opened and its pictures listed in [0x1896a4]+0xc.
+void load_screen_pictures(Mem& m, Fallback& fallback);
+// 0x84ec5(esp): the space screen's background shown and the panelled 3D view set up.
+void show_space_screen(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space

@@ -8,6 +8,7 @@
 #include "afu/space/levels.h"
 #include "afu/space/lists.h"
 #include "afu/space/scanner.h"
+#include "afu/space/viewport.h"
 #include "afu/space/math3d.h"
 #include "afu/space/models.h"
 #include "afu/space/release.h"
@@ -633,6 +634,85 @@ void choose_power_level(Mem& m, Fallback& fb, std::int32_t level, std::uint32_t 
     if (shown()) draw_cleared_box(m, box);  // 0x32073
   }
   m.w32(m.g(0x210d5c), std::uint32_t(level));
+}
+
+std::uint8_t make_phaser_banks(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name, std::uint32_t esp) {
+  static const std::uint32_t kTables[10][4] = {
+      {0x167858, 2, 0x16787c, 2}, {0x1677ec, 2, 0x167810, 2}, {0x167780, 2, 0x1677a4, 6}, {0x167930, 2, 0x167954, 2},
+      {0x16799c, 2, 0x1679c0, 2}, {0x1678c4, 2, 0x1678e8, 2}, {0x167780, 2, 0x1677a4, 2}, {0x167a50, 2, 0x167a08, 2},
+      {0x167abc, 2, 0x167a74, 2}, {0x167930, 2, 0x167954, 2}};
+  const std::uint8_t type = m.r8(ship + 0x18);
+  if (type > 9) {
+    fb.call(0x27eac, {m.g(0xfbd56)});
+    return 0;
+  }
+  const auto& t = kTables[type];
+  for (std::uint32_t i = 0; i < t[1]; ++i)  // memcpy 0xb2829
+    for (std::uint32_t k = 0; k < 0xc; k += 4) m.w32(ship + 0x56c + i * 0xc + k, m.r32(m.g(t[0]) + i * 0xc + k));
+  for (std::uint32_t i = 0; i < t[3]; ++i)
+    for (std::uint32_t k = 0; k < 0xc; k += 4) m.w32(ship + 0x59c + i * 0x3c + 0x10 + k, m.r32(m.g(t[2]) + i * 0xc + k));
+  m.w32(ship + 0x590, t[3]);
+  const bool player = (std::int32_t(m.r32(ship + 0x15)) >> 24) == 2;
+  const std::uint32_t base = m.r32(m.r32(ship + 0x564) + 0x20) + (player ? 0x7ec : 0x4e0);
+  for (std::uint32_t i = 0; i < m.r32(ship + 0x590); ++i) {
+    const std::uint32_t slot = ship + 0x59c + i * 0x3c;
+    m.w32(slot, fb.call(0x276ec, {0x7c, m.g(0xfbd7e), m.g(0xfbd69), 0x7b0}));
+    if (m.r32(slot) == 0) fatal(m, fb, 0xfbd8f, 0xfbd85, 0xfbda8, 0xfbd93, 0x7b1, 0xfbdcc);
+    const std::uint32_t model = fb.call(0xba4a4, {m.g(0xfbdd6)});  // LoadModel
+    if (model == 0) fatal(m, fb, 0xfbdfa, 0xfbde1, 0xfbe13, 0xfbdfe, 0x7b4, 0xfbe37);
+    const std::uint32_t r = fb.call(0x276ec, {0x68, m.g(0xfbe65), m.g(0xfbe50), 0x7b6});
+    m.w32(r, 0x3e800);
+    m.w32(r + 4, 0x300);
+    m.w32(r + 8, model);
+    m.w32(r + 0x34, 0);
+    m.w32(r + 0x38, 0);
+    m.w32(r + 0x3c, model);
+    m.w32(m.r32(slot) + 0x18, r);
+    fb.call(0xbaacc, {m.r32(m.r32(m.r32(slot) + 0x18) + 8), m.g(0xfbe6d)});  // LoadMaterials
+    m.w32(slot + 4, player ? m.r32(gl(m, 0x1896a4) + 0x88) + i * 0x30 : 0);
+    m.w32(slot + 0xc, base + i * 0x9c);
+    m.w32(slot + 8, 0);
+  }
+  m.w32(ship + 0x598, load_anim(m, fb, name, esp - 0x10 - 0x2c - 8));  // 0x786bc
+  if (m.r32(ship + 0x598) == 0) fatal(m, fb, 0xfbe98, 0xfbe78, 0xfbeb1, 0xfbe9c, 0x7d0, 0xfbed5);
+  unpack_anim(m, fb, m.r32(ship + 0x598), m.g(0xfbef5));  // 0x78c4a
+  return 1;
+}
+
+void load_screen_pictures(Mem& m, Fallback& fb) {
+  if (gl(m, 0x210dfc) != 0) {
+    const std::uint32_t r = gl(m, 0x210dfc);
+    if (r != 0) fb.call(0x279d0, {fb.call(0x21b24, {r, 0})});
+    m.w32(m.g(0x210dfc), 0);
+  }
+  const std::uint32_t p = fb.call(0x279a8, {0x10, m.g(0xfb862), 0x542});
+  m.w32(m.g(0x210dfc), p != 0 ? fb.call(0x21aa9, {p, m.g(0xfb877)}) : p);
+  const std::uint32_t n = std::uint32_t(std::int32_t(std::int16_t(fb.call(0x42d80, {gl(m, 0x210dfc)}))));
+  m.w32(gl(m, 0x1896a4) + 0xc, fb.call(0x276ec, {n * 4, m.g(0xfb896), m.g(0xfb881), 0x546}));
+  if (m.r32(gl(m, 0x1896a4) + 0xc) == 0) fatal(m, fb, 0xfb8ad, 0xfb89e, 0xfb8c6, 0xfb8b1, 0x549, 0xfb8ea);
+  for (std::uint32_t i = 0; i < n; ++i) {
+    const std::uint32_t pic = fb.call(0x21b52, {gl(m, 0x210dfc), std::uint32_t(std::int32_t(std::int16_t(i)))});
+    m.w32(m.r32(gl(m, 0x1896a4) + 0xc) + 4 * i, pic);
+  }
+}
+
+void show_space_screen(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t rect = esp - 0x10 - 0x10;
+  m.w32(rect, 0);
+  m.w32(rect + 4, 0);
+  m.w32(rect + 8, 0x27f);
+  m.w32(rect + 0xc, 0x1df);
+  fb.call(0x35064, {rect});
+  fb.call(0x279a4, {});
+  fb.call(0x1499c, {m.g(0xfb90e), 1});
+  m.w8(gl(m, 0x1896a4) + 0x74, 1);
+  const std::uint32_t v[7] = {0x13f, 0x17, 0x27f, 0xf3, 0x140, 0xdc, 0x3abf};
+  for (std::uint32_t k = 0; k < 7; ++k) m.w32(m.g(0x16838c) + 4 * k, v[k]);
+  screen_view(m, fb);  // 0x9a6cf
+  mark_dirty_rows(m, 0, 0, 0x27f, 0x1df);  // 0x345ba
+  fb.call(0x2769f, {});
+  fb.call(0x28149, {});
+  fb.call(0xb1b79, {m.r32(m.g(0x159554)) & 0xff});  // srand
 }
 
 }  // namespace afu::space

@@ -1883,6 +1883,23 @@ uint64_t native_choose_power_level(NativeCall& c) {  // 0x7a025
   space::choose_power_level(m, fallback, int32_t(c.arg(0)), c.esp);
   return 0;
 }
+uint64_t native_make_phaser_banks(NativeCall& c) {  // 0x882a1
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::make_phaser_banks(m, fallback, c.arg(0), c.arg(1), c.esp);
+}
+uint64_t native_load_screen_pictures(NativeCall& c) {  // 0x84cd6
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_screen_pictures(m, fallback);
+  return 0;
+}
+uint64_t native_show_space_screen(NativeCall& c) {  // 0x84ec5
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::show_space_screen(m, fallback, c.esp);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);
