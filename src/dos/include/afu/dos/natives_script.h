@@ -185,6 +185,7 @@ uint64_t native_toggle_view(NativeCall& c);
 uint64_t native_power_bars(NativeCall& c);
 uint64_t native_decode_gif(NativeCall& c);
 uint64_t native_decode_lbm(NativeCall& c);
+uint64_t native_decode_pcx(NativeCall& c);
 uint64_t native_engage(NativeCall& c);
 uint64_t native_restart_tactics(NativeCall& c);
 uint64_t native_unpack_picture(NativeCall& c);

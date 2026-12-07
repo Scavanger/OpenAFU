@@ -374,4 +374,48 @@ std::uint32_t decode_lbm(Mem& m, Fallback& fb, std::uint32_t b, std::uint32_t es
   return 0;
 }
 
+std::uint32_t decode_pcx(Mem& m, Fallback& fb, std::uint32_t b) {
+  const std::uint32_t hdr = m.g(0x2370f4);
+  if (fb.call(0x9a9ce, {hdr, 0x80}) != 0x80) return 2;
+  if (m.r8(hdr) != 0xa || m.r8(hdr + 1) != 5) return 2;
+  m.w16(b + 4, 8);
+  if (fb.call(0x9aae3, {0xfffffcffu, 2}) != 0) return 2;  // the palette: 0x301 before the end
+  const std::uint32_t pal = fb.call(0x9a789, {0x300});
+  m.w32(b + 0xc, pal);
+  if (pal == 0) return 6;
+  if (fb.call(0x9a950, {}) != 0xc || fb.call(0x9a9ce, {m.r32(b + 0xc), 0x300}) == 0) {
+    fb.call(0x9a7bf, {m.r32(b + 0xc)});
+    return 2;
+  }
+  fb.call(0x9aae3, {0x80, 0});
+  m.w16(m.g(0x238176), m.r16(m.g(0x237136)));
+  m.w16(b, std::uint16_t(m.r16(m.g(0x2370fc)) - m.r16(m.g(0x2370f8)) + 1));
+  m.w16(b + 2, std::uint16_t(m.r16(m.g(0x2370fe)) - m.r16(m.g(0x2370fa)) + 1));
+  const std::int32_t size = std::int16_t(m.r16(b)) * (std::int32_t(m.r32(b)) >> 16);
+  const std::uint32_t pix = fb.call(0x9a789, {std::uint32_t(size)});
+  m.w32(b + 0x10, pix);
+  if (pix == 0) {
+    fb.call(0x9a7bf, {m.r32(b + 0xc)});
+    return 6;
+  }
+  std::uint32_t dst = pix;
+  if (std::int16_t(m.r16(b + 2)) <= 0) return 0;
+  std::int16_t row = 0;
+  do {
+    std::int16_t x = 0;  // 0xbfb70
+    do {
+      const std::uint32_t c = fb.call(0x9a950, {});
+      if ((c & 0xc0) == 0xc0) {
+        const std::uint8_t v = std::uint8_t(fb.call(0x9a950, {}));
+        for (std::uint16_t k = std::uint16_t(c & 0x3f); k-- != 0;) m.w8(dst + std::uint32_t(std::int32_t(x++)), v);
+      } else {
+        m.w8(dst + std::uint32_t(std::int32_t(x++)), std::uint8_t(c));
+      }
+    } while (x < std::int16_t(m.r16(m.g(0x238176))));
+    dst += std::uint32_t(std::int32_t(std::int16_t(m.r16(b))));
+    ++row;
+  } while (row < std::int16_t(m.r16(b + 2)));
+  return 0;
+}
+
 }  // namespace afu::space

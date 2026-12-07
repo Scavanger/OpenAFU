@@ -432,7 +432,7 @@ void load_texture(Mem& m, Fallback& fallback, std::uint32_t esp, std::uint32_t n
   else if (same_ext(m, ext, m.g(0x101d40), 3))
     r = std::int16_t(decode_lbm(m, fallback, info, esp - 0x84));  // 0xbf428 LBM
   else if (same_ext(m, ext, m.g(0x101d44), 3))
-    r = std::int16_t(fallback.call(0xbfa1c, {info}));  // PCX
+    r = std::int16_t(decode_pcx(m, fallback, info));  // 0xbfa1c PCX
   fallback.call(0x9a8fb, {});
   if (r != 0) return;
   const std::uint32_t t = fallback.call(0x9a789, {0x1c});

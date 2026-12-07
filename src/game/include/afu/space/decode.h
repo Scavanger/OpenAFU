@@ -23,4 +23,8 @@ std::uint32_t decode_gif(Mem& m, Fallback& fallback, std::uint32_t info, std::ui
 // chunk is missing.
 std::uint32_t decode_lbm(Mem& m, Fallback& fallback, std::uint32_t info, std::uint32_t esp);
 
+// 0xbfa1c(info): a PCX (8-bit, palette from the file's end) into info; rows by 0xbfb70 (RLE over the
+// header's bytes per line, 0x238176). 0, 2 not a PCX / no palette, 6 no memory.
+std::uint32_t decode_pcx(Mem& m, Fallback& fallback, std::uint32_t info);
+
 }  // namespace afu::space

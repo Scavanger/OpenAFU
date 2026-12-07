@@ -1598,6 +1598,11 @@ uint64_t native_decode_lbm(NativeCall& c) {  // 0xbf428
   GuestFallback fallback(c);
   return space::decode_lbm(m, fallback, c.arg(0), c.esp);
 }
+uint64_t native_decode_pcx(NativeCall& c) {  // 0xbfa1c
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::decode_pcx(m, fallback, c.arg(0));
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);
