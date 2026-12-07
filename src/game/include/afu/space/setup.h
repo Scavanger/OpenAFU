@@ -172,4 +172,10 @@ void clear_target_slot(Mem& m);  // 0x8f5ed
 // 0x83436: the space screen's six panels and their widgets, from the screen layout ([0x1896a4]+0xc).
 std::uint8_t build_space_panels(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0xa0da4(mission, esp): the mission's sector data (into [0x2115b8]+0xd0 / +0xdc for missions 1..9)
+// and its encounter list (one 0x2c+4n record per encounter group), or 0.
+std::uint32_t load_encounters(Mem& m, Fallback& fallback, std::int32_t mission, std::uint32_t esp);
+// 0x95595(esp): the ship list (0x211380, 0x40 bytes) and encounter list (0x211384) made anew.
+void new_ship_lists(Mem& m, Fallback& fallback, std::uint32_t esp);
+
 }  // namespace afu::space

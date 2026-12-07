@@ -1011,6 +1011,8 @@ const Known kNatives[] = {
     {0x2aa87, "AddMeter", {3, Signature::Returns::Nothing, false}, native_add_meter},
     {0x2ab93, "RingWidgets", {3, Signature::Returns::Nothing, false}, native_ring_widgets},
     {0x83436, "BuildSpacePanels", {0, Signature::Returns::Al, false, {{0x276ec, 4}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}}}, native_build_space_panels, {"PanelInit", "AddSliders", "AddLabels", "AddHotspots", "AddButtons", "AddToggles", "AddAreas", "AddArea", "AddDropAreas", "AddLists", "AddPicture", "AddFrame", "AddButton", "AddMeter", "RingWidgets", "SystemGaugeA", "SystemGaugeB", "InstallSpaceHandlers"}},
+    {0xa0da4, "LoadEncounters", {1, Signature::Returns::Eax, false, {{0xb0b03, 4}, {0x2160c, 2}, {0x21655, 1}, {0x276ec, 4}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}}}, native_load_encounters, {"ListPushBack", "ListNodeAlloc"}},
+    {0x95595, "NewShipLists", {0, Signature::Returns::Nothing, false, {{0x27714, 3}, {0x276ec, 4}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}, {0xb0b03, 4}, {0x2160c, 2}, {0x21655, 1}}}, native_new_ship_lists, {"ListFreeAll", "LoadEncounters", "ListPushBack", "ListNodeAlloc"}},
     {0x97545, "Engage", {1, Signature::Returns::Nothing, false, {{0x27eac, 2}}}, native_engage, {"RestartTactics", "DelegateScript", "ListFreeAll"}},
     {0x7e149, "RestartTactics", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}}}, native_restart_tactics, {"ListFreeAll"}},
     {0x333ad, "UnpackPicture", {4, Signature::Returns::Nothing, false}, native_unpack_picture},

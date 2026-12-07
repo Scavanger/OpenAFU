@@ -1520,4 +1520,87 @@ std::uint8_t build_space_panels(Mem& m, Fallback& fb, std::uint32_t esp) {
   return 1;
 }
 
+std::uint32_t load_encounters(Mem& m, Fallback& fb, std::int32_t mission, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, name = ebp - 0x130, size = ebp - 0x30;
+  const std::uint32_t data = m.r32(m.g(0x2115b8));
+  std::uint32_t list = 0;
+  if (mission < 10 && mission != 0) {
+    fb.call(0xb0b03, {name, m.g(0xfee83), std::uint32_t(mission)});
+    m.w32(data + 0xd0, fb.call(0x2160c, {name, size}));
+    if (m.r32(data + 0xd0) == 0) fatal(m, fb, 0xfeeae, 0xfee8e, 0xfeec7, 0xfeeb2, 0xd0, 0xfeeeb);
+    const std::uint32_t t = m.r32(data + 0xd0);
+    for (std::int32_t i = 0; i < std::int32_t(std::int16_t(m.r16(t))); ++i) {
+      const std::uint32_t at = t + 6 + 8 * std::uint32_t(i);
+      m.w32(at, t + m.r32(at));
+    }
+    fb.call(0xb0b03, {name, m.g(0xfef0b), std::uint32_t(mission)});
+    m.w32(data + 0xdc, fb.call(0x2160c, {name, data + 0xe0}));
+    if (m.r32(data + 0xdc) == 0) fatal(m, fb, 0xfef30, 0xfef19, 0xfef49, 0xfef34, 0xdc, 0xfef6d);
+  }
+  fb.call(0xb0b03, {name, m.g(0xfef84), std::uint32_t(mission)});
+  const std::uint32_t ships = fb.call(0x2160c, {name, size});
+  if (ships == 0) fatal(m, fb, 0xfefb2, 0xfef93, 0xfefcb, 0xfefb6, 0xe3, 0xfefef);
+  fb.call(0xb0b03, {name, m.g(0xff00e), std::uint32_t(mission)});
+  const std::uint32_t groups = fb.call(0x2160c, {name, size});
+  if (groups != 0) {
+    const std::uint32_t end = groups + m.r32(size);
+    for (std::uint32_t g = groups; g < end; g += 0x1b) {
+      const std::uint32_t gid = m.r32(g + 2);
+      if (gid == 0xffffffff) break;  // the original would loop here for ever
+      fb.call(0xb0b03, {name, m.g(0xff01d), std::uint32_t(mission), gid});
+      const std::uint32_t members = fb.call(0x2160c, {name, size});
+      if (members == 0) {
+        fatal(m, fb, 0xff0cb, 0xff0b2, 0xff0e4, 0xff0cf, 0x132, 0xff108);
+        continue;
+      }
+      const std::uint32_t mend = members + m.r32(size);
+      std::uint32_t n = 0;
+      for (std::uint32_t p = members; p < mend && m.r32(p + 2) != 0xffffffff; p += 0x128) ++n;
+      const std::uint32_t r = fb.call(0x276ec, {(n << 2) + 0x30, m.g(0xff043), m.g(0xff02e), 0x109});
+      if (r == 0) fatal(m, fb, 0xff05f, 0xff049, 0xff078, 0xff063, 0x10c, 0xff09c);
+      const std::uint32_t s = ships + gid * 0x2d;
+      m.w32(r, gid);
+      m.w32(r + 4, n);
+      m.w16(r + 8, m.r16(s + 6));
+      m.w32(r + 0xc, m.r32(s + 8));
+      m.w8(r + 0x10, m.r8(s + 0xc));
+      m.w32(r + 0x14, m.r32(s + 0xd));
+      m.w32(r + 0x18, m.r32(s + 0x11));
+      m.w32(r + 0x1c, std::uint32_t(std::int32_t(std::int16_t(m.r16(s + 0x15)))));
+      m.w32(r + 0x20, std::uint32_t(std::int32_t(std::int16_t(m.r16(s + 0x17)))));
+      m.w16(r + 0x24, m.r16(s));
+      m.w16(r + 0x26, m.r16(s + 2));
+      m.w8(r + 0x28, m.r8(s + 4));
+      m.w8(r + 0x29, m.r8(s + 5));
+      m.w8(r + 0x2a, m.r8(s + 0x19));
+      std::uint32_t k = 0;
+      for (std::uint32_t p = members; p < mend && m.r32(p + 2) != 0xffffffff; p += 0x128) m.w32(r + 0x2c + 4 * k++, m.r32(p + 2));
+      list = list_push_back(m, fb, list, r);  // 0x2b4fa
+      fb.call(0x21655, {members});
+    }
+    fb.call(0x21655, {groups});
+  } else {
+    fatal(m, fb, 0xff138, 0xff121, 0xff151, 0xff13c, 0x13a, 0xff175);
+  }
+  fb.call(0x21655, {ships});
+  return list;
+}
+
+void new_ship_lists(Mem& m, Fallback& fb, std::uint32_t esp) {
+  if (m.r32(m.g(0x211380)) != 0) fb.call(0x27714, {m.r32(m.g(0x211380)), m.g(0xfce4d), 0x4e9});
+  m.w32(m.g(0x211380), fb.call(0x276ec, {0x40, m.g(0xfce77), m.g(0xfce62), 0x4eb}));
+  if (m.r32(m.g(0x211380)) == 0) fatal(m, fb, 0xfce8d, 0xfce7e, 0xfcea6, 0xfce91, 0x4ec, 0xfceca);
+  if (m.r32(m.g(0x211384)) != 0) {
+    list_free_all(m, fb, m.r32(m.g(0x211384)), m.g(0x27714));  // 0x2b5fd
+    m.w32(m.g(0x211384), 0);
+  }
+  m.w32(m.g(0x211384), load_encounters(m, fb, 0x10, esp - 0x10 - 4 - 4));  // 0xa0da4
+  if (m.r32(m.g(0x211384)) == 0) fatal(m, fb, 0xfcf07, 0xfced9, 0xfcf20, 0xfcf0b, 0x4f7, 0xfcf44);
+  const std::uint32_t l = m.r32(m.g(0x211380));
+  m.w32(l + 0x3c, 0xffffffff);
+  m.w32(l + 0x30, 0);
+  m.w32(l + 0x34, 0);
+  m.w32(l + 0x38, 0);
+}
+
 }  // namespace afu::space
