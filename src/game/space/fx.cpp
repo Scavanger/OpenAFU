@@ -392,12 +392,12 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.w8(ext + 3, std::uint8_t('1' + i));
     guest_strcpy(m, path, name);
     guest_strcat(m, path, ext);
-    std::uint32_t data = fallback.call(0xba4a4, {path});
+    std::uint32_t data = load_model(m, fallback, frame - 0xac - 8, path);  // 0xba4a4
     if (data == 0) {
       guest_strcpy(m, name, m.g(0x16586c));  // "DAMAGE"
       guest_strcpy(m, path, m.g(0x16586c));
       guest_strcat(m, path, m.g(0xf99ab));
-      data = fallback.call(0xba4a4, {path});
+      data = load_model(m, fallback, frame - 0xac - 8, path);  // 0xba4a4
       if (data == 0) {
         fallback.call(0x27eac, {m.g(0xf99c8), m.g(0xf99b0)});
         fallback.call(0x27eac, {m.g(0xf99dc), m.g(0xf99cc), 0x2c1});
@@ -441,7 +441,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       render_object(m, pipeline, piece);
     }
     const std::uint32_t slot = debris + i * 4 + 0x2e8;
-    m.w32(slot, fallback.call(0x95298, {m.g(0xf9a8e)}));  // "bboard"
+    m.w32(slot, create_entity(m, fallback, frame - 0xac - 8, m.g(0xf9a8e)));  // 0x95298 "bboard"
     const std::uint32_t pick = random_below(m, 3);
     const std::uint32_t anim = new_anim_texture(m, fallback, m.r32(m.g(0x210d78) + 4 * pick), m.g(0xf9a95));
     m.w32(m.r32(slot) + 0x30, anim);

@@ -178,4 +178,11 @@ std::uint32_t load_encounters(Mem& m, Fallback& fallback, std::int32_t mission, 
 // 0x95595(esp): the ship list (0x211380, 0x40 bytes) and encounter list (0x211384) made anew.
 void new_ship_lists(Mem& m, Fallback& fallback, std::uint32_t esp);
 
+// 0x27a08: a copy of a string in a new block.
+std::uint32_t str_dup(Mem& m, Fallback& fallback, std::uint32_t s);
+// 0x93ac8(kind, flags, tactics name, shield, esp): a ship of a kind (0..10) with its models,
+// materials, engineering, shield and weapon animations, sounds and tactics; its record.
+std::uint32_t create_ship(Mem& m, Fallback& fallback, std::int32_t kind, std::uint32_t flags, std::uint32_t tactics,
+                          std::uint32_t shield, std::uint32_t esp);
+
 }  // namespace afu::space

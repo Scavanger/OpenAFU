@@ -159,7 +159,7 @@ std::uint32_t create_entity(Mem& m, Fallback& fallback, std::uint32_t esp, std::
     fallback.call(0x1422c, {0, m.g(0xfcd67), r});  // "Could not create entity."
   }
   m.w32(e + 0xb0, e + 0x34);
-  const std::uint32_t model = fallback.call(0xba4a4, {obj});
+  const std::uint32_t model = load_model(m, fallback, ebp - 0x30 - 8, obj);  // 0xba4a4
   if (model == 0) {
     fallback.call(0x27714, {e, m.g(0xfcd80), 0x494});
     shut_down_3d(m, fallback);  // 0xbccf8
@@ -178,7 +178,7 @@ std::uint32_t create_entity(Mem& m, Fallback& fallback, std::uint32_t esp, std::
   m.w32(m.r32(e + 0xb0) + 0x18, rec);
   m.w32(e + 0x2c, 0);
   m.w32(e + 0x30, 0);
-  fallback.call(0xbaacc, {m.r32(m.r32(m.r32(e + 0xb0) + 0x18) + 8), mtl});
+  load_materials(m, fallback, ebp - 0x30 - 0xc, m.r32(m.r32(m.r32(e + 0xb0) + 0x18) + 8), mtl);  // 0xbaacc
   for (std::uint32_t o = 4; o <= 0x1c; o += 4) m.w32(e + o, 0);
   m.w32(e + 0x28, 0);
   return e;

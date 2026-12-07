@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/setup.h"
 #include <algorithm>
+#include <cstring>
 
 #include "afu/space/ai.h"
 #include "afu/space/camera.h"
@@ -541,7 +542,7 @@ void load_explosions(Mem& m, Fallback& fb, std::uint32_t esp) {
 
 void make_phaser_emitter(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name, std::uint32_t esp) {
   m.w32(ship + 0x558, fb.call(0x276ec, {0x7c, m.g(0xfba8b), m.g(0xfba76), 0x191}));
-  const std::uint32_t model = fb.call(0xba4a4, {m.g(0xfba92)});  // LoadModel
+  const std::uint32_t model = load_model(m, fb, esp - 0x10 - 8 - 8, m.g(0xfba92));  // 0xba4a4
   if (model == 0) fatal(m, fb, 0xfbab7, 0xfba9d, 0xfbad0, 0xfbabb, 0x194, 0xfbaf4);
   const std::uint32_t r = fb.call(0x276ec, {0x68, m.g(0xfbb23), m.g(0xfbb0e), 0x196});
   m.w32(r, 0x3e800);
@@ -551,7 +552,7 @@ void make_phaser_emitter(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t
   m.w32(r + 0x38, 0);
   m.w32(r + 0x3c, model);
   m.w32(m.r32(ship + 0x558) + 0x18, r);
-  fb.call(0xbaacc, {m.r32(m.r32(m.r32(ship + 0x558) + 0x18) + 8), m.g(0xfbb2b)});  // LoadMaterials
+  load_materials(m, fb, esp - 0x10 - 8 - 0xc, m.r32(m.r32(m.r32(ship + 0x558) + 0x18) + 8), m.g(0xfbb2b));  // 0xbaacc
   m.w32(ship + 0x55c, load_anim(m, fb, name, esp - 0x10 - 8 - 8));  // 0x786bc
   unpack_anim(m, fb, m.r32(ship + 0x55c), m.g(0xfbb36));  // 0x78c4a
   if (m.r32(ship + 0x55c) == 0) fatal(m, fb, 0xfbb5d, 0xfbb3e, 0xfbb76, 0xfbb61, 0x1a7, 0xfbb9a);
@@ -662,7 +663,7 @@ std::uint8_t make_phaser_banks(Mem& m, Fallback& fb, std::uint32_t ship, std::ui
     const std::uint32_t slot = ship + 0x59c + i * 0x3c;
     m.w32(slot, fb.call(0x276ec, {0x7c, m.g(0xfbd7e), m.g(0xfbd69), 0x7b0}));
     if (m.r32(slot) == 0) fatal(m, fb, 0xfbd8f, 0xfbd85, 0xfbda8, 0xfbd93, 0x7b1, 0xfbdcc);
-    const std::uint32_t model = fb.call(0xba4a4, {m.g(0xfbdd6)});  // LoadModel
+    const std::uint32_t model = load_model(m, fb, esp - 0x10 - 0x2c - 8, m.g(0xfbdd6));  // 0xba4a4
     if (model == 0) fatal(m, fb, 0xfbdfa, 0xfbde1, 0xfbe13, 0xfbdfe, 0x7b4, 0xfbe37);
     const std::uint32_t r = fb.call(0x276ec, {0x68, m.g(0xfbe65), m.g(0xfbe50), 0x7b6});
     m.w32(r, 0x3e800);
@@ -672,7 +673,7 @@ std::uint8_t make_phaser_banks(Mem& m, Fallback& fb, std::uint32_t ship, std::ui
     m.w32(r + 0x38, 0);
     m.w32(r + 0x3c, model);
     m.w32(m.r32(slot) + 0x18, r);
-    fb.call(0xbaacc, {m.r32(m.r32(m.r32(slot) + 0x18) + 8), m.g(0xfbe6d)});  // LoadMaterials
+    load_materials(m, fb, esp - 0x10 - 0x2c - 0xc, m.r32(m.r32(m.r32(slot) + 0x18) + 8), m.g(0xfbe6d));  // 0xbaacc
     m.w32(slot + 4, player ? m.r32(gl(m, 0x1896a4) + 0x88) + i * 0x30 : 0);
     m.w32(slot + 0xc, base + i * 0x9c);
     m.w32(slot + 8, 0);
@@ -1601,6 +1602,147 @@ void new_ship_lists(Mem& m, Fallback& fb, std::uint32_t esp) {
   m.w32(l + 0x30, 0);
   m.w32(l + 0x34, 0);
   m.w32(l + 0x38, 0);
+}
+
+std::uint32_t str_dup(Mem& m, Fallback& fb, std::uint32_t s) {
+  const std::uint32_t n = str_len(m, s);
+  const std::uint32_t d = fb.call(0x276ec, {n + 1, m.g(0xf2701), m.g(0xf26fb), 0});
+  for (std::uint32_t k = 0; k <= n; ++k) m.w8(d + k, m.r8(s + k));
+  return d;
+}
+
+namespace {
+void str_copy(Mem& m, std::uint32_t d, std::uint32_t s) {  // 0xb14f9
+  for (std::uint32_t k = 0;; ++k) {
+    const std::uint8_t c = m.r8(s + k);
+    m.w8(d + k, c);
+    if (c == 0) break;
+  }
+}
+void str_cat(Mem& m, std::uint32_t d, std::uint32_t s) { str_copy(m, d + str_len(m, d), s); }  // 0xb151e
+std::uint32_t float_max3(Mem& m, std::uint32_t v) {  // the larger of v[0], v[1], then of that and v[2] (bits)
+  const float a = m.rf(v), b = m.rf(v + 4);
+  const std::uint32_t ab = a > b ? m.r32(v) : m.r32(v + 4);
+  float t;
+  const std::uint32_t abits = ab;
+  std::memcpy(&t, &abits, 4);
+  return t > m.rf(v + 8) ? ab : m.r32(v + 8);
+}
+}  // namespace
+
+std::uint32_t create_ship(Mem& m, Fallback& fb, std::int32_t kind, std::uint32_t flags, std::uint32_t tactics,
+                          std::uint32_t shield, std::uint32_t esp) {
+  const std::uint32_t ebp = esp - 0x10, inner = ebp - 0xbc;
+  const std::uint32_t mtl = ebp - 0x2c, mtr = ebp - 0x3c, dv = ebp - 0x4c, dr = ebp - 0x5c, dmg = ebp - 0x6c,
+                      bin = ebp - 0x80, pic = ebp - 0xac;
+  const std::uint32_t k = std::uint32_t(kind);
+  if (kind <= -1 || kind >= 0xb) fatal(m, fb, 0xfc999, 0xfc988, 0xfc9b2, 0xfc99d, 0x16e, 0xfc9d6);
+  const std::uint32_t base = m.r32(m.g(0x167ff0) + 4 * k);
+  const std::uint32_t names[] = {mtl, mtr, dv, dr, dmg};
+  const std::uint32_t ext[] = {0xfc9e7, 0xfc9ec, 0xfc9f1, 0xfc9f6, 0xfc9fb};
+  for (std::uint32_t n : names) str_copy(m, n, base);
+  for (int i = 0; i < 5; ++i) str_cat(m, names[i], m.g(ext[i]));
+  if (kind == 10 && m.r8(m.g(0x211400)) != 0) m.w8(mtl, m.r8(m.g(0x211400)));
+  if (tactics == 0 && (flags & 0x4000) != 0) {
+    str_copy(m, bin, base);
+    str_cat(m, bin, m.g(0xfca00));
+    tactics = bin;
+    m.w32(esp + 0xc, bin);
+  }
+  const std::uint32_t ship = fb.call(0x276ec, {0x7ec, m.g(0xfca1a), m.g(0xfca05), 0x18b});
+  if (ship == 0) fatal(m, fb, 0xfca3a, 0xfca21, 0xfca53, 0xfca3e, 0x18c, 0xfca77);
+  str_copy(m, ship, base);
+  m.w32(ship + 0xc4, ship + 0x48);
+  const std::uint32_t models = fb.call(0x276ec, {0xd0, m.g(0xfcaa5), m.g(0xfca90), 0x194});
+  std::uint32_t model = load_model(m, fb, inner - 8, dv);  // 0xba4a4
+  if (model == 0) fatal(m, fb, 0xfcac7, 0xfcaad, 0xfcae0, 0xfcacb, 0x19f, 0xfcb04);
+  m.w32(models, m.r32(m.g(0x167f98) + 8 * k));
+  m.w32(models + 4, m.r32(m.g(0x211388)));
+  m.w32(models + 8, model);
+  model = (flags & 0x8000) != 0 ? load_model(m, fb, inner - 8, dr) : 0;
+  int levels;
+  if (model == 0) {
+    m.w32(models + 0x34, 0x3e800);
+    m.w32(models + 0x38, m.r32(m.g(0x211388)));
+    m.w32(models + 0x3c, m.r32(models + 8));
+    for (std::uint32_t f : {0x68u, 0x6cu, 0x70u}) m.w32(models + f, 0);
+    levels = 2;
+  } else {
+    m.w32(models + 0x34, m.r32(m.g(0x167f9c) + 8 * k));
+    m.w32(models + 0x38, m.r32(m.g(0x211388)));
+    m.w32(models + 0x3c, model);
+    m.w32(models + 0x68, 0x3e800);
+    m.w32(models + 0x6c, m.r32(m.g(0x211388)) | 0x3b00);
+    m.w32(models + 0x70, model);
+    for (std::uint32_t f : {0x9cu, 0xa0u, 0xa4u}) m.w32(models + f, 0);
+    levels = 3;
+  }
+  m.w32(m.r32(ship + 0xc4) + 0x18, models);
+  auto lod = [&](std::uint32_t f) { return m.r32(m.r32(m.r32(ship + 0xc4) + 0x18) + f); };
+  load_materials(m, fb, inner - 0xc, lod(8), mtl);  // 0xbaacc
+  load_materials(m, fb, inner - 0xc, lod(0x3c), (flags & 0x8000) != 0 ? mtr : mtl);
+  if (levels == 3) load_materials(m, fb, inner - 0xc, lod(0x70), mtr);
+  if ((flags & 0x800) != 0) {
+    m.w32(ship + 0x118, m.r32(find_model(m, mtl) + 0x54));  // 0xbb1c4
+    m.w32(ship + 0x11c, load_texture_set(m, fb, dmg, inner - 8));  // 0x7aa35
+  } else {
+    m.w32(ship + 0x118, 0);
+  }
+  m.w8(ship + 0x18, std::uint8_t(kind));
+  for (std::uint32_t f : {0x138u, 0x13cu, 0x140u, 0x190u}) m.w32(ship + f, 0);
+  const float size = float(std::int32_t(m.r32(m.g(0x16808c) + 4 * k)));
+  m.wf(ship + 0x1a8, size);
+  m.wf(ship + 0x1ac, size);
+  for (std::uint32_t f : {0x194u, 0x198u, 0x19cu, 0x1a0u, 0x1a4u, 0x1b4u, 0x1b8u, 0x1bcu, 0x1c0u}) m.w32(ship + f, 0);
+  m.w8(ship + 0x1c4, 0);
+  m.w32(ship + 0x7e4, 0);
+  m.w32(ship + 0x7e8, 0);
+  m.w32(ship + 0x54c, 0);
+  for (std::uint32_t i = 0; i < 0x3c; ++i) m.w8(ship + 0x7a8 + i, 0);  // memset 0xb1560
+  m.w32(ship + 0x18c, 0);
+  for (std::uint32_t i = 0; i < 0x2d0; ++i) m.w8(ship + 0x1c8 + i, 0);
+  for (std::uint32_t i = 0; i < 0x60; ++i) m.w8(ship + 0x4c8 + i, 0);
+  m.w32(ship + 0x24, 0);
+  const std::uint32_t box = lod(8) + 0x10;
+  m.w32(ship + 0x2c, float_max3(m, box));
+  m.w32(ship + 0x30, m.r32(box));
+  m.w32(ship + 0x34, m.r32(box + 4));
+  m.w32(ship + 0x38, m.r32(box + 8));
+  make_engineering(m, fb, ship);  // 0x70513
+  if (m.r32(ship + 0x564) == 0) fatal(m, fb, 0xfcb3c, 0xfcb1e, 0xfcb55, 0xfcb40, 0x223, 0xfcb79);
+  engineering_readouts(m, fb, m.r32(ship + 0x564));  // 0x70220
+  m.w32(ship + 0x704, create_entity(m, fb, inner - 8, m.g(0xfcb97)));  // 0x95298
+  if (m.r32(ship + 0x704) == 0) fatal(m, fb, 0xfcbb9, 0xfcb9e, 0xfcbd2, 0xfcbbd, 0x22a, 0xfcbf6);
+  auto picture = [&](std::uint32_t from, std::uint8_t bit) {
+    str_copy(m, pic, m.r32(m.g(from)));
+    if ((m.r8(m.g(0x168020) + 8 * k) & bit) != 0) m.w8(pic, m.r8(m.g(0x16801c) + 8 * k));
+  };
+  picture(0x168074, 1);
+  m.w8(m.g(0xfcc11) + 7, std::uint8_t(shield + 0x31));
+  m.w32(ship + 0x70c, create_entity(m, fb, inner - 8, m.g(0xfcc11)));
+  if (m.r32(ship + 0x70c) == 0) fatal(m, fb, 0xfcc32, 0xfcc1a, 0xfcc4b, 0xfcc36, 0x23e, 0xfcc6f);
+  load_shield_anim(m, fb, ship, pic, inner - 0xc);  // 0x93a0d
+  picture(0x16807c, 4);
+  if ((flags & 0x400) != 0) make_phaser_emitter(m, fb, ship, pic, inner - 0xc);  // 0x85b38
+  picture(0x168078, 2);
+  if ((flags & 0x200) != 0) make_phaser_banks(m, fb, ship, pic, inner - 0xc);  // 0x882a1
+  if (tactics != 0 && m.r8(tactics) != 0) attach_tactics(m, fb, ship, tactics);  // 0x7cfdf
+  {  // strncpy 0xb2daa
+    std::uint32_t d = m.r32(ship + 0x564), src = base, n = 0x19;
+    for (; n != 0 && m.r8(src) != 0; --n) m.w8(d++, m.r8(src++));
+    for (; n != 0; --n) m.w8(d++, 0);
+  }
+  m.w32(ship + 0x28, flags);
+  if ((m.r8(ship + 0x2b) & 8) != 0) fb.call(0x27eac, {m.g(0xfcc87), ship});
+  m.w32(ship + 0xc8, kind == 2 ? 4 : 1);
+  m.w32(ship + 0xcc, 0);
+  for (std::uint32_t i = 0; i < 0x40; ++i) m.w8(ship + 0xd0 + i, 0);
+  picture(0x168080, 8);
+  m.w32(ship + 0x120, fb.call(0x21f54, {pic, 0, 0}));
+  picture(0x168084, 0x10);
+  m.w32(ship + 0x124, fb.call(0x21f54, {pic, 0, 0}));
+  if (kind == 9) default_submeshes(m, ship);  // 0x7cd62
+  return ship;
 }
 
 }  // namespace afu::space

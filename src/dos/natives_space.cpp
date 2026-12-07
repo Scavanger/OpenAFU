@@ -2146,6 +2146,16 @@ uint64_t native_new_ship_lists(NativeCall& c) {  // 0x95595
   space::new_ship_lists(m, fallback, c.esp);
   return 0;
 }
+uint64_t native_str_dup(NativeCall& c) {  // 0x27a08
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::str_dup(m, fallback, c.arg(0));
+}
+uint64_t native_create_ship(NativeCall& c) {  // 0x93ac8
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::create_ship(m, fallback, int32_t(c.arg(0)), c.arg(1), c.arg(2), c.arg(3), c.esp);
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);
