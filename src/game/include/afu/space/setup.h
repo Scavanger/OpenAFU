@@ -141,4 +141,14 @@ void build_blend_table(Mem& m);                                    // 0xbfca0
 void build_fade_table(Mem& m);                                     // 0xbfff4
 void build_haze_table(Mem& m, std::int32_t r, std::int32_t g, std::int32_t b);  // 0xc01f4
 
+// Engineering records (0x9c-byte systems at +0x20, their count at +0x24).
+// 0x70513(ship): a new engineering record for a ship (the player's, kind 2, reuses [0x1896a8]).
+std::uint32_t make_engineering(Mem& m, Fallback& fallback, std::uint32_t ship);
+// 0x70220(record): its power readout pairs, then its system lists (0x70a96) and a reset (0x71968).
+void engineering_readouts(Mem& m, Fallback& fallback, std::uint32_t record);
+void engineering_lists(Mem& m, Fallback& fallback, std::uint32_t record);  // 0x70a96
+void systems_full(Mem& m, std::uint32_t record);                            // 0x76240
+// 0x708ba(record, type, percent): systems of one type (0x100e: all) scaled.
+void scale_systems(Mem& m, std::uint32_t record, std::uint32_t type, std::int32_t percent);
+
 }  // namespace afu::space

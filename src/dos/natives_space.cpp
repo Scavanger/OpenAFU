@@ -1977,6 +1977,33 @@ uint64_t native_set3d_palette(NativeCall& c) {  // 0xc00c8
   space::set_3d_palette(m, fallback, c.arg(0));
   return 0;
 }
+uint64_t native_make_engineering(NativeCall& c) {  // 0x70513
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::make_engineering(m, fallback, c.arg(0));
+}
+uint64_t native_engineering_lists(NativeCall& c) {  // 0x70a96
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::engineering_lists(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_systems_full(NativeCall& c) {  // 0x76240
+  GuestMem m(c);
+  space::systems_full(m, c.arg(0));
+  return 0;
+}
+uint64_t native_engineering_readouts(NativeCall& c) {  // 0x70220
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::engineering_readouts(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_scale_systems(NativeCall& c) {  // 0x708ba
+  GuestMem m(c);
+  space::scale_systems(m, c.arg(0), c.arg(1), int32_t(c.arg(2)));
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

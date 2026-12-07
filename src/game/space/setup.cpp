@@ -1060,4 +1060,139 @@ void set_3d_palette(Mem& m, Fallback& fb, std::uint32_t pal) {
   }
 }
 
+namespace {
+struct SystemList { std::uint32_t field; int n; std::uint32_t at[13]; };
+const SystemList kPlayerLists[] = {
+    {0x28, 12, {0xd68, 0x4e0, 0x7ec, 0x924, 0xb94, 0, 0xf3c, 0xfd8, 0x1380, 0x141c, 0x14b8, 0xe04}},
+    {0x40, 13, {0x4e0, 0x11ac, 0x1248, 0x12e4, 0x7ec, 0x9c0, 0xc30, 0xf3c, 0xfd8, 0x1380, 0x141c, 0x14b8, 0xe04}},
+    {0x2c, 12, {0x9c, 0xccc, 0x57c, 0x888, 0x924, 0xb94, 0xf3c, 0xfd8, 0x1380, 0x141c, 0x14b8, 0xe04}},
+    {0x44, 10, {0x444, 0x57c, 0xc30, 0x9c0, 0xf3c, 0xfd8, 0x1380, 0x141c, 0x14b8, 0xe04}},
+    {0x30, 6, {0x138, 0x1074, 0xa5c, 0xf3c, 0xea0, 0x618}},
+    {0x38, 6, {0x270, 0x1110, 0xaf8, 0xfd8, 0xea0, 0x618}},
+    {0x3c, 9, {0x30c, 0x618, 0x6b4, 0x750, 0xccc, 0xea0, 0x141c, 0x14b8, 0xe04}},
+    {0x34, 6, {0x1d4, 0x4e0, 0x750, 0x9c0, 0xc30, 0x1380}},
+};
+const SystemList kOtherLists[] = {
+    {0x28, 7, {0x4e0, 0x618, 0x444, 0x7ec, 0x888, 0xa5c, 0x750}},
+    {0x3c, 11, {0x57c, 0x6b4, 0x3a8, 0x750, 0xaf8, 0xb94, 0x924, 0x9c0, 0x7ec, 0x888, 0xa5c}},
+    {0x38, 6, {0x618, 0x7ec, 0x888, 0xa5c, 0x750, 0x3a8}},
+    {0x2c, 11, {0x4e0, 0x57c, 0x7ec, 0x888, 0xa5c, 0x750, 0x3a8, 0xaf8, 0xb94, 0x924, 0x9c0}},
+    {0x34, 6, {0xaf8, 0x924, 0x9c0, 0x7ec, 0x888, 0xa5c}},
+    {0x30, 9, {0x750, 0x3a8, 0xaf8, 0xb94, 0x924, 0x9c0, 0x7ec, 0x888, 0xa5c}},
+};
+std::int32_t si32(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
+}  // namespace
+
+void engineering_lists(Mem& m, Fallback& fb, std::uint32_t rec) {
+  const std::uint32_t sys = m.r32(rec + 0x20), ship = m.r32(rec + 0x4c);
+  const bool player = ship == 0 || std::int8_t(m.r8(ship + 0x18)) == 2;
+  const SystemList* lists = player ? kPlayerLists : kOtherLists;
+  const int count = player ? 8 : 6;
+  for (int j = 0; j < count; ++j) {
+    const SystemList& g = lists[j];
+    std::uint32_t list = 0;
+    for (int i = 0; i < g.n; ++i) list = list_push_back(m, fb, list, sys + g.at[i]);  // 0x2b4fa
+    m.w32(rec + g.field, list);
+  }
+}
+
+void systems_full(Mem& m, std::uint32_t rec) {
+  for (std::uint32_t i = 0; i < m.r32(rec + 0x24); ++i) {
+    const std::uint32_t s = m.r32(rec + 0x20) + i * 0x9c;
+    m.w32(s + 0x98, m.r32(s + 0x30));
+    m.w32(s + 0x90, m.r32(s + 0x30));
+  }
+}
+
+void engineering_readouts(Mem& m, Fallback& fb, std::uint32_t rec) {
+  const std::uint32_t sys = m.r32(rec + 0x20), tbl = m.g(0x161364);
+  const std::uint32_t n = m.r32(rec + 0x24);
+  if (m.r32(rec + 0x4c) == 0 || rec == m.r32(m.g(0x1896a8))) {
+    const double scale = m.rd(m.g(0xf8208)), unit = m.rd(m.g(0xf8210));
+    for (std::uint32_t i = 0; i < n; ++i) {
+      const std::uint32_t k = i <= 7 ? m.r32(m.g(0x164bac) + 4 * i) : i;
+      const std::uint32_t s = sys + k * 0x9c, a = tbl + 2 * i * 0x30, b = tbl + (2 * i + 1) * 0x30;
+      m.w32(s + 0x88, b);
+      m.w32(s + 0x8c, a);
+      m.w32(b + 4, std::uint32_t(truncate_to_int(double(si32(m, s + 0x30)) / double(si32(m, s + 0x38)) * scale)));
+      m.w32(b, std::uint32_t(truncate_to_int(double(si32(m, s + 0x34)) / double(si32(m, s + 0x38)) * scale)));
+      m.w32(a, std::uint32_t(truncate_to_int(double(si32(m, s + 0x64)) / unit * scale)));
+      m.w32(a + 4, std::uint32_t(truncate_to_int(double(si32(m, s + 0x60)) / unit * scale)));
+      m.w32(b + 0x2c, s);
+      m.w32(a + 0x2c, s);
+    }
+  } else {
+    for (std::uint32_t i = 0; i < n; ++i) {
+      m.w32(sys + i * 0x9c + 0x88, 0);
+      m.w32(sys + i * 0x9c + 0x8c, 0);
+    }
+  }
+  engineering_lists(m, fb, rec);
+  reset_power(m, rec);  // 0x71968
+}
+
+void scale_systems(Mem& m, std::uint32_t rec, std::uint32_t type, std::int32_t percent) {
+  const float f = float(double(percent) / m.rd(m.g(0xf848c)));
+  for (std::uint32_t i = 0; i < m.r32(rec + 0x24); ++i) {
+    const std::uint32_t s = m.r32(rec + 0x20) + i * 0x9c;
+    if (type != 0x100e && m.r32(s + 0x20) != type) continue;
+    m.w32(s + 0x30, std::uint32_t(truncate_to_int(double(si32(m, s + 0x30)) * double(f))));
+    m.w32(s + 0x38, std::uint32_t(truncate_to_int(double(si32(m, s + 0x38)) * double(f))));
+    m.w32(s + 0x98, m.r32(s + 0x38));
+    m.w32(s + 0x60, 0);
+  }
+}
+
+std::uint32_t make_engineering(Mem& m, Fallback& fb, std::uint32_t ship) {
+  bool owned = true;
+  std::uint32_t rec;
+  auto copy = [&](std::uint32_t d, std::uint32_t src, std::uint32_t n) {  // memcpy 0xb2829
+    for (std::uint32_t k = 0; k < n; ++k) m.w8(d + k, m.r8(src + k));
+  };
+  if (ship == 0 || std::int8_t(m.r8(ship + 0x18)) == 2) {
+    if (m.r32(m.g(0x1896a8)) != 0) {
+      rec = m.r32(m.g(0x1896a8));
+      owned = false;
+    } else {
+      rec = fb.call(0x276ec, {0xf8, m.g(0xf822b), m.g(0xf8218), 0xef});
+      if (rec == 0) fatal(m, fb, 0xf8260, 0xf8235, 0xf8277, 0xf8264, 0xf2, 0xf829b);
+    }
+    m.w32(rec + 0x50, 2);
+    m.w32(rec + 0x24, 0x23);
+    if (owned) {
+      const std::uint32_t d = fb.call(0x276ec, {0x1554, m.g(0xf82d9), m.g(0xf82c6), 0xf9});
+      if (d == 0) fatal(m, fb, 0xf82fe, 0xf82df, 0xf8315, 0xf8302, 0xfa, 0xf8339);
+      copy(d, m.g(0x162a28), m.r32(rec + 0x24) * 0x9c);
+      m.w32(rec + 0x20, d);
+    }
+    for (std::uint32_t k = 0;; ++k) {  // strcpy 0xb14f9
+      const std::uint8_t c = m.r8(m.g(0xf8358) + k);
+      m.w8(rec + k, c);
+      if (c == 0) break;
+    }
+  } else {
+    rec = fb.call(0x276ec, {0xf8, m.g(0xf8376), m.g(0xf8363), 0x105});
+    if (rec == 0) fatal(m, fb, 0xf839e, 0xf8380, 0xf83b5, 0xf83a2, 0x106, 0xf83d9);
+    const std::uint32_t d = fb.call(0x276ec, {0xc30, m.g(0xf840a), m.g(0xf83f7), 0x108});
+    if (d == 0) fatal(m, fb, 0xf8432, 0xf8413, 0xf8449, 0xf8436, 0x109, 0xf846d);
+    m.w32(rec + 0x50, std::uint32_t(std::int32_t(std::int8_t(m.r8(ship + 0x18)))));
+    m.w32(rec + 0x24, 0x14);
+    m.w32(rec + 0x20, d);
+    copy(d, m.g(0x163f7c), m.r32(rec + 0x24) * 0x9c);
+  }
+  if (owned) {
+    power_readout_init(m, rec, rec + 0x58);  // 0x71eb4
+    m.w32(rec + 0x54, 0);
+    for (std::uint32_t f = 0xc0; f <= 0xf4; f += 4) m.w32(rec + f, 0);
+  }
+  if (ship != 0) {
+    m.w32(ship + 0x564, rec);
+    m.w32(rec + 0x4c, ship);
+  } else {
+    m.w32(rec + 0x4c, 0);
+  }
+  systems_full(m, rec);  // 0x76240
+  return rec;
+}
+
 }  // namespace afu::space
