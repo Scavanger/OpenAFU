@@ -1854,6 +1854,35 @@ uint64_t native_scale_model(NativeCall& c) {  // 0x96c73
   [&] { float f; const uint32_t b = c.arg(1); std::memcpy(&f, &b, 4); space::scale_model(m, c.arg(0), f); }();
   return 0;
 }
+uint64_t native_load_explosions(NativeCall& c) {  // 0x7a941
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::load_explosions(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_make_phaser_emitter(NativeCall& c) {  // 0x85b38
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::make_phaser_emitter(m, fallback, c.arg(0), c.arg(1), c.esp);
+  return 0;
+}
+uint64_t native_full_sliders(NativeCall& c) {  // 0x79164
+  GuestMem m(c);
+  space::full_sliders(m);
+  return 0;
+}
+uint64_t native_raise_shields(NativeCall& c) {  // 0x79303
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::raise_shields(m, fallback, (c.arg(0) & 0xff) != 0);
+  return 0;
+}
+uint64_t native_choose_power_level(NativeCall& c) {  // 0x7a025
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::choose_power_level(m, fallback, int32_t(c.arg(0)), c.esp);
+  return 0;
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

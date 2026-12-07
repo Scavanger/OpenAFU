@@ -5,7 +5,9 @@
 #include "afu/space/camera3d.h"
 #include "afu/space/fx.h"
 #include "afu/space/gfx.h"
+#include "afu/space/levels.h"
 #include "afu/space/lists.h"
+#include "afu/space/scanner.h"
 #include "afu/space/math3d.h"
 #include "afu/space/models.h"
 #include "afu/space/release.h"
@@ -521,6 +523,116 @@ void scale_model(Mem& m, std::uint32_t model, float scale) {
       for (std::uint32_t k = 0; k < 3; ++k) m.wf(v + 4 * k, float(double(m.rf(v + 4 * k)) * double(scale)));
     }
   }
+}
+
+void load_explosions(Mem& m, Fallback& fb, std::uint32_t esp) {
+  for (std::uint32_t i = 0; i < 4; ++i) {
+    const std::uint32_t slot = m.g(0x210d78) + 4 * i;
+    m.w32(slot, load_anim(m, fb, m.r32(m.g(0x165874) + 4 * i), esp - 0x10 - 4 - 8));  // 0x786bc
+    if (m.r32(slot) == 0) fb.call(0x27eac, {m.g(0xf9656), m.g(0xf962f), m.g(0xf961f), 0x10c});
+    unpack_anim(m, fb, m.r32(slot), m.g(0xf9673));  // 0x78c4a
+  }
+}
+
+void make_phaser_emitter(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t name, std::uint32_t esp) {
+  m.w32(ship + 0x558, fb.call(0x276ec, {0x7c, m.g(0xfba8b), m.g(0xfba76), 0x191}));
+  const std::uint32_t model = fb.call(0xba4a4, {m.g(0xfba92)});  // LoadModel
+  if (model == 0) fatal(m, fb, 0xfbab7, 0xfba9d, 0xfbad0, 0xfbabb, 0x194, 0xfbaf4);
+  const std::uint32_t r = fb.call(0x276ec, {0x68, m.g(0xfbb23), m.g(0xfbb0e), 0x196});
+  m.w32(r, 0x3e800);
+  m.w32(r + 4, 0x300);
+  m.w32(r + 8, model);
+  m.w32(r + 0x34, 0);
+  m.w32(r + 0x38, 0);
+  m.w32(r + 0x3c, model);
+  m.w32(m.r32(ship + 0x558) + 0x18, r);
+  fb.call(0xbaacc, {m.r32(m.r32(m.r32(ship + 0x558) + 0x18) + 8), m.g(0xfbb2b)});  // LoadMaterials
+  m.w32(ship + 0x55c, load_anim(m, fb, name, esp - 0x10 - 8 - 8));  // 0x786bc
+  unpack_anim(m, fb, m.r32(ship + 0x55c), m.g(0xfbb36));  // 0x78c4a
+  if (m.r32(ship + 0x55c) == 0) fatal(m, fb, 0xfbb5d, 0xfbb3e, 0xfbb76, 0xfbb61, 0x1a7, 0xfbb9a);
+  m.w32(ship + 0x560, new_anim_texture(m, fb, m.r32(ship + 0x55c), m.g(0xfbbb9)));  // 0x890c0
+  if (m.r32(ship + 0x560) == 0) fatal(m, fb, 0xfbbe2, 0xfbbc3, 0xfbbfb, 0xfbbe6, 0x1ac, 0xfbc1f);
+  attach_anim_texture(m, m.r32(ship + 0x558), m.r32(ship + 0x560), m.g(0xfbc3e));  // 0x8927c
+}
+
+void full_sliders(Mem& m) {
+  for (std::uint32_t k = 0x1f; k <= 0x24; ++k) m.w32(m.r32(m.r32(gl(m, 0x1896a4) + 0x18) + k * 0x54 + 0x20) + 4, 0x64);
+  m.w8(m.g(0x210e04), 1);
+}
+
+void raise_shields(Mem& m, Fallback& fb, bool on) {
+  const std::uint32_t eng = m.r32(m.r32(gl(m, 0x211380) + 0xc) + 0x564);
+  const std::uint32_t box = m.r32(m.r32(gl(m, 0x1896a4) + 0x48) + 0xa4c);
+  auto shown = [&] { return gl(m, 0x210e18) == 3 && gl(m, 0x167744) == 7; };
+  if (!on) {
+    m.w8(box + 1, 0);
+    if (shown()) draw_button_picture(m, box);  // 0x315c7
+    sound_by_id(m, fb, 0x61, 0);  // 0x75090
+    return;
+  }
+  m.w8(box + 1, 1);
+  if (shown()) draw_button_picture(m, box);
+  log_message(m, fb, 2, m.g(0xf94bc));  // 0x92bc8
+  const std::uint32_t player = m.r32(gl(m, 0x211380) + 0xc);
+  const bool full = (m.r8(player + 0x2b) & 4) == 0 && m.r8(gl(m, 0x1896a0) + 0xac) != 0;
+  m.w8(player + 0x2b, m.r8(player + 0x2b) | 4);
+  for (std::int32_t i = 0; i < std::int32_t(m.r32(eng + 0x24)); ++i) {
+    const std::uint32_t s = m.r32(eng + 0x20) + std::uint32_t(i) * 0x9c;
+    if (m.r32(s + 0x20) != 7 || m.r32(s + 0x60) != 0) continue;
+    m.w32(s + 0x34, m.r32(s + 0x38));
+    m.w32(s + 0x98, m.r32(s + 0x38));
+    m.w32(s + 0x90, m.r32(s + 0x38));
+    if (full) m.w32(s + 0x30, m.r32(s + 0x38));
+    if (m.r32(s + 0x88) != 0) m.w32(m.r32(s + 0x88), 0x64);
+  }
+  sound_after(m, fb, 0x60, 0);  // 0x75383
+}
+
+void choose_power_level(Mem& m, Fallback& fb, std::int32_t level, std::uint32_t esp) {
+  if (level < 0 || level > 4) return;
+  if (gl(m, 0x1896a8) == 0) return;
+  auto shown = [&] { return gl(m, 0x210e18) == 3 && gl(m, 0x167744) == 7; };
+  if (std::uint32_t(level) != gl(m, 0x210d5c)) {
+    const std::uint32_t slot = m.g(0x210d64) + std::uint32_t(level) * 4;
+    std::uint32_t table = m.r32(slot);
+    if (table == 0) {
+      const std::uint32_t ebp = esp - 0x10, digits = ebp - 4, name = ebp - 0x1c;
+      // itoa 0xb70af, strcpy 0xb14f9 ("level"), strcat 0xb151e (digits, ".dat")
+      m.w8(digits, std::uint8_t('0' + level));
+      m.w8(digits + 1, 0);
+      std::uint32_t p = name;
+      for (std::uint32_t q = m.g(0xf9534); m.r8(q) != 0; ++q) m.w8(p++, m.r8(q));
+      for (std::uint32_t q = digits; m.r8(q) != 0; ++q) m.w8(p++, m.r8(q));
+      for (std::uint32_t q = m.g(0xf953a); m.r8(q) != 0; ++q) m.w8(p++, m.r8(q));
+      m.w8(p, 0);
+      const std::uint32_t where = fb.call(0x16894, {});
+      m.w32(slot, fb.call(0x2160c, {name, where}));
+      if (m.r32(slot) == 0) return;
+      table = m.r32(slot);
+    }
+    for (std::int32_t i = 0; i < std::int32_t(m.r32(gl(m, 0x1896a8) + 0x24)); ++i) {
+      const std::uint32_t s = m.r32(gl(m, 0x1896a8) + 0x20) + std::uint32_t(i) * 0x9c;
+      m.w32(s + 0x98, m.r32(table + std::uint32_t(i) * 4));
+      m.w32(s + 0x90, m.r32(table + std::uint32_t(i) * 4));
+    }
+    if (level == 4) battle_stations(m, fb);  // 0x7a560
+    sound_by_id(m, fb, level, 0);  // 0x75090
+    if (level < 4) {
+      m.w8(m.g(0x210d61), 0);
+      if (m.r32(gl(m, 0x1896a4)) == 0) {
+        const std::uint32_t box = m.r32(m.r32(gl(m, 0x1896a4) + 0x48) + 0xa4c);
+        m.w8(box + 1, 0);
+        if (shown()) draw_button_picture(m, box);  // 0x315c7
+      }
+    }
+  }
+  if (m.r32(gl(m, 0x1896a4)) == 0) {
+    for (std::uint32_t k = 0; k < 5; ++k) m.w8(m.r32(m.r32(gl(m, 0x1896a4) + 0x48) + (k + 0x23) * 0x54 + 0x20), 0);
+    const std::uint32_t box = m.r32(m.r32(gl(m, 0x1896a4) + 0x48) + (std::uint32_t(level) + 0x23) * 0x54 + 0x20);
+    m.w8(box, 1);
+    if (shown()) draw_cleared_box(m, box);  // 0x32073
+  }
+  m.w32(m.g(0x210d5c), std::uint32_t(level));
 }
 
 }  // namespace afu::space

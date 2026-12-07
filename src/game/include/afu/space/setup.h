@@ -93,4 +93,15 @@ void place_blips(Mem& m);
 // 0x96c73(model, scale): a model's vertices scaled.
 void scale_model(Mem& m, std::uint32_t model, float scale);
 
+// 0x7a941(esp): the four explosion animations 0x210d78 loaded and unpacked.
+void load_explosions(Mem& m, Fallback& fallback, std::uint32_t esp);
+// 0x85b38(ship, name, esp): the ship's phaser emitter model, materials and animated texture.
+void make_phaser_emitter(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t name, std::uint32_t esp);
+// 0x79164: the conn panel's six sliders (buttons 0x1f..0x24 of [0x1896a4]+0x18) at 100.
+void full_sliders(Mem& m);
+// 0x79303(on): shields raised (systems of kind 7 at full; their gauges at 100) or lowered.
+void raise_shields(Mem& m, Fallback& fallback, bool on);
+// 0x7a025(level, esp): the power preset `level` chosen from its button (sounds, battle stations at 4).
+void choose_power_level(Mem& m, Fallback& fallback, std::int32_t level, std::uint32_t esp);
+
 }  // namespace afu::space
