@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/damage.h"
+#include "afu/space/lists.h"
 #include "afu/space/small.h"
 
 #include <climits>
@@ -46,7 +47,7 @@ std::uint32_t find_shield(Mem& m, std::uint32_t record, std::int32_t which, std:
 std::uint32_t parts_on_deck(Mem& m, Fallback& fallback, std::uint32_t list, std::uint32_t deck) {
   std::uint32_t found = 0;
   for (std::uint32_t p = list; p != 0; p = m.r32(p + 8))
-    if (m.r32(m.r32(p) + 0x28) == deck) found = fallback.call(0x2b4c5, {found, m.r32(p)});  // ListPushFront
+    if (m.r32(m.r32(p) + 0x28) == deck) found = list_push_front(m, fallback, found, m.r32(p));  // 0x2b4c5
   return found;
 }
 
@@ -314,7 +315,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
         }
         if (players) damage_voice(m, fallback, unit);
       }
-      fallback.call(0x2b5fd, {parts, 0});  // ListFreeAll
+      list_free_all(m, fallback, parts, 0);  // 0x2b5fd
     }
     ++k;
     if (amount <= 0 || k >= 4) break;

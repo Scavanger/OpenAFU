@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/fx.h"
 #include "afu/space/gfx.h"
+#include "afu/space/lists.h"
 #include "afu/space/small.h"
 
 #include <cstring>
@@ -451,7 +452,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
   m.w32(debris + 0x428, clock() + 0xb5e);
   m.w32(debris + 0x420, m.r32(ship + 0x118));
   m.w32(debris + 0x42c, ship);
-  m.w32(m.g(0x210d88), fallback.call(0x2b4c5, {m.r32(m.g(0x210d88)), debris}));  // ListPushFront
+  m.w32(m.g(0x210d88), list_push_front(m, fallback, m.r32(m.g(0x210d88)), debris));  // 0x2b4c5
   fallback.call(0x7515c, {0x6c, 0x246, 0});
   fallback.call(0x7515c, {0x6d, 0x369, 0});
   fallback.call(0x7515c, {0x6e, 0x48c, 1});
@@ -640,7 +641,7 @@ void wreck_frame(Mem& m, Fallback& fallback, std::uint32_t esp) {
       m.w32(m.g(0x210df8), 1);
     }
     node = m.r32(node + 8);
-    m.w32(m.g(0x210d88), fallback.call(0x2b76f, {m.r32(m.g(0x210d88)), w}));  // ListRemove
+    m.w32(m.g(0x210d88), list_remove(m, fallback, m.r32(m.g(0x210d88)), w));  // 0x2b76f
     fallback.call(0x27714, {w, m.g(0xf9ac7), 0x3f1});
   }
 }

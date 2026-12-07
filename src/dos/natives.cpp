@@ -666,6 +666,13 @@ std::vector<Signature::Callee> space_input_handlers(const std::function<uint32_t
   return button_handlers(r32, r32(esp + 4));
 }
 
+// ListFreeAll's callback (its second argument), called from 0x2b636 / 0x2b66e.
+std::vector<Signature::Callee> list_free_callback(const std::function<uint32_t(uint32_t)>& r32, uint32_t esp) {
+  const uint32_t fn = r32(esp + 8);
+  if (fn <= DosMachine::kProgramShift) return {};
+  return {{fn - DosMachine::kProgramShift, 1, 0x2b636}, {fn - DosMachine::kProgramShift, 1, 0x2b66e}};
+}
+
 struct Known {
   uint32_t address;
   const char* name;
@@ -791,6 +798,11 @@ const Known kNatives[] = {
     {0x2900e, "ToggleButton", {1, Signature::Returns::Nothing, false, {{0x96e6e, 1}, {0x96ea7, 1}, {0x97545, 1}}}, native_toggle_button},
     {0x2abf8, "RefreshGroup", {1, Signature::Returns::Nothing, false, {{0x225b8, 1}, {0x22350, 2}, {0x96e6e, 1}, {0x96ea7, 1}, {0x97545, 1}, {0x27eac, 4}}}, native_refresh_group},
     {0x285a7, "NextKey", {1, Signature::Returns::Eax, false}, native_next_key},
+    {0x2b000, "ListNodeAlloc", {0, Signature::Returns::Eax, false, {{0x276ec, 4}, {0x27714, 3}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}}}, native_list_node_alloc},
+    {0x2b1e3, "ListNodeFree", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}}}, native_list_node_free},
+    {0x2b4c5, "ListPushFront", {2, Signature::Returns::Eax, false, {{0x276ec, 4}, {0x27714, 3}, {0x27eac, 4}, {0x12e60, 0}, {0x1422c, 3}}}, native_list_push_front},
+    {0x2b5fd, "ListFreeAll", {2, Signature::Returns::Nothing, false, {{0x27eac, 4}}, list_free_callback}, native_list_free_all},
+    {0x2b76f, "ListRemove", {2, Signature::Returns::Eax, false, {{0x27eac, 4}}}, native_list_remove},
     {0x9694c, "TargetArrow", {0, Signature::Returns::Nothing, false, {}}, native_target_arrow},
     {0x951c1, "CycleTarget", {1, Signature::Returns::Eax, false}, native_cycle_target, {"ChooseTarget"}},
     {0x84f9c, "ObjectUnderMouse", {1, Signature::Returns::Eax, false}, native_object_under_mouse},
@@ -845,8 +857,8 @@ const Known kNatives[] = {
     {0x7c614, "FadeEffect", {1, Signature::Returns::Nothing, false}, native_fade_effect, {"SelectTarget", "AcquireTarget"}},
     {0x87b0c, "PhaserBeams", {1, Signature::Returns::Nothing, false, {}}, native_phaser_beams, {"DrawPhasers", "FreeAnimTexture"}},
     {0x87ec7, "DrawPhasers", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x333ad, 4}}}, native_draw_phasers, {"ShieldHit", "ShieldDamage", "ObjectChain"}},
-    {0x7b1c7, "DestroyShip", {1, Signature::Returns::Nothing, false, {{0xa5939, 2}, {0xa27a7, 2}, {0x276ec, 4}, {0x75090, 2}, {0xba4a4, 1}, {0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}, {0x95298, 1}, {0x2b4c5, 2}, {0x7515c, 3}}}, native_destroy_ship, {"StartExplosion", "LogMessage", "ObjectChain", "ShieldDamage", "ShipEvent", "PushCameraRequest", "NewAnimTexture", "AttachAnimTexture", "ScriptEffects"}},
-    {0x749e7, "PartsOnDeck", {2, Signature::Returns::Eax, false, {{0x2b4c5, 2}}}, native_parts_on_deck},
+    {0x7b1c7, "DestroyShip", {1, Signature::Returns::Nothing, false, {{0xa5939, 2}, {0xa27a7, 2}, {0x276ec, 4}, {0x75090, 2}, {0xba4a4, 1}, {0x27eac, 3}, {0x12e60, 0}, {0x1422c, 3}, {0x95298, 1}, {0x7515c, 3}}}, native_destroy_ship, {"ListPushFront", "StartExplosion", "LogMessage", "ObjectChain", "ShieldDamage", "ShipEvent", "PushCameraRequest", "NewAnimTexture", "AttachAnimTexture", "ScriptEffects"}},
+    {0x749e7, "PartsOnDeck", {2, Signature::Returns::Eax, false, {}}, native_parts_on_deck, {"ListPushFront"}},
     {0x74897, "PickPart", {1, Signature::Returns::Eax, false, {{0x27eac, 1}}}, native_pick_part},
     {0x6e572, "Concussion", {1, Signature::Returns::Eax, false, {{0xb0b03, 3}}}, native_concussion, {"PickPart", "LogMessage"}},
     {0x6eca1, "ShieldLeak", {2, Signature::Returns::Eax, false}, native_shield_leak},
@@ -881,7 +893,7 @@ const Known kNatives[] = {
     {0x6e650, "CoreDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0x75383, 2}}}, native_core_damage, {"LogMessage", "PushCameraRequest", "SwapTexture", "DestroyShip", "ShipStatus"}},
     {0x76c68, "ClearScriptRequest", {0, Signature::Returns::Nothing, false}, native_clear_script_request},
     {0x76ca6, "ScriptEffects", {0, Signature::Returns::Al, false, {{0x63278, 2}, {0x77265, 0}, {0x75090, 2}, {0x23940, 2}, {0x14964, 1}}}, native_script_effects, {"AlertOff", "AlertOn"}},
-    {0x7bd96, "WreckFrame", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}, {0x95500, 2}, {0xba96c, 1}, {0x27714, 3}, {0x75090, 2}, {0x76fb9, 1}, {0x945f9, 1}, {0x23940, 2}, {0x2b76f, 2}, {0x333ad, 4}, {0x27eac, 4}}}, native_wreck_frame, {"ObjectChain", "FreeAnimTexture", "CycleTarget"}},
+    {0x7bd96, "WreckFrame", {0, Signature::Returns::Nothing, false, {{0x7515c, 3}, {0x95500, 2}, {0xba96c, 1}, {0x27714, 3}, {0x75090, 2}, {0x76fb9, 1}, {0x945f9, 1}, {0x23940, 2}, {0x333ad, 4}, {0x27eac, 4}}}, native_wreck_frame, {"ListRemove", "ObjectChain", "FreeAnimTexture", "CycleTarget"}},
     {0x8512e, "EnemyEscaped", {0, Signature::Returns::Nothing, false, {{0x75090, 2}}}, native_enemy_escaped, {"AlertOff"}},
     {0x91ebb, "TargetDisplay", {1, Signature::Returns::Nothing, false, {{0x148f8, 0}, {0xb0b03, 4}}}, native_target_display, {"MessageLogDisplay"}},
     {0x92cc3, "MessageLogDisplay", {1, Signature::Returns::Nothing, false, {}}, native_message_log_display},
@@ -899,7 +911,7 @@ const Known kNatives[] = {
     {0x7c834, "SelfDestructCountdown", {0, Signature::Returns::Nothing, false, {{0xb0b03, 4}, {0x7515c, 3}, {0x75090, 2}}}, native_self_destruct_countdown, {"DestroyShip", "MarkDirtyRows"}},
     {0x82e27, "SpaceInput", {1, Signature::Returns::Al, false, {{0x27bff, 1}, {0x225b8, 1}, {0x22350, 2}, {0x96e6e, 1}, {0x96ea7, 1}, {0x97545, 1}, {0x27eac, 4}, {0x74bb4, 5}, {0x27b5e, 1}, {0x6aa01, 0}, {0x14964, 1}, {0x1499c, 2}, {0x6ad1a, 0}, {0x6abeb, 0}, {0x6b9c3, 1}}, space_input_handlers}, native_space_input, {"FlightKeys", "ChooseTarget", "MarkDirtyRows", "ObjectUnderMouse"}},
     {0x8c86c, "FlightKeys", {1, Signature::Returns::Nothing, false, {{0x28429, 0}, {0x978e4, 0}, {0x97e30, 0}, {0x75090, 2}, {0x79bf4, 1}, {0x27eac, 2}, {0x8e8c1, 1}, {0x97545, 1}, {0x6b9c3, 1}, {0x6b8c6, 1}}}, native_flight_keys, {"FirePhasers", "FireTorpedoes", "DestroyShip", "CycleCamera", "TurnCamera", "CycleTarget", "SensorZoomIn"}},
-    {0x6d830, "ShieldDamage", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 5}, {0x74bb4, 5}, {0x2b5fd, 2}}}, native_shield_damage, {"StartExplosion", "SwapTexture", "LogMessage", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
+    {0x6d830, "ShieldDamage", {3, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 5}, {0x74bb4, 5}}}, native_shield_damage, {"ListFreeAll", "StartExplosion", "SwapTexture", "LogMessage", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
     {0x6def7, "TorpedoDamage", {2, Signature::Returns::Nothing, false, {{0x75090, 2}, {0xb0b03, 4}, {0x74bb4, 5}}}, native_torpedo_damage, {"SwapTexture", "LogMessage", "DestroyShip", "PartsOnDeck", "PickPart", "Concussion", "DamageVoice", "ShipStatus", "PushCameraRequest", "CoreDamage"}},
     {0x7ca4d, "DetonationCountdown", {1, Signature::Returns::Nothing, false, {}}, native_detonation_countdown, {"LogMessage", "DestroyShip"}},
     {0x7a6e0, "StartExplosion", {1, Signature::Returns::Nothing, false, {{0x27eac, 4}, {0x74bb4, 5}}}, native_start_explosion, {"NewAnimTexture", "AttachAnimTexture"}},

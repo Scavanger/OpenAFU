@@ -17,6 +17,7 @@
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
+#include "afu/space/lists.h"
 #include "afu/space/ui.h"
 #include "afu/space/panels.h"
 #include "afu/space/scanner.h"
@@ -1159,6 +1160,35 @@ uint64_t native_refresh_group(NativeCall& c) {  // 0x2abf8
 uint64_t native_next_key(NativeCall& c) {  // 0x285a7
   GuestMem m(c);
   return space::next_key(m, c.arg(0));
+}
+uint64_t native_list_node_alloc(NativeCall& c) {  // 0x2b000
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::list_node_alloc(m, fallback);
+}
+uint64_t native_list_node_free(NativeCall& c) {  // 0x2b1e3
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::list_node_free(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_list_push_front(NativeCall& c) {  // 0x2b4c5
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::list_push_front(m, fallback, c.arg(0), c.arg(1));
+}
+uint64_t native_list_free_all(NativeCall& c) {  // 0x2b5fd
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::list_free_all(m, fallback, c.arg(0), c.arg(1));
+  return 0;
+}
+uint64_t native_list_remove(NativeCall& c) {  // 0x2b76f: the new head is also left in the argument's slot
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  const uint32_t list = space::list_remove(m, fallback, c.arg(0), c.arg(1));
+  if (c.arg(0) != 0) c.mem.w32(c.esp + 4, list);
+  return list;
 }
 uint64_t native_target_arrow(NativeCall& c) {  // 0x9694c
   GuestMem m(c);
