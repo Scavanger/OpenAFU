@@ -230,4 +230,148 @@ std::uint32_t decode_gif(Mem& m, Fallback& fb, std::uint32_t b, std::uint32_t es
   }
 }
 
+namespace {
+
+std::uint32_t swap32(std::uint32_t v) {
+  return ((v & 0xff000000u) >> 24) + (std::uint32_t(std::int32_t(v & 0xff0000) >> 8)) + ((v & 0xff00) << 8) + ((v & 0xff) << 24);
+}
+bool same4(Mem& m, std::uint32_t a, std::uint32_t b) {
+  for (std::uint32_t k = 0; k < 4; ++k)
+    if (m.r8(a + k) != m.r8(b + k)) return false;
+  return true;
+}
+
+// The chunk loop of 0xbf5e4 / 0xbf6c0: from offset 0xc, chunks skipped (sizes rounded up to even)
+// until `id`; returns its size (also left at f+4).
+std::uint32_t find_chunk(Mem& m, Fallback& fb, std::uint32_t f, std::uint32_t id) {
+  fb.call(0x9aae3, {0xc, 0});  // seek
+  for (;;) {
+    fb.call(0x9a9ce, {f, 4});
+    fb.call(0x9a9ce, {f + 4, 4});
+    m.w32(f + 4, swap32(m.r32(f + 4)));
+    if (same4(m, f, m.g(id))) return m.r32(f + 4);
+    if (m.r8(f + 4) & 1) m.w32(f + 4, m.r32(f + 4) + 1);
+    fb.call(0x9aae3, {m.r32(f + 4), 1});
+  }
+}
+
+// 0xbf4c4: the BMHD (byte-swapped width and height), or 0.
+std::uint32_t read_bmhd(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t f = esp - 0xc - 0x10;
+  fb.call(0x9aae3, {0, 0});
+  fb.call(0x9a9ce, {f, 0xc});
+  m.w16(m.g(0x238174), same4(m, f + 8, m.g(0x1022a4)) ? 1 : 0);  // "PBM "
+  fb.call(0x9a9ce, {f, 4});
+  if (!same4(m, f, m.g(0x1022ac))) return 0;  // "BMHD"
+  fb.call(0x9a9ce, {f + 0xc, 4});
+  const std::uint32_t size = swap32(m.r32(f + 0xc));
+  m.w32(f + 0xc, size);
+  const std::uint32_t p = fb.call(0x9a789, {size});
+  if (p == 0) return 0;
+  fb.call(0x9a9ce, {p, m.r32(f + 0xc)});
+  for (std::uint32_t o : {0u, 2u}) {
+    const std::uint16_t v = m.r16(p + o);
+    m.w16(p + o, std::uint16_t((v << 8) | (v >> 8)));
+  }
+  return p;
+}
+
+// 0xbf888(dst, n): a row of n bytes, packed (ByteRun1) when the BMHD's +0xa says so.
+void read_row(Mem& m, Fallback& fb, std::uint32_t dst, std::int16_t n) {
+  const std::uint32_t hdr = m.r32(m.g(0x16cbf8));
+  if (m.r8(hdr + 0xa) == 0) {
+    fb.call(0x9a9ce, {dst, std::uint32_t(std::int32_t(n))});
+    return;
+  }
+  std::int16_t bx = 0;
+  do {
+    const std::uint8_t c = std::uint8_t(fb.call(0x9a950, {}));
+    if ((c & 0x80) == 0) {
+      for (std::uint16_t k = std::uint16_t(c + 1); k-- != 0;) m.w8(dst + std::uint32_t(std::int32_t(bx++)), std::uint8_t(fb.call(0x9a950, {})));
+    } else if (c != 0x80) {
+      const std::uint8_t v = std::uint8_t(fb.call(0x9a950, {}));
+      for (std::uint16_t k = std::uint16_t(std::uint8_t(~c) + 2); k-- != 0;) m.w8(dst + std::uint32_t(std::int32_t(bx++)), v);
+    }
+  } while (bx < n);
+}
+
+// 0xbf920(src, dst): a planar row to one byte per pixel.
+void planes_to_bytes(Mem& m, std::uint32_t src, std::uint32_t dst) {
+  const std::uint32_t hdr = m.r32(m.g(0x16cbf8));
+  std::int16_t rowbytes = std::int16_t(std::int16_t(m.r16(hdr)) >> 3);
+  if (m.r8(hdr) & 7) ++rowbytes;
+  for (std::int16_t x = 0; x < std::int16_t(m.r16(hdr)); ++x) {
+    const std::uint32_t out = dst + std::uint32_t(std::int32_t(x));
+    m.w8(out, 0);
+    const std::int8_t mask = std::int8_t(m.r8(m.g(0x16cbe8) + (x & 7)));
+    std::uint32_t row = src;
+    for (std::int16_t plane = 0; plane < std::int16_t(std::int8_t(m.r8(hdr + 8))); ++plane) {
+      if (std::int32_t(mask) & std::int32_t(std::int8_t(m.r8(row + std::uint32_t(x >> 3)))))
+        m.w8(out, std::uint8_t(m.r8(out) | m.r8(m.g(0x16cbf0) + std::uint32_t(plane))));
+      row += std::uint32_t(std::int32_t(rowbytes));
+    }
+  }
+}
+
+// 0xbf6c0: the BODY decoded into a new picture (rows of the width rounded up to 8 for 5..8 planes).
+std::uint32_t read_body(Mem& m, Fallback& fb, std::uint32_t esp) {
+  const std::uint32_t f = esp - 0x10 - 0x14;
+  find_chunk(m, fb, f, 0x1022bc);  // "BODY"
+  std::uint32_t hdr = m.r32(m.g(0x16cbf8));
+  auto bytes = [&] { return (std::int32_t(std::int16_t(m.r16(hdr))) + 7) / 8; };
+  const std::int32_t planes = std::int8_t(m.r8(hdr + 8));
+  const std::int32_t in_row = m.r8(hdr + 9) == 1 ? bytes() * (planes + 1) : bytes() * planes;
+  m.w16(f + 0xc, std::uint16_t(in_row));
+  std::int32_t out_row = bytes();
+  if (std::int8_t(m.r8(hdr + 8)) <= 4) out_row *= planes;
+  else if (std::int8_t(m.r8(hdr + 8)) <= 8) out_row <<= 3;
+  const std::int32_t height = std::int16_t(m.r16(hdr + 2));
+  const std::uint32_t pic = fb.call(0x9a789, {std::uint32_t(out_row * height)});
+  m.w32(f + 8, pic);
+  std::uint32_t dst = pic;
+  for (std::int16_t y = 0; y < std::int16_t(m.r16(m.r32(m.g(0x16cbf8)) + 2)); ++y) {
+    read_row(m, fb, m.g(0x237174), std::int16_t(m.r16(f + 0xc)));  // 0xbf888
+    if (m.r16(m.g(0x238174)) != 0) {
+      for (std::int32_t k = 0; k < out_row; ++k) m.w8(dst + std::uint32_t(k), m.r8(m.g(0x237174) + std::uint32_t(k)));
+    } else {
+      planes_to_bytes(m, m.g(0x237174), dst);  // 0xbf920
+    }
+    dst += std::uint32_t(out_row);
+    m.w32(f + 0x10, std::uint32_t(y + 1));
+  }
+  return m.r32(f + 8);
+}
+
+}  // namespace
+
+std::uint32_t decode_lbm(Mem& m, Fallback& fb, std::uint32_t b, std::uint32_t esp) {
+  const std::uint32_t hdr = read_bmhd(m, fb, esp - 8);  // 0xbf4c4
+  m.w32(m.g(0x16cbf8), hdr);
+  if (hdr == 0) return 2;
+  m.w16(b, m.r16(hdr));
+  m.w16(b + 2, m.r16(hdr + 2));
+  m.w16(b + 4, std::uint16_t(std::int16_t(std::int8_t(m.r8(hdr + 8)))));
+  m.w16(b + 8, m.r16(hdr + 0xc));
+  // 0xbf5e4: the CMAP
+  const std::uint32_t f5 = esp - 8 - 0x10 - 8;
+  const std::uint32_t size = find_chunk(m, fb, f5, 0x1022b4);  // "CMAP"
+  const std::uint32_t pal = fb.call(0x9a789, {size});
+  if (pal != 0) fb.call(0x9a9ce, {pal, m.r32(f5 + 4)});
+  m.w32(m.g(0x16cc00), pal);
+  if (pal == 0) {
+    fb.call(0x9a7bf, {m.r32(m.g(0x16cbf8))});
+    return 2;
+  }
+  m.w32(b + 0xc, pal);
+  const std::uint32_t pic = read_body(m, fb, esp - 8);  // 0xbf6c0
+  m.w32(m.g(0x16cbfc), pic);
+  if (pic == 0) {
+    fb.call(0x9a7bf, {m.r32(m.g(0x16cbf8))});
+    return 2;
+  }
+  m.w32(b + 0x10, pic);
+  fb.call(0x9a7bf, {m.r32(m.g(0x16cbf8))});
+  return 0;
+}
+
 }  // namespace afu::space

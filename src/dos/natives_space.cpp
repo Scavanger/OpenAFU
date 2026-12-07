@@ -1593,6 +1593,11 @@ uint64_t native_decode_gif(NativeCall& c) {  // 0xbeb94
   GuestFallback fallback(c);
   return space::decode_gif(m, fallback, c.arg(0), c.esp);
 }
+uint64_t native_decode_lbm(NativeCall& c) {  // 0xbf428
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::decode_lbm(m, fallback, c.arg(0), c.esp);
+}
 uint64_t native_engage(NativeCall& c) {  // 0x97545
   GuestMem m(c);
   GuestFallback fallback(c);

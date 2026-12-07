@@ -17,4 +17,10 @@ namespace afu::space {
 // original's entry stack pointer (its header buffers are in its frame).
 std::uint32_t decode_gif(Mem& m, Fallback& fallback, std::uint32_t info, std::uint32_t esp);
 
+// 0xbf428(info, esp): an IFF picture (ILBM, or "PBM " chunky: flag 0x238174) into info: BMHD 0xbf4c4
+// (kept at 0x16cbf8 while decoding), CMAP 0xbf5e4 (0x16cc00, info+0xc), BODY 0xbf6c0 (0x16cbfc,
+// info+0x10; rows by 0xbf888 (ByteRun1) into 0x237174, planes to bytes 0xbf920). 0, or 2 when a
+// chunk is missing.
+std::uint32_t decode_lbm(Mem& m, Fallback& fallback, std::uint32_t info, std::uint32_t esp);
+
 }  // namespace afu::space
