@@ -99,6 +99,12 @@ struct Actor {
   // transporter dissolve); empty: the sprite's own picture
   std::vector<std::uint8_t> custom;
   int custom_w = 0, custom_h = 0;
+  // 0x1ae45 / 0x1b787: BSON is on unless STAT or MASK clears it; non-BSON sprites (e.g. vwlabwrl.spr,
+  // vwlabfin.spr, vwstarba.spr, viewpin1/2.spr) keep earlier frames on screen under delta COMP frames.
+  bool bson = true;
+  std::vector<std::uint8_t> retained;
+  std::uint32_t retained_first = 0, retained_last = 0;
+  int retained_x = 0, retained_y = 0, retained_w = 0, retained_h = 0;
 };
 
 // 0x23ce6: a new actor for sprite file `file` (its script prepared, nothing shown yet).

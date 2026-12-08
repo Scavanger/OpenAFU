@@ -154,6 +154,85 @@ int main() {
     lr.room.sounds = nullptr;
   }
 
+  // Non-BSON sprites (MASK / STAT, e.g. vwlabwrl.spr, vwlabfin.spr, vwstarba.spr): earlier COMP frames
+  // persist on screen when subsequent smaller delta COMP frames draw over them, and clear when hidden.
+  {
+    // Build a minimal 2-frame MASK sprite in memory:
+    // Header "TRPS" (12B), MASK (8B), COMP#0 4x4 colour 0x22 (kind 1), POSN(10,10), TIME(16),
+    // COMP#1 2x2 colour 0x44 (kind 1), POSN(10,10), PAUS (8B).
+    auto append_u32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+      for (int i = 0; i < 4; ++i) b.push_back(std::uint8_t(v >> (8 * i)));
+    };
+    auto append_tag = [&](std::vector<std::uint8_t>& b, const char (&t)[5], std::uint32_t len) {
+      b.push_back(std::uint8_t(t[3]));
+      b.push_back(std::uint8_t(t[2]));
+      b.push_back(std::uint8_t(t[1]));
+      b.push_back(std::uint8_t(t[0]));
+      append_u32(b, len);
+    };
+    // Kind-1 packed run: top 6 bits = 62 (111110), next 8 bits = colour, next 8 bits = count-1 (22 bits total).
+    auto append_solid_comp = [&](std::vector<std::uint8_t>& b, int w, int h, std::uint8_t col) {
+      std::vector<std::uint8_t> packed;
+      append_u32(packed, (1u << 16) | 0x0du);  // kind = 1, key = 0x0d
+      std::uint64_t bitbuf = 0;
+      int bitcnt = 0;
+      for (int row = 0; row < h; ++row) {
+        const std::uint32_t code = (62u << 16) | (std::uint32_t(col) << 8) | std::uint32_t(w - 1);
+        bitbuf = (bitbuf << 22) | code;
+        bitcnt += 22;
+        while (bitcnt >= 8) {
+          bitcnt -= 8;
+          packed.push_back(std::uint8_t((bitbuf >> bitcnt) & 0xff));
+        }
+      }
+      if (bitcnt > 0) packed.push_back(std::uint8_t((bitbuf << (8 - bitcnt)) & 0xff));
+      while ((packed.size() % 4) != 0) packed.push_back(0);
+      append_tag(b, "COMP", std::uint32_t(16 + packed.size()));
+      append_u32(b, std::uint32_t(w));
+      append_u32(b, std::uint32_t(h));
+      b.insert(b.end(), packed.begin(), packed.end());
+    };
+
+    std::vector<std::uint8_t> spr_bytes;
+    append_tag(spr_bytes, "SPRT", 0);
+    append_u32(spr_bytes, 0);
+    append_tag(spr_bytes, "MASK", 8);
+    append_solid_comp(spr_bytes, 4, 4, 0x22);
+    append_tag(spr_bytes, "POSN", 16);
+    append_u32(spr_bytes, 10);
+    append_u32(spr_bytes, 10);
+    append_tag(spr_bytes, "TIME", 12);
+    append_u32(spr_bytes, 16);  // 1 tick
+    append_solid_comp(spr_bytes, 2, 2, 0x44);
+    append_tag(spr_bytes, "POSN", 16);
+    append_u32(spr_bytes, 10);
+    append_u32(spr_bytes, 10);
+    append_tag(spr_bytes, "PAUS", 8);
+
+    afu::away::SpriteBank bank([&](const std::string&) -> std::optional<std::vector<std::uint8_t>> { return spr_bytes; });
+    const int fid = bank.load("testmask.spr");
+    CHECK(fid == 0);
+    afu::away::Room room;
+    room.background.assign(640 * 480, 0);
+    room.actors.push_back(afu::away::make_actor(bank, fid, 0));
+    CHECK(!room.actors[0].bson);
+
+    afu::sprite::Canvas canvas;
+    afu::away::update(room, bank);  // Frame 0: 4x4 at (10,10) -> x=[8..11], y=[6..9] = 0x22
+    afu::away::draw(room, bank, canvas);
+    CHECK(canvas.pixels[6 * 640 + 8] == 0x22 && canvas.pixels[9 * 640 + 9] == 0x22);
+
+    room.clock += 4;
+    afu::away::update(room, bank);  // Frame 1: 2x2 at (10,10) -> x=[9..10], y=[8..9] = 0x44
+    afu::away::draw(room, bank, canvas);
+    // Outer pixel from Frame 0 (8,6) must remain 0x22, while inner pixel from Frame 1 (9,8) becomes 0x44!
+    CHECK(canvas.pixels[6 * 640 + 8] == 0x22);
+    CHECK(canvas.pixels[8 * 640 + 9] == 0x44);
+
+    afu::away::hide(room.actors[0]);
+    CHECK(room.actors[0].retained.empty());
+  }
+
   if (failures) return 1;
   std::puts("ok");
   return 0;

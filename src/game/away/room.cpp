@@ -247,7 +247,13 @@ Actor make_actor(SpriteBank& bank, int file, std::int32_t clock) {
   Room scratch;
   scratch.clock = clock;
   Host host(scratch, bank);
+  const bool had_bit = (s[spr::kWinFlags2] & 1) != 0;
+  if (a.bson) s[spr::kWinFlags2] |= 1;
   sprite::step(s, host);
+  const bool now_bit = (s[spr::kWinFlags2] & 1) != 0;
+  if (!a.bson && now_bit) a.bson = true;
+  else if (a.bson && !now_bit) a.bson = false;
+  else if (!had_bit) s[spr::kWinFlags2] &= 0xfe;
   w32(s, spr::kScript, std::int32_t(script));
   w32(s, spr::kFlags, 1);
   w32(s, spr::kFrame, 0);
@@ -313,6 +319,9 @@ void start_animation(SpriteBank& bank, Actor& a, int index) {
 void hide(Actor& a) {
   a.s[spr::kFlags] &= 0xfe;
   w32(a.s, spr::kListIndex, -1);
+  a.retained.clear();
+  a.retained_first = 0;
+  a.retained_last = 0;
 }
 
 // ---------------------------------------------------------------- the screen
@@ -409,6 +418,62 @@ void follow(Actor& a) {
   a.height = r16(s, spr::kShownH);
 }
 
+void clear_retained(Actor& a) {
+  a.retained.clear();
+  a.retained_first = 0;
+  a.retained_last = 0;
+}
+
+void draw_into_retained(std::vector<std::uint8_t>& buf, std::span<std::uint8_t> s, SpriteBank& bank) {
+  sprite::Canvas c;
+  c.pixels = std::move(buf);
+  sprite::draw_sprite(c, s, bank);
+  buf = std::move(c.pixels);
+}
+
+void step_actor(Actor& a, Host& host, SpriteBank& bank) {
+  const bool had_bit = (a.s[spr::kWinFlags2] & 1) != 0;
+  if (a.bson) a.s[spr::kWinFlags2] |= 1;
+  sprite::step(a.s, host);
+  const bool now_bit = (a.s[spr::kWinFlags2] & 1) != 0;
+  if (!a.bson && now_bit) a.bson = true;
+  else if (a.bson && !now_bit) a.bson = false;
+  else if (!had_bit) a.s[spr::kWinFlags2] &= 0xfe;
+
+  const std::uint8_t flags = a.s[spr::kFlags];
+  const std::uint32_t frame = std::uint32_t(r32(a.s, spr::kFrame));
+  if (a.bson || (a.s[spr::kWinFlags2] & 1)) {
+    clear_retained(a);
+    return;
+  }
+  if (!(flags & spr::kVisible) || frame == 0 || (flags & (spr::kScaled | spr::kSecondary))) return;
+  const int cur_x = r16(a.s, spr::kX), cur_y = r16(a.s, spr::kY);
+  const int cur_w = r16(a.s, spr::kShownW), cur_h = r16(a.s, spr::kShownH);
+  if (a.retained_first == 0) {
+    a.retained_first = frame;
+    a.retained_last = frame;
+    a.retained_x = cur_x;
+    a.retained_y = cur_y;
+    a.retained_w = cur_w;
+    a.retained_h = cur_h;
+  } else if (frame != a.retained_last || cur_x != a.retained_x || cur_y != a.retained_y) {
+    if (a.retained.empty()) {
+      a.retained.assign(640 * 480, 0x0d);
+      std::vector<std::uint8_t> first_s = a.s;
+      w16(first_s, spr::kX, a.retained_x);
+      w16(first_s, spr::kY, a.retained_y);
+      w16(first_s, spr::kShownW, a.retained_w);
+      w16(first_s, spr::kShownH, a.retained_h);
+      w32(first_s, spr::kFrame, std::int32_t(a.retained_first));
+      draw_into_retained(a.retained, first_s, bank);
+    }
+    draw_into_retained(a.retained, a.s, bank);
+    a.retained_last = frame;
+    a.retained_x = cur_x;
+    a.retained_y = cur_y;
+  }
+}
+
 }  // namespace
 
 void update(Room& room, SpriteBank& bank) {
@@ -423,15 +488,16 @@ void update(Room& room, SpriteBank& bank) {
   }
   for (Actor& a : room.actors) {
     std::uint8_t& flags = a.s[spr::kFlags];
+    if (!(flags & spr::kVisible)) clear_retained(a);
     if (hurry && a.path) {
-      sprite::step(a.s, host);
+      step_actor(a, host, bank);
       a.s[spr::kWinFlags] |= 4;
     } else if (!(flags & spr::kStopped) && (flags & spr::kVisible)) {
       if (!(flags & spr::kWaiting)) {
-        sprite::step(a.s, host);
+        step_actor(a, host, bank);
       } else if (r32(a.s, spr::kWake) <= room.clock) {
         flags &= ~spr::kWaiting;
-        sprite::step(a.s, host);
+        step_actor(a, host, bank);
       }
     }
     if (a.path && r16(a.s, spr::kShownW) != 0 && r16(a.s, spr::kShownH) != 0 && (flags & spr::kVisible) &&
@@ -464,6 +530,17 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
           if (v != 0x0d && tx >= 0 && tx < canvas.width && ty >= 0 && ty < canvas.height)
             canvas.pixels[std::size_t(ty) * std::size_t(canvas.width) + std::size_t(tx)] = v;
         }
+      continue;
+    }
+    const std::uint8_t flags = a->s[spr::kFlags];
+    if (!(flags & spr::kVisible)) {
+      clear_retained(*a);
+      continue;
+    }
+    if (!a->retained.empty() && !a->bson && !(flags & (spr::kScaled | spr::kSecondary)) &&
+        !(a->s[spr::kWinFlags2] & 1) && a->retained.size() == canvas.pixels.size()) {
+      for (std::size_t i = 0; i < a->retained.size(); ++i)
+        if (a->retained[i] != 0x0d) canvas.pixels[i] = a->retained[i];
       continue;
     }
     sprite::draw_sprite(canvas, a->s, bank);
