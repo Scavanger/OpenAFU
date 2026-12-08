@@ -187,7 +187,7 @@ class ScriptHost : public script::EventHost {
   bool is_stunned(const script::Object& o) override;
   std::vector<script::Object*> objects_for_position_test() override;
   std::uint32_t random(std::uint32_t n) override;
-  void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) override;
+  void walk_to(const script::ConditionContext& ctx, std::int32_t x, std::int32_t y) override;
   void tricorder_sound() override {  // tricordr.rac, unless it is still playing
     if (!r_.room.sounds) return;
     if (tricorder_sound_ && r_.room.sounds->playing(tricorder_sound_)) return;

@@ -4,9 +4,12 @@
 #include <vector>
 
 #include "afu/audio.h"
+#include "afu/away/script_host.h"
 #include "afu/background.h"
 #include "afu/game.h"
 #include "afu/palette.h"
+#include "afu/script/condition.h"
+#include "afu/script/layout.h"
 #include "sha256.h"
 
 static int failures = 0;
@@ -41,6 +44,41 @@ int main() {
   std::vector<std::uint8_t> small(100, 0);
   afu::HalfPalette gp{};
   CHECK(!afu::parse_background(small, gp));
+
+  // B3: evaluate_condition HowClose passes full ConditionContext to walk_to, and ScriptHost::walk_to queues the action.
+  {
+    afu::away::LoadedRoom lr;
+    lr.room.background.assign(640 * 480, 1);
+    afu::away::ScriptHost sh(lr, 4, 10);
+    sh.runner.auto_answer = true;
+
+    afu::script::Object target, actor;
+    std::int32_t tid = 0x40101, aid = 5, tx = 400, ty = 200, ax = 100, ay = 200;
+    std::memcpy(&target.m[afu::script::obj::kId], &tid, 4);
+    std::memcpy(&target.m[afu::script::obj::kWorldX], &tx, 4);
+    std::memcpy(&target.m[afu::script::obj::kWorldY], &ty, 4);
+    std::memcpy(&actor.m[afu::script::obj::kId], &aid, 4);
+    std::memcpy(&actor.m[afu::script::obj::kWorldX], &ax, 4);
+    std::memcpy(&actor.m[afu::script::obj::kWorldY], &ay, 4);
+
+    afu::script::ConditionContext ctx;
+    ctx.self = &target;
+    ctx.event = afu::script::kUse;
+    ctx.who = aid;
+    ctx.other = 0x7001;
+    ctx.x = tx;
+    ctx.y = ty;
+    sh.walk_to(ctx, tx, ty);
+    CHECK(sh.events().queue0.size() == 1);
+    if (!sh.events().queue0.empty()) {
+      const auto& q = sh.events().queue0.front().ctx;
+      CHECK(q.self == &target && q.event == afu::script::kUse && q.who == aid && q.other == 0x7001);
+    }
+
+    // B2: ^n console text must not open a speech dialog box.
+    sh.talk(4, target, 5, "^0", -1, -1, -1);
+    CHECK(sh.runner.said.empty());
+  }
 
   if (failures) return 1;
   std::puts("ok");

@@ -61,7 +61,7 @@ struct Host : EventHost {
   bool is_stunned(const Object& o) override { return owner(o).stunned; }
   std::vector<Object*> objects_for_position_test() override { std::vector<Object*> v; for (int i : list) v.push_back(&objs[i].o); return v; }
   std::uint32_t random(std::uint32_t n) override { rargs.push_back(n); return rargs.size() <= rvals.size() ? rvals[rargs.size() - 1] : 0; }
-  void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) override { walk = std::to_string(who) + "," + std::to_string(x) + "," + std::to_string(y); }
+  void walk_to(const ConditionContext& ctx, std::int32_t x, std::int32_t y) override { walk = std::to_string(ctx.who) + "," + std::to_string(x) + "," + std::to_string(y); }
   void tricorder_sound() override { tri = 1; }
   // ResultHost
   bool world_flag0() override { return flag0; }

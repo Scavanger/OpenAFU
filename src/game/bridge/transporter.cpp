@@ -350,7 +350,6 @@ bool open_transporter(Transporter& t, away::LoadedRoom& r, const std::vector<std
   t.door = new_actor(t, r, "trnsdoor.spr");
   if (t.door >= 0) {
     away::start_animation(*r.bank, t.stage.actors[std::size_t(t.door)], 0);
-    t.stage.actors[std::size_t(t.door)].depth = -999;
   }
   t.open = true;
   show_map(t, r, true, false);

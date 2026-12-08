@@ -71,6 +71,7 @@ class CombatSession {
   void event(const SDL_Event& e);
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
+  bool battle_frame() const { return battle_frame_; }  // true: rendered combat frame (0x2769f); false: UI/fade wait
   std::int32_t talk_object() const { return talk_object_; }
   const std::string& talk_text() const { return talk_text_; }  // "@95,conversation,situation"
   const std::string& film_name() const { return film_; }
@@ -96,7 +97,7 @@ class CombatSession {
   SDL_Thread* thread_ = nullptr;
   SDL_Mutex* mutex_ = nullptr;
   SDL_Condition* cond_ = nullptr;
-  bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false;
+  bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false, battle_frame_ = true;
   Wait waiting_ = Wait::Frame;
   std::uint32_t answer_ = 0;
   int room_ = -1;

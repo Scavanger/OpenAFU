@@ -10,6 +10,8 @@
 #include <stdexcept>
 #include <thread>
 
+#include "afu/away/speech.h"
+#include "afu/bitmaps.h"
 #include "afu/conversation.h"
 #include "afu/records.h"
 #include "afu/script/layout.h"
@@ -110,7 +112,7 @@ bool ScriptRunner::busy() const { return active_ || !impl_->jobs.empty(); }
 
 void ScriptRunner::frame() {
   if (!active_ && impl_->jobs.empty()) return;
-  if ((line_ || !menu_.empty()) && !answered_) return;  // waiting for the player
+  if ((line_ || !menu_.empty() || ask_) && !answered_) return;  // waiting for the player
   active_ = true;
   impl_->to_script.release();
   impl_->to_screen.acquire();
@@ -216,7 +218,15 @@ class ScriptHost::Conv : public ConversationHost {
   void sprite_play(int sprite, int anim) override { h_.f24492(std::uint32_t(sprite), anim); }
   int sprite_animation(int sprite) override { return h_.f275d0(std::uint32_t(sprite)); }
   int run_dialog(int handle, int mode) override {
-    if (mode == 8) { h_.runner.wait_frame(); return 0; }   // one turn of the screen
+    if (mode == 4 || mode == 8) {  // one turn of the screen (0x1be4d modes 4 and 8)
+      if (h_.runner.auto_answer) {
+        h_.r_.room.clock += 20;
+        update(h_.r_.room, *h_.r_.bank);
+      } else {
+        h_.runner.wait_frame();
+      }
+      return 0;
+    }
     if (handle == kMenu) return h_.runner.choose(menu_);
     if (handle == kLine) { h_.runner.say(line_); return 0; }
     return 0;
@@ -1424,8 +1434,10 @@ std::uint32_t ScriptHost::rand_b1b57() {
 
 std::uint32_t ScriptHost::random(std::uint32_t n) { return (((rand_b1b57() & 0xff) * n + 0x80) >> 8); }
 
-void ScriptHost::walk_to(std::int32_t who, std::int32_t x, std::int32_t y) {
-  execute_event(nullptr, script::kWalk, who, -1, x, y);
+void ScriptHost::walk_to(const script::ConditionContext& ctx, std::int32_t x, std::int32_t y) {
+  auto pending = ctx;
+  delay(pending, 0);
+  execute_event(nullptr, script::kWalk, ctx.who, -1, x, y);
 }
 
 std::int32_t ScriptHost::world_field8() { return r32(world_, 8); }
@@ -1522,6 +1534,67 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
     };
     if (parts.size() >= 3) run_conversation(num(parts[0]), num(parts[1]), num(parts[2]), speaker);
     else if (parts.size() == 2) run_conversation(world, std::atoi(parts[0].c_str()), num(parts[1]), speaker);
+    return;
+  }
+  if (!t.empty() && t[0] == '^') {  // screen console text (0xafd5f -> 0xb0644, t_WWSS00.bst)
+    const int target_idx = std::atoi(t.c_str() + 1);
+    char fname[32];
+    std::snprintf(fname, sizeof fname, "t_%02x%02x00.bst", unsigned(r32(world_, 0x24)), unsigned(r32(world_, 0x20)));
+    if (auto f = find_game_file(r_.folders, fname); f && r_.room.background.size() >= 640 * 480) {
+      const std::size_t n = f->size();
+      const char* data = reinterpret_cast<const char*>(f->data());
+      std::size_t p = 0;
+      while (p < n) {
+        while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
+        if (p >= n || data[p] == 0x1a) break;
+        if (data[p] == '#') {
+          while (p < n && data[p] != '\n') ++p;
+          if (p < n) ++p;
+          continue;
+        }
+        int rec = -1, x = 0, y = 0, w = 0, h = 0, font_id = 0;
+        std::string header;
+        std::size_t at = p;
+        while (at < n && data[at] != '@') header += data[at++];
+        if (at >= n) break;
+        p = at + 1;
+        const bool ok = std::sscanf(header.c_str(), "%d %d %d %d %d %d", &rec, &x, &y, &w, &h, &font_id) == 6;
+        if (ok && rec == target_idx) {
+          const int x0 = std::max(0, x), y0 = std::max(0, y);
+          const int x1 = std::min(639, x + w), y1 = std::min(479, y + h);
+          for (int cy = y0; cy <= y1; ++cy)
+            for (int cx = x0; cx <= x1; ++cx) r_.room.background[std::size_t(cy) * 640 + std::size_t(cx)] = 0;
+          char font_name[32];
+          std::snprintf(font_name, sizeof font_name, "font%d.fon", font_id & 0xff);
+          std::optional<Font> font;
+          if (auto ff = find_game_file(r_.folders, font_name)) font = parse_font(*ff);
+          sprite::Canvas bg;
+          bg.width = 640;
+          bg.height = 480;
+          bg.pixels = std::move(r_.room.background);
+          int cur_y = y;
+          while (p < n && data[p] != '@') {
+            std::string line;
+            while (p < n && data[p] != '\r' && data[p] != '\n' && data[p] != '@') line += data[p++];
+            if (font) draw_text(bg, *font, x, cur_y, line, 0x8f);
+            cur_y += 16;
+            if (p < n && data[p] == '\r') {
+              ++p;
+              if (p < n && data[p] == '\n') ++p;
+            } else if (p < n && data[p] == '\n') {
+              ++p;
+            }
+          }
+          r_.room.background = std::move(bg.pixels);
+          if (p < n && data[p] == '@') ++p;
+        } else {
+          while (p < n && data[p] != '@') ++p;
+          if (p >= n) break;
+          ++p;
+        }
+        while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
+      }
+    }
     return;
   }
   Speech s;

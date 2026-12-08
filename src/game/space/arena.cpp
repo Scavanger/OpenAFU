@@ -198,6 +198,9 @@ void read_back(ArenaMem& m, CombatState& st) {
   st.autowarp = m.r32(m.g(0x210350)) != 0;
   st.autowarp_speed = std::int32_t(m.r32(m.g(0x210354)));
   for (std::uint32_t j = 0; j < 5; ++j) st.autowarp_place[j] = std::int16_t(m.r16(m.g(0x210344) + 2 * j));
+  const std::uint32_t world = m.r32(m.g(0x2115b8));
+  const std::uint32_t exit_ptr = world ? m.r32(world + 0xc) : 0;
+  st.exit_object = exit_ptr ? std::int32_t(m.r32(exit_ptr)) : -1;
 }
 
 }  // namespace afu::space

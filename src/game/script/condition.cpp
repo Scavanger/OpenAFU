@@ -47,7 +47,7 @@ std::uint32_t evaluate_condition(ConditionHost& host, const ConditionContext& ct
                                                 static_cast<std::uint32_t>(dx) * static_cast<std::uint32_t>(dx));
     if (!(d2 <= static_cast<std::int32_t>(dist) * dist)) {
       flags |= kWalking;
-      host.walk_to(ctx.who, x, y);
+      host.walk_to(ctx, x, y);
       return flags | kPassed;  // yes: the original reports "passed" while the character walks
     }
   }

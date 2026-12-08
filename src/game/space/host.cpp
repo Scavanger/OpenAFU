@@ -429,7 +429,7 @@ std::uint32_t CombatHost::scratch(std::uint32_t size) {
 
 void CombatHost::show_again() {
   if (shown_.empty()) shown_.assign(640 * 480, 0);
-  services_.present(shown_.data(), dac_);
+  services_.present_wait(shown_.data(), dac_);
   tick();
 }
 

@@ -125,7 +125,7 @@ class CombatSession::Services final : public afu::space::CombatServices {
     if (!in) return std::nullopt;
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
   }
-  void present(const std::uint8_t* pixels, const std::uint8_t* palette) override {
+  void show_frame(const std::uint8_t* pixels, const std::uint8_t* palette, bool battle) {
     frame_.assign(pixels, pixels + 640 * 480);
     draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);  // colours 0x8f / 0x80 of the standard palette
     s_.rgb_.resize(640 * 480);
@@ -134,8 +134,11 @@ class CombatSession::Services final : public afu::space::CombatServices {
       const std::uint8_t* c = palette + frame_[i] * 3;
       s_.rgb_[i] = full(c[0] & 63) << 16 | full(c[1] & 63) << 8 | full(c[2] & 63);
     }
+    s_.battle_frame_ = battle;
     s_.yield(Wait::Frame);
   }
+  void present(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, true); }
+  void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, false); }
   // the original's debug lines (its monochrome screen): in the log only when AFU_MONO is set
   void mono(const std::string& text) override {
     static const bool on = SDL_getenv("AFU_MONO") != nullptr;
@@ -383,7 +386,10 @@ void CombatSession::event(const SDL_Event& e) {
       if (e.key.mod & SDL_KMOD_LSHIFT) shift |= 2;
       if (e.key.mod & SDL_KMOD_CTRL) shift |= 4;
       if (e.key.mod & SDL_KMOD_ALT) shift |= 8;
-      if (keys_.size() < 16) keys_.push_back((std::uint32_t(scan) << 8 | key_char(e.key)) << 16 | shift);
+      const std::uint32_t packed = (std::uint32_t(scan) << 8 | key_char(e.key)) << 16 | shift;
+      // Drop duplicate OS auto-repeat events already waiting in the queue so releasing a turn key stops promptly
+      if (e.key.repeat && std::find(keys_.begin(), keys_.end(), packed) != keys_.end()) break;
+      if (keys_.size() < 16) keys_.push_back(packed);
       break;
     }
     default: break;

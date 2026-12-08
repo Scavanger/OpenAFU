@@ -1449,6 +1449,8 @@ static int session(int argc, char** argv) {
   // frame); when it asks for the engineering room or a conversation on the viewer, the loop runs
   // that with its own code, then gives the answer back.
   bool combat_pending = false;
+  std::int32_t pending_bridge_object = -1;  // 0x1319a: *(world + 0xc) exit/warp object to execute on return to bridge
+  Uint64 combat_next_frame = 0;
   std::function<void(int)> after_combat;
   std::unique_ptr<CombatSoundsOn> combat_sounds;
   std::unique_ptr<CombatSession> combat;
@@ -1468,6 +1470,7 @@ static int session(int argc, char** argv) {
     cs.astro = host.astro_block() ? *host.astro_block() : std::vector<std::uint8_t>{};
     cs.warp_films = host.warp_films;
     cs.autowarp = false;
+    cs.exit_object = -1;
     CombatScreenIo io;
     if (sounds) {
       combat_sounds = std::make_unique<CombatSoundsOn>(*sounds);
@@ -1492,6 +1495,7 @@ static int session(int argc, char** argv) {
     bridge.hover = -1;
     bridge.status.clear();
     if (sounds) sounds->set_bed("", 0, false);
+    combat_next_frame = 0;
     SDL_SetRenderVSync(renderer, 1);
   };
   auto finish_combat = [&] {
@@ -1508,6 +1512,7 @@ static int session(int argc, char** argv) {
     }
     combat.reset();
     SDL_SetRenderVSync(renderer, 0);
+    if (g.combat.exit_object != -1) pending_bridge_object = g.combat.exit_object;
     // the game clock went on meanwhile
     r.room.clock = std::int32_t(g.combat.clock);
     ticks_done = long(double(test_ticks() - start) * 72.8 / 1000.0);
@@ -1536,6 +1541,7 @@ static int session(int argc, char** argv) {
     if (combat && combat_step == CombatStep::Engineering) {  // back to combat (7) or to the bridge (0)
       combat->answer(result == 7 ? 7 : 0);
       combat_step = CombatStep::Running;
+      combat_next_frame = 0;
       host.ship_hold = true;
       if (sounds) sounds->set_bed("", 0, false);
       return;
@@ -1797,6 +1803,7 @@ static int session(int argc, char** argv) {
     astro_finish(code, film);
   };
   astro_finish = [&](int code, std::string film) {
+    const double warp_distance = astro.distance;
     if (film == "warpout1.fvf") {  // 0x46566: one of those shown so far, or (0x21066c) the next one
       int& count = host.warp_films;
       if (host.warp_film_new && count == 5) host.warp_film_new = false;
@@ -1811,18 +1818,18 @@ static int session(int argc, char** argv) {
     close_astro();
     if (code == 3) open_engineering();
     if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
+      if (warp_distance > 3.5 && host.ship) host.ship->encounter = -1;  // 0x46566: warping > 3.5 LY clears the active encounter
       if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
       if (!film.empty()) {
         if (sounds) sounds->set_bed("", 0, false);
         film_by_name(film);
         if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
       }
-      if (!bridge.viewscreen) {
-        afu::script::Object* ship_object = host.object_find(0x5f0100);
-        std::int16_t frame = -1;
-        if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
-        drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
-      }
+      afu::script::Object* ship_object = host.object_find(0x5f0100);
+      std::int16_t frame = -1;
+      if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
+      if (bridge.viewscreen) drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
+      drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
     }
   };
   auto bridge_press = [&](int x, int y) {
@@ -2321,38 +2328,54 @@ static int session(int argc, char** argv) {
         !host.runner.menu()) {
       combat->answer(0);
       combat_step = CombatStep::Running;
+      combat_next_frame = 0;
       host.ship_hold = true;
     }
     if (combat && combat_step == CombatStep::Engineering && host.ship && host.ship->game_over) {
       eng.open = false;
       combat->answer(0x1fe);
       combat_step = CombatStep::Running;
+      combat_next_frame = 0;
     }
     if (combat && combat_step == CombatStep::Running) {  // combat's turn
-      SDL_Event e;
-      while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT) running = false;
-        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-        else {
-          SDL_ConvertEventToRenderCoordinates(renderer, &e);
-          combat->event(e);
+      auto poll_combat = [&] {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+          if (e.type == SDL_EVENT_QUIT) running = false;
+          else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+          else {
+            SDL_ConvertEventToRenderCoordinates(renderer, &e);
+            combat->event(e);
+          }
         }
+      };
+      poll_combat();
+      while (running && test_ticks() < combat_next_frame) {
+        SDL_Delay(1);
+        poll_combat();
       }
       if (!running) {
         combat.reset();  // stops the battle
         break;
       }
       switch (combat->resume()) {
-        case CombatSession::Wait::Frame:
+        case CombatSession::Wait::Frame: {
           SDL_UpdateTexture(texture, nullptr, combat->frame().data(), 640 * 4);
           SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
           SDL_RenderClear(renderer);
           SDL_RenderTexture(renderer, texture, nullptr, nullptr);
           SDL_RenderPresent(renderer);
+          // Pace battle frames to ~20 FPS (original 1995 DOS speed where turn/steering step per frame),
+          // while keeping UI/fade wait frames responsive at ~60 FPS.
+          const Uint64 interval = combat->battle_frame() ? 50 : 16;
+          const Uint64 now = test_ticks();
+          combat_next_frame = (combat_next_frame > 0 && now < combat_next_frame + interval) ? combat_next_frame + interval : now + interval;
           continue;
+        }
         case CombatSession::Wait::Film:
           film_by_name(combat->film_name());
           combat->answer(0);
+          combat_next_frame = 0;
           continue;
         case CombatSession::Wait::Engineering:  // the room runs in this loop; close_engineering answers
           r.room.clock = std::int32_t(combat->clock());
@@ -2863,6 +2886,16 @@ static int session(int argc, char** argv) {
         const int ck = cg[8];
         if (!engage_wait && cconv != -1 && (ck == 4 || ck == 5 || ck == 7 || ck == 9 || ck == 10 || ck == 0x10)) astro_leave(1);
       }
+      if (ship && pending_bridge_object != -1 && !astro.open && !eng.open && !tp.open && !comp.open && holo.phase == 0 && !ending &&
+          !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open && !combat) {
+        const std::int32_t exit_id = pending_bridge_object;
+        pending_bridge_object = -1;
+        host.runner.post([&host, &bridge, exit_id] {
+          if (afu::script::Object* o = host.object_find(exit_id))
+            host.execute_event(o, afu::script::kUse, 0, -1, -1, -1);
+          if (bridge.viewscreen) host.ship_picture_changed = true;
+        });
+      }
       if (ship && !astro.open && !host.runner.busy() && !bmenu && !bridge.talk.on && !menu_open && !combat) bridge_events();
       else if (ship && astro.open && !host.runner.busy() && !menu_open) {
         std::span<std::uint8_t> cg = host.comm_globals();
@@ -3305,6 +3338,7 @@ static int session(int argc, char** argv) {
                                    number_font ? &*number_font : nullptr, mouse_x, mouse_y, &f);
         frames.push_back({Win::Request, f, 8, 8, 8, 8});
       } else {
+        req_icon.reset();
         req_dx = req_dy = 0;
       }
       std::array<int, 4> ask_frame{};

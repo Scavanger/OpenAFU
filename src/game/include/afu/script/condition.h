@@ -16,6 +16,8 @@ enum ConditionBits : std::uint32_t {
   kFailStunned = 0x40000,
 };
 
+struct ConditionContext;
+
 // What the evaluator needs from the rest of the engine. Objects are the original 0x108-byte structures.
 class ConditionHost {
  public:
@@ -28,7 +30,7 @@ class ConditionHost {
   virtual bool is_stunned(const Object& object) = 0;        // phaser data present and +7 <= +9
   virtual std::vector<Object*> objects_for_position_test() = 0;  // 0xa78a5(0x20)
   virtual std::uint32_t random(std::uint32_t n) = 0;                        // 0x281dd
-  virtual void walk_to(std::int32_t who, std::int32_t x, std::int32_t y) = 0;  // Delay(ctx,0) then Execute(0,4,who,-1,x,y)
+  virtual void walk_to(const ConditionContext& ctx, std::int32_t x, std::int32_t y) = 0;  // Delay(ctx,0) then Execute(0,4,who,-1,x,y)
   virtual void tricorder_sound() = 0;                                       // plays tricordr.rac unless already playing
   // The original reads absolute address 0x10.. when "other" is absent but a location is required (a null
   // pointer read that DOS/4GW allows). Default: zero.

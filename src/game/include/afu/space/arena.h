@@ -30,6 +30,8 @@ struct CombatState {
   bool autowarp = false;
   std::int32_t autowarp_speed = 0;
   std::array<std::int16_t, 5> autowarp_place{};
+  // out: *(world + 0xc)->id, the encounter's Exit or Warp script object to execute on return to the bridge (0x1319a)
+  std::int32_t exit_object = -1;
 };
 
 // The stack pointer combat starts with (as the original's room loop called room 7).

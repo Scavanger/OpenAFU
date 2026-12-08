@@ -121,7 +121,7 @@ class GuestHost : public script::ResultHost {
     if (v > n) throw NotHandled{"Random: result above n"};
     return v;
   }
-  void walk_to(int32_t, int32_t, int32_t) override { throw NotHandled{"walk (ObjectDelay/ObjectExecute)"}; }
+  void walk_to(const script::ConditionContext&, int32_t, int32_t) override { throw NotHandled{"walk (ObjectDelay/ObjectExecute)"}; }
   void tricorder_sound() override { throw NotHandled{"tricorder sound"}; }
   int32_t low_memory_dword(uint32_t address) override { return int32_t(c_.mem.r32(address)); }
 

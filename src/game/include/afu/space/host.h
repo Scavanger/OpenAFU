@@ -98,6 +98,8 @@ class CombatServices {
   virtual std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) = 0;
   // A finished frame: 640×480 palette indices and the 256-colour palette (6-bit VGA values).
   virtual void present(const std::uint8_t* pixels, const std::uint8_t* palette) = 0;
+  // Re-showing the current frame while waiting (quit box, fades: show_again).
+  virtual void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) { present(pixels, palette); }
   // Debug text the original printed on its monochrome screen.
   virtual void mono(const std::string& text) { (void)text; }
   // Milliseconds since the battle began (the game clock 0x159554 follows it: 72.8 Hz, by 4).
