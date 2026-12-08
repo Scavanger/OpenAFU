@@ -1045,7 +1045,9 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
     ty = r32(target.m, script::obj::kWorldY) - half;
   }
   const std::int32_t sid = r32(shooter.m, script::obj::kId);
-  Actor* s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
+  const std::uint32_t shandle = std::uint32_t(r32(shooter.m, kSpriteField));
+  Actor* s = actor(shandle);
+  ClickArea* ca = !s ? area(shandle) : nullptr;
   const bool crew = sid < 0x10;
   int code = 0;
   if (crew) {
@@ -1060,9 +1062,8 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
     w32(s->s, spr::kListIndex, -1);
     start_animation(*r_.bank, *s, code + 0xc);
   }
-  if (!s) return;
   // 0x41b53: the phaser's place and the picture at which it fires (table 0x159924, per crew
-  // member and direction: x, y, picture)
+  // member and direction: x, y, picture; non-crew: +0x1c/+0x20 offset, or window centre, or worldX/Y - h/2)
   auto muzzle = [&](int& x, int& y, int& fire) {
     if (crew) {
       const int size = r32(s->s, spr::kScale);
@@ -1073,10 +1074,18 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
     } else {
       const std::int32_t ox = r32(shooter.m, 0x1c), oy = r32(shooter.m, 0x20);
       if (ox == -1 || oy == -1) {
-        const int w = r16(s->s, spr::kShownW), h = r16(s->s, spr::kShownH);
-        const int left = r16(s->s, spr::kX) - w / 2, top = r16(s->s, spr::kY) - h;
-        x = left + w / 2;
-        y = top + h / 2;
+        if (s) {
+          const int w = r16(s->s, spr::kShownW), h = r16(s->s, spr::kShownH);
+          const int left = r16(s->s, spr::kX) - w / 2, top = r16(s->s, spr::kY) - h;
+          x = left + w / 2;
+          y = top + h / 2;
+        } else if (ca) {
+          x = (ca->left + ca->right) / 2;
+          y = (ca->top + ca->bottom) / 2;
+        } else {
+          x = r32(shooter.m, script::obj::kWorldX);
+          y = r32(shooter.m, script::obj::kWorldY) - r16(shooter.m, 0x40) / 2;
+        }
       } else {
         x = ox + r32(shooter.m, script::obj::kWorldX);
         y = oy + r32(shooter.m, script::obj::kWorldY);
@@ -1088,18 +1097,20 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
   muzzle(mx, my, fire);
   if (crew)  // until the phaser is up
     for (int guard = 0; guard < 2000 && !runner.auto_answer; ++guard) {
-      s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
+      s = actor(shandle);
       if (!s || r32(s->s, spr::kFrameCount) > fire || (s->s[spr::kFlags] & spr::kStopped)) break;
       runner.wait_frame();
     }
-  s = actor(std::uint32_t(r32(shooter.m, kSpriteField)));
-  if (!s) return;
+  s = actor(shandle);
+  ca = !s ? area(shandle) : nullptr;
+  if (crew && !s) return;
   const std::uint32_t sound = r_.room.sounds ? r_.room.sounds->play_file(crew ? "hphaser.rac" : "c_phaser.mac", 0, 0x7fff) : 0;
   muzzle(mx, my, fire);
   if (blast_.empty())
     if (auto f = find_game_file(r_.folders, "phaser.anm")) blast_ = load_raw_pictures(*f);
   phaser = make_phaser_beam(tx, ty, mx, my);
-  phaser.depth = (ta ? ta->depth : s->depth) - 10;
+  const std::int32_t shooter_depth = s ? s->depth : (ca ? ca->depth : -r32(shooter.m, script::obj::kWorldY));
+  phaser.depth = (ta ? ta->depth : shooter_depth) - 10;
   r_.room.overlay_depth = phaser.depth;
   r_.room.overlay = [this](sprite::Canvas& c) { draw_phaser_beam(c, phaser, blast_); };
   if (crew) s->s[spr::kFlags] |= spr::kStopped;

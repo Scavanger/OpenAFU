@@ -104,6 +104,54 @@ int main() {
     CHECK(sh.object_at(100, 80) == -1);
     lr.room.actors.back().s[afu::sprite::spr::kWinFlags2] = 0;
     CHECK(sh.object_at(100, 80) == mid);
+    // Non-sprite shooter (e.g. Chodak probe 'gun port', 0x4060d): fab55e (0xab55e / 0x41b53)
+    // must still fire the beam and play c_phaser.mac rather than returning early when sprite == 0.
+    struct MockSounds final : afu::away::SoundPlayer {
+      std::vector<std::string> played;
+      std::uint32_t play_file(const std::string& name, int, int) override {
+        played.push_back(name);
+        return std::uint32_t(played.size());
+      }
+      std::uint32_t from_data(std::vector<std::uint8_t>, const std::string&) override { return 0; }
+      void free(std::uint32_t) override {}
+      std::string name(std::uint32_t) override { return {}; }
+      void rewind(std::uint32_t) override {}
+      void play(std::uint32_t, int) override {}
+      bool playing(std::uint32_t) override { return false; }
+    } mock_sounds;
+    lr.room.sounds = &mock_sounds;
+
+    afu::script::Object gun_port;
+    std::int32_t gid = 0x4060d, gx = 150, gy = 186, zero = 0;
+    std::int16_t neg1_16 = -1;
+    std::memcpy(&gun_port.m[afu::script::obj::kId], &gid, 4);
+    std::memcpy(&gun_port.m[afu::script::obj::kWorldX], &gx, 4);
+    std::memcpy(&gun_port.m[afu::script::obj::kWorldY], &gy, 4);
+    std::memcpy(&gun_port.m[0x1c], &neg1, 4);
+    std::memcpy(&gun_port.m[0x20], &neg1, 4);
+    std::memcpy(&gun_port.m[0x3e], &neg1_16, 2);
+    std::memcpy(&gun_port.m[0x40], &neg1_16, 2);
+    std::memcpy(&gun_port.m[0xe8], &zero, 4);
+    std::memcpy(&gun_port.m[0xec], &zero, 4);
+
+    sh.runner.auto_answer = false;
+    bool beam_seen = false;
+    int max_stage = -1;
+    sh.runner.post([&] { sh.fab55e(&gun_port, actor); });
+    for (int step = 0; step < 300 && sh.runner.busy(); ++step) {
+      lr.room.clock += 4;
+      sh.runner.frame();
+      if (sh.phaser.on) {
+        beam_seen = true;
+        if (sh.phaser.stage > max_stage) max_stage = sh.phaser.stage;
+      }
+    }
+    CHECK(!sh.runner.busy());
+    CHECK(beam_seen && max_stage == 15);
+    CHECK(sh.phaser.x1 == gx && sh.phaser.y1 == gy);
+    CHECK(sh.phaser.x0 == ax && sh.phaser.y0 == ay);
+    CHECK(mock_sounds.played.size() == 1 && mock_sounds.played[0] == "c_phaser.mac");
+    lr.room.sounds = nullptr;
   }
 
   if (failures) return 1;
