@@ -556,9 +556,15 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
       if (o->m[0x30] != std::uint8_t(screen)) continue;
       const std::int32_t id = r32(o->m, script::obj::kId);
       if (id == current && !holding) continue;
+      const std::uint32_t handle = std::uint32_t(r32(o->m, kSpriteField));
+      if (handle == 0) continue;
       Actor* a = nullptr;
-      if (r32(o->m, 0xec) == 1) a = actor(std::uint32_t(r32(o->m, kSpriteField)));
-      if (a && !(a->s[spr::kFlags] & spr::kVisible)) continue;
+      if (r32(o->m, 0xec) == 1) a = actor(handle);
+      if (a && (!(a->s[spr::kFlags] & spr::kVisible) || (a->s[spr::kWinFlags2] & 2))) continue;
+      if (!a && r32(o->m, 0xec) == 0) {
+        ClickArea* ca = area(handle);
+        if (!ca || !ca->enabled) continue;
+      }
       int x0, y0, x1, y1, w, h;
       const std::int32_t rx = r32(o->m, 0x1c), ry = r32(o->m, 0x20);
       if (rx != -1 && ry != -1) {
@@ -589,8 +595,8 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
     return best;
   };
   Pick best;
-  for (std::size_t list : {std::size_t(0x90), std::size_t(0x7c), std::size_t(0x78), kScreenObjects, std::size_t(0x8c)}) {
-    if (use_without_item && (list == 0x7c || list == 0x78 || list == kScreenObjects)) continue;
+  for (std::size_t list : {std::size_t(0x90), std::size_t(0x7c), std::size_t(0x78), std::size_t(0x8c)}) {
+    if (use_without_item && (list == 0x7c || list == 0x78)) continue;
     const Pick p = in_list(list);
     if (!p.o) continue;
     if (!best.o || (best.area / 4 <= p.area && p.depth < best.depth)) best = p;

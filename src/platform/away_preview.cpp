@@ -160,6 +160,9 @@ class SdlSounds : public afu::away::SoundPlayer {
     bed_volume_ = float(volume) / 32767.0f;
     SDL_SetAudioStreamGain(bed_stream_, bed_volume_ * float(bed_level_) / 17.0f * music_gain);
     SDL_PutAudioStreamData(bed_stream_, bed_.samples.data(), int(bed_.samples.size() * 2));
+    // Flush non-looping beds (mission intro music) so SDL3's resampler drains and bed_playing()
+    // becomes false when the track ends, allowing the room's looping ambient sound to start.
+    if (!loop) SDL_FlushAudioStream(bed_stream_);
   }
   bool bed_playing() const { return bed_stream_ && SDL_GetAudioStreamQueued(bed_stream_) > 0; }
   // 0x237d8: the music's volume times level / 17
@@ -1142,6 +1145,10 @@ static int session(int argc, char** argv) {
   std::int32_t pressed_on = -1;  // use mode, nothing in hand: the object the button went down on (0x20fd84)
   int pressed_x = 0, pressed_y = 0;  // where (0x20fd9c)
   std::optional<Actor> drag_icon;    // 0x37dc9: moved more than 15 pixels: the object's icon follows the pointer
+  // 0x1be4d mode 4/8 (e.g. end-of-conversation settle anim 0x4d) does not clear/poll the DOS mouse
+  // buffer; buffer a left-click made during a brief non-modal script animation so it fires on finish.
+  struct PendingClick { int x = 0, y = 0; bool has_release = false; int rx = 0, ry = 0; };
+  std::optional<PendingClick> pending_click;
   // a press in the picture (0x37f93, event 3)
   // 0x1e26d / 0x1e0f6: with text on (the original's default, 0x102abc) a line stays until a left click
   // anywhere or a key other than backspace; that click or key does nothing else. It stops the voice.
@@ -2543,15 +2550,53 @@ static int session(int argc, char** argv) {
       }
       switch (e.type) {
         case SDL_EVENT_QUIT: running = false; break;
-        case SDL_EVENT_KEY_DOWN:
-          if (host.runner.line() && e.key.key != SDLK_F11) {  // 0x1e26d: backspace replays, other keys end the line
+        case SDL_EVENT_KEY_DOWN: {
+          // In DOS (int 16h), modifier keys on their own and modern media/volume/system keys never
+          // produce a BIOS keystroke; ignore them so Shift (speed-walk) and volume keys don't skip lines.
+          auto is_game_key = [](SDL_Scancode sc, SDL_Keycode key) {
+            switch (sc) {
+              case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT:
+              case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL:
+              case SDL_SCANCODE_LALT: case SDL_SCANCODE_RALT:
+              case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI:
+              case SDL_SCANCODE_CAPSLOCK: case SDL_SCANCODE_NUMLOCKCLEAR: case SDL_SCANCODE_SCROLLLOCK:
+              case SDL_SCANCODE_PRINTSCREEN: case SDL_SCANCODE_PAUSE:
+              case SDL_SCANCODE_F11: case SDL_SCANCODE_F12:
+              case SDL_SCANCODE_MUTE: case SDL_SCANCODE_VOLUMEUP: case SDL_SCANCODE_VOLUMEDOWN:
+              case SDL_SCANCODE_MEDIA_PLAY: case SDL_SCANCODE_MEDIA_PAUSE: case SDL_SCANCODE_MEDIA_STOP:
+              case SDL_SCANCODE_MEDIA_NEXT_TRACK: case SDL_SCANCODE_MEDIA_PREVIOUS_TRACK:
+              case SDL_SCANCODE_MEDIA_PLAY_PAUSE: case SDL_SCANCODE_MEDIA_FAST_FORWARD: case SDL_SCANCODE_MEDIA_REWIND:
+              case SDL_SCANCODE_MEDIA_EJECT: case SDL_SCANCODE_MEDIA_SELECT:
+              case SDL_SCANCODE_AC_SEARCH: case SDL_SCANCODE_AC_HOME: case SDL_SCANCODE_AC_BACK:
+              case SDL_SCANCODE_AC_FORWARD: case SDL_SCANCODE_AC_STOP: case SDL_SCANCODE_AC_REFRESH:
+              case SDL_SCANCODE_AC_BOOKMARKS: case SDL_SCANCODE_SLEEP:
+              case SDL_SCANCODE_UNKNOWN:
+                return false;
+              default: break;
+            }
+            switch (key) {
+              case SDLK_MUTE: case SDLK_VOLUMEUP: case SDLK_VOLUMEDOWN:
+              case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL:
+              case SDLK_LALT: case SDLK_RALT: case SDLK_LGUI: case SDLK_RGUI:
+              case SDLK_F11: case SDLK_F12:
+                return false;
+              default: return true;
+            }
+          };
+          if (e.key.key == SDLK_F11) {
+            SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+            break;
+          }
+          if (host.runner.line()) {  // 0x1e26d: backspace replays, other real keys end the line (not repeats/modifiers/volume)
             if (e.key.key == SDLK_BACKSPACE) {
-              if (voice && !voice_playing) {
+              if (!e.key.repeat && voice && !voice_playing) {
                 voice_replay.clear();
                 for (int k = 2; k >= 0; --k)
                   if (!host.last_voices[std::size_t(k)].empty()) voice_replay.push_back(host.last_voices[std::size_t(k)]);
               }
-            } else end_line();
+            } else if (!e.key.repeat && is_game_key(e.key.scancode, e.key.key)) {
+              end_line();
+            }
             break;
           }
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
@@ -2562,7 +2607,6 @@ static int session(int argc, char** argv) {
             menu_sync();
             break;
           }
-          if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
             if (e.key.key == SDLK_BACKSPACE && voice) {
@@ -2570,7 +2614,7 @@ static int session(int argc, char** argv) {
               for (int k = 2; k >= 0; --k)
                 if (!host.last_voices[std::size_t(k)].empty()) voice_replay.push_back(host.last_voices[std::size_t(k)]);
               SDL_ClearAudioStream(voice);
-            } else if (!voice_replay.empty() && voice) {  // a key stops the replay
+            } else if (!voice_replay.empty() && voice && is_game_key(e.key.scancode, e.key.key)) {  // a real key stops the replay
               voice_replay.clear();
               SDL_ClearAudioStream(voice);
             }
@@ -2580,6 +2624,7 @@ static int session(int argc, char** argv) {
             if (e.key.key == SDLK_W) set_mode(Mode::Walk);
           }
           break;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           float x = e.button.x, y = e.button.y;
@@ -2587,8 +2632,20 @@ static int session(int argc, char** argv) {
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
-            if (down) press(int(x), int(y));
-            else release(int(x), int(y));
+            const bool busy_anim = !ship && host.runner.busy() && !host.runner.line() && !host.runner.menu() &&
+                                   !host.runner.asked() && !tric.open && !asking_ship && !menu_open;
+            if (busy_anim) {
+              if (down && x >= 0 && x < 640 && y >= 0 && y < 400)
+                pending_click = PendingClick{int(x), int(y), false, 0, 0};
+              else if (!down && pending_click && !pending_click->has_release) {
+                pending_click->has_release = true;
+                pending_click->rx = int(x);
+                pending_click->ry = int(y);
+              }
+            } else {
+              if (down) press(int(x), int(y));
+              else release(int(x), int(y));
+            }
           }
           break;
         }
@@ -2931,6 +2988,15 @@ static int session(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     if (!menu_open) host.runner.frame();       // the script goes on until it waits again
+    if (host.runner.line() || host.runner.menu() || host.runner.asked() || host.screen_changed || menu_open || tric.open ||
+        asking_ship || host.to_ship)
+      pending_click.reset();
+    else if (!ship && pending_click && !host.runner.busy()) {
+      const PendingClick pc = *pending_click;
+      pending_click.reset();
+      press(pc.x, pc.y);
+      if (pc.has_release) release(pc.rx, pc.ry);
+    }
     for (; trace_logged < host.trace.size(); ++trace_logged) log_line(host.trace[trace_logged]);
     if (!SDL_getenv("AFU_TRACE") && host.trace.size() > 4000) {  // (kept only for the end-of-run print)
       host.trace.clear();

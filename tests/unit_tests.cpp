@@ -78,6 +78,32 @@ int main() {
     // B2: ^n console text must not open a speech dialog box.
     sh.talk(4, target, 5, "^0", -1, -1, -1);
     CHECK(sh.runner.said.empty());
+
+    // Mask sprite (kWinFlags2 & 2) must be ignored by object_at (0x37607).
+    afu::away::Actor mask_actor;
+    mask_actor.s[afu::sprite::spr::kFlags] = afu::sprite::spr::kVisible;
+    mask_actor.s[afu::sprite::spr::kWinFlags2] = 2;  // SETF 0x20: non-clickable mask
+    std::int16_t mx = 100, my = 100, mw = 60, mh = 60;
+    std::memcpy(&mask_actor.s[afu::sprite::spr::kX], &mx, 2);
+    std::memcpy(&mask_actor.s[afu::sprite::spr::kY], &my, 2);
+    std::memcpy(&mask_actor.s[afu::sprite::spr::kShownW], &mw, 2);
+    std::memcpy(&mask_actor.s[afu::sprite::spr::kShownH], &mh, 2);
+    lr.room.actors.push_back(mask_actor);
+    const std::uint32_t mhnd = afu::away::ScriptHost::sprite_handle(lr.room.actors.size() - 1);
+    afu::script::Object mask_obj;
+    std::int32_t mid = 0x40210, sk = 1, neg1 = -1;
+    std::memcpy(&mask_obj.m[afu::script::obj::kId], &mid, 4);
+    mask_obj.m[afu::script::obj::kScreen] = 10;
+    std::memcpy(&mask_obj.m[0x1c], &neg1, 4);
+    std::memcpy(&mask_obj.m[0x20], &neg1, 4);
+    std::memcpy(&mask_obj.m[0x3e], &mw, 2);
+    std::memcpy(&mask_obj.m[0x40], &mh, 2);
+    std::memcpy(&mask_obj.m[0xe8], &mhnd, 4);
+    std::memcpy(&mask_obj.m[0xec], &sk, 4);
+    sh.list_append(0x90, mask_obj);
+    CHECK(sh.object_at(100, 80) == -1);
+    lr.room.actors.back().s[afu::sprite::spr::kWinFlags2] = 0;
+    CHECK(sh.object_at(100, 80) == mid);
   }
 
   if (failures) return 1;
