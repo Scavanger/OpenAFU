@@ -246,7 +246,6 @@ struct Shared {
   SDL_AudioStream* voice = nullptr;
   SDL_AudioDeviceID sound_device = 0;
   fs::path next_save;     // the save the menu chose
-  bool menu_load = false; // loaded from the menu: the next crew member is current (0xae294 -> 0x36f51(1))
   bool text_on = true;    // 0x102abc
   int effects_volume = 0x7fff, music_volume = 0x7fff;  // 0x102ac4, 0x102ac0
   int difficulty = 0;     // 0x18955c
@@ -311,10 +310,8 @@ static int session(int argc, char** argv) {
   // the save game folder (savegame.0 .. savegame.8, savegame.idx): save\savegame next to this program
   fs::path save_dir = base / "save" / "savegame";
   if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
-  const bool menu_load = g.menu_load;
   if (!g.next_save.empty()) save_path = g.next_save;
   g.next_save.clear();
-  g.menu_load = false;
   // "away_save=2": save number 2 in the save\savegame folder next to this program
   if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
     save_path = base / "save" / "savegame" / ("savegame." + n);
@@ -1036,7 +1033,6 @@ static int session(int argc, char** argv) {
           break;
         }
         g.next_save = p;
-        g.menu_load = true;
         reload = true;
         running = false;
         close_menu();
@@ -1099,14 +1095,8 @@ static int session(int argc, char** argv) {
     }
     if (k != selected) choose_crew(k);
   };
-  if (menu_load && save && !crew_ids.empty()) {  // 0xae294: the saved current person, then 0x36f51(1): the next one
-    selected = 0;
-    for (std::size_t k = 0; k < crew_ids.size(); ++k)
-      if (crew_ids[k] == save->current) selected = int(k);
-    host.select(crew_ids[std::size_t(selected)]);
-    if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
-    next_crew();
-  }
+  // (a game loaded from the menu is no different: 0xae294 sets the saved current person, but the away
+  // screen then starts with 0x3bcf1, whose 0xab0f9 pick above replaces it - checked against the original)
   int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
