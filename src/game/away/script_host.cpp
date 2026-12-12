@@ -868,6 +868,11 @@ void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::o
   if (now) {
     apply_screen_entry(*now);
     // the screen's start-up event (w_XXstrt.bst), not when coming back from a close-up
+    if (tracing) {
+      char t[96];
+      std::snprintf(t, sizeof t, "screen start record %d: object %x event %d who %x other %x", std::int16_t(now->f08), unsigned(now->f0c), int(now->f10), unsigned(now->f14), unsigned(now->f18));
+      trace.push_back(t);
+    }
     if (now->f0c != -1 && std::int16_t(now->f08) != -1 && flag == 0 && !from_closeup) screen_startup_event(*now);
     if (std::int16_t(now->f24) != -1) {  // 0x3ccc4: the screen's advice and its timer
       if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(now->f24)));
@@ -987,15 +992,19 @@ void ScriptHost::screen_startup_event(int screen) {
 
 void ScriptHost::screen_startup_event(const ScreenEntry& e) {
   // the screen's start record: an event on an object (ObjectDelay(event, 1))
-  static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
+  // 0x1683d0 holds dwords 0, 1, 2, 1, 4, 5 and then 0; the original indexes it without a bound, and the
+  // start records use 2, 3 and 6 (6 = use: most rooms' start-up events). Read from the original's memory.
+  static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5, 0};
   Object* o = object_find(e.f0c);
   if (!o) { note("start-up event: object not found"); return; }  // "Object error!  Couldn't find %d"
-  if (e.f10 >= 6) return;
+  if (e.f10 >= 7) return;  // (past the table the original reads unrelated data; no start record does this)
   script::ConditionContext ctx;
   ctx.self = o;
   ctx.event = kEvents[e.f10];
-  ctx.who = e.f18;
-  ctx.other = e.f14;
+  // 0xa139a builds ObjectDelay's record as {event, object, +0x18, +0x14, +0x1c, +0x20}; the queue runs it as
+  // ObjectExecute(object, event, who = record +0xc, other = record +8): so who is +0x14 and other +0x18
+  ctx.who = e.f14;
+  ctx.other = e.f18;
   ctx.x = e.f1c;
   ctx.y = e.f20;
   script::delay_event(*this, ctx, 1);

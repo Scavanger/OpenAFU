@@ -79,6 +79,16 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Lesson: when copying a table out of the original, read up to the next known object, not the first entries
   that happen to be used; and an index that falls outside a table should log, not return "none".
 
+## 2026-12-12: room start-up events (0xa139a): two mistakes, most rooms affected
+- Symptom: the Chodak maze (world 5 screen 4) showed every floor tile, and all were walkable.
+- The start record's event goes through ObjectDelay as {event, object, +0x18, +0x14, +0x1c, +0x20}; the
+  queue calls ObjectExecute(object, event, who = +0xc, other = +8). So who = record +0x14, other = +0x18.
+  Ours had them swapped; the maze's "screen start" (only for who = itself) never ran, so its tiles stayed on.
+- The event table 0x1683d0 is dwords 0,1,2,1,4,5 then 0, indexed without a bound. Start records use 2, 3, 6;
+  ours had 6 entries and skipped index 6: 25 of the 34 rooms with a start-up event never ran it.
+- Lessons: read the original's memory for a table's real length (second time today, see the library table);
+  for a struct passed between routines, follow the field offsets into the receiving routine.
+
 ## Next
 - Review callees.txt HIGH items per routine (start with team_tick 0x37263 -> 0x3cc8c/0x3cc74,
   apply_screen_entry 0xa139a/0x3b13f, setup_screen 0xa1c49, fab55e 0xab55e, start_mission 0x1319a/0x696db).
