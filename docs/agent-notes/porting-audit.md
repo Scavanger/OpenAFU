@@ -56,6 +56,19 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Left, low risk: the sprite host's path() (only differs if a sprite program moves a walker),
   sprite_set_bounds (our hit boxes are computed, 0x37607 reads the sprite's box), set_global_2114dc.
 
+## 2026-12-12: 0x3b38c's flag (keys_blocked)
+- Ported by its one obvious reader (0x38fbd tests it) instead of by what it does in the window manager.
+  The bit is on 0x20fd28, an empty window 0x3bcf1 makes in front of the away screen's window 0x20fd34
+  (0x1ae45 puts new children first). WindowDispatchEvent 0x1aab0: with +0x15 bit 8 set, events other
+  than 8/9 do not go on to the windows behind. So the whole away screen (picture clicks, panel, moves,
+  keys, and 0x3bc6a's tick: the triggers) is off, not only the right button and keys.
+- Found by Frigis: Laraq's greeting sets it, Riker walks to him to talk (queued talk), the next
+  conversation clears it. A click during the walk dropped the queued talk (0x37f93 flushes), so the
+  screen stayed shut. Checked in the original (afu-dos-run, savegame made with AFU_SAVEAT, state memory
+  patched to clear the bit): with the bit set the click is ignored, with it cleared Riker turns.
+- Method: tools in /tmp/em on the VM; patch.py edits a dword in an AFS4 state (page list, 4096 bytes).
+- Lesson: for a flag, look for every reader, including generic code that reads it through a pointer.
+
 ## Next
 - Review callees.txt HIGH items per routine (start with team_tick 0x37263 -> 0x3cc8c/0x3cc74,
   apply_screen_entry 0xa139a/0x3b13f, setup_screen 0xa1c49, fab55e 0xab55e, start_mission 0x1319a/0x696db).

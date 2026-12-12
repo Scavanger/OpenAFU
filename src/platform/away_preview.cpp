@@ -2101,6 +2101,7 @@ static int session(int argc, char** argv) {
       return;
     }
     if (tric.open) { tricorder_release(tric); return; }
+    if (host.keys_blocked) return;  // the away screen's window is shut off (0x3b38c)
     if (computer_down) {
       computer_down = false;
       if (x >= 0 && x <= 0x2d && y >= 0x1a5 && y <= 0x1df && !host.runner.busy()) {
@@ -2173,6 +2174,9 @@ static int session(int argc, char** argv) {
         }
       return;
     }
+    // the picture and the panel are the away screen's window (0x20fd34), behind 0x20fd28: shut off
+    // by 0x3b38c(1, ..) as a whole (keys_blocked)
+    if (host.keys_blocked) return;
     if (y < 400) {
       if (x >= 0 && x < 640 && y >= 0) picture_press(x, y);
       return;
@@ -2532,7 +2536,7 @@ static int session(int argc, char** argv) {
           menu_act(pause_menu_press(menu, r, pl.x, pl.y, menu_clock));
           menu_act(pause_menu_release(menu, pl.x, pl.y));
           menu_sync();
-        } else if (pl.x >= 2000) right_click();  // x + 2000: a right click
+        } else if (pl.x >= 2000) { if (!host.keys_blocked) right_click(); }  // x + 2000: a right click
         else if (pl.x < 1000) { press(pl.x, pl.y); release(pl.x, pl.y); }
         pl.ms = -1;
       }
@@ -3370,11 +3374,12 @@ static int session(int argc, char** argv) {
       // it is worked out again only when the pointer moves (mouse move events 0x37b64 / 0x37a0a /
       // 0x38a00; a move while a line or script holds the screen is not seen)
       const bool pointer_moved = mouse_x != status_mouse_x || mouse_y != status_mouse_y;
-      if (pointer_moved && host.runner.busy()) {  // the move is used up
+      // (moves do not reach the away screen's window while 0x3b38c has it shut off either)
+      if (pointer_moved && (host.runner.busy() || host.keys_blocked)) {  // the move is used up
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
       }
-      if (pointer_moved && !host.runner.busy() && panel) {
+      if (pointer_moved && !host.runner.busy() && !host.keys_blocked && panel) {
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)

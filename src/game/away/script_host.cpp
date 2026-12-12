@@ -1484,7 +1484,7 @@ void ScriptHost::tick() {
         ship_result = 0x104;
       }
     }
-  } else if (!runner.busy()) {
+  } else if (!runner.busy() && !keys_blocked) {  // 0x3bc6a is the away window's: not while it is shut off
     trigger_tick();
   }
   // events waiting for the next opportunity (queue 1)

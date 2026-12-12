@@ -158,7 +158,11 @@ class ScriptHost : public script::EventHost {
   int replay_count() const { return int(conversations_.replay_list().size()); }  // 0x2b6da on 0x2114f0
   int tricorder_request = 0;
   bool tricorder_pending = false;
-  bool keys_blocked = false;   // 0x3b38c a (room window +0x15 bit 8)
+  // 0x3b38c a: bit 8 of +0x15 of the empty window 0x20fd28 (0x3bcf1 makes it in front of the away
+  // screen's window 0x20fd34). With it set, WindowDispatchEvent (0x1aab0) passes no event but 8/9 on
+  // to the windows behind, so the away screen gets no clicks, moves, keys or ticks (0x3bc6a: the
+  // triggers); boxes opened later (lines, choices, the tricorder, the hail box) are in front and work
+  bool keys_blocked = false;
   bool comm_enabled = true;    // 0x3b38c b (0x20fda1): the communicator button works
   bool closeup() const { return world_[0x5c] != 0; }
   // save block 1: the ship's astrogation state (ast_stat.dat layout); null without a save
@@ -311,7 +315,7 @@ class ScriptHost : public script::EventHost {
   void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
   void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks); }  // (GameClock units: 0xa40ec waits until GameClock passes +0x61)
   void f24d94(std::uint32_t sprite) override;
-  // 0x3b38c: keys and the right button off (a != 0) / on (a == 0); the communicator on/off (b); -1 leaves it
+  // 0x3b38c: the away screen's input off (a != 0) / on (a == 0); the communicator on/off (b); -1 leaves it
   void f3b38c(std::int32_t a, std::int32_t b) override {
     if (a != -1) keys_blocked = a != 0;
     if (b != -1) comm_enabled = b != 0;
