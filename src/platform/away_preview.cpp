@@ -621,9 +621,11 @@ static int session(int argc, char** argv) {
   };
   fill_panel();
   if (const char* g = SDL_getenv("AFU_GOTO")) {  // tests: change to that screen at the start ("screen" or "world,screen")
-    int w = -1, sc = -1;
-    if (std::sscanf(g, "%d,%d", &w, &sc) == 2) host.set_world_i32(0x24, w);
+    int w = -1, sc = -1, ent = 0;
+    const int got = std::sscanf(g, "%d,%d,%d", &w, &sc, &ent);
+    if (got >= 2) host.set_world_i32(0x24, w);
     else sc = std::atoi(g);
+    if (got == 3) host.set_world_i32(0x28, ent);  // ("world,screen,entrance")
     host.change_screen(sc, 0);
     host.screen_changed = false;
     fill_panel();

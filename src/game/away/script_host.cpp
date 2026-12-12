@@ -1098,7 +1098,7 @@ void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t anim) {
 void ScriptHost::fall(Actor& a, Object& o, int slot) {
   // 0xab260: the crew member stops and plays the falling animation 0x3c + slot
   if (tracing) trace.push_back(std::to_string(r_.room.clock) + " falls " + object_name(r32(o.m, script::obj::kId)) + " (animation " + std::to_string(slot + 0x3c) + ")");
-  a.path.reset();  // 0x24d94: the walk ends without arriving (its callback 0xa9237 never runs)
+  cut_walk(a);  // 0x24d94: the walk ends without arriving (its callback 0xa9237 never runs)
   w32(o.m, script::obj::kWorldX, a.obj_x);
   w32(o.m, script::obj::kWorldY, a.obj_y);
   const std::int16_t frame = std::int16_t(slot + 0x3c);
@@ -1168,7 +1168,7 @@ void ScriptHost::fa5415(Object& o) {
   if (!list_contains(0x78, o)) list_append(0x78, o);
   list_remove(0x7c, o);
   for (Actor& a : r_.room.actors)
-    if (a.crew && a.object == id) a.path.reset();
+    if (a.crew && a.object == id) cut_walk(a);
   script::process_queue(*this, &o, 2);
   if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
   fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
@@ -1269,7 +1269,7 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
     else if (ty < sy - hh) code = across(10, 0, 2);
     else code = across(9, 6, 5);
     if (!s || r32(shooter.m, 0xec) != 1) return;  // "User of phaser does not have correct sprite."
-    s->path.reset();
+    cut_walk(*s);
     w32(s->s, spr::kListIndex, -1);
     start_animation(*r_.bank, *s, code + 0xc);
   }
@@ -1372,7 +1372,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
     one.person = h;
     one.list = r32(a->s, spr::kListIndex);
     a->s[spr::kFlags] |= spr::kStopped;
-    a->path.reset();
+    cut_walk(*a);
     Actor fx = make_actor(*r_.bank, file, r_.room.clock);
     start_animation(*r_.bank, fx, 0);
     move_to(fx, r16(a->s, spr::kX), r16(a->s, spr::kY));
@@ -1617,11 +1617,12 @@ void ScriptHost::tick() {
       }
     }
     if (was) {
-      const bool crew = a.crew;
-      runner.post([this, o, crew] {  // arrived (0xa9237)
-        // (the original runs it at once from the sprite update; ours waits for a running script, so one that
-        // stunned a crew walker meanwhile came first: then the fall stands, as if the arrival had been earlier)
-        if (crew && !in_away_team(*o)) return;
+      const std::int32_t walker = a.object;
+      const std::uint32_t cuts = walk_cuts_[walker];
+      runner.post([this, o, walker, cuts] {  // arrived (0xa9237), for anyone whose walk reached its end
+        // (the original runs it at once from the sprite update; ours waits for a running script: a walk cut
+        // meanwhile, 0x24d94 - a stunned walker's fall, say - cancels it, as the arrival had then been earlier)
+        if (walk_cuts_[walker] != cuts) return;
         try {
           for (Actor& w : r_.room.actors)
             if (w.object == r32(o->m, script::obj::kId)) start_animation(*r_.bank, w, 0x4e);
@@ -1747,7 +1748,16 @@ void ScriptHost::owner_follows_sprite(Actor& a) {
   w32(o->m, script::obj::kWorldY, a.anim_y);
 }
 std::int32_t ScriptHost::f275d0(std::uint32_t sprite) { Actor* a = actor(sprite); return a ? r32(a->s, spr::kListIndex) : -1; }
-void ScriptHost::f24d94(std::uint32_t sprite) { if (Actor* a = actor(sprite)) a->path.reset(); }
+void ScriptHost::f24d94(std::uint32_t sprite) { if (Actor* a = actor(sprite)) cut_walk(*a); }
+
+void ScriptHost::cut_walk(Actor& a) {
+  // 0x24d94: the path is deleted, so the walk's callback (0xa9237) never runs. The original runs that
+  // callback from the sprite update at once; ours posts it to run after the script running now, so a walk
+  // cut meanwhile also cancels an arrival already posted.
+  a.path.reset();
+  a.arrived = false;
+  if (a.object >= 0) ++walk_cuts_[a.object];
+}
 void ScriptHost::dispose_sprite(std::uint32_t sprite) {
   log("dispose", sprite);
   if (Actor* a = actor(sprite)) {
