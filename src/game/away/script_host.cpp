@@ -546,7 +546,8 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
   // 0x37778: the lists 0x90 (click areas), 0x7c (away team), 0x78 (room), 0x8c in turn (the team and
   // the room not in use mode with nothing in hand); in each the front-most object under the point on
   // this screen (0x37607, not the current person unless an item is in hand); a later list's object
-  // wins when it is in front and not less than a quarter the size of the one found so far
+  // wins when it is less than a quarter the size of the one found so far (a person standing in a big
+  // doorway), or, being of a like size, when it is in front (0x3785a..0x37893)
   const std::int32_t current = r32(world_, 8), screen = r32(world_, 0x20);
   struct Pick { Object* o = nullptr; std::int32_t depth = 0; int area = 0; };
   auto in_list = [&](std::size_t list) {
@@ -598,7 +599,7 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
     if (use_without_item && (list == 0x7c || list == 0x78)) continue;
     const Pick p = in_list(list);
     if (!p.o) continue;
-    if (!best.o || (best.area / 4 <= p.area && p.depth < best.depth)) best = p;
+    if (!best.o || best.area / 4 > p.area || p.depth < best.depth) best = p;
   }
   return best.o ? r32(best.o->m, script::obj::kId) : -1;
 }
