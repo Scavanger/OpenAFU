@@ -403,6 +403,29 @@ int main() {
     afu::astro::close_astro(astro);
   }
 
+  // A screen change replaces only the screen's part of the room (0xa139a): the session's hooks, clock and
+  // random state stay. (The sprites' link to their objects was once lost on every screen change.)
+  {
+    afu::away::Room room;
+    int owner_calls = 0, palette_calls = 0;
+    room.owner = [&](std::int32_t) { ++owner_calls; return std::span<std::uint8_t>(); };
+    room.on_palette = [&](std::uint32_t) { ++palette_calls; };
+    room.overlay = [](afu::sprite::Canvas&) {};
+    room.clock = 1234;
+    room.rand_state = 99;
+    room.actors.resize(3);
+    afu::away::Room next;
+    next.actors.resize(5);
+    next.background.assign(10, 7);
+    room.take_screen(std::move(next));
+    CHECK(room.actors.size() == 5 && room.background.size() == 10);
+    CHECK(room.clock == 1234 && room.rand_state == 99);
+    CHECK(room.owner && room.on_palette && !room.overlay);
+    room.owner(1);
+    room.on_palette(0);
+    CHECK(owner_calls == 1 && palette_calls == 1);
+  }
+
   if (failures) return 1;
   std::puts("ok");
   return 0;

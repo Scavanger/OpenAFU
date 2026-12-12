@@ -172,6 +172,17 @@ struct Room {
   // program writes into it (FRAM -> 0x24f2f: where it stands and its size; OBJS: its state; SETI:
   // +0xc). Empty: no such object.
   std::function<std::span<std::uint8_t>(std::int32_t id)> owner;
+
+  // A screen change (0xa139a): the new screen's picture, walk regions and sprites (and no window drawn
+  // by code) come from `next`; everything else - the clock, the random state, the sounds and whatever
+  // the session hung on the room - stays. (Named here so that nothing new is lost by being forgotten.)
+  void take_screen(Room&& next) {
+    background = std::move(next.background);
+    regions = std::move(next.regions);
+    actors = std::move(next.actors);
+    overlay = nullptr;
+    overlay_depth = 0;
+  }
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.
