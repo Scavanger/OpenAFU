@@ -274,7 +274,7 @@ class ScriptHost : public script::EventHost {
   void wait_for_sprite(std::uint32_t sprite, std::int32_t anim) override;
   void talk(std::int32_t world, script::Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) override;
   void faaf8e(std::int32_t who, script::Object& o) override;
-  void fabe6a(script::Object&) override {}
+  void fabe6a(script::Object& o) override { flush_object(o); }  // 0xabe6a
   script::Object* object_from_sprite(std::uint32_t sprite) override;
   std::vector<script::Object*> away_team() override { return list_objects(0x7c); }
   std::vector<script::Object*> room_objects() override { return list_objects(0x78); }
@@ -427,7 +427,7 @@ class ScriptHost : public script::EventHost {
   std::uint32_t run_list(const script::ConditionContext& ctx, script::Object& owner, int list) override;
   void delay(script::ConditionContext& ctx, int queue) override { script::delay_event(*this, ctx, queue); }
   bool walk_start(script::Object& who, std::int16_t& x, std::int16_t& y) override;
-  void faced6(script::Object&) override {}
+  void faced6(script::Object& o) override;  // 0xaced6
   std::vector<script::Object*> list_objects(std::size_t list) override;
   void fa139a(std::int32_t screen, int flag) override { change_screen(screen, flag); }
   void f3b13f() override { panel_changed = true; }               // 0x3b13f: the away-team panel redrawn
@@ -475,6 +475,7 @@ class ScriptHost : public script::EventHost {
   void place_list(std::size_t list, bool no_team, bool at_entrance, int index);  // 0xa1c49
   void apply_screen_entry(const afu::ScreenEntry& e);                            // world +0x3c..+0x5f (0xa139a)
   void owner_follows_sprite(Actor& a);  // 0x24f2f after an animation start
+  std::uint32_t cry_sound_ = 0;  // 0x210750: the sound 0x43197 last played (a falling crew member's cry)
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
   void fall(Actor& a, script::Object& o, int slot);  // 0xab260

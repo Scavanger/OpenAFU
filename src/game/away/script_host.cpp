@@ -1056,6 +1056,16 @@ void ScriptHost::fall(Actor& a, Object& o, int slot) {
   const std::int16_t frame = std::int16_t(slot + 0x3c);
   std::memcpy(&o.m[0x0c], &frame, 2);
   start_animation(*r_.bank, a, frame);
+  // their cry, "fe<id><n>.vac" with n from table 0x16846c (Data has none), played by 0x43197(name, 0):
+  // the one sound that routine keeps (0x210750) is unloaded first; it is not waited for
+  static constexpr std::int16_t kCry[14] = {0x4ea, 0x330, -1, 0x2aa, 0x2ff, 0x24a, 0x32f, 0x2c1, 0x2e7, 0, -1, -1, 2, 0};
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  if (id >= 0 && id < 14 && kCry[id] >= 0 && r_.room.sounds) {
+    if (cry_sound_) r_.room.sounds->free(cry_sound_);
+    char name[20];
+    std::snprintf(name, sizeof name, "fe%02x%04x.vac", unsigned(id), unsigned(kCry[id]));
+    cry_sound_ = r_.room.sounds->play_file(name, 0, 0x7fff);
+  }
 }
 
 void ScriptHost::damage(Object& o, std::int32_t slot, std::int8_t amount) {
@@ -1099,6 +1109,7 @@ void ScriptHost::damage(Object& o, std::int32_t slot, std::int8_t amount) {
     crew_falls();
   }
   p[0x24] |= 4;
+  faced6(o);  // 0xab389 ends with 0xaced6: recorded at once
 }
 
 void ScriptHost::fa5415(Object& o) {
@@ -2514,18 +2525,24 @@ void ScriptHost::flush_object(Object& o) {
     object_record(o, d->rec, clock);
   }
   // (changed & 0x20: the result counters, type 0x20, which saves leave out)
-  if (o.phaser && o.phaser->size() >= 0x28 && r32(*o.phaser, 0x24) != 0) {  // 0xaced6
-    auto& p = *o.phaser;
-    SaveDiff* d = diff_find(id, 4);
-    if (!d) d = &diff_add(id, 4, 0x24);
-    auto& rec = d->rec;
-    std::memcpy(&rec[0x10], &p[4], 2);
-    std::memcpy(&rec[0x12], &p[6], 7);
-    w32(rec, 0x1c, r32(p, 0x20) - clock);
-    w32(rec, 0x20, r32(p, 0x1c) - clock);
-    w32(p, 0x24, 0);
-  }
+  if (o.phaser && o.phaser->size() >= 0x28 && r32(*o.phaser, 0x24) != 0) faced6(o);
   w32(o.m, 0x104, 0);
+}
+
+void ScriptHost::faced6(Object& o) {
+  // 0xaced6: the phaser state (health +7, stun level +9, ...) kept in the diff list as type 4, for any
+  // object with phaser data - the crew too (it is how a stunned crew member stays down in a savegame)
+  if (!o.phaser || o.phaser->size() < 0x28) return;
+  const std::int32_t id = r32(o.m, script::obj::kId), clock = r_.room.clock;
+  auto& p = *o.phaser;
+  SaveDiff* d = diff_find(id, 4);
+  if (!d) d = &diff_add(id, 4, 0x24);
+  auto& rec = d->rec;
+  std::memcpy(&rec[0x10], &p[4], 2);
+  std::memcpy(&rec[0x12], &p[6], 7);
+  w32(rec, 0x1c, r32(p, 0x20) - clock);
+  w32(rec, 0x20, r32(p, 0x1c) - clock);
+  w32(p, 0x24, 0);
 }
 
 std::int32_t ScriptHost::fad7e4(std::int32_t id) {

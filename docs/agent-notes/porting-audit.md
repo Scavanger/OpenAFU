@@ -39,6 +39,23 @@ header comment.
   Path.x/y apart - differs only if a sprite script moves a walker); sprite_set_bounds (0x1ae45 box used
   by 0x37607 hit tests; ours computes boxes itself); set_global_2114dc.
 
+## Step 1 review done (2026-12-12)
+Reviewed: the four stub items above, and the callee leads of screen entry (0xa139a / 0x3b13f), the stun /
+kill squares (0x37263), damage (0xab389) and the fall (0xab260).
+- Fixed: 0xabe6a / 0xaced6 were stubs. The phaser state (type-4 diff) of the crew was never recorded, so a
+  stunned crew member came back well after a save and load; and an object only shot (no other change)
+  lost its phaser state in a save. faced6 now records it at once where the original does (0xab389 end,
+  the medical / phaser uses in 0xa92ee), fabe6a = flush_object (0xabe6a). Checked: the stun zone, then a
+  save, now holds Riker's record (health 1, stun level 2); before, none.
+- Fixed: 0xab260 plays the falling crew member's cry fe<id><n>.vac (table 0x16846c; Data none) through
+  0x43197 (one kept sound, unloaded before the next). Was silent.
+- False alarms: 0x37263 -> 0x3cc8c / 0x3cc74 are the flag bits 4 / 0xdb we set inline; 0xab389 RunEntries
+  is our run_entries; 0x3b13f -> 0x3c7ff / 0x3c99a / 0x3cad9 / 0x2f03c are debug overlays and the debug
+  menu, 0x3924c / 0x27bff redraw marks; 0xab260's snap to the path point changes nothing here (our object
+  position already is the path point).
+- Left, low risk: the sprite host's path() (only differs if a sprite program moves a walker),
+  sprite_set_bounds (our hit boxes are computed, 0x37607 reads the sprite's box), set_global_2114dc.
+
 ## Next
 - Review callees.txt HIGH items per routine (start with team_tick 0x37263 -> 0x3cc8c/0x3cc74,
   apply_screen_entry 0xa139a/0x3b13f, setup_screen 0xa1c49, fab55e 0xab55e, start_mission 0x1319a/0x696db).

@@ -4,12 +4,10 @@ src/game/away/room.cpp:64	fatal	empty
 src/game/away/room.cpp:70	path	returns {}		
 src/game/away/script_host.cpp:235	pump	empty		
 src/game/include/afu/away/script_host.h:263	f56a3	empty		
-src/game/include/afu/away/script_host.h:277	fabe6a	empty	0xabe6a	
 src/game/include/afu/away/script_host.h:337	set_global_2114dc	only logs		
 src/game/include/afu/away/script_host.h:355	f148f8	only logs	0x148f8	
 src/game/include/afu/away/script_host.h:356	f345ba	empty	0x345ba	
 src/game/include/afu/away/script_host.h:357	f14964	only logs	0x14964	
 src/game/include/afu/away/script_host.h:365	f6ed42	empty	0x6ed42	
 src/game/include/afu/away/script_host.h:404	f1be4d_after_choice	empty		
-src/game/include/afu/away/script_host.h:430	faced6	empty	0xaced6	
 src/game/include/afu/away/script_host.h:436	sprite_set_bounds	empty		
