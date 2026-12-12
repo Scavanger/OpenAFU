@@ -648,6 +648,7 @@ void ScriptHost::click(std::uint8_t event, std::int32_t object, std::int32_t who
   runner.post([=, this] {
     if (clear_queue)
       if (Object* p = object_find(who)) script::process_queue(*this, p, 2);
+    if (who >= 0 && who < 0x10) select(who);  // 0x37f93 / 0x3928c: world +8 and +0x10 = the current person (0x20fda4) first
     click_event(event, object, who, x, y, other);
   });
 }
@@ -658,6 +659,7 @@ void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::i
   runner.post([=, this] {
     if (clear_queue)
       if (Object* p = object_find(who)) script::process_queue(*this, p, 2);
+    if (who >= 0 && who < 0x10) select(who);  // (as above)
     std::uint32_t status = click_event(event, object, who, x, y, other);
     if (line_event < 0 || (!always && status == 0)) return;  // 0x37f93 asks for a line only for a nonzero status
     if (line_event == script::kUse) {
@@ -1172,7 +1174,7 @@ void ScriptHost::fa5415(Object& o) {
   script::process_queue(*this, &o, 2);
   if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
   fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
-  if (id == r32(world_, 8)) f36f51(true, id);  // the next able member becomes the current one
+  if (id == r32(world_, 8)) f36f51(true);  // the next able member becomes the current one
   o.m[0x104] |= 2;
   panel_changed = true;
 }
@@ -1450,7 +1452,13 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
   }
 }
 
-void ScriptHost::f36f51(bool update, std::int32_t current) {
+void ScriptHost::set_current_person(std::int32_t who) {
+  // 0x3bcf1 / 0xae294: the current person (0x20fda4), also world +8 and +0x10
+  current_person_ = who;
+  select(who);
+}
+
+void ScriptHost::f36f51(bool update) {
   // 0x36f51: the current person (0x20fda4) again. One no longer in the team (list 0x7c) is replaced: from
   // the team's first member on, the next in the list (round to its start) who is active and not stunned
   // (a stunned one only when back where it began); with update set the next after the current one
@@ -1458,7 +1466,7 @@ void ScriptHost::f36f51(bool update, std::int32_t current) {
   if (team.empty() && lists_[0x78].empty()) return;
   std::size_t at = team.size();
   for (std::size_t k = 0; k < team.size(); ++k)
-    if (r32(team[k]->m, script::obj::kId) == current) at = k;
+    if (r32(team[k]->m, script::obj::kId) == current_person_) at = k;
   if (at == team.size()) {
     if (team.empty()) return;
     at = 0;
@@ -1473,7 +1481,8 @@ void ScriptHost::f36f51(bool update, std::int32_t current) {
     if (is_stunned(*m) && at != start) continue;
     break;
   }
-  select(r32(team[at]->m, script::obj::kId));
+  current_person_ = r32(team[at]->m, script::obj::kId);
+  select(current_person_);
   panel_changed = true;
 }
 
@@ -1568,24 +1577,27 @@ void ScriptHost::tick() {
         unhandled.insert(std::string("stopped: ") + e.what());
       }
     });
-  // timed results (0xa7be9): each object on list 0xa8 runs its timer list when its time comes
+  // timed results (0xa7be9): each object on list 0xa8 runs its timer list when its time comes. The
+  // original walks the list by position (ListNth each time) and runs each one at once, so a timer's
+  // script that changes the list or another timer is seen by the ones after it; who is world +8 then.
   if (!runner.busy()) {
-    auto& timed = lists_[0xa8];
-    for (std::size_t k = 0; k < timed.size(); ++k) {
-      Object* o = timed[k];
-      if (r32(o->m, 0x100) > r_.room.clock) continue;
-      w32(o->m, 0x100, r_.room.clock + r16(o->m, 0xd2) * 0x123);
-      const std::int32_t who = r32(world_, 8);
-      runner.post([this, o, who] {
-        if (tracing) trace.push_back(std::to_string(r_.room.clock) + " timer " + object_name(r32(o->m, 0)));
-        try {
-          execute_event(o, script::kTimer, who, -1, -1, -1);
-        } catch (const std::exception& e) {
-          unhandled.insert(std::string("stopped: ") + e.what());
-          events_.executing = false;
+    bool due = false;
+    for (Object* o : lists_[0xa8]) if (r32(o->m, 0x100) <= r_.room.clock) due = true;
+    if (due)
+      runner.post([this] {
+        for (std::size_t k = 0; k < lists_[0xa8].size(); ++k) {
+          Object* o = lists_[0xa8][k];
+          if (r32(o->m, 0x100) > r_.room.clock) continue;
+          w32(o->m, 0x100, r_.room.clock + r16(o->m, 0xd2) * 0x123);
+          if (tracing) trace.push_back(std::to_string(r_.room.clock) + " timer " + object_name(r32(o->m, 0)));
+          try {
+            execute_event(o, script::kTimer, r32(world_, 8), -1, -1, -1);
+          } catch (const std::exception& e) {
+            unhandled.insert(std::string("stopped: ") + e.what());
+            events_.executing = false;
+          }
         }
       });
-    }
   }
   for (Actor& a : r_.room.actors) owner_follows_sprite(a);  // animations started outside a script (walks, arrivals, setup)
   for (Actor& a : r_.room.actors) {  // 0x24f2f: an object without its own box takes the sprite's size

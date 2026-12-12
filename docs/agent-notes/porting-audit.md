@@ -111,3 +111,19 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Differential runs against the original (afu-dos-run, same savegame, scripted input, object-table diff):
   see the 2026-12-12 microgenerator check for the method (load row 9 via Esc / LOAD (205,265) / row y
   68+21*n / LOAD; ms:p peeks; walk lists from [0x82015b8]+0x90 / +0x7c / ...).
+
+## Pass 2 (2026-12-12): front-end copies, deferred actions, computed lookups
+- Front-end copies of game state: the current person (0x20fda4) was kept twice (our crew list + index,
+  and world +8, synced from world +8, which scripts and 0x37263 also write). Now one value in the host,
+  set only where the original sets 0x20fda4 (0x3bcf1 entering, 0xae294 loading, 0x36f51). Clicks set
+  world +8/+0x10 to it first (0x37f93, 0x3928c). The phaser setting was kept twice too: one value now.
+  Checked and left: the item in hand (cleared when it leaves the carried list, 0x39be9), the scroll offset,
+  the panel mode, the action line.
+- Deferred actions: timed results (0xa7be9) ran from a list made before any of them ran; the original
+  walks list 0xa8 by position and runs each at once, so one timer's script changes what the next sees.
+  Now one pass in order. Left as is: queue 1 (one pass already), triggers (the first that fires),
+  advice (one line). Known gap: two walkers entering action squares in the same tick both run even if
+  the first changes the screen (the original stops that walker's loop).
+- Computed lookups: the file names our code builds match the original's own formats, except the
+  screen pictures (fixed, a256265). Voice names come from the exe's tables (table audit). Sprite flag
+  0x08 (0x329bc) draws nothing in ours: never set by our player; not seen in the data so far.

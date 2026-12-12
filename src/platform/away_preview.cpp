@@ -477,42 +477,33 @@ static int session(int argc, char** argv) {
       cursors.push_back(std::move(p));
       at += 4 + n;
     }
-  // the away team and what they carry
-  std::vector<int> crew_ids;
-  for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
-  if (save)  // (the members lying or beamed away, list 0x78, or kept apart, list 0xa4, are still the away team: as in a session)
-    for (int list : {1, 2})
-      for (const auto& rec : save->objects[std::size_t(list)]) {
-        std::int32_t id;
-        std::memcpy(&id, &rec[0], 4);
-        if (id < 0x10 && std::find(crew_ids.begin(), crew_ids.end(), id) == crew_ids.end()) crew_ids.push_back(id);
-      }
-  if (ship) crew_ids = {kPicard};  // on the bridge the captain speaks (0x601a9: world +8 = 0)
+  // the current person (0x20fda4) lives in the host: set only by 0x3bcf1 (entering), 0xae294 (loading) and
+  // 0x36f51 (the next one); a script writing world +8 does not change it.
   // 0x3bcf1 -> 0xab0f9: entering the screen, the current person is the first of Picard, Riker, Data,
-  // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team, else the first one
-  int selected = 0;
-  {
+  // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team (list 0x7c), else its first one
+  // (none: 0, Picard - a save made while the whole team is beamed away)
+  std::int32_t first_current = kPicard;
+  if (!ship && !crew.empty()) {
+    first_current = crew.front().who;
     static const int kOrder[9] = {0, 1, 2, 6, 5, 4, 3, 7, 8};
     bool found = false;
     for (int who : kOrder) {
-      for (std::size_t k = 0; k < crew_ids.size() && !found; ++k)
-        if (crew_ids[k] == who) { selected = int(k); found = true; }
+      for (const CrewSpot& c : crew) if (c.who == who) { first_current = who; found = true; break; }
       if (found) break;
     }
-  }
+  }  // (on the bridge the captain speaks: 0x601a9, world +8 = 0)
   host.tracing = true;  // (written to openafu-away.log as it happens; AFU_TRACE also prints it at the end)
   std::size_t trace_logged = 0;
   auto log_line = [&](const std::string& t) {
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
   };
-  // (0xab0f9 on an empty team gives 0, Picard: a save made while the whole team is beamed away)
-  host.select(crew_ids.empty() ? kPicard : crew_ids[std::size_t(selected)]);
+  host.set_current_person(first_current);
+  std::int32_t shown_person = first_current;  // the person the portrait and the title were made for
   if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
   std::int32_t held = -1;              // the item picked up from the panel (used on the next click)
   std::int32_t using_item = -1;        // the item being used while its script runs
   std::string status;                  // the status line (bottom left)
-  int phaser_slot = save ? save->phaser_slot : 0;
   // where the speech box was last left (the original lets the player drag it; loader id 1)
   // (defaults: the game's data, 0x102f14 / 0x102f18)
   int speech_left = save && save->speech_x != -1 ? save->speech_x : 100;
@@ -597,7 +588,8 @@ static int session(int argc, char** argv) {
     if (!panel) return;
     panel->items.clear();
     item_ids.clear();
-    set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
+    set_portrait(*panel, r, host.current_person());
+    shown_person = host.current_person();
     if (save || !host.list_objects(0x80).empty()) {
       std::vector<std::int32_t> all;
       for (afu::script::Object* o : host.list_objects(0x80)) {  // 0x3986f, not for the communicator
@@ -633,7 +625,7 @@ static int session(int argc, char** argv) {
     fill_panel();
   }
   auto title = [&] {
-    return "OpenAFU - native away-team screen (" + host.object_name(crew_ids[std::size_t(selected)]) + ")";
+    return "OpenAFU - native away-team screen (" + host.object_name(host.current_person()) + ")";
   };
 
   if (!g.window) {
@@ -1099,20 +1091,16 @@ static int session(int argc, char** argv) {
     if (second < 0 || prep.empty()) return verb + " " + a;
     return verb + " " + a + " " + prep + " " + host.object_name(second);
   };
-  auto choose_crew = [&](int k) {
-    selected = k;
-    if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
-    host.select(crew_ids[std::size_t(selected)]);
+  auto show_current = [&] {  // 0x36f51's sprite part: the portrait follows the current person
+    if (shown_person == host.current_person()) return;
+    shown_person = host.current_person();
+    if (panel) set_portrait(*panel, r, shown_person);
     SDL_SetWindowTitle(window, title().c_str());
   };
   auto next_crew = [&] {  // 0x36f51(1): the next one in the team (list 0x7c) who is still standing
-    if (crew_ids.empty()) return;
-    host.f36f51(true, crew_ids[std::size_t(selected)]);
-    const std::int32_t now = host.selected_crew();
-    if (now < 0 || now >= 0x10) return;
-    if (std::find(crew_ids.begin(), crew_ids.end(), now) == crew_ids.end()) crew_ids.push_back(now);  // (one away from the team when the game was loaded)
-    for (std::size_t k = 0; k < crew_ids.size(); ++k)
-      if (crew_ids[k] == now && int(k) != selected) choose_crew(int(k));
+    if (ship) return;
+    host.f36f51(true);
+    show_current();
   };
   // (a game loaded from the menu is no different: 0xae294 sets the saved current person, but the away
   // screen then starts with 0x3bcf1, whose 0xab0f9 pick above replaces it - checked against the original)
@@ -1215,7 +1203,7 @@ static int session(int argc, char** argv) {
       return;
     }
     if (host.runner.busy()) return;
-    const int who = crew_ids[std::size_t(selected)];
+    const int who = host.current_person();
     if (crew_down(who)) return;
     const Mode mode = panel ? panel->mode : Mode::Walk;
     const std::int32_t id = host.object_at(x - 1, y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);  // at the cursor's hot spot
@@ -2129,7 +2117,7 @@ static int session(int argc, char** argv) {
       }
       return;
     }
-    const int who = crew_ids[std::size_t(selected)];
+    const int who = host.current_person();
     if (pressed_on >= 0) {
       const std::int32_t a = pressed_on;
       pressed_on = -1;
@@ -2189,7 +2177,7 @@ static int session(int argc, char** argv) {
       for (std::size_t k = 0; k < ask_boxes.size(); ++k)
         if (x >= ask_boxes[k][0] && x < ask_boxes[k][2] && y >= ask_boxes[k][1] && y < ask_boxes[k][3]) {
           asking_ship = false;
-          if (k == 0) host.click(afu::script::kUse, 0x7002, crew_ids[std::size_t(selected)], -1, -1);  // Hail
+          if (k == 0) host.click(afu::script::kUse, 0x7002, host.current_person(), -1, -1);  // Hail
         }
       return;
     }
@@ -2205,7 +2193,7 @@ static int session(int argc, char** argv) {
       computer_down = true;
       return;
     }
-    const int who = crew_ids[std::size_t(selected)];
+    const int who = host.current_person();
     if (x >= 0x32 && x <= 0x62 && y >= 0x1aa && y <= 0x1dd) {  // the portrait: the next crew member
       next_crew();
       return;
@@ -2243,7 +2231,6 @@ static int session(int argc, char** argv) {
       return;
     }
     if (const int slot = phaser_slot_at(x, y); slot >= 0 && panel->has_phaser) {  // 0x38a00
-      phaser_slot = slot;
       host.set_phaser_slot(slot);
       return;
     }
@@ -2793,9 +2780,9 @@ static int session(int argc, char** argv) {
         update(scratch, *r.bank);
         tric.device = std::move(scratch.actors[0]);
       }
-      if (!ship && !host.runner.busy() && !crew_ids.empty()) {  // 0x37263: the current person gone or down: the next one
-        afu::script::Object* cur = host.object_find(crew_ids[std::size_t(selected)]);
-        if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(crew_ids[std::size_t(selected)])) next_crew();  // also another screen
+      if (!ship && !host.runner.busy()) {  // 0x37263: the current person gone or down: the next one
+        afu::script::Object* cur = host.object_find(host.current_person());
+        if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(host.current_person())) next_crew();  // also another screen
       }
       update(r.room, *r.bank);
       if (!ship && host.to_ship && !host.runner.busy() && running) {  // 0x3bcf1 ends, 0x12e8c, then the ship's room
@@ -3027,7 +3014,7 @@ static int session(int argc, char** argv) {
       }
       if (SDL_getenv("AFU_SPRTRACE"))  // tests: the current person's sprite whenever it changes
         for (const Actor& a : r.room.actors)
-          if (a.crew && a.object == crew_ids[std::size_t(selected)]) {
+          if (a.crew && a.object == host.current_person()) {
             auto g16 = [&](std::size_t at) { std::int16_t v; std::memcpy(&v, &a.s[at], 2); return int(v); };
             std::int32_t sc; std::memcpy(&sc, &a.s[0x98], 4);
             char b[200];
@@ -3136,8 +3123,7 @@ static int session(int argc, char** argv) {
     host.items_off_panel.clear();
     if (host.panel_changed && !host.screen_changed) {
       host.panel_changed = false;
-      for (std::size_t k = 0; k < crew_ids.size(); ++k)  // the current member may have changed (0x36f51)
-        if (crew_ids[k] == host.selected_crew() && int(k) != selected) { selected = int(k); SDL_SetWindowTitle(window, title().c_str()); }
+      show_current();  // the current member may have changed (0x36f51)
       fill_panel();
     }
     if (sounds) {  // phaser and transporter sounds, freed when done
@@ -3367,14 +3353,14 @@ static int session(int argc, char** argv) {
     if (!host.runner.busy()) using_item = -1;
     if (panel) {  // health of the selected crew member, phaser marker (blinks every 0x32 ticks)
       panel->show_health = false;
-      if (afu::script::Object* o = host.object_find_loaded(crew_ids[std::size_t(selected)]); o && o->phaser) {
+      if (afu::script::Object* o = host.object_find_loaded(host.current_person()); o && o->phaser) {
         const auto& ph = *o->phaser;
         const int full = std::int8_t(ph[6]) > 0 ? std::int8_t(ph[6]) : 1;
         panel->health = std::max(0, int(std::int8_t(ph[7]))) * 100 / full;
         panel->stun = int(std::int8_t(ph[9])) * 100 / full;
         panel->show_health = true;
       }
-      panel->phaser_slot = phaser_slot;
+      panel->phaser_slot = host.phaser_bar_slot;  // (the one setting: world +0x18 follows it)
       panel->blink = (r.room.clock / 0x32) % 3;
     }
     if (panel) {  // the item in hand (or being used) is not in its slot
@@ -3408,7 +3394,7 @@ static int session(int argc, char** argv) {
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)
         if (tric.open || asking_ship) {
         } else if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
-          const int ps = phaser_slot;
+          const int ps = host.phaser_bar_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
         } else if (mouse_y >= 0 && mouse_y < 400) {
           status_slot = -1;
