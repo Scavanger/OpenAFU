@@ -1511,7 +1511,10 @@ void ScriptHost::tick() {
     if (r16(o->m, 0x40) != -1) { const std::int16_t v = std::int16_t(a.height); std::memcpy(&o->m[0x40], &v, 2); }
   }
   for (Actor& a : r_.room.actors) {
-    if (!a.crew) continue;
+    if (a.object < 0) continue;
+    // the crew are looked at always; another object's sprite only while it walks or has just arrived
+    // (0x2678a's step writes the position into the owner, 0x24f2f; the callback 0xa9237 is the walk's)
+    if (!a.crew && !a.path && !a.arrived) continue;
     Object* o = object_find_loaded(a.object);
     if (!o) continue;
     const bool walking = a.path.has_value();
@@ -1525,7 +1528,7 @@ void ScriptHost::tick() {
     if (moved) w32(o->m, 0xc4, -1);  // 0x2678a: a step forgets the region
     // 0x37263: a walker whose region is unknown finds it; an action square there is used at once
     // (the walker held still meanwhile)
-    if (walking && r32(o->m, 0xc4) == -1 && !runner.busy()) {
+    if (a.crew && walking && r32(o->m, 0xc4) == -1 && !runner.busy()) {  // (0x37263 looks at the team only)
       std::int32_t region = -1;
       if (f3fa61_r(2, a.obj_x, a.obj_y, region, nullptr) && region != -1) {
         w32(o->m, 0xc4, region);
@@ -1548,13 +1551,14 @@ void ScriptHost::tick() {
       }
     }
     if (was) {
-      runner.post([this, o] {  // arrived (0xa9237)
+      const bool crew = a.crew;
+      runner.post([this, o, crew] {  // arrived (0xa9237)
         // (the original runs it at once from the sprite update; ours waits for a running script, so one that
-        // stunned the walker meanwhile came first: then the fall stands, as if the arrival had been earlier)
-        if (!in_away_team(*o)) return;
+        // stunned a crew walker meanwhile came first: then the fall stands, as if the arrival had been earlier)
+        if (crew && !in_away_team(*o)) return;
         try {
           for (Actor& w : r_.room.actors)
-            if (w.crew && w.object == r32(o->m, script::obj::kId)) start_animation(*r_.bank, w, 0x4e);
+            if (w.object == r32(o->m, script::obj::kId)) start_animation(*r_.bank, w, 0x4e);
           std::int32_t region = r32(o->m, 0xc4);
           f3fa61_r(2, r32(o->m, script::obj::kWorldX), r32(o->m, script::obj::kWorldY), region, nullptr);
           w32(o->m, 0xc4, region);
@@ -2370,9 +2374,11 @@ std::uint32_t ScriptHost::run_list(const script::ConditionContext& ctx, Object& 
 
 bool ScriptHost::walk_start(Object& who, std::int16_t& x, std::int16_t& y) {
   const std::int32_t id = r32(who.m, script::obj::kId);
+  // 0x3c405: any object with a sprite walks (the crew, and things like the biotope's field units); one
+  // without a sprite counts as walking at once
   for (Actor& a : r_.room.actors)
-    if (a.crew && a.object == id) return away::walk_to(r_.room, *r_.bank, a, id, x, y);
-  return false;
+    if (a.object == id) return away::walk_to(r_.room, *r_.bank, a, id, x, y);
+  return r32(who.m, kSpriteField) == 0;
 }
 
 std::uint32_t ScriptHost::sprite_create(std::int16_t bitmap) {
