@@ -1535,7 +1535,10 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
   if (!has_target && (a.sel.system != -1 || a.sel.special != -1 || a.sel.thing != -1)) a.view = a.sel.planet == -1 ? 1 : 2;
   if (const int k = kind_of(a, a.sel); k != -1 && (k & 0x20) && system_pick_kind(a, a.sel) != -1) a.view = 2;
   state[at(0x2102d4)] = 0;
-  place_selection(a);
+  place_selection(a);  // 0x48f70
+  measure(a);          // 0x4920b, 0x49e6a, 0x4a040: the distance and the time to the selection (the system
+                       // view's list does not measure, so without this a planet picked before reads 0 and
+                       // ENGAGE only beeps)
   set_view(a, a.view);
   a.open = true;
   return true;

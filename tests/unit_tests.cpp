@@ -388,6 +388,19 @@ int main() {
     std::memcpy(&dy, &block[0x30], 4);
     std::memcpy(&dz, &block[0x34], 4);
     CHECK(dx == 92 && dy == 76 && dz == 56);
+
+    // Back into astrogation under way: the distance to the remembered selection is measured on opening
+    // (0x4828f -> 0x49e6a), so a faster speed and ENGAGE take effect instead of only beeping.
+    CHECK(afu::astro::open_astro(astro, u, block, bg, pics, 600, nullptr));
+    CHECK(astro.sel.sector == 156 && astro.sel.system == 0);
+    CHECK(astro.travel > 0);
+    CHECK(afu::astro::astro_press(astro, 515, 60, 610) == 0);    // COURSE
+    CHECK(afu::astro::astro_press(astro, 510, 105, 900) == 0);   // speed up: 7.0 -> 7.1
+    CHECK(afu::astro::astro_press(astro, 500, 175, 950) == 4);   // ENGAGE
+    std::int32_t ship_speed = 0;
+    std::memcpy(&ship_speed, &block[0x10], 4);
+    CHECK(ship_speed == 710);
+    afu::astro::close_astro(astro);
   }
 
   if (failures) return 1;

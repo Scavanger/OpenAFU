@@ -1808,6 +1808,17 @@ static int session(int argc, char** argv) {
   std::string engage_film;
   std::function<void(int, std::string)> astro_finish;
   auto astro_leave = [&](int code) {
+    if (code == 4)
+      if (const std::vector<std::uint8_t>* b = host.astro_block(); b && b->size() > 0x25c) {  // for bug reports
+        std::int32_t warp = 0;
+        float eta = 0;
+        std::memcpy(&warp, &(*b)[0x10], 4);
+        std::memcpy(&eta, &(*b)[4], 4);
+        char line[160];
+        std::snprintf(line, sizeof line, "engage: %s %d (ship %d), %.2f days, under way %d", astro.mode == 0 ? "warp" : "impulse",
+                      astro.mode == 0 ? astro.speed : astro.speed_alt, int(warp), double(eta), int((*b)[0xc]));
+        log_line(line);
+      }
     bool spoke = false;
     for (const std::string& name : astro.sounds) {
       if (name.size() > 4 && name.substr(name.size() - 4) == ".vac") { play_voice(name, true); spoke = true; }
