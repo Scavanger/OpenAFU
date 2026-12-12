@@ -81,6 +81,8 @@ struct Path {
   int index = 0;                           // the point being walked to
   std::vector<PathPoint> points;
   int mode = 0;                            // walk animations are mode * 12 + direction
+  bool notify = true;                      // 0x3c405's callback: 0xa9237 (arrival) runs when the walk reaches
+                                           // its end; never when the path is deleted first (0x24d94)
 };
 
 struct Actor {
@@ -93,8 +95,8 @@ struct Actor {
   int height = 0;            // object +0x40: height on screen (kept by the sprite)
   int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
   bool crew = false;         // in the away team (others walk around it)
-  bool arrived = false;      // its path ended since the team was last looked at (a walk can start and
-                             // end in between while a script runs: its arrival must not be missed)
+  bool arrived = false;      // a walk with the arrival callback reached its end since the team was last
+                             // looked at (a walk can start and end while a script runs: not to be missed)
   // 0x24ab5: a picture of its own (w x h, 0x0d blank) shown in the sprite's box instead (the
   // transporter dissolve); empty: the sprite's own picture
   std::vector<std::uint8_t> custom;
@@ -127,7 +129,7 @@ struct Room;
 // region. `who` is the object id (ids below 0x10 are the crew).
 std::vector<PathPoint> find_path(Room& room, const Actor& a, int who, int sx, int sy, int dx, int dy);
 // 0x3c405 + 0x24b72: sends the actor walking to (x, y). false if there is nowhere to go.
-bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y);
+bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y, bool notify = true);
 // 0x24b72(sprite, count, points, 0): a path given as count records of 0x10 bytes (i32 x, i32 y, i16
 // direction, i16 region, i16 -, i16 size); the first point becomes where the sprite is
 void set_path(SpriteBank& bank, Actor& a, std::span<const std::uint8_t> points, int count);

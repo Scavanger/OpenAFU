@@ -403,8 +403,8 @@ void walk_step(Room& room, SpriteBank& bank, Actor& a, Host& host) {
         for (int k = frames - 1; k > 0; --k) sprite::step(s, host);  // keeps the walk cycle's phase
       }
     } else {
-      a.path.reset();  // arrived
-      a.arrived = true;
+      a.arrived = p.notify;  // arrived: the walk's callback (0xa9237) is due
+      a.path.reset();
     }
   }
 }

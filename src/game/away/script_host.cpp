@@ -931,9 +931,7 @@ void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t) {
 void ScriptHost::fall(Actor& a, Object& o, int slot) {
   // 0xab260: the crew member stops and plays the falling animation 0x3c + slot
   if (tracing) trace.push_back(std::to_string(r_.room.clock) + " falls " + object_name(r32(o.m, script::obj::kId)) + " (animation " + std::to_string(slot + 0x3c) + ")");
-  a.path.reset();  // 0x24d94: the walk ends without arriving (no 0xa9237: no standing pose, no square)
-  a.arrived = false;
-  o.m[0xc8] &= 0x7f;
+  a.path.reset();  // 0x24d94: the walk ends without arriving (its callback 0xa9237 never runs)
   w32(o.m, script::obj::kWorldX, a.obj_x);
   w32(o.m, script::obj::kWorldY, a.obj_y);
   const std::int16_t frame = std::int16_t(slot + 0x3c);
@@ -992,8 +990,7 @@ void ScriptHost::fa5415(Object& o) {
   if (!list_contains(0x78, o)) list_append(0x78, o);
   list_remove(0x7c, o);
   for (Actor& a : r_.room.actors)
-    if (a.crew && a.object == id) { a.path.reset(); a.arrived = false; }
-  o.m[0xc8] &= 0x7f;  // (0x24d94: no arrival for a walk cut short)
+    if (a.crew && a.object == id) a.path.reset();
   script::process_queue(*this, &o, 2);
   if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
   fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
@@ -1400,9 +1397,9 @@ void ScriptHost::tick() {
     Object* o = object_find_loaded(a.object);
     if (!o) continue;
     const bool walking = a.path.has_value();
-    // our own mark: was walking at the last tick; or a walk began and ended since (the arrival 0xa9237
-    // comes from the sprite update in the original, so even a one-step walk gets it)
-    const bool was = (o->m[0xc8] & 0x80) != 0 || (a.arrived && !walking);
+    // the walk's callback (0xa9237, given to 0x3c405): due when a walk that has it reached its end, even a
+    // walk that began and ended since the last look; a walk cut short (path deleted, 0x24d94) has none
+    const bool was = a.arrived;
     a.arrived = false;
     const bool moved = r32(o->m, script::obj::kWorldX) != a.obj_x || r32(o->m, script::obj::kWorldY) != a.obj_y;
     w32(o->m, script::obj::kWorldX, a.obj_x);
@@ -1432,12 +1429,10 @@ void ScriptHost::tick() {
         }
       }
     }
-    if (walking) o->m[0xc8] |= 0x80;
-    else if (was) {
-      o->m[0xc8] &= 0x7f;
+    if (was) {
       runner.post([this, o] {  // arrived (0xa9237)
-        // (posted while the script before it ran: if that script stunned the walker, 0xab260 had killed the
-        // walk, so there is no arrival: no standing pose over the fall, no second go at the square)
+        // (the original runs it at once from the sprite update; ours waits for a running script, so one that
+        // stunned the walker meanwhile came first: then the fall stands, as if the arrival had been earlier)
         if (!in_away_team(*o)) return;
         try {
           for (Actor& w : r_.room.actors)
@@ -2209,8 +2204,10 @@ Object* ScriptHost::object_from_sprite(std::uint32_t sprite) {
 void ScriptHost::fatal(const char* message) { throw std::runtime_error(message); }
 
 void ScriptHost::f3c405(Object& o, std::int16_t x, std::int16_t y) {
-  std::int16_t xx = x, yy = y;
-  walk_start(o, xx, yy);
+  // 0x3c405 with no callback (0xa40ec: the team gathers at the leader): no arrival when they get there
+  const std::int32_t id = r32(o.m, script::obj::kId);
+  for (Actor& a : r_.room.actors)
+    if (a.crew && a.object == id) { away::walk_to(r_.room, *r_.bank, a, id, x, y, false); return; }
 }
 
 std::int32_t ScriptHost::global_i32(std::uint32_t address) {

@@ -342,7 +342,7 @@ std::vector<PathPoint> find_path(Room& room, const Actor& a, int who, int sx, in
   return s.best;
 }
 
-bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y) {
+bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y, bool notify) {
   std::vector<PathPoint> pts = find_path(room, a, who, a.obj_x, a.obj_y, x, y);
   if (pts.size() < 2) return false;
   if (pts.size() == 2 && pts[0].x == pts[1].x && pts[0].y == pts[1].y) return false;
@@ -353,6 +353,7 @@ bool walk_to(Room& room, SpriteBank& bank, Actor& a, int who, int x, int y) {
   p.y = std::int16_t(r16(s, spr::kY) - shown(s, spr::kHotY));
   p.points = pts;
   p.index = 1;
+  p.notify = notify;
   p.points[0].x = p.x;
   p.points[0].y = p.y;
   for (std::size_t k = 0; k < p.points.size(); ++k) {
