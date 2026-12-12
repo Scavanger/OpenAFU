@@ -22,6 +22,7 @@
 #include "afu/away/tricorder.h"
 #include "afu/away/load.h"
 #include "afu/away/savegame.h"
+#include "afu/worldfiles.h"
 #include "afu/conversation/store.h"
 #include "afu/script/event.h"
 
@@ -124,8 +125,17 @@ class ScriptHost : public script::EventHost {
   // placed at the entrance (world +0x28) or where they are, the screen's objects set up, and the
   // screen's start-up event run. Sets `screen_changed` (the front end rebuilds what it keeps of the room).
   void change_screen(int screen, int flag);
-  // the screen's start-up event (w_XXstrt.bst), delayed one tick (part of 0xa139a with flag 0)
+  // the screen's start-up event (w_XXstrt.bst), delayed one tick (part of 0xa139a with flag 0); the int
+  // form looks the screen up (none when its record names no event)
   void screen_startup_event(int screen);
+  void screen_startup_event(const afu::ScreenEntry& e);
+  // A screen entered without a screen change (a mission start or a loaded save, 0xa139a with flag 1 and
+  // 0xae294): the region states, the lists with the team placed (0xa1c49, not at the entrance), the
+  // screen's objects, then the screen's record copied into the world and its advice timer
+  void enter_screen(bool from_save);
+  // the screen's record with a kept screen-info change applied (0xad6d4)
+  std::optional<afu::ScreenEntry> screen_entry(int sector, int screen);
+  bool stop_sound_bed = false;  // 0x22ce4(0) at a screen change: the front end stops the music / ambient
   // A screen result sent the away team to the ship (0xa139a with world +0x24 0 or 0x5f): the away
   // screen ends; world +0x20 says which room of the ship (0 bridge, 1 transporter, 10 holodeck)
   bool to_ship = false;
@@ -453,6 +463,9 @@ class ScriptHost : public script::EventHost {
   int trigger_mode_ = 1;            // 0xa7611: the side whose timers run (1 away, 0 ship)
   std::int32_t trigger_paused_ = 0;  // when the other side's timers stopped
   void apply_screen_advice();
+  void put_away_screen(int sector, int old_screen);                         // 0xa2360
+  void place_list(std::size_t list, bool no_team, bool at_entrance, int index);  // 0xa1c49
+  void apply_screen_entry(const afu::ScreenEntry& e);                            // world +0x3c..+0x5f (0xa139a)
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
   void fall(Actor& a, script::Object& o, int slot);  // 0xab260

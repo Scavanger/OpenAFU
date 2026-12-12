@@ -1,0 +1,45 @@
+# Bridge — native port status (companion to bridge.md)
+
+## Native port status (2026-12-06, local commits)
+Built: src/game/bridge/bridge.cpp, computer.cpp, transporter.cpp, ship mode in src/platform/away_preview.cpp. Checked against harness shots (fx/br, fx/hc, fx/hd, fx/dt, fx/dn, fx/rp, fx/rq, fx/holo, fx/comp, fx/tp).
+- Panel text, turbolift menu: pixel-exact. Menu = 0x1da38: rows 16 high + 4 gap, inside rounded up (0x1d5cb) to 8 wide / 6 high with 2 px side and 4 px top/bottom padding; frame style 0x102f34 = dialog.mrg 17..24 (corners TL 44x19, TR 20x19, BL, BR; edges 21/22 every 8, 23/24 every 6; insets 40 left, 16 right/top/bottom), inside cleared to 0x80, each piece drawn centred (0x329bc). Text at row origin +4 x. Row under the pointer in font3 (0x1d91a). A press in the 40-px left inset drags the menu (it does not pick a row).
+- Speech box position = loader block id 1 (0x102f18), choice list id 0 (0x102f14), saved only when the player dragged the box. Defaults (100,300) / (400,300).
+- Speech box size (0x1e3d0): 3+ lines roundup(24n+20, 8)+16 high, text 24 below the top.
+- Text wrapping = 0x5efac. Speech and choices wrap at 320. Tricorder keeps wrap_words.
+- Ship triggers: 0xa64e4(0) every 25 bridge ticks; held while another room is up (host.ship_hold).
+- The opening plays natively through Data's choice to Pentara on the viewscreen.
+- Hail requester = general requester 0x1ffb2 (text wrapped at 320, buttons dialog.mrg 10/9, head frame + icon).
+- Box dragging: press on a box frame (0x1d481), inverted outline while moving (0x1d15b), kept on screen.
+- Viewscreen talk 0x63278, speaker mouth sets 2/1, choice list text-area mode, Replay Conv (0x60d19): harness-exact.
+- Holodeck (0x64d14): seen films (save block 2 seen bytes) in a choice list at (0x32,0x32), line gap 0; BRIDGE button sensor.mrg 1/0. Harness-exact.
+- Library computer (0x55723, compupnl.ast + compute1.pic, computer.db tree): list, entries, scrolling, BRIDGE return; harness-exact. Astrogation/Tactical buttons show a notice (at the time).
+- Transporter room (0x696db family, src/game/bridge/transporter.cpp):
+  - Lower window children are placed from (0, 0x120). Rows at y 300+23k (0x161280); equipment rows (0x3c..0xc4), crew rows (0x107..399); text at (0x37 / 0x110, row+5), font3 for the selected row of the focused list (0x161318: 0x10b crew, 0x32 equipment), names cut below 0x96 wide; rows cleared to 0x80. Selected icon at (0xeb,0x159) equipment / (0xe7,0x159) crew, crew health bar 0x36e54 at (0xff,0x126).
+  - transp.mrg: 0/1/2 list up, 3/4/5 down (normal/pressed/off), 6-8 / 9-11 kit arrows, 0xc slider, 0xd empty kit slot, 0xe/0xf crew button, 0x10/0x11 map button (map mode 0xe + 0x11, list mode 0xf + 0x10).
+  - Kit slots x 71,125,179,233 | 357,411,465,519, icons at (x+0x1a, 0x1d8); phaser 0x7003 and tricorder 0x7001 go to the kit at entry; Crusher (id 5) takes 0x7004/0x7000 unless the player moved them.
+  - Double click (0x7d ticks) moves an item between list and kit, a crew member onto the first free pad (voice fe09 + table 0x16125c, then walks in from (38,289) through the door: path 0x160fec, sizes 256/244/pad), a pad's crew back off (path 0x16104c). Drag (icon after 15 px) and drop rules of 0x67a19 ported (drop on a pad = no walk).
+  - Pads 0x160f6c: (225,85) (378,85) (276,87) (327,87), crew stand at (250,231) (404,231) (300,229) (348,229), size 240/236, set 0x18. Door trnsdoor.spr opens (set 1, dooropen.rac) while someone is near x<0x94 / leaving x<0xc6, closes (set 3, doorclos.mac).
+  - Map (starts on): tmaps.spr set = world +0x34 mission; beamhori sweeps y from 0x129 by 2, beamvert x from 0x33 by 3, every 0x14 ticks, to target table 0x1612c0; missions 0/1 = NO BEAMDOWN LOCATIONS (fe0900b0.vac, endless sweep); found: tranblip set 1 at (x, y+0x12), fe0900b3.vac. Clicks on the map are eaten (0x6830c).
+  - Mission crew/kit table 0x16119c (difficulty 0/1 pre-fill; difficulty 0 energizes by itself). Sliders (0x1a2..0x21e, 0x123..0x197): pushed > 20 px with crew on the pads → 0x6955c animation (trnscnfm.rac).
+  - Door menu at (0,0x6f): Bridge 0 / Engineering 9 / Holodeck 10.
+  - List mode pixel-exact against the harness (fx/tp/tl*); walking timing differs only by the voice length.
+- Beaming down (0x696db = 0xb, then 0x1319a and 0x3bcf1(1)):
+  - Pad crew dissolve (0x694db → 0x62be4 out; the room's sprites are copied into the host's room for it).
+  - Lists: +0x74 crew left, +0x7c team (pad order), +0x80 kit + communicator 0x7002 (flag 0x40), +0x84 equipment (flag 0x40 cleared). +8 = first of the team; +0xe4 = difficulty (difficulty 1: 0 if the whole recommended crew went, else 2).
+  - World: +0x24 = mission (8 → 5, ScreenLoadWorld), +0x20 = +0x30 screen, +0x28 = +0x38 entrance (set by the beam-down result 0xa49bb: mission, screen, entrance 0). Phaser setting 0.
+  - Each team member at the entrance place (4 − pad) % 4 (0xa1c49 → 0x3f7b5 on sl%03d.scr), screen byte set, flag 0x20.
+  - The state is written as a save (temp file) and the away screen session starts from it; then beam-in (0x62be4 in, not on world 6), the screen's start-up event (ScriptHost::screen_startup_event, split out of change_screen), then the mission music.
+- Beaming up (screen result to world 0/0x5f, then 0x3bcf1 ends, 0x12e8c, main loop 0x1319a):
+  - change_screen with +0x24 0 or 0x5f (away side): list 0x8c unloaded, +0x24 = 0x5f, host.to_ship.
+  - ScriptHost::end_away_mission(mission world): room objects put away; +0x78 crew rejoin (0xa52f8); team → +0x74, everyone's screen 0xff, healed (phaser +7 = +6); list 0xa4 cleared; kit → +0x84 (items with id >> 16 ≠ 0 marked moved to screen 0xff, flag 0x40 cleared); +0x24 = 0x5f.
+  - Written as a save and the ship session starts in the room +0x20 names (0 bridge, 1 transporter, 9 engineering notice, 10 holodeck).
+  - Checked natively: Frigis arrival conversation → communicator → Hail → "Beam us up." → team beam-out → bridge, Worf's gamma-trail trigger fires.
+- World +0x78 fix: original saves always have +0x78 empty; it only holds crew who dropped out of the team (0xa5415 adds, 0xa52f8 / 0xa1953 / 0x12e8c take them back). The port had kept every screen object in it, which made react target 3 (team + 0x78) beam every lamp on the screen. Screen objects now live in a port-only list (kScreenObjects, key 0x1078), searched by object_at in 0x78's place; +0x78 is written to saves whole.
+- The pause menu loads bridge saves.
+- Test aids: AFU_SPEED=n; AFU_TRACE (choices, menu picks, beam-down placements); AFU_MISSION=mission,screen; AFU_DIFFICULTY=n; AFU_SAVEINFO=1 prints a loaded save's sector, screen and object lists. Harness bridge.state starts at game time 55 s (events before are dropped). A click on a speech box's frame drags it — dismiss lines lower down (e.g. 320,350).
+- Ship ↔ away gaps left (as of 2026-12-06; astrogation, engineering and combat were done afterwards):
+  - Astrogation (star map, warping between systems): needed to reach each mission's system, after which the scripts give the beam-down place.
+  - Tactical / space combat (Garidian and Romulan encounters on the way).
+  - Engineering (damage, repairs; holodeck refuses below 80% and the computer hides entries when systems are damaged).
+  - Harness checks of beam-down and beam-up against the original (needs an original state after a mission is given).
+  - The original's own transitions not yet compared: fades between ship and planet, the mission-end autosave/log, music hand-over.

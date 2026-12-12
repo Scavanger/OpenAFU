@@ -410,8 +410,7 @@ static int session(int argc, char** argv) {
                       std::uint8_t(r.bank->data8(data + 3 * i + 2) << 2)};
   };
   if (save) host.load_save(*save);
-  if (save && !ship) host.place_downed_crew();  // (the crew lying here; any who came round get up by themselves)
-  if (!ship) host.setup_screen();
+  if (!ship) host.enter_screen(bool(save));
   const bool beam_in = g.beam_down && save && !ship;
   g.beam_down = false;
   const int start_room = ship ? g.ship_room : -1;
@@ -3037,6 +3036,11 @@ static int session(int argc, char** argv) {
     }
     if (sounds) {  // the sound bed: the mission music, then the screen's ambient (0x3bc19 / 0x3b486)
       sounds->service();
+      if (host.stop_sound_bed) {  // a screen change (0xa139a -> 0x22ce4(0)): music or ambient stops
+        sounds->set_bed("", 0, false);
+        music_pending = false;
+        host.stop_sound_bed = false;
+      }
       if (music_pending) {
         const SoundBed m = mission_music(host.current_sector(), unsigned(SDL_GetTicks()));
         if (!m.file.empty()) sounds->set_bed(m.file, m.volume, false);
@@ -3061,6 +3065,7 @@ static int session(int argc, char** argv) {
       std::erase_if(oneshots, [&](std::uint32_t h) { if (sounds->playing(h)) return false; sounds->free(h); return true; });
     }
     host.sounds_to_play.clear();
+    if (!sounds) host.stop_sound_bed = false;
     if (host.screen_changed) {
       host.screen_changed = false;
       host.panel_changed = false;

@@ -1,0 +1,44 @@
+# OpenAFU interpreter notes (updated 2026-11-28 night)
+
+Companion to `decompile-status.md` (project doc; not exported here). Covers the script interpreter and conversation port.
+
+## Done
+- Data layer: fonts, cursor.dat, .mrg; textures (.img GIF, .lbm), materials, 3D models. All in the golden test.
+- Helper names verified by reading code: `Study\index\verified_names.tsv` (about 50).
+- Exact behaviours: rand = state*0x41C64E6D+0x3039, (state>>16)&0x7FFF; Random(n) = ((rand()&0xFF)*n+0x80)>>8.
+- Object file reader: `src/formats/records.{h,cpp}`; 16,504 records byte-identical to the original parsers. Phaser files (p_*.bst) and conversation files (w###c###.bst, `afu/conversation.h`) parsed there too.
+- RESULT ORDER: the record reader 0x9e2d1 sorts a block's results after every record by the signed byte at image +0x0a (exchange sort 0x2b8eb: `for i: for j>i: if key[i]>key[j] swap`, comparison 0x9e294). `read_record` reproduces it. In-memory order is NOT file order. Verified on 182 conversation and 97 phaser files. Object files use the same reader but their list order has no direct check yet.
+- Script layer in `src/game/script/`, every routine verified against the original by differential emulation (0 mismatches), vectors in `tests/vectors/`, runner `tests/script_tests.cpp`: condition (0xa5939), alter (0xa28e6), react (0xa32ca), command (0xa3ff5), screen (0xa40ec), small (beam-down, planet, encounter, trigger, conversation 0xa4cd4, path), misc (general, communicate, choice), object_ops, runner (run_entries 0xa26ec, run_results 0xa27a7, `execute_result` = executor table 0x1683ec; read-only port, no vectors).
+- EVENT CORE: event.cpp = Execute 0xa92ee, Delay 0xaa8fa + queue 0xaa4bf; setup.cpp = object setup 0xa7eac. Interface `afu/script/event.h` (`EventHost : ResultHost`). Semantics in repo `docs/engine/events.md`.
+- CONVERSATIONS (store + runner): `src/game/conversation/store.cpp` and `step.cpp`, header `afu/conversation/store.h`. `ConversationStore` = table + situation pool + state pool + replay buffers + savegame part (0x9d98f data side) + `set_state` (0x9cd76) + open (0x9d0fc, with the speaker restore) + loop (0x9ccb4) + put-away (0x9c9fd); `conversation_step` = 0x9ac1c; `ConversationHost` has one virtual per callee. Checked by `afu-store-tests` (600 sequences, run=0) and `afu-step-tests` (150 of 220 generated sequences, run=1, callees scripted and traced). Semantics in repo `docs/engine/conversations.md`. CHECKED ON GENERATED FILES ONLY; no real conversation has been driven through it yet.
+- Runtime model: `object.h` (`Object` = 0x108 image + 4 entry lists + optional phaser structure), `ConditionContext` = {self, other, who, event, x, y}, `results.h` (`ResultHost`). A real engine implements EventHost (`run_list` = run_entries + execute_result, `execute_event` = execute_event_impl, `delay` = delay_event, `queue_event` = process_queue, `fa7eac` = object_setup_impl) and ConversationHost (`run_results` = run_entries on the response's result list with context {event 0, self, other -1, who, -1, -1}).
+
+## Decompile traps found in 0x9ac1c (apply to other routines too)
+- Ghidra's `local_NN` names sit 0x10 away from the ebp offsets in places; the voice-argument slots are [ebp-0x18], [ebp-0x14], [ebp-0x10]. Read the asm for slot identity (the sscanf targets are two of them; Ghidra dropped them).
+- 0xb04fb takes 5 arguments (0, who, a, b, c); 0x1e3d0 takes 8 (dialog memory, 0x140, 200, text, who, voice, anim a, anim b). The two animation globals 0x1683ac/0x1683b0 are read at the call.
+- Table at 0x102880: bit 0x20 = hex digit (index is char+1).
+- Text of a response is a raw buffer: the "@...@" cut writes NUL and 0x7f in place and later code reads offsets 0xf9, 0xfd, 0xfe past that NUL. The reply always speaks the first reply text; the random pick only picks the voice fields. The responder variable is left from the last response looked at; the reply recomputes it without the 0x10 substitution.
+- Emulator: Unicorn's instruction limit stops quietly; detect runaway runs by trace length.
+
+## Layout knowledge (also in repo `layout.h`, `docs/engine/script-records.md`, `docs/engine/events.md`)
+- Result kind = byte at image +0x0b: alter 0, reaction 1, command 2, screen 3, path 4, general 5, conversation 6, beam-down 7, trigger 8, communicate 9, planet 10, choice 11, encounter 12. Byte +0x0a = sort key, +0x0c = "stop here" flag.
+- run_entries semantics: results run when the condition returns only 0x8000/0x2000 bits (0 also runs); status keeps bits 0xa004 across entries; stops on 0x800.
+- Events: 0 use, 1 get, 2 look, 3 timer, 4 walk, 5 talk, 6 talk-after-walking. Status extras: 4 walking, 0x4000 nothing to say, 0x80000 phaser unusable. Item ids: 0x7000/0x7004 medical (0x7001 excluded), 0x7003 phaser.
+- Object (0x108): +0 id, +4 flags (0x20 active, 0x40 in inventory), +5 byte (0x80 = on list 0x8c), +8 state, +0x0a i16 priority, +0x0c i16 frame, +0x0e i16 bitmap, +0x10/+0x14/+0x18 world x,y,z, +0x1c/+0x20/+0x24 universe xyz, +0x30 screen, +0x34/+0x38/+0x3c talk arguments, +0x3e i16 width, +0x40 i16 height, +0x44 phaser data, +0x48 string, +0x5c name/talk text, +0xc4 region id (from 0x3fa61), +0xc9 kind (1 scaled sprite, 3 action square), +0xcc transition object id, +0xd0 skills, +0xd2 i16 timer seconds, +0xd8..+0xe4 lists, +0xe8 sprite/region handle, +0xec handle kind (1 sprite, 0 region, -1 none), +0x100 timer due time, +0x104 flags (0x01 walking requested, 0x02 altered, 0x20 counted).
+- Phaser structure (0x28): +6 full health, +7 current, +9 stun level, +10 stunned flag, +0xc/+0xd/+0xe setting thresholds, +0x10/+0x14/+0x18 stun/gtp/kill lists, +0x1c/+0x20 stun time, +0x24 state (4 after a hit).
+- World (ptr at 0x2115b8): +0 flag byte, +8 default speaker, +0x10 current character, +0x18 phaser setting, +0x20 screen, +0x24 sector/world, +0x28, +0x30/+0x34/+0x38 beam-down data, lists +0x74, +0x78 room, +0x7c away team, +0x80 inventory, +0x84, +0x88 action squares, +0x8c, +0x90 regions, +0x94 world-0x5f objects, +0x9c, +0xa0, +0xa4, +0xa8 timed objects. Globals: 0x159554 clock, 0x2115ac inside-Execute flag, 0x2115b0 loaded objects, 0x2115bc leader id, 0x2115c0 object being executed, 0x2115c8 queue 0, 0x2115c4 queue 1, 0x21154c screen-info list, 0x21157c hail data, 0x2107d8, 0x21066c. Conversation globals: table 0x211540 (used 0x21153c, cap 0x211538), situation pool 0x211534, state pool 0x211528, replay buffer 0x2114ec, replay list 0x2114f0, nesting 0x2114d8, speaker sprite 0x2114dc, animations 0x2114e0, 0x1683ac, 0x1683b0, replay flag 0x1683c0.
+- List nodes (lib/lists.cpp): 16-byte pool slots {tag 'FREE'/'USED', data, ?, next}; freed nodes are zeroed and not reused until the pool compacts. 0x2b4c5 push front, 0x2b4fa append, 0x2b76f remove, 0x2b80e contains, 0x2b5a2 concatenate, 0x2b5fd free all, 0x2b68e nth, 0x2b6da count, 0x2b8eb sort.
+
+## Method that works (reuse it for every routine)
+1. Read decompile (`Study\decomp\sttng\000xxxxx.c`) + disassembly (capstone on /tmp/code.bin = `Study\build\sttng_code.bin`). Check unaligned `(int)(p+N)>>k` reads in the asm: they are i16/i8 fields. Check for dropped stack arguments, varargs, and mislabelled stack slots.
+2. Port to C++ against a host interface with one method per callee.
+3. Generator in `tools/verify/<name>_vectors.py`: hook every callee, record call trace and changed bytes, pre-zero the stack. Templates: `execute_vectors.py`, `queue_vectors.py`, `setup_vectors.py`, `conv_vectors.py`, `store_vectors.py` (global pools), `step_vectors.py` (many UI callees; scripted return queues; handles numbered). Run with /tmp/v312/bin/python on the device VM from Study\build, stage output (wait a few seconds), copy to `tests/vectors/`, add a test.
+4. Emulator traps: load `sttng_data.bin` at 0xf0000 when the routine uses format strings; set the clock (0x159554) explicitly; never write generated code twice at one address; map page 0 only when the original legitimately reads null; instruction limit stops quietly; bias generators so rare branches occur (a "rich" mode) and measure coverage on the committed vectors.
+
+## Not yet covered (as of 2026-11-28)
+- Descriptions (0x1101) copied as stored, not emulator-checked. Object-file list order not directly checked.
+- Conversation: replay text and playback helpers (0x9cfb2, 0x9d5f6, 0x9d470, 0x9d4bc, 0x9d57c) and the file I/O side of 0x9d98f (the data layout is done: `save`/`load`); no real conversation driven through the runner.
+- Around the core: ObjectFind/load 0xa908e + 0xa7a3b (file i/o, diff apply), diff save 0xa8ae4 and newobj/diff.cpp, trigger walker 0xa64e4 (list 0x2115a4, test table 0x168420), screen change 0xa139a, talk 0xafd5f, away-team walking 0x3c405, region lookup 0x3fa61. Callers of run_entries/condition outside result.cpp: 0x769ad, 0x770b2, 0x7b1c7.
+- File kinds: see `decompile-status.md`.
+
+(The "Next" list of 2026-11-28 is obsolete: most of it was done by 2026-12-07.)

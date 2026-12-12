@@ -45,6 +45,7 @@ constexpr std::int16_t kPhaserMuzzle[8][12][3] = {
 std::int16_t r16(std::span<const std::uint8_t> s, std::size_t at) { std::int16_t v; std::memcpy(&v, &s[at], 2); return v; }
 std::int32_t r32(std::span<const std::uint8_t> s, std::size_t at) { std::int32_t v; std::memcpy(&v, &s[at], 4); return v; }
 void w32(std::span<std::uint8_t> s, std::size_t at, std::int32_t v) { std::memcpy(&s[at], &v, 4); }
+void w16(std::span<std::uint8_t> s, std::size_t at, std::int16_t v) { std::memcpy(&s[at], &v, 2); }
 
 std::vector<script::Entry> to_entries(const std::vector<ResultBlock>& blocks) {
   std::vector<script::Entry> out;
@@ -499,8 +500,6 @@ void ScriptHost::set_region_state(std::int32_t id, std::uint8_t on) {
 }
 
 void ScriptHost::setup_screen() {
-  apply_region_states();
-  apply_screen_advice();
   for (Actor& a : r_.room.actors)  // the away team's sizes with these states (0xa1c49)
     if (a.crew) set_size(a, size_at(r_.room.regions, a.obj_x, a.obj_y, 2).value_or(0x100));
   // the away team: their sprites already stand in the room
@@ -705,11 +704,142 @@ void ScriptHost::f23940(int direction, int what) {
   }
 }
 
+std::optional<ScreenEntry> ScriptHost::screen_entry(int sector, int screen) {
+  // the screen's record in w_XXscrn.bst / w_XXstrt.bst, with a kept screen-info change (type 0x10, 0xad6d4)
+  auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
+  if (!list) return std::nullopt;
+  for (const ScreenEntry& e : list->screens) {
+    if (e.id != screen) continue;
+    ScreenEntry out = e;
+    if (save_)
+      if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector); d && d->rec.size() >= 0x37) {
+        out.f08 = std::uint16_t(r16(d->rec, 0x14));
+        out.f0c = r32(d->rec, 0x18);
+        out.f10 = d->rec[0x1c];
+        out.f14 = r32(d->rec, 0x20);
+        out.f18 = r32(d->rec, 0x24);
+        out.f1c = r32(d->rec, 0x28);
+        out.f20 = r32(d->rec, 0x2c);
+        out.f24 = std::uint16_t(r16(d->rec, 0x30));
+        out.f26 = std::uint16_t(r16(d->rec, 0x32));
+        out.f28 = d->rec[0x34];
+        out.f29 = d->rec[0x35];
+        out.f2a = d->rec[0x36];
+      }
+    return out;
+  }
+  return std::nullopt;
+}
+
+void ScriptHost::put_away_screen(int sector, int old_screen) {
+  // 0xa2360: the old screen's objects (its file's, then those moved to it) are put away; crew members
+  // kept there (lying, 0xa5415) only lose their picture; the action squares go
+  lists_[0x88].clear();
+  std::vector<std::int32_t> ids;
+  if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
+    for (const ScreenEntry& e : list->screens)
+      if (e.id == old_screen) ids = e.objects;
+  if (save_)
+    for (const SaveDiff& d : save_->diffs)
+      if (d.type == 8 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == old_screen && r32(d.rec, 0x10) == sector) ids.push_back(d.id);
+  if (tracing) trace.push_back("leaving screen " + std::to_string(old_screen) + ": " + std::to_string(ids.size()) + " objects");
+  for (std::int32_t id : ids)
+    if (id >= 0x10)
+      if (Object* o = object_find_loaded(id)) unload_object(*o);
+}
+
+void ScriptHost::place_list(std::size_t list, bool no_team, bool at_entrance, int index) {
+  // 0xa1c49: the objects of a list (the team 0x7c, those with it 0x8c, list 0xa4) on the screen now
+  // shown. On a screen without the team (a close-up) or when not active they get no picture; the others
+  // get one, at the entrance's places (sl%03d.scr, the place index counting from 4 - index) when asked;
+  // standing (0x4e) when well, as they were when stunned; entrance +0x80 sends each a few steps in.
+  const int screen = screen_;
+  const std::int32_t entrance = r32(world_, 0x28);
+  int place = 4 - index;
+  for (Object* o : std::vector<Object*>(lists_[list])) {
+    const std::int32_t id = r32(o->m, script::obj::kId);
+    const bool active = (o->m[script::obj::kFlags] & script::obj::kActive) != 0;
+    if (no_team || !active) {
+      if (list != 0xa4) o->m[script::obj::kScreen] = std::uint8_t(screen);
+      continue;
+    }
+    if (list == 0xa4 && std::int8_t(o->m[script::obj::kScreen]) != screen) continue;  // (shown only on its screen)
+    bool exists = false;  // (a picture already made for it in this room: the save's team)
+    for (const Actor& a : r_.room.actors) if (a.object == id && (id >= 0x10 || a.crew)) exists = true;
+    if (exists) continue;
+    int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
+    if (at_entrance) {  // (an entrance with no such slot leaves the place: the original reads stale values)
+      if (entrance_place(screen, entrance & 0xf, ((place % 4) + 4) % 4, x, y)) {
+        w32(o->m, script::obj::kWorldX, x);
+        w32(o->m, script::obj::kWorldY, y);
+      }
+      if (id > 0x10) o->m[0x104] |= 2;
+    }
+    o->m[script::obj::kScreen] = std::uint8_t(screen);
+    const std::int16_t bitmap = std::int16_t(r16(o->m, 0x0e));
+    std::size_t made = r_.room.actors.size();
+    if (id < 0x10) add_crew(r_, id, x, y);
+    else if (bitmap != -1 && sprite_create(bitmap) != 0) {
+      Actor& a = r_.room.actors.back();
+      if (x != -1 && y != -1) move_to(a, x, y);
+      sprite_set_owner(kSpriteTag | std::uint32_t(made), *o);
+    }
+    if (r_.room.actors.size() == made) continue;
+    Actor& a = r_.room.actors.back();
+    w32(o->m, kSpriteField, std::int32_t(kSpriteTag | made));
+    w32(o->m, 0xec, 1);
+    if (!(o->m[script::obj::kFlags] & script::obj::kInInventory)) {
+      if (id >= 0x10) set_size(a, size_at(r_.room.regions, x, y, 2).value_or(0x100));
+      const bool well = o->phaser && o->phaser->size() > 9 && std::int8_t((*o->phaser)[9]) < std::int8_t((*o->phaser)[7]);
+      std::int16_t pose = 0x4e;
+      if (!well) {  // no phaser data or stunned: the picture they had (0x275d0), unless not a pose
+        std::int16_t had;
+        std::memcpy(&had, &o->m[0x0c], 2);
+        if (had >= 0xc && had <= 0x46) pose = had;
+      }
+      start_animation(*r_.bank, a, pose);
+      if (pose != 0x4e) settle(r_.room, *r_.bank, a);
+      a.depth = -y;
+      if (at_entrance && (entrance & 0x80) && x != -1 && y != -1) {  // a few steps into the room
+        static constexpr int kStep[3] = {-1, 0, 1};  // 0x1683c8
+        const int size = size_at(r_.room.regions, x, y, 2).value_or(0x100);
+        const int k = (size * 0x1e + 0x80) >> 8;
+        int wx = x + k * kStep[(int(rand_b1b57()) >> 4) % 3];
+        int wy = y + k * kStep[(int(rand_b1b57()) >> 4) % 3];
+        wx = std::clamp(wx, 0, 639);
+        wy = std::clamp(wy, 0, 399);
+        execute_event(nullptr, script::kWalk, id, -1, wx, wy);
+      }
+    }
+    ++place;
+  }
+}
+
+void ScriptHost::apply_screen_entry(const ScreenEntry& e) {
+  // 0xa139a: world +0x3c..+0x5f is a copy of the entry from +8; the panel (0x3b13f) then applies +0x5e
+  // (keys blocked) and +0x5d (communicator) with 0x3b38c; +0x5c marks a close-up (no walking)
+  w16(world_, 0x3c, std::int16_t(e.f08));
+  w32(world_, 0x40, e.f0c);
+  world_[0x44] = e.f10;
+  w32(world_, 0x48, e.f14);
+  w32(world_, 0x4c, e.f18);
+  w32(world_, 0x50, e.f1c);
+  w32(world_, 0x54, e.f20);
+  w16(world_, 0x58, std::int16_t(e.f24));
+  w16(world_, 0x5a, std::int16_t(e.f26));
+  world_[0x5c] = e.f28;
+  world_[0x5d] = e.f29;
+  world_[0x5e] = e.f2a;
+  f3b38c(std::int8_t(e.f2a), std::int8_t(e.f29));
+}
+
 void ScriptHost::change_screen(int screen, int flag) {
+  // 0xa139a
   screen_fade = 17;  // the new screen's palette
   music_fade = 17;
-  // 0xa139a
   if (tracing) trace.push_back("screen change to " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x28)) + " flag " + std::to_string(flag));
+  const int old_screen = screen_, old_world = world_number_;
+  put_away_screen(old_world, old_screen);  // 0xa2360, first in every case
   script::process_queue(*this, nullptr, 3);
   const int sector = r32(world_, 0x24);
   if (!ship_side && (sector == 0 || sector == 0x5f)) {  // to the ship: list 0x8c goes, +0x24 = 0x5f
@@ -724,26 +854,13 @@ void ScriptHost::change_screen(int screen, int flag) {
   }
   auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
   if (!fresh) { note("screen change: screen not found"); return; }
-  {  // 0xa2360: the old screen's objects (its file's and those moved to it) are put away
-    const int old_screen = screen_;  // (0x1683c4: world +0x20 may already name the new one)
-    std::vector<std::int32_t> ids;
-    if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
-      for (const ScreenEntry& e : list->screens)
-        if (e.id == old_screen) ids = e.objects;
-    if (save_)
-      for (const SaveDiff& d : save_->diffs)
-        if (d.type == 8 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == old_screen && r32(d.rec, 0x10) == sector) ids.push_back(d.id);
-    if (tracing) trace.push_back("leaving screen " + std::to_string(old_screen) + ": " + std::to_string(ids.size()) + " objects");
-    for (std::int32_t id : ids)
-      if (id >= 0x10)
-        if (Object* o = object_find_loaded(id)) unload_object(*o);
-  }
+  world_[0] = 0;
+  stop_sound_bed = true;  // 0x22ce4(0): the music or ambient stops; the new screen's ambient follows (0x3bc19)
   for (auto& [id, o] : objects_) {  // every picture belongs to the old room
     w32(o->m, kSpriteField, 0);
     w32(o->m, 0xec, -1);
   }
   lists_[kScreenObjects].clear();
-  lists_[0x88].clear();  // the action squares (0xa2360)
   areas.clear();
   const std::int32_t clock = r_.room.clock;
   const std::uint32_t rand_state = r_.room.rand_state;
@@ -752,49 +869,40 @@ void ScriptHost::change_screen(int screen, int flag) {
   r_.room.sounds = sounds;
   r_.room.clock = clock;
   r_.room.rand_state = rand_state;
+  const std::optional<ScreenEntry> now = screen_entry(sector, screen);
+  const std::optional<ScreenEntry> before = old_world == sector ? screen_entry(sector, old_screen) : std::nullopt;
   w32(world_, 0x20, screen);
-  world_[0] = 0;  // the change asked for by a screen result is done
   screen_ = screen;
   world_number_ = sector;
-  // the away team (0xa1c49): at the entrance's places (sl%03d.scr) when there is an entrance
-  const std::int32_t entrance = r32(world_, 0x28);
-  auto place = [&](int slot, int pos, int& x, int& y) { return entrance_place(screen, slot, pos, x, y); };
-  apply_region_states();
-  int start = 0;
-  {
+  apply_region_states();  // 0x3fbb7
+  const bool closeup = now && now->f28 != 0, from_closeup = before && before->f28 != 0;
+  // the team goes to the entrance's places unless this screen is a close-up or, with no entrance, they
+  // come back from one (they stand where they were)
+  const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
+  // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
+  const std::vector<Object*> came_round = place_downed_crew();
+  for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
+  const int with_team = int(lists_[0x8c].size());
+  place_list(0x8c, closeup, at_entrance, 0);
+  place_list(0xa4, closeup, false, 0);
+  if (flag == 0) {
+    int index = 0;
     const auto& team = lists_[0x7c];
     Object* current = object_find_loaded(r32(world_, 0x10));
-    for (std::size_t k = 0; k < team.size(); ++k) if (team[k] == current) start = int(k);
-    start += int(lists_[0x8c].size());
+    for (std::size_t k = 0; k < team.size(); ++k) if (team[k] == current) index = int(k);
+    place_list(0x7c, closeup, at_entrance, index + with_team);
   }
-  int placed = 4 - start;
-  // 0xa1c49's flag (byte +0x20 of the screen's start record, entry +0x28 = strt +4): a screen with
-  // no room for the team (a close-up of a console): they are not put there
-  bool no_team = false;
-  if (auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); }))
-    for (const ScreenEntry& e : list->screens)
-      if (e.id == screen) no_team = e.f28 != 0;
-  for (Object* o : lists_[0x7c]) {
-    if (no_team) {
-      o->m[script::obj::kScreen] = std::uint8_t(screen);
-      continue;
-    }
-    int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
-    if (entrance != -1 && flag == 0) {
-      int px, py;
-      if (place(entrance & 0xf, ((placed % 4) + 4) % 4, px, py)) { x = px; y = py; }
-      w32(o->m, script::obj::kWorldX, x);
-      w32(o->m, script::obj::kWorldY, y);
-    }
-    o->m[script::obj::kScreen] = std::uint8_t(screen);
-    add_crew(r_, r32(o->m, script::obj::kId), x, y);
-    ++placed;
-  }
-  const std::vector<Object*> came_round = place_downed_crew();
   setup_screen();
   for (Object* o : came_round) fa52f8(*o, 1);  // (0xa1953: they get up and rejoin the team)
-  // the screen's start-up event (w_XXstrt.bst)
-  if (flag == 0) screen_startup_event(screen);
+  if (now) {
+    apply_screen_entry(*now);
+    // the screen's start-up event (w_XXstrt.bst), not when coming back from a close-up
+    if (now->f0c != -1 && std::int16_t(now->f08) != -1 && flag == 0 && !from_closeup) screen_startup_event(*now);
+    if (std::int16_t(now->f24) != -1) {  // 0x3ccc4: the screen's advice and its timer
+      if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(now->f24)));
+      advice_timer(std::int16_t(now->f24), std::int16_t(now->f26));
+    }
+  }
   screen_changed = true;
 }
 
@@ -863,23 +971,24 @@ void ScriptHost::end_away_mission(int sector) {
 }
 
 void ScriptHost::screen_startup_event(int screen) {
-  const int sector = r32(world_, 0x24);
-  auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
-  if (list)
-    for (const ScreenEntry& e : list->screens) {
-      if (e.id != screen || e.f0c == -1 || std::int16_t(e.f08) == -1) continue;
-      static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
-      if (Object* o = object_find(e.f0c); o && e.f10 < 6) {
-        script::ConditionContext ctx;
-        ctx.self = o;
-        ctx.event = kEvents[e.f10];
-        ctx.who = e.f18;
-        ctx.other = e.f14;
-        ctx.x = e.f1c;
-        ctx.y = e.f20;
-        script::delay_event(*this, ctx, 1);
-      }
-    }
+  const std::optional<ScreenEntry> e = screen_entry(r32(world_, 0x24), screen);
+  if (e && e->f0c != -1 && std::int16_t(e->f08) != -1) screen_startup_event(*e);
+}
+
+void ScriptHost::screen_startup_event(const ScreenEntry& e) {
+  // the screen's start record: an event on an object (ObjectDelay(event, 1))
+  static const std::uint8_t kEvents[] = {0, 1, 2, 1, 4, 5};  // 0x1683d0
+  Object* o = object_find(e.f0c);
+  if (!o) { note("start-up event: object not found"); return; }  // "Object error!  Couldn't find %d"
+  if (e.f10 >= 6) return;
+  script::ConditionContext ctx;
+  ctx.self = o;
+  ctx.event = kEvents[e.f10];
+  ctx.who = e.f18;
+  ctx.other = e.f14;
+  ctx.x = e.f1c;
+  ctx.y = e.f20;
+  script::delay_event(*this, ctx, 1);
 }
 
 bool ScriptHost::entrance_place(int screen, int slot, int pos, int& x, int& y) {
@@ -2111,32 +2220,26 @@ void ScriptHost::f659b0() {
 }
 
 void ScriptHost::apply_screen_advice() {
-  // 0xa139a ends with 0x3ccc4(screen entry +0x24, +0x26), the entry possibly changed by a saved
-  // screen-info diff (type 0x10, 0xad6d4)
-  const std::int32_t sector = r32(world_, 0x24), screen = r32(world_, 0x20);
-  auto list = load_screen_list(sector, [&](const std::string& n) { return find_game_file(r_.folders, n); });
-  if (!list) return;
-  for (const ScreenEntry& e : list->screens) {
-    if (e.id != screen) continue;
-    std::int32_t advice = std::int16_t(e.f24), time = std::int16_t(e.f26);
-    std::uint8_t closeup = e.f28, comm = e.f29, keys = e.f2a;
-    if (save_)
-      if (const SaveDiff* d = find_diff(*save_, std::int16_t(e.f08), 0x10, sector)) {
-        advice = r16(d->rec, 0x30);
-        time = r16(d->rec, 0x32);
-        closeup = d->rec[0x34];
-        comm = d->rec[0x35];
-        keys = d->rec[0x36];
-      }
-    // world +0x3c..+0x5f is a copy of the entry from +8 (0xa139a); the panel (0x3b13f) then applies
-    // +0x5e (keys blocked) and +0x5d (communicator) with 0x3b38c; +0x5c marks a close-up (no walking)
-    world_[0x5c] = closeup;
-    world_[0x5d] = comm;
-    world_[0x5e] = keys;
-    f3b38c(std::int8_t(keys), std::int8_t(comm));
-    if (tracing) trace.push_back("screen advice " + std::to_string(advice) + " (entry " + std::to_string(std::int16_t(e.f24)) + ")");
-    advice_timer(advice, time);
+  // the screen's record into the world (0xa139a) and its advice timer (0x3ccc4, when it names advice)
+  const std::optional<ScreenEntry> e = screen_entry(r32(world_, 0x24), r32(world_, 0x20));
+  if (!e) return;
+  apply_screen_entry(*e);
+  if (std::int16_t(e->f24) == -1) return;
+  if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(e->f24)));
+  advice_timer(std::int16_t(e->f24), std::int16_t(e->f26));
+}
+
+void ScriptHost::enter_screen(bool from_save) {
+  apply_region_states();  // 0x3fbb7
+  if (from_save) {
+    const std::optional<ScreenEntry> e = screen_entry(r32(world_, 0x24), r32(world_, 0x20));
+    const bool closeup = e && e->f28 != 0;
+    place_downed_crew();  // (any who came round get up by themselves)
+    place_list(0x8c, closeup, false, 0);
+    place_list(0xa4, closeup, false, 0);
   }
+  setup_screen();
+  apply_screen_advice();
 }
 
 void ScriptHost::run_conversation(int world, int number, int situation, int who) {
