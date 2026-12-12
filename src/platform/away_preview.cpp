@@ -441,6 +441,7 @@ static int session(int argc, char** argv) {
   bool line_spoken = false;                 // its voice (or time) is over
   int status_mouse_x = -1, status_mouse_y = -1;  // where the pointer was when the status was worked out
   std::int32_t status_object = -1;          // the object the status was made for (0x1597d0)
+  bool status_fresh = false;                // the screen changed: make the status again (0x3b13f -> 0x37b64)
   int status_slot = -1;                     // the item slot the pointer is in
   const bool& text_on = g.text_on;          // the pause menu's TEXT ON/OFF (0x102abc, on at the start)
   std::optional<Actor> head;                // the speaker's head in the speech box
@@ -479,12 +480,13 @@ static int session(int argc, char** argv) {
   // the away team and what they carry
   std::vector<int> crew_ids;
   for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
-  if (save)  // (the members lying or beamed away, list 0x78, are still the away team: as in a session)
-    for (const auto& rec : save->objects[1]) {
-      std::int32_t id;
-      std::memcpy(&id, &rec[0], 4);
-      if (id < 0x10 && std::find(crew_ids.begin(), crew_ids.end(), id) == crew_ids.end()) crew_ids.push_back(id);
-    }
+  if (save)  // (the members lying or beamed away, list 0x78, or kept apart, list 0xa4, are still the away team: as in a session)
+    for (int list : {1, 2})
+      for (const auto& rec : save->objects[std::size_t(list)]) {
+        std::int32_t id;
+        std::memcpy(&id, &rec[0], 4);
+        if (id < 0x10 && std::find(crew_ids.begin(), crew_ids.end(), id) == crew_ids.end()) crew_ids.push_back(id);
+      }
   if (ship) crew_ids = {kPicard};  // on the bridge the captain speaks (0x601a9: world +8 = 0)
   // 0x3bcf1 -> 0xab0f9: entering the screen, the current person is the first of Picard, Riker, Data,
   // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team, else the first one
@@ -1103,16 +1105,14 @@ static int session(int argc, char** argv) {
     host.select(crew_ids[std::size_t(selected)]);
     SDL_SetWindowTitle(window, title().c_str());
   };
-  auto next_crew = [&] {  // 0x36f51(1): the next one in the team who is still standing
+  auto next_crew = [&] {  // 0x36f51(1): the next one in the team (list 0x7c) who is still standing
     if (crew_ids.empty()) return;
-    int k = selected;
-    for (std::size_t n = 0; n < crew_ids.size(); ++n) {
-      k = (k + 1) % int(crew_ids.size());
-      afu::script::Object* o = host.object_find(crew_ids[std::size_t(k)]);
-      const bool in_team = o && (o->m[4] & 0x20);
-      if (in_team && (!crew_down(crew_ids[std::size_t(k)]) || k == selected)) break;
-    }
-    if (k != selected) choose_crew(k);
+    host.f36f51(true, crew_ids[std::size_t(selected)]);
+    const std::int32_t now = host.selected_crew();
+    if (now < 0 || now >= 0x10) return;
+    if (std::find(crew_ids.begin(), crew_ids.end(), now) == crew_ids.end()) crew_ids.push_back(now);  // (one away from the team when the game was loaded)
+    for (std::size_t k = 0; k < crew_ids.size(); ++k)
+      if (crew_ids[k] == now && int(k) != selected) choose_crew(int(k));
   };
   // (a game loaded from the menu is no different: 0xae294 sets the saved current person, but the away
   // screen then starts with 0x3bcf1, whose 0xab0f9 pick above replaces it - checked against the original)
@@ -3153,6 +3153,7 @@ static int session(int argc, char** argv) {
       fill_panel();
       head.reset();
       line_shown_at = -1;
+      status_fresh = true;  // 0x3b13f ends with 0x37b64: the line made again for what is under the pointer now
     }
     if (!voice_replay.empty() && voice && (!host.runner.line() || line_spoken) && SDL_GetAudioStreamQueued(voice) == 0) {
       const std::string name = voice_replay.front();
@@ -3392,13 +3393,16 @@ static int session(int argc, char** argv) {
       // the status line follows the cursor while nothing runs, and stays while a script runs
       // it is worked out again only when the pointer moves (mouse move events 0x37b64 / 0x37a0a /
       // 0x38a00; a move while a line or script holds the screen is not seen)
-      const bool pointer_moved = mouse_x != status_mouse_x || mouse_y != status_mouse_y;
+      const bool fresh = status_fresh;  // (a screen change: looked at again, running script or not)
+      status_fresh = false;
+      if (fresh) status_object = -1;
+      const bool pointer_moved = fresh || mouse_x != status_mouse_x || mouse_y != status_mouse_y;
       // (moves do not reach the away screen's window while 0x3b38c has it shut off either)
-      if (pointer_moved && (host.runner.busy() || host.keys_blocked)) {  // the move is used up
+      if (pointer_moved && !fresh && (host.runner.busy() || host.keys_blocked)) {  // the move is used up
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
       }
-      if (pointer_moved && !host.runner.busy() && !host.keys_blocked && panel) {
+      if (pointer_moved && (fresh || (!host.runner.busy() && !host.keys_blocked)) && panel) {
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)

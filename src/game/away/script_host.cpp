@@ -1172,14 +1172,7 @@ void ScriptHost::fa5415(Object& o) {
   script::process_queue(*this, &o, 2);
   if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
   fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
-  if (id == r32(world_, 8)) {  // 0x36f51(1): the next able member becomes the current one
-    for (Object* m : lists_[0x7c])
-      if ((m->m[script::obj::kFlags] & 0x20) && m->phaser && std::int8_t((*m->phaser)[7]) > std::int8_t((*m->phaser)[9])) {
-        select(r32(m->m, script::obj::kId));
-        leader_ = r32(m->m, script::obj::kId);
-        break;
-      }
-  }
+  if (id == r32(world_, 8)) f36f51(true, id);  // the next able member becomes the current one
   o.m[0x104] |= 2;
   panel_changed = true;
 }
@@ -1455,6 +1448,33 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
       r_.room.actors[p.fx].object = -1;
     }
   }
+}
+
+void ScriptHost::f36f51(bool update, std::int32_t current) {
+  // 0x36f51: the current person (0x20fda4) again. One no longer in the team (list 0x7c) is replaced: from
+  // the team's first member on, the next in the list (round to its start) who is active and not stunned
+  // (a stunned one only when back where it began); with update set the next after the current one
+  auto& team = lists_[0x7c];
+  if (team.empty() && lists_[0x78].empty()) return;
+  std::size_t at = team.size();
+  for (std::size_t k = 0; k < team.size(); ++k)
+    if (r32(team[k]->m, script::obj::kId) == current) at = k;
+  if (at == team.size()) {
+    if (team.empty()) return;
+    at = 0;
+    update = true;
+  }
+  if (!update) return;
+  const std::size_t start = at;
+  for (std::size_t n = 0; n <= team.size(); ++n) {  // (the original loops until it finds one)
+    at = (at + 1) % team.size();
+    Object* m = team[at];
+    if (!(m->m[script::obj::kFlags] & 0x20)) continue;
+    if (is_stunned(*m) && at != start) continue;
+    break;
+  }
+  select(r32(team[at]->m, script::obj::kId));
+  panel_changed = true;
 }
 
 void ScriptHost::select(std::int32_t who) {

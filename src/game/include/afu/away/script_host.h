@@ -176,6 +176,7 @@ class ScriptHost : public script::EventHost {
   PhaserBeam phaser;
   // Sounds the engine plays itself (phaser, transporter): the front end plays and clears them.
   std::vector<std::string> sounds_to_play;
+  void f36f51(bool update, std::int32_t current);  // 0x36f51: the current person (0x20fda4); one out of the team is replaced
   std::int32_t selected_crew() const { std::int32_t v; std::memcpy(&v, &world_[8], 4); return v; }   // the carried items or the panel changed (the front end rebuilds it)
   // The player picked a crew member (world +8 speaker, +0x10 current character).
   void select(std::int32_t who);
