@@ -121,7 +121,17 @@ class SdlSounds : public afu::away::SoundPlayer {
     if (it == sounds_.end() || !it->second.stream) return;
     Sound& s = it->second;
     SDL_ClearAudioStream(s.stream);
-    SDL_SetAudioStreamGain(s.stream, float(volume) / 32767.0f * float(s.percent) / 100.0f * effects_gain);
+    // 0x239d8 / 0x2322c: the voice's volume is ((percent * 0x7fff) / 100 * volume) / 0x7fff, and the
+    // sound driver takes its low 16 bits as a signed level. A sprite sound marked above 100 % (the
+    // Frigis door, 932 %) so wraps: the original plays that one at -0.68 (measured in afu-dos-run),
+    // not 9.3 times too loud. A negative level turns the wave over.
+    const std::int32_t level = (s.percent * 0x7fff / 100) * volume / 0x7fff;
+    const std::int16_t level16 = std::int16_t(std::uint16_t(std::uint32_t(level) & 0xffff));
+    if ((level16 < 0) != s.inverted) {
+      for (std::int16_t& v : s.clip.samples) v = std::int16_t(v == -32768 ? 32767 : -v);
+      s.inverted = level16 < 0;
+    }
+    SDL_SetAudioStreamGain(s.stream, float(level16 < 0 ? -int(level16) : int(level16)) / 32767.0f * effects_gain);
     SDL_PutAudioStreamData(s.stream, s.clip.samples.data(), int(s.clip.samples.size() * 2));
     // the converter keeps the last samples back for its filter until told the data has ended: without
     // this the stream never empties (a 22050 Hz sound on a 48000 Hz device) and the sound never ends
@@ -209,7 +219,7 @@ class SdlSounds : public afu::away::SoundPlayer {
   }
 
  private:
-  struct Sound { std::string name; afu::AudioClip clip; SDL_AudioStream* stream = nullptr; int percent = 100; bool loop = false; bool started = false; };
+  struct Sound { std::string name; afu::AudioClip clip; SDL_AudioStream* stream = nullptr; int percent = 100; bool loop = false; bool started = false; bool inverted = false; };
   std::uint32_t add(const std::string& name, afu::AudioClip clip) {
     const SDL_AudioSpec spec{SDL_AUDIO_S16, clip.channels, clip.sample_rate};
     Sound s{name, std::move(clip), SDL_CreateAudioStream(&spec, nullptr)};

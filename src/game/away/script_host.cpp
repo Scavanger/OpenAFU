@@ -1035,12 +1035,13 @@ void ScriptHost::wait_clock(std::int32_t units) {
   for (int guard = 0; r_.room.clock < until && guard < 100000; ++guard) runner.wait_frame();
 }
 
-void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t) {
-  // waits until the sprite's animation has stopped (flag 4), at most about 5 seconds
+void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t anim) {
+  // 0xa28e6: waits until the sprite's animation has stopped (flag 4) or another animation runs
+  // (0x275d0, +0x8c); no time limit. (A 5-second limit here cut the Frigis door's opening short, so
+  // its SILE never ran and its sound went on.)
   Actor* a = actor(sprite);
   if (!a || runner.auto_answer) return;
-  const std::int32_t until = r_.room.clock + 0x5b0;
-  while (r_.room.clock < until && !(a->s[spr::kFlags] & spr::kStopped)) {
+  while (!(a->s[spr::kFlags] & spr::kStopped) && r32(a->s, spr::kListIndex) == anim) {
     runner.wait_frame();
     a = actor(sprite);
     if (!a) return;
