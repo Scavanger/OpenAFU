@@ -519,6 +519,35 @@ void update(Room& room, SpriteBank& bank) {
   }
 }
 
+void draw_actor(sprite::Canvas& canvas, Actor& actor, SpriteBank& bank) {
+  Actor* a = &actor;
+  if (!a->custom.empty()) {
+    if (!(a->s[spr::kFlags] & spr::kVisible)) return;
+    const int w = a->custom_w, h = a->custom_h;
+    const int x0 = r16(a->s, spr::kX) - w / 2, y0 = r16(a->s, spr::kY) - h;
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        const std::uint8_t v = a->custom[std::size_t(y) * std::size_t(w) + std::size_t(x)];
+        const int tx = x0 + x, ty = y0 + y;
+        if (v != 0x0d && tx >= 0 && tx < canvas.width && ty >= 0 && ty < canvas.height)
+          canvas.pixels[std::size_t(ty) * std::size_t(canvas.width) + std::size_t(tx)] = v;
+      }
+    return;
+  }
+  const std::uint8_t flags = a->s[spr::kFlags];
+  if (!(flags & spr::kVisible)) {
+    clear_retained(*a);
+    return;
+  }
+  if (!a->retained.empty() && !a->bson && !(flags & (spr::kScaled | spr::kSecondary)) &&
+      !(a->s[spr::kWinFlags2] & 1) && a->retained.size() == canvas.pixels.size()) {
+    for (std::size_t i = 0; i < a->retained.size(); ++i)
+      if (a->retained[i] != 0x0d) canvas.pixels[i] = a->retained[i];
+    return;
+  }
+  sprite::draw_sprite(canvas, a->s, bank);
+}
+
 void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
   std::copy(room.background.begin(), room.background.end(), canvas.pixels.begin());
   std::vector<Actor*> order;
@@ -530,31 +559,7 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
       room.overlay(canvas);
       overlay_done = true;
     }
-    if (!a->custom.empty()) {
-      if (!(a->s[spr::kFlags] & spr::kVisible)) continue;
-      const int w = a->custom_w, h = a->custom_h;
-      const int x0 = r16(a->s, spr::kX) - w / 2, y0 = r16(a->s, spr::kY) - h;
-      for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-          const std::uint8_t v = a->custom[std::size_t(y) * std::size_t(w) + std::size_t(x)];
-          const int tx = x0 + x, ty = y0 + y;
-          if (v != 0x0d && tx >= 0 && tx < canvas.width && ty >= 0 && ty < canvas.height)
-            canvas.pixels[std::size_t(ty) * std::size_t(canvas.width) + std::size_t(tx)] = v;
-        }
-      continue;
-    }
-    const std::uint8_t flags = a->s[spr::kFlags];
-    if (!(flags & spr::kVisible)) {
-      clear_retained(*a);
-      continue;
-    }
-    if (!a->retained.empty() && !a->bson && !(flags & (spr::kScaled | spr::kSecondary)) &&
-        !(a->s[spr::kWinFlags2] & 1) && a->retained.size() == canvas.pixels.size()) {
-      for (std::size_t i = 0; i < a->retained.size(); ++i)
-        if (a->retained[i] != 0x0d) canvas.pixels[i] = a->retained[i];
-      continue;
-    }
-    sprite::draw_sprite(canvas, a->s, bank);
+    draw_actor(canvas, *a, bank);
   }
   if (!overlay_done) room.overlay(canvas);
 }

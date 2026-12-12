@@ -170,6 +170,9 @@ void update(Room& room, SpriteBank& bank);
 // Runs an animation to its end at once, silently (a picture shown again in the state it was left in).
 void settle(Room& room, SpriteBank& bank, Actor& a);
 // Background, then actors from the highest depth to the lowest (the original's window order).
+// One sprite as its window shows it: its kept picture (the first picture of a many-picture set with the later
+// ones drawn over it, 0x2678a's retained frames) when it has one, else its current picture.
+void draw_actor(sprite::Canvas& canvas, Actor& a, SpriteBank& bank);
 void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas);
 
 }  // namespace afu::away

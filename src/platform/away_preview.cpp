@@ -1419,7 +1419,7 @@ static int session(int argc, char** argv) {
     astro_engine_set = 0;
     if (const int f = r.bank->load("engine.spr"); f >= 0) astro_stage.actors.push_back(afu::away::make_actor(*r.bank, f, r.room.clock));
     astro.draw_engine = [&](afu::sprite::Canvas& c) {
-      for (afu::away::Actor& a : astro_stage.actors) afu::sprite::draw_sprite(c, a.s, *r.bank);
+      for (afu::away::Actor& a : astro_stage.actors) afu::away::draw_actor(c, a, *r.bank);  // (its window keeps the picture)
     };
     if (const char* t = SDL_getenv("AFU_PLANET_TURN")) astro.turn_override = std::atoi(t);
     if (const char* t = SDL_getenv("AFU_ASTRO_ANGLE")) {  // tests: a fixed view
@@ -2232,6 +2232,15 @@ static int session(int argc, char** argv) {
       if (p) ++p;
     }
   int shot_ms = -1;
+  struct PlannedAutowarp { long ms, code, speed; };
+  std::vector<PlannedAutowarp> autowarps_at;  // tests: AFU_AUTOWARPAT="ms,code,speed;..."
+  if (const char* c = SDL_getenv("AFU_AUTOWARPAT"))
+    for (const char* p = c; p && *p;) {
+      PlannedAutowarp a{};
+      if (std::sscanf(p, "%ld,%ld,%ld", &a.ms, &a.code, &a.speed) == 3) autowarps_at.push_back(a);
+      p = std::strchr(p, ';');
+      if (p) ++p;
+    }
   char shot_file[256] = {};
   if (const char* c = SDL_getenv("AFU_SHOT")) std::sscanf(c, "%d,%255s", &shot_ms, shot_file);
   int save_at_ms = -1;
@@ -2518,6 +2527,13 @@ static int session(int argc, char** argv) {
       shots_at.erase(shots_at.begin());
       if (shots_at.empty()) running = false;
     }
+    if (!autowarps_at.empty() && now_ms >= autowarps_at.front().ms) {
+      host.set_time(std::int32_t(autowarps_at.front().code));
+      host.set_global_210350(1);
+      host.set_global_210354(std::int32_t(autowarps_at.front().speed));
+      autowarps_at.erase(autowarps_at.begin());
+      log_line("test: autowarp asked");
+    }
     if (shot_ms >= 0 && now_ms >= shot_ms) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, shot_file);
@@ -2786,6 +2802,11 @@ static int session(int argc, char** argv) {
         } else if (astro.autowarp) {  // the autowarp engages
           astro.autowarp = false;
           if (afu::astro::astro_engage(astro, r.room.clock)) astro_leave(4);
+          else {  // for bug reports: why it did not go
+            std::string why = "engage refused (autowarp): travel " + std::to_string(astro.travel) + ", speed " + std::to_string(astro.speed) + ", sounds";
+            for (const std::string& n : astro.sounds) why += " " + n;
+            log_line(why);
+          }
         } else if (host.autowarp_pending != 0) {  // 0x43295: aimed again
           host.autowarp_pending = 0;
           afu::astro::aim_astro(astro, autowarp_place(), host.autowarp_speed);
@@ -2795,9 +2816,20 @@ static int session(int argc, char** argv) {
       if (ship && astro.open) {
         afu::astro::astro_tick(astro, r.room.clock);
         if (astro_held) afu::astro::astro_hold(astro, mouse_x, mouse_y, r.room.clock);
-        if (astro.engine_start != astro_engine_set && !astro_stage.actors.empty()) {  // 0x45952: warp (0) or impulse (2)
-          afu::away::start_animation(*r.bank, astro_stage.actors[0], astro.mode == 0 ? 0 : 2);
-          astro_engine_set = astro.engine_start;
+        if (!astro_stage.actors.empty()) {
+          afu::away::Actor& engine = astro_stage.actors[0];
+          if (astro.info_tab != 1 && (engine.s[afu::sprite::spr::kFlags] & afu::sprite::spr::kVisible)) {
+            // SEE INFO / DISPLAY (0x4465e, 0x46d4d) hide the engine (0x24090: not shown, no picture set), so
+            // COURSE starts its set again from the first picture, the whole panel
+            engine.s[afu::sprite::spr::kFlags] &= std::uint8_t(~afu::sprite::spr::kVisible);
+            const std::int32_t none = -1;
+            std::memcpy(&engine.s[afu::sprite::spr::kListIndex], &none, 4);
+          }
+          if (astro.engine_start != astro_engine_set) {  // 0x45952: warp (0) or impulse (2)
+            engine.s[afu::sprite::spr::kFlags] |= afu::sprite::spr::kVisible;
+            afu::away::start_animation(*r.bank, engine, astro.mode == 0 ? 0 : 2);
+            astro_engine_set = astro.engine_start;
+          }
         }
         if (astro.planet_palette) {  // 0x14874(colours + 3, 0x7f, 1): the planet's colours
           for (int k = 1; k < 0x80; ++k)
