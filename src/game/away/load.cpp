@@ -92,8 +92,39 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
   r.folders = folders;
   char name[32];
   auto pal_file = find_game_file(folders, "standard.pal");
-  std::snprintf(name, sizeof name, "sb%03d%03d.scr", world, screen);
-  auto bg_file = find_game_file(folders, name);
+  // 0x3fbb7: the picture and the regions are named by the world's screen table (sl%03d.scr, kept at
+  // world +0xd0 by 0xa0da4): u16 count, then {u32 screen, u32 offset}; at the offset a byte, the picture's
+  // name at +1 and the regions' at +0xf. A screen may show another's picture (world 2's 14 uses 10's, its
+  // 19 uses 18's). Worlds without the table (0, 10 and above) keep the names made from the numbers.
+  std::string bg_name, regions_name;
+  if (world > 0 && world < 10) {
+    std::snprintf(name, sizeof name, "sl%03d.scr", world);
+    if (auto sl = find_game_file(folders, name); sl && sl->size() >= 2) {
+      std::int16_t n;
+      std::memcpy(&n, sl->data(), 2);
+      for (int k = 0; k < n && std::size_t(2 + k * 8 + 8) <= sl->size(); ++k) {
+        if (i32(*sl, std::size_t(2 + k * 8)) != screen) continue;
+        const std::size_t off = std::size_t(i32(*sl, std::size_t(6 + k * 8)));
+        auto str_at = [&](std::size_t at) {
+          std::string out;
+          while (at < sl->size() && (*sl)[at] != 0) out += char((*sl)[at++]);
+          return out;
+        };
+        if (off + 0xf < sl->size()) {
+          bg_name = str_at(off + 1);
+          regions_name = str_at(off + 0xf);
+        }
+        break;
+      }
+    }
+  }
+  if (bg_name.empty()) {
+    std::snprintf(name, sizeof name, "sb%03d%03d.scr", world, screen);
+    bg_name = name;
+    std::snprintf(name, sizeof name, "st%03d%03d.scr", world, screen);
+    regions_name = name;
+  }
+  auto bg_file = find_game_file(folders, bg_name);
   auto global = pal_file ? parse_half_palette(*pal_file) : std::nullopt;
   auto bg = (bg_file && global) ? parse_background(*bg_file, *global) : std::nullopt;
   if (!bg) return std::nullopt;
@@ -101,8 +132,7 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
   r.room.background.assign(640 * 480, 0);
   std::copy(bg->pixels.begin(), bg->pixels.end(), r.room.background.begin());
 
-  std::snprintf(name, sizeof name, "st%03d%03d.scr", world, screen);
-  if (auto f = find_game_file(folders, name))
+  if (auto f = find_game_file(folders, regions_name))
     if (auto regions = parse_regions(*f)) r.room.regions = *regions;
 
   // sprite.lst: u32 count, then that many zero-terminated names in index order
