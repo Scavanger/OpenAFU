@@ -908,10 +908,17 @@ void ScriptHost::change_screen(int screen, int flag) {
   const std::int32_t clock = r_.room.clock;
   const std::uint32_t rand_state = r_.room.rand_state;
   SoundPlayer* const sounds = r_.room.sounds;
+  // what the session hung on the room stays with the screen that replaces it: the sprites' link to
+  // their objects (+0xa4) and the palette a sprite sets (RGBP); without them every screen after the
+  // first lost both
+  auto owner = std::move(r_.room.owner);
+  auto on_palette = std::move(r_.room.on_palette);
   r_ = std::move(*fresh);
   r_.room.sounds = sounds;
   r_.room.clock = clock;
   r_.room.rand_state = rand_state;
+  r_.room.owner = std::move(owner);
+  r_.room.on_palette = std::move(on_palette);
   // (the old screen looked up in the world now loaded: after a world change the original finds a screen
   // of the new world with the old number, if any)
   const std::optional<ScreenEntry> before = screen_entry(sector, old_screen);
