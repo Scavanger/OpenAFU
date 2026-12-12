@@ -665,6 +665,15 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       const std::uint32_t r = arg(0);
       const MouseState ms = services_.mouse();
       const std::uint32_t clock = m_.r32(m_.g(0x159554));
+      // The mouse driver's callback (MouseEventHandler 0x348fd) keeps the position in 0x15838c/0x158390
+      // and, when no fade runs (0x151358), in 0x158384/0x158388: the gauges (0x28a66 / 0x28aef) and the
+      // power bars (0x72440) read it. This port has no callback, so the poll keeps it current.
+      m_.w32(m_.g(0x15838c), std::uint32_t(ms.x));
+      m_.w32(m_.g(0x158390), std::uint32_t(ms.y));
+      if (m_.r32(m_.g(0x151358)) == 0) {
+        m_.w32(m_.g(0x158384), std::uint32_t(ms.x));
+        m_.w32(m_.g(0x158388), std::uint32_t(ms.y));
+      }
       m_.w8(r + 1, 0);
       const std::uint32_t presses = ms.left_downs + ms.right_downs;
       m_.w32(r + 0x24, ms.left_ups);
