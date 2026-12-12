@@ -1689,7 +1689,7 @@ void ScriptHost::dispose_sprite(std::uint32_t sprite) {
   log("dispose", sprite);
   if (Actor* a = actor(sprite)) {
     hide(*a);
-    a->object = -1;
+    r_.room.destroy_sprite(*a);  // 0x240f2: its sound is unloaded too
   }
 }
 

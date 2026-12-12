@@ -2,6 +2,7 @@
 // Behaviour follows the original (objects/regions.cpp, newobj/screen.cpp, lib/sprite.cpp); original
 // addresses are given at each function.
 #pragma once
+#include <cstring>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -173,10 +174,23 @@ struct Room {
   // +0xc). Empty: no such object.
   std::function<std::span<std::uint8_t>(std::int32_t id)> owner;
 
+  // SpriteDestroy (0x240f2): a sprite that goes unloads its sound (+0xa0), so a sound it was playing
+  // (a loop such as the neuroscans' hum) stops with it. The actor is left hidden, with no owner.
+  void destroy_sprite(Actor& a) {
+    std::uint32_t h;
+    std::memcpy(&h, &a.s[sprite::spr::kSound], 4);
+    if (h != 0 && sounds) sounds->free(h);
+    h = 0;
+    std::memcpy(&a.s[sprite::spr::kSound], &h, 4);
+    a.s[sprite::spr::kFlags] &= 0xfe;
+    a.object = -1;
+  }
+
   // A screen change (0xa139a): the new screen's picture, walk regions and sprites (and no window drawn
   // by code) come from `next`; everything else - the clock, the random state, the sounds and whatever
   // the session hung on the room - stays. (Named here so that nothing new is lost by being forgotten.)
   void take_screen(Room&& next) {
+    for (Actor& a : actors) destroy_sprite(a);  // the old screen's sprites go, and their sounds with them
     background = std::move(next.background);
     regions = std::move(next.regions);
     actors = std::move(next.actors);

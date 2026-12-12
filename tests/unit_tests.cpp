@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests that need no game files.
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "afu/astro/astro.h"
@@ -424,6 +425,24 @@ int main() {
     room.owner(1);
     room.on_palette(0);
     CHECK(owner_calls == 1 && palette_calls == 1);
+
+    // ... and the old screen's sprites are destroyed as by 0x240f2: their sounds unloaded
+    struct Sounds : afu::away::SoundPlayer {
+      std::vector<std::uint32_t> freed;
+      std::uint32_t play_file(const std::string&, int, int) override { return 0; }
+      std::uint32_t from_data(std::vector<std::uint8_t>, const std::string&) override { return 0; }
+      void free(std::uint32_t h) override { freed.push_back(h); }
+      std::string name(std::uint32_t) override { return {}; }
+      void rewind(std::uint32_t) override {}
+      void play(std::uint32_t, int) override {}
+      bool playing(std::uint32_t) override { return false; }
+    } sounds;
+    room.sounds = &sounds;
+    const std::uint32_t hum = 7;
+    std::memcpy(&room.actors[2].s[afu::sprite::spr::kSound], &hum, 4);
+    room.take_screen(afu::away::Room());
+    CHECK(sounds.freed.size() == 1 && sounds.freed[0] == 7);
+    CHECK(room.sounds == &sounds && room.actors.empty());
   }
 
   if (failures) return 1;

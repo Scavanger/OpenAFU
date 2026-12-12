@@ -1415,6 +1415,7 @@ static int session(int argc, char** argv) {
       afu::bridge::end_ship_room(astro_room, r);
       return;
     }
+    for (afu::away::Actor& a : astro_stage.actors) astro_stage.destroy_sprite(a);
     astro_stage.actors.clear();
     astro_engine_set = 0;
     if (const int f = r.bank->load("engine.spr"); f >= 0) astro_stage.actors.push_back(afu::away::make_actor(*r.bank, f, r.room.clock));
