@@ -309,7 +309,7 @@ class ScriptHost : public script::EventHost {
   std::map<std::int32_t, std::array<std::uint8_t, 36>> screen_infos_;
   std::int32_t screen_infos_sector_ = -999;
   void f3c405(script::Object& o, std::int16_t x, std::int16_t y) override;
-  void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks * 4); }
+  void wait_game_ticks(std::int32_t ticks) override { wait_clock(ticks); }  // (GameClock units: 0xa40ec waits until GameClock passes +0x61)
   void f24d94(std::uint32_t sprite) override;
   // 0x3b38c: keys and the right button off (a != 0) / on (a == 0); the communicator on/off (b); -1 leaves it
   void f3b38c(std::int32_t a, std::int32_t b) override {
