@@ -407,7 +407,11 @@ class ScriptHost : public script::EventHost {
   void list_push_front(std::size_t list, script::Object& o) override;
   void list_append(std::size_t list, script::Object& o) override;
   void f3986f(std::int32_t) override { panel_changed = true; }   // 0x3986f: an item's icon added to the panel
-  void f39be9(std::int32_t) override { panel_changed = true; }   // an item's icon taken off the panel
+  void f39be9(std::int32_t id) override {  // 0x39be9: an item's icon taken off the panel (dropped or deactivated);
+    panel_changed = true;                   // the hand lets go of it if it was the item in hand (front end)
+    items_off_panel.push_back(id);
+  }
+  std::vector<std::int32_t> items_off_panel;
   void queue_event(script::Object& o, int event) override { script::process_queue(*this, &o, event); }
   script::EventState& events() override { return events_; }
   void set_leader_id(std::int32_t id) override { leader_ = id; }

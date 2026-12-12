@@ -3080,6 +3080,9 @@ static int session(int argc, char** argv) {
         else if (!a.file.empty() && !sounds->bed_playing()) sounds->set_bed(a.file, a.volume, true);
       }
     }
+    for (std::int32_t id : host.items_off_panel)  // 0x39be9: the item in hand left the carried list: the hand empties
+      if (id == held) held = -1;
+    host.items_off_panel.clear();
     if (host.panel_changed && !host.screen_changed) {
       host.panel_changed = false;
       for (std::size_t k = 0; k < crew_ids.size(); ++k)  // the current member may have changed (0x36f51)
