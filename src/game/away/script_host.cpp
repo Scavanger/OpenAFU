@@ -403,6 +403,18 @@ void ScriptHost::apply_diff(Object& o) {
 void ScriptHost::load_save(const SaveGame& s) {
   movie_seen = s.blocks[2];
   save_ = s;
+  {  // 0xae294: after the triggers, world +0xe8's lines (u32 length with its 0, the text) until -1
+    screen_texts_.clear();
+    const auto& tail = s.tail;
+    auto u32 = [&](std::size_t p) { std::uint32_t v = 0xffffffff; if (p + 4 <= tail.size()) std::memcpy(&v, &tail[p], 4); return v; };
+    std::size_t at = 1 + 4 + 12 + 1 + 4 + 4 + 4 + 8 + 4;
+    if (u32(at) == 0x30303030) {
+      at += 8 + 8 * std::size_t(u32(at + 4)) + 4;
+      if (u32(at) == 0x03030303) at += 8 + std::size_t(u32(at + 4)) + 4;
+      for (std::uint32_t len; (len = u32(at)) != 0xffffffff && len > 0 && at + 4 + len <= tail.size(); at += 4 + len)
+        screen_texts_.emplace_back(reinterpret_cast<const char*>(&tail[at + 4]), strnlen(reinterpret_cast<const char*>(&tail[at + 4]), len));
+    }
+  }
   computer = parse_computer_block(s.blocks[0]);
   r_.room.clock = s.clock;
   autowarp_pending = s.autowarp;
@@ -895,6 +907,7 @@ void ScriptHost::change_screen(int screen, int flag) {
   if (tracing) trace.push_back("screen change to " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x28)) + " flag " + std::to_string(flag));
   const int old_screen = screen_, old_world = world_number_;
   put_away_screen(old_world, old_screen);  // 0xa2360, first in every case
+  screen_texts_.clear();  // 0xa139a: world +0xe8's list freed
   script::process_queue(*this, nullptr, 3);
   const int sector = r32(world_, 0x24);
   if (!ship_side && (sector == 0 || sector == 0x5f)) {  // to the ship: list 0x8c goes, +0x24 = 0x5f
@@ -1725,6 +1738,74 @@ void ScriptHost::dispose_sprite(std::uint32_t sprite) {
   }
 }
 
+void ScriptHost::show_screen_text(const std::string& t) {
+  // 0xb0644(sector, screen, n): record n of t_SSWW00.bst ("rec x y w h font" then lines up to '@'):
+  // the box cleared (0x14a94 into the screen buffer), the lines drawn 16 apart in that font; it stays
+  // over the sprites until one under it is drawn again (Room::screen_text)
+  const int target_idx = std::atoi(t.c_str() + 1);
+  char fname[32];
+  std::snprintf(fname, sizeof fname, "t_%02x%02x00.bst", unsigned(r32(world_, 0x24)), unsigned(r32(world_, 0x20)));
+  auto f = find_game_file(r_.folders, fname);
+  if (!f) { note("Cannot find attext file"); return; }
+  const std::size_t n = f->size();
+  const char* data = reinterpret_cast<const char*>(f->data());
+  std::size_t p = 0;
+  while (p < n) {
+    while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
+    if (p >= n || data[p] == 0x1a) break;
+    if (data[p] == '#') {
+      while (p < n && data[p] != '\n') ++p;
+      if (p < n) ++p;
+      continue;
+    }
+    int rec = -1, x = 0, y = 0, w = 0, h = 0, font_id = 0;
+    std::string header;
+    std::size_t at = p;
+    while (at < n && data[at] != '@') header += data[at++];
+    if (at >= n) break;
+    p = at + 1;
+    const bool ok = std::sscanf(header.c_str(), "%d %d %d %d %d %d", &rec, &x, &y, &w, &h, &font_id) == 6;
+    if (ok && rec == target_idx) {
+      auto& layer = r_.room.screen_text;
+      if (layer.size() != 640 * 480) layer.assign(640 * 480, -1);
+      const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(639, x + w), y1 = std::min(479, y + h);
+      sprite::Canvas c;
+      c.width = 640;
+      c.height = 480;
+      c.pixels.assign(640 * 480, 0);
+      char font_name[32];
+      std::snprintf(font_name, sizeof font_name, "font%d.fon", font_id & 0xff);
+      std::optional<Font> font;
+      if (auto ff = find_game_file(r_.folders, font_name)) font = parse_font(*ff);
+      int cur_y = y;
+      while (p < n && data[p] != '@') {
+        std::string line;
+        while (p < n && data[p] != '\r' && data[p] != '\n' && data[p] != '@') line += data[p++];
+        if (font) draw_text(c, *font, x, cur_y, line, 0x8f);
+        cur_y += 16;
+        if (p < n && data[p] == '\r') {
+          ++p;
+          if (p < n && data[p] == '\n') ++p;
+        } else if (p < n && data[p] == '\n') {
+          ++p;
+        }
+      }
+      for (int cy = 0; cy < 480; ++cy)
+        for (int cx = 0; cx < 640; ++cx) {
+          const std::size_t k = std::size_t(cy) * 640 + std::size_t(cx);
+          const bool in_box = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+          if (in_box || c.pixels[k] != 0) layer[k] = c.pixels[k];
+        }
+      if (p < n && data[p] == '@') ++p;
+    } else {
+      while (p < n && data[p] != '@') ++p;
+      if (p >= n) break;
+      ++p;
+    }
+    while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
+  }
+}
+
 void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) {
   // TalkSay 0xafd5f
   std::string t = text ? text : "";
@@ -1760,65 +1841,9 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
     else if (parts.size() == 2) run_conversation(world, std::atoi(parts[0].c_str()), num(parts[1]), speaker);
     return;
   }
-  if (!t.empty() && t[0] == '^') {  // screen console text (0xafd5f -> 0xb0644, t_WWSS00.bst)
-    const int target_idx = std::atoi(t.c_str() + 1);
-    char fname[32];
-    std::snprintf(fname, sizeof fname, "t_%02x%02x00.bst", unsigned(r32(world_, 0x24)), unsigned(r32(world_, 0x20)));
-    if (auto f = find_game_file(r_.folders, fname); f && r_.room.background.size() >= 640 * 480) {
-      const std::size_t n = f->size();
-      const char* data = reinterpret_cast<const char*>(f->data());
-      std::size_t p = 0;
-      while (p < n) {
-        while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
-        if (p >= n || data[p] == 0x1a) break;
-        if (data[p] == '#') {
-          while (p < n && data[p] != '\n') ++p;
-          if (p < n) ++p;
-          continue;
-        }
-        int rec = -1, x = 0, y = 0, w = 0, h = 0, font_id = 0;
-        std::string header;
-        std::size_t at = p;
-        while (at < n && data[at] != '@') header += data[at++];
-        if (at >= n) break;
-        p = at + 1;
-        const bool ok = std::sscanf(header.c_str(), "%d %d %d %d %d %d", &rec, &x, &y, &w, &h, &font_id) == 6;
-        if (ok && rec == target_idx) {
-          const int x0 = std::max(0, x), y0 = std::max(0, y);
-          const int x1 = std::min(639, x + w), y1 = std::min(479, y + h);
-          for (int cy = y0; cy <= y1; ++cy)
-            for (int cx = x0; cx <= x1; ++cx) r_.room.background[std::size_t(cy) * 640 + std::size_t(cx)] = 0;
-          char font_name[32];
-          std::snprintf(font_name, sizeof font_name, "font%d.fon", font_id & 0xff);
-          std::optional<Font> font;
-          if (auto ff = find_game_file(r_.folders, font_name)) font = parse_font(*ff);
-          sprite::Canvas bg;
-          bg.width = 640;
-          bg.height = 480;
-          bg.pixels = std::move(r_.room.background);
-          int cur_y = y;
-          while (p < n && data[p] != '@') {
-            std::string line;
-            while (p < n && data[p] != '\r' && data[p] != '\n' && data[p] != '@') line += data[p++];
-            if (font) draw_text(bg, *font, x, cur_y, line, 0x8f);
-            cur_y += 16;
-            if (p < n && data[p] == '\r') {
-              ++p;
-              if (p < n && data[p] == '\n') ++p;
-            } else if (p < n && data[p] == '\n') {
-              ++p;
-            }
-          }
-          r_.room.background = std::move(bg.pixels);
-          if (p < n && data[p] == '@') ++p;
-        } else {
-          while (p < n && data[p] != '@') ++p;
-          if (p >= n) break;
-          ++p;
-        }
-        while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
-      }
-    }
+  if (!t.empty() && t[0] == '^') {  // a console's text (0xafd5f -> 0xb0644), kept in world +0xe8's list
+    show_screen_text(t);
+    screen_texts_.push_back(t);
     return;
   }
   Speech s;
@@ -2320,6 +2345,11 @@ void ScriptHost::enter_screen(bool from_save) {
   }
   setup_screen();
   apply_screen_advice();
+  if (from_save) {  // 0xae294: each line of world +0xe8's list said again (TalkSay) and kept
+    // (the sprites were set up and drawn first: 0x2619f until stopped, then 0x2678a(.., 1))
+    for (Actor& a : r_.room.actors) a.s[spr::kWinFlags] &= 0xc1;
+    for (const std::string& line : screen_texts_) if (!line.empty() && line[0] == '^') show_screen_text(line);
+  }
 }
 
 void ScriptHost::run_conversation(int world, int number, int situation, int who) {
@@ -2788,8 +2818,12 @@ std::vector<std::uint8_t> ScriptHost::save_file() {
   put32(b, 0x03030303);
   put32(b, 0);  // dynamic triggers (+4 != 0): none here
   put32(b, 0x06060606);
-  if (strings_at < tail.size()) put_bytes(b, tail.data() + strings_at, tail.size() - strings_at);
-  else put32(b, 0xffffffff);
+  (void)strings_at;
+  for (const std::string& line : screen_texts_) {  // 0xad94e: world +0xe8's list, each with its 0
+    put32(b, std::uint32_t(line.size() + 1));
+    put_bytes(b, reinterpret_cast<const std::uint8_t*>(line.c_str()), line.size() + 1);
+  }
+  put32(b, 0xffffffff);
   blocks[6] = std::move(b);
   // block 3: the walk regions (0x3ff9c): length, sector, screen, count, states, 3 more bytes; -1
   {

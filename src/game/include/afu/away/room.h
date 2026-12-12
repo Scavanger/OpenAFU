@@ -165,6 +165,10 @@ struct Room {
   // A window drawn by code (the phaser beam, 0x41d43): drawn at `overlay_depth` among the actors
   std::function<void(sprite::Canvas&)> overlay;
   std::int32_t overlay_depth = 0;
+  // Text drawn straight into the screen buffer (0xb0644: a console's "^n" text): it lies over the
+  // sprites until a sprite under it is drawn again (its window redrawn), which paints its own box.
+  // 640x480, -1 where nothing is drawn; empty: none.
+  std::vector<std::int16_t> screen_text;
   bool hurry = false;          // a shift key is held (the front end sets it; 0x2678a)
   int hurry_ticks = 0;         // 0x20fa00
   // RGBP (0x14874(data, 0x100, 0, 0)): a sprite sets the whole palette from its data (256 x 3 bytes)
@@ -196,6 +200,7 @@ struct Room {
     actors = std::move(next.actors);
     overlay = nullptr;
     overlay_depth = 0;
+    screen_text.clear();  // (the whole screen is drawn again)
   }
 };
 

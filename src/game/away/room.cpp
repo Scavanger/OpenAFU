@@ -529,6 +529,14 @@ void update(Room& room, SpriteBank& bank) {
         (a.s[spr::kWinFlags] & 4))
       walk_step(room, bank, a, host);
     if (a.object >= 0) follow(a);
+    if (!room.screen_text.empty() && (a.s[spr::kWinFlags] & 0x1c) && (flags & spr::kVisible)) {
+      // its window is drawn again: its box over the text in the screen buffer is painted anew
+      const int w = r16(a.s, spr::kShownW), h = r16(a.s, spr::kShownH);
+      const int x0 = std::max(0, r16(a.s, spr::kX) - w / 2), y0 = std::max(0, r16(a.s, spr::kY) - h);
+      const int x1 = std::min(640, r16(a.s, spr::kX) - w / 2 + w), y1 = std::min(480, int(r16(a.s, spr::kY)));
+      for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) room.screen_text[std::size_t(y) * 640 + std::size_t(x)] = -1;
+    }
     a.s[spr::kWinFlags] &= 0xc1;  // drawn: the window manager clears these after drawing
   }
 }
@@ -576,6 +584,9 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
     draw_actor(canvas, *a, bank);
   }
   if (!overlay_done) room.overlay(canvas);
+  if (room.screen_text.size() == canvas.pixels.size())
+    for (std::size_t i = 0; i < canvas.pixels.size(); ++i)
+      if (room.screen_text[i] >= 0) canvas.pixels[i] = std::uint8_t(room.screen_text[i]);
 }
 
 }  // namespace afu::away
