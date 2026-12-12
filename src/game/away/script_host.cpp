@@ -833,6 +833,44 @@ void ScriptHost::apply_screen_entry(const ScreenEntry& e) {
   f3b38c(std::int8_t(e.f2a), std::int8_t(e.f29));
 }
 
+void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::optional<ScreenEntry>& before) {
+  // 0xa139a from step 5 on, the room already built for `screen`: regions, the screen's objects and the
+  // lists placed (0xa1953, 0xa1c49), the record into the world (0xad6d4), the start-up event, the advice
+  const std::optional<ScreenEntry> now = screen_entry(sector, screen);
+  w32(world_, 0x20, screen);
+  screen_ = screen;
+  world_number_ = sector;
+  apply_region_states();  // 0x3fbb7
+  const bool closeup = now && now->f28 != 0, from_closeup = before && before->f28 != 0;
+  // the team goes to the entrance's places unless this screen is a close-up or, with no entrance, they
+  // come back from one (they stand where they were)
+  const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
+  // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
+  const std::vector<Object*> came_round = place_downed_crew();
+  for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
+  const int with_team = int(lists_[0x8c].size());
+  place_list(0x8c, closeup, at_entrance, 0);
+  place_list(0xa4, closeup, false, 0);
+  if (flag == 0) {
+    int index = 0;
+    const auto& team = lists_[0x7c];
+    Object* current = object_find_loaded(r32(world_, 0x10));
+    for (std::size_t k = 0; k < team.size(); ++k) if (team[k] == current) index = int(k);
+    place_list(0x7c, closeup, at_entrance, index + with_team);
+  }
+  setup_screen();
+  for (Object* o : came_round) fa52f8(*o, 1);  // (0xa1953: they get up and rejoin the team)
+  if (now) {
+    apply_screen_entry(*now);
+    // the screen's start-up event (w_XXstrt.bst), not when coming back from a close-up
+    if (now->f0c != -1 && std::int16_t(now->f08) != -1 && flag == 0 && !from_closeup) screen_startup_event(*now);
+    if (std::int16_t(now->f24) != -1) {  // 0x3ccc4: the screen's advice and its timer
+      if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(now->f24)));
+      advice_timer(std::int16_t(now->f24), std::int16_t(now->f26));
+    }
+  }
+}
+
 void ScriptHost::change_screen(int screen, int flag) {
   // 0xa139a
   screen_fade = 17;  // the new screen's palette
@@ -869,40 +907,10 @@ void ScriptHost::change_screen(int screen, int flag) {
   r_.room.sounds = sounds;
   r_.room.clock = clock;
   r_.room.rand_state = rand_state;
-  const std::optional<ScreenEntry> now = screen_entry(sector, screen);
-  const std::optional<ScreenEntry> before = old_world == sector ? screen_entry(sector, old_screen) : std::nullopt;
-  w32(world_, 0x20, screen);
-  screen_ = screen;
-  world_number_ = sector;
-  apply_region_states();  // 0x3fbb7
-  const bool closeup = now && now->f28 != 0, from_closeup = before && before->f28 != 0;
-  // the team goes to the entrance's places unless this screen is a close-up or, with no entrance, they
-  // come back from one (they stand where they were)
-  const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
-  // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
-  const std::vector<Object*> came_round = place_downed_crew();
-  for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
-  const int with_team = int(lists_[0x8c].size());
-  place_list(0x8c, closeup, at_entrance, 0);
-  place_list(0xa4, closeup, false, 0);
-  if (flag == 0) {
-    int index = 0;
-    const auto& team = lists_[0x7c];
-    Object* current = object_find_loaded(r32(world_, 0x10));
-    for (std::size_t k = 0; k < team.size(); ++k) if (team[k] == current) index = int(k);
-    place_list(0x7c, closeup, at_entrance, index + with_team);
-  }
-  setup_screen();
-  for (Object* o : came_round) fa52f8(*o, 1);  // (0xa1953: they get up and rejoin the team)
-  if (now) {
-    apply_screen_entry(*now);
-    // the screen's start-up event (w_XXstrt.bst), not when coming back from a close-up
-    if (now->f0c != -1 && std::int16_t(now->f08) != -1 && flag == 0 && !from_closeup) screen_startup_event(*now);
-    if (std::int16_t(now->f24) != -1) {  // 0x3ccc4: the screen's advice and its timer
-      if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(now->f24)));
-      advice_timer(std::int16_t(now->f24), std::int16_t(now->f26));
-    }
-  }
+  // (the old screen looked up in the world now loaded: after a world change the original finds a screen
+  // of the new world with the old number, if any)
+  const std::optional<ScreenEntry> before = screen_entry(sector, old_screen);
+  arrive_on_screen(sector, screen, flag, before);
   screen_changed = true;
 }
 
@@ -2227,6 +2235,22 @@ void ScriptHost::apply_screen_advice() {
   if (std::int16_t(e->f24) == -1) return;
   if (tracing) trace.push_back("screen advice " + std::to_string(std::int16_t(e->f24)));
   advice_timer(std::int16_t(e->f24), std::int16_t(e->f26));
+}
+
+void ScriptHost::start_mission() {
+  // 0x1319a after the transporter (0x696db = 0xb): ScreenLoadWorld(world) (the front end built the room
+  // for world +0x24 / +0x20), world +0x28 = +0x38, then 0xa139a(+0x30, 0) as for any screen change,
+  // coming from no screen; its 0xa1c49 per member with the pad number then moves nobody (each already
+  // has a picture on this screen, and only list 0x8c is placed again)
+  const int sector = r32(world_, 0x24), screen = r32(world_, 0x20);
+  if (tracing) trace.push_back("mission start: world " + std::to_string(sector) + " screen " + std::to_string(screen) + " entrance " + std::to_string(r32(world_, 0x38)));
+  w32(world_, 0x28, r32(world_, 0x38));
+  script::process_queue(*this, nullptr, 3);
+  world_[0] = 0;
+  stop_sound_bed = true;
+  screen_ = screen;
+  world_number_ = sector;
+  arrive_on_screen(sector, screen, 0, std::nullopt);
 }
 
 void ScriptHost::enter_screen(bool from_save) {

@@ -29,8 +29,17 @@ Callers: 0xa92ee (screen result, flag 0), 0x1319a (mission start, flag 0, entran
 - The sound bed stops at a screen change (the port kept mission music playing across rooms).
 - Loaded saves place 0x8c/0xa4 and the crew lying on the screen.
 
+## Mission start (fixed 2026-12-12)
+0x1319a after the transporter: ScreenLoadWorld(world +0x34, 8 -> 5), world +0x28 = +0x38, 0xa139a(+0x30, 0), 0x3b13f, then 0xa1c49 per team member with its transporter pad (list node +4) as index, then 0x3bcf1(world != 6) (beam-in effect, the away loop). The per-member 0xa1c49 moves nobody: each member already has a picture on this screen, and 0xa1c49 only places again objects of list 0x8c in that case (boundary reset otherwise). So the team stands at the entrance's places in team order from the current member, not by pad.
+Port: the beam-down saves the state with the world, screen and entrance set (no positions); the new session builds the room with no team and calls ScriptHost::start_mission(), which runs the same arrive_on_screen as a screen change (coming from no screen): entrance placement and walk-in, the record, the start-up event (queued; it runs after the beam-in effect, which keeps the runner busy), the advice, the sound stop. The beam-in no longer runs the start-up event itself.
+
+## World changes mid-mission (checked 2026-12-12)
+- Only the screen result (0xa40ec) can set a new world (+0x24); the beam result refuses other worlds in the original too ("Interworld beaming now supported yet", fatal), and the port mirrors it.
+- On a world change the original reloads the world (screen list, entrance table, advice) in 0xa139a; the port reads those by world number on every change (screen list, sl%03d.scr, w%03da000.dat, the room and its sprite list), so they follow. TRIGGER.DAT is global. Region state records are kept per (world, screen) in both.
+- The old screen is put away with the old world's list (0xa2360 runs before the reload in both).
+- The "previous screen" for the close-up rules is looked up in the new world's list by the old number, as the original does after replacing the list.
+- Tested: Cymkoe main engineering (world 4) straight to world 5 screen 4 (AFU_GOTO="5,4").
+
 ## Still different (known)
-- ScreenLoadWorld is not modelled as a cache: the port reloads the room every change. A screen change into another world mid-mission takes `world +0x24` but does not reload world-level data the original reloads (screen list, entrance table, advice file are read per call in the port, so they follow; triggers and anything else loaded once per world should be checked).
 - Step 6's "regions stay" case (entrance -1 between two non-close-up screens): the port always loads the new screen's regions.
 - With at_entrance and no matching slot the original writes stale locals into the position; the port keeps the position.
-- Mission start (beam-down) does not go through change_screen: the session start places the team itself and posts the start-up event after the beam-in effect.

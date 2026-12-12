@@ -133,6 +133,9 @@ class ScriptHost : public script::EventHost {
   // 0xae294): the region states, the lists with the team placed (0xa1c49, not at the entrance), the
   // screen's objects, then the screen's record copied into the world and its advice timer
   void enter_screen(bool from_save);
+  // The away mission starts (0x1319a after the transporter): the room built for world +0x24 / +0x20 with
+  // no team in it; enters it as a screen change from no screen, the team at the entrance +0x38
+  void start_mission();
   // the screen's record with a kept screen-info change applied (0xad6d4)
   std::optional<afu::ScreenEntry> screen_entry(int sector, int screen);
   bool stop_sound_bed = false;  // 0x22ce4(0) at a screen change: the front end stops the music / ambient
@@ -463,6 +466,7 @@ class ScriptHost : public script::EventHost {
   int trigger_mode_ = 1;            // 0xa7611: the side whose timers run (1 away, 0 ship)
   std::int32_t trigger_paused_ = 0;  // when the other side's timers stopped
   void apply_screen_advice();
+  void arrive_on_screen(int sector, int screen, int flag, const std::optional<afu::ScreenEntry>& before);
   void put_away_screen(int sector, int old_screen);                         // 0xa2360
   void place_list(std::size_t list, bool no_team, bool at_entrance, int index);  // 0xa1c49
   void apply_screen_entry(const afu::ScreenEntry& e);                            // world +0x3c..+0x5f (0xa139a)

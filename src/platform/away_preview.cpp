@@ -362,6 +362,7 @@ static int session(int argc, char** argv) {
   const bool ship = world == 0x5f;
   // a screen whose start record says no team (0xa1c49's flag, strt +4: a console close-up): nobody placed
   std::vector<CrewSpot> placed_crew = crew;
+  if (g.beam_down) placed_crew.clear();  // (the mission start places the team: ScriptHost::start_mission)
   if (!ship)
     if (auto list = afu::load_screen_list(world, [&](const std::string& n) { return find_game_file(folders, n); }))
       for (const auto& e : list->screens)
@@ -410,8 +411,9 @@ static int session(int argc, char** argv) {
                       std::uint8_t(r.bank->data8(data + 3 * i + 2) << 2)};
   };
   if (save) host.load_save(*save);
-  if (!ship) host.enter_screen(bool(save));
   const bool beam_in = g.beam_down && save && !ship;
+  if (beam_in) host.start_mission();
+  else if (!ship) host.enter_screen(bool(save));
   g.beam_down = false;
   const int start_room = ship ? g.ship_room : -1;
   g.ship_room = -1;
@@ -604,8 +606,11 @@ static int session(int argc, char** argv) {
     }
   };
   fill_panel();
-  if (const char* g = SDL_getenv("AFU_GOTO")) {  // tests: change to that screen of the world at the start
-    host.change_screen(std::atoi(g), 0);
+  if (const char* g = SDL_getenv("AFU_GOTO")) {  // tests: change to that screen at the start ("screen" or "world,screen")
+    int w = -1, sc = -1;
+    if (std::sscanf(g, "%d,%d", &w, &sc) == 2) host.set_world_i32(0x24, w);
+    else sc = std::atoi(g);
+    host.change_screen(sc, 0);
     host.screen_changed = false;
     fill_panel();
   }
@@ -1647,18 +1652,8 @@ static int session(int argc, char** argv) {
     host.set_world_i32(0x20, screen_no);
     host.set_world_i32(0x28, host.world_i32(0x38));
     host.set_phaser_slot(0);  // 0x3bcf1(1): phaser setting 0
-    for (std::size_t k = 0; k < l.team.size(); ++k) {  // 0xa1c49(member, 0, 1, pad): the entrance's places
-      afu::script::Object* o = host.object_find(l.team[k]);
-      if (!o) continue;
-      const int pad = k < l.team_pads.size() && l.team_pads[k] >= 0 ? l.team_pads[k] : int(k);
-      std::int32_t x = -1, y = -1;
-      host.f3f7b5(screen_no, host.world_i32(0x28), (4 - pad) % 4, x, y);
-      std::memcpy(&o->m[afu::script::obj::kWorldX], &x, 4);
-      std::memcpy(&o->m[afu::script::obj::kWorldY], &y, 4);
-      o->m[afu::script::obj::kScreen] = std::uint8_t(screen_no);
-      o->m[4] |= 0x20;
-      if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "beam down: %x pad %d at %d,%d screen %d\n", unsigned(l.team[k]), pad, int(x), int(y), screen_no);
-    }
+    for (std::int32_t id : l.team)  // (placed by the mission start's screen change, at the entrance +0x38)
+      if (afu::script::Object* o = host.object_find(id)) o->m[4] |= 0x20;
     // (the transporter room stays on the screen until the away screen replaces it: 0x1319a goes
     // straight on to 0x3bcf1, the bridge is not drawn in between)
     host.ship_hold = false;
@@ -2348,9 +2343,9 @@ static int session(int argc, char** argv) {
     }
     const int arrival = host.current_screen();
     const bool effect = host.current_sector() != 6;  // 0x3bcf1(world +0x24 != 6)
-    host.runner.post([&host, &music_pending, sprites, arrival, effect] {
+    (void)arrival;  // (its start-up event was queued by the mission start's screen change; it runs after this)
+    host.runner.post([&host, &music_pending, sprites, effect] {
       if (effect) host.f62be4(sprites, 0, 0);
-      host.screen_startup_event(arrival);
       music_pending = true;
     });
   }
