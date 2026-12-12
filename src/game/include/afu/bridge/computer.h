@@ -26,6 +26,7 @@ struct LibraryNode {
   int children_count = 0;
   std::uint8_t flags = 0;
   std::string name, heading, text, place;
+  bool has_heading = false;  // +8 is set (0x563b9 shows an entry by this; an analysis's heading is "")
   std::optional<IndexedBitmap> picture;
   std::vector<int> children;  // entry numbers
 };

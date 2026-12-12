@@ -148,7 +148,7 @@ void click_row(Computer& c, int row) {  // 0x563b9
     fill_children(c, r.entry, at + 1);
   }
   const int e = c.rows[std::size_t(c.selected)].entry;
-  if (e >= 0 && !c.lib.nodes[std::size_t(e)].heading.empty()) show_entry(c, e);
+  if (e >= 0 && c.lib.nodes[std::size_t(e)].has_heading) show_entry(c, e);  // (+8 set, even to "")
 }
 
 void scroll_list(Computer& c) {  // 0x570df
@@ -225,6 +225,7 @@ Library load_library(const std::vector<std::uint8_t>& db) {
     n.flags = db[rec + 2];
     n.name = text_at(u32(db, rec + 4), end);
     n.heading = text_at(u32(db, rec + 8), end);
+    n.has_heading = u32(db, rec + 8) != 0;
     n.text = text_at(u32(db, rec + 0xc), end);
     if (const std::uint32_t p = u32(db, rec + 0x10); p) {
       if (n.flags & 4) n.place = text_at(p, end);
