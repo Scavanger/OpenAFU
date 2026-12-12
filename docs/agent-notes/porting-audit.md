@@ -122,8 +122,9 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Deferred actions: timed results (0xa7be9) ran from a list made before any of them ran; the original
   walks list 0xa8 by position and runs each at once, so one timer's script changes what the next sees.
   Now one pass in order. Left as is: queue 1 (one pass already), triggers (the first that fires),
-  advice (one line). Known gap: two walkers entering action squares in the same tick both run even if
-  the first changes the screen (the original stops that walker's loop).
+  advice (one line). Action squares (0x37263): now one pass over the team in list order; a walker uses
+  every square of its region in turn, and squares the use's screen change put away are not used
+  (before: one per walker, posted together, so a second walker's square ran on the new screen).
 - Computed lookups: the file names our code builds match the original's own formats, except the
   screen pictures (fixed, a256265). Voice names come from the exe's tables (table audit). Sprite flag
   0x08 (0x329bc) draws nothing in ours: never set by our player; not seen in the data so far.

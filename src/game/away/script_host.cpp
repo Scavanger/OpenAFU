@@ -1614,7 +1614,6 @@ void ScriptHost::tick() {
     if (!a.crew && !a.path && !a.arrived) continue;
     Object* o = object_find_loaded(a.object);
     if (!o) continue;
-    const bool walking = a.path.has_value();
     // the walk's callback (0xa9237, given to 0x3c405): due when a walk that has it reached its end, even a
     // walk that began and ended since the last look; a walk cut short (path deleted, 0x24d94) has none
     const bool was = a.arrived;
@@ -1624,30 +1623,7 @@ void ScriptHost::tick() {
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
     if (moved) w32(o->m, 0xc4, -1);  // 0x2678a: a step forgets the region
-    // 0x37263: a walker whose region is unknown finds it; an action square there is used at once
-    // (the walker held still meanwhile)
-    if (a.crew && walking && r32(o->m, 0xc4) == -1 && !runner.busy()) {  // (0x37263 looks at the team only)
-      std::int32_t region = -1;
-      if (f3fa61_r(2, a.obj_x, a.obj_y, region, nullptr) && region != -1) {
-        w32(o->m, 0xc4, region);
-        for (Object* q : lists_[0x88]) {
-          if (r32(q->m, 0xc4) != region) continue;
-          const std::int32_t id = r32(o->m, script::obj::kId);
-          if (tracing) trace.push_back("walking square " + object_name(r32(q->m, 0)) + " region " + std::to_string(region) + " at " + std::to_string(a.obj_x) + "," + std::to_string(a.obj_y));
-          a.s[spr::kFlags] |= spr::kStopped;
-          runner.post([this, q, o, id] {
-            w32(world_, 8, id);
-            try {
-              execute_event(q, script::kUse, id, -1, -1, -1);
-            } catch (const std::exception& e) {
-              unhandled.insert(std::string("stopped: ") + e.what());
-            }
-            if (Actor* w = actor(std::uint32_t(r32(o->m, kSpriteField)))) w->s[spr::kFlags] &= std::uint8_t(~0x24);
-          });
-          break;
-        }
-      }
-    }
+
     if (was) {
       const std::int32_t walker = a.object;
       const std::uint32_t cuts = walk_cuts_[walker];
@@ -1679,6 +1655,51 @@ void ScriptHost::tick() {
         }
       });
     }
+  }
+  if (!runner.busy()) action_squares();
+}
+
+void ScriptHost::action_squares() {
+  // 0x37263 (1), every tick outside a script: each member of the team (list 0x7c, in order) whose region
+  // is unknown (a step forgets it) finds it; if the member is walking (a path, 0x3cc3c), every action
+  // square (list 0x88) of that region is used, the walker held still meanwhile (0x3cc8c / 0x3cc74), world
+  // +8 and +0x10 being the walker. A use that changes the screen ends that member's squares (the end of
+  // the outermost Execute changes it and forgets the team's regions); the others find theirs on the new
+  // screen. The original runs the uses at once;
+  // ours runs them as one script, and the members after the first walker that uses a square are looked at
+  // after it (they still have no region then).
+  for (Object* m : std::vector<Object*>(lists_[0x7c])) {
+    if (r32(m->m, 0xc4) != -1) continue;
+    std::int32_t region = -1;
+    f3fa61_r(2, r32(m->m, script::obj::kWorldX), r32(m->m, script::obj::kWorldY), region, nullptr);
+    if (region == -1) continue;
+    w32(m->m, 0xc4, region);
+    const std::int32_t id = r32(m->m, script::obj::kId);
+    Actor* walker = nullptr;
+    for (Actor& a : r_.room.actors) if (a.crew && a.object == id) walker = &a;
+    if (!walker || !walker->path) continue;
+    std::vector<Object*> squares;
+    for (Object* q : lists_[0x88]) if (r32(q->m, 0xc4) == region) squares.push_back(q);
+    if (squares.empty()) continue;
+    walker->s[spr::kFlags] |= spr::kStopped;
+    runner.post([this, squares, m, id] {
+      for (Object* q : squares) {
+        if (!list_contains(0x88, *q)) break;  // (a screen change put the old screen's squares away)
+        Actor* w = actor(std::uint32_t(r32(m->m, kSpriteField)));
+        if (!w || !w->path) break;  // (0x3cc3c again for each square: the walk may have ended)
+        if (tracing) trace.push_back("walking square " + object_name(r32(q->m, 0)) + " region " + std::to_string(r32(m->m, 0xc4)) + " at " + std::to_string(r32(m->m, script::obj::kWorldX)) + "," + std::to_string(r32(m->m, script::obj::kWorldY)));
+        w->s[spr::kFlags] |= spr::kStopped;
+        select(id);
+        try {
+          execute_event(q, script::kUse, id, -1, -1, -1);
+        } catch (const std::exception& e) {
+          unhandled.insert(std::string("stopped: ") + e.what());
+        }
+        if (Actor* w2 = actor(std::uint32_t(r32(m->m, kSpriteField)))) w2->s[spr::kFlags] &= std::uint8_t(~0x24);
+      }
+      if (Actor* w = actor(std::uint32_t(r32(m->m, kSpriteField)))) w->s[spr::kFlags] &= std::uint8_t(~0x24);
+    });
+    return;  // (the rest of the team after this script, as the original sees them after the use)
   }
 }
 

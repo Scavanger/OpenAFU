@@ -485,6 +485,7 @@ class ScriptHost : public script::EventHost {
   std::vector<std::string> screen_texts_;  // world +0xe8: the lines kept (saved, said again on loading)
   int lying_screen(script::Object& o);  // the screen a member out of the team is kept on
   void cut_walk(Actor& a);  // 0x24d94
+  void action_squares();  // 0x37263 (1)
   std::unordered_map<std::int32_t, std::uint32_t> walk_cuts_;  // per object: walks cut (a posted arrival then lapses)
   void apply_screen_entry(const afu::ScreenEntry& e);                            // world +0x3c..+0x5f (0xa139a)
   void owner_follows_sprite(Actor& a);  // 0x24f2f after an animation start
