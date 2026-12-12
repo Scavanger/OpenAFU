@@ -1107,11 +1107,48 @@ static int session(int argc, char** argv) {
     if (panel) set_portrait(*panel, r, crew_ids[std::size_t(selected)]);
     next_crew();
   }
+  int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
     if (m == Mode::Walk && host.closeup()) m = Mode::Use;  // no walking on a close-up (world +0x5c)
     panel->mode = m;
     if (m != Mode::Use) held = -1;
+    // 0x3d691(mode, 0): the pointer becomes the mode's own (unlit) picture at once, wherever it is
+    last_pointer = m == Mode::Look ? 0 : m == Mode::Use ? 2 : m == Mode::Talk ? 4 : 6;
+  };
+  // 0x38fbd (a right click or a mode key), after the mode: 0x37b64 is run for the point (0, 0) - what is
+  // there decides the status line and the pointer; mostly nothing, so the line is cleared and the next
+  // object under the pointer gets a new line (0x1597d0 = -1)
+  auto mode_command_probe = [&] {
+    if (!panel) return;
+    const Mode mode = panel->mode;
+    const int base = last_pointer;
+    const std::int32_t id = host.object_at(0, 0, mode == Mode::Use && held < 0, held >= 0);
+    afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
+    if (!o || o->m[0xc9] == 2 || o->m[0xc9] == 3) {
+      status.clear();
+      status_object = -1;
+      if (mode == Mode::Walk) {
+        std::int32_t c4 = 0;
+        if (host.f3fa61_r(0, 0, 0, c4, nullptr)) last_pointer = base + 1;
+      }
+      return;
+    }
+    if (id != status_object) {
+      status_object = id;
+      std::string name = host.object_name(id);
+      if (!name.empty() && name[0] == '[') name.clear();
+      if (name.empty()) {
+      } else if (held >= 0) {
+        status = use_text(held, id);
+      } else if (mode == Mode::Use) {
+        if (id > 0x10) status = use_text(id, -1);
+      } else {
+        status = (mode == Mode::Look ? "Look at " : mode == Mode::Talk ? "Talk to " : "Walk to ") + name;
+      }
+    }
+    const std::int8_t exit = std::int8_t(o->m[0x32]);
+    last_pointer = exit > 0 && mode == Mode::Walk && (exit & 1) ? std::clamp(8 + int(o->m[0x31]), 0, 11) : base + 1;
   };
   // the tricorder (objects/tricord.cpp)
   Tricorder tric;
@@ -1141,7 +1178,6 @@ static int session(int argc, char** argv) {
     }
   };
   std::vector<std::string> voice_replay;  // 0x9d4bc: backspace plays the last three voices, oldest first
-  int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   bool asking_ship = false;          // 0x38bf8: "Do you wish to contact the ship?"
   std::vector<std::array<int, 4>> ask_boxes;
   std::optional<Actor> ask_icon;
@@ -2220,6 +2256,7 @@ static int session(int argc, char** argv) {
       case Mode::Walk: set_mode(Mode::Talk); break;
       case Mode::Talk: set_mode(Mode::Look); break;
     }
+    mode_command_probe();
   };
   int mouse_x = -1, mouse_y = -1;
   // for automatic checks: AFU_CLICK="ms,x,y;ms,x,y;..." clicks there after ms; AFU_SHOT="ms,file.bmp" saves the picture and quits
@@ -2667,10 +2704,10 @@ static int session(int argc, char** argv) {
               voice_replay.clear();
               SDL_ClearAudioStream(voice);
             }
-            if (e.key.key == SDLK_L) set_mode(Mode::Look);
-            if (e.key.key == SDLK_T) set_mode(Mode::Talk);
-            if (e.key.key == SDLK_U) { held = -1; set_mode(Mode::Use); }  // 0x55 also drops the item in hand
-            if (e.key.key == SDLK_W) set_mode(Mode::Walk);
+            if (e.key.key == SDLK_L) { set_mode(Mode::Look); mode_command_probe(); }
+            if (e.key.key == SDLK_T) { set_mode(Mode::Talk); mode_command_probe(); }
+            if (e.key.key == SDLK_U) { held = -1; set_mode(Mode::Use); mode_command_probe(); }  // 0x55 also drops the item in hand
+            if (e.key.key == SDLK_W) { set_mode(Mode::Walk); mode_command_probe(); }
           }
           break;
         }
