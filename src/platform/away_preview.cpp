@@ -3009,7 +3009,7 @@ static int session(int argc, char** argv) {
       }
       if (panel) update(*panel, r);
       if (host.runner.busy()) {  // the sound service while a script runs (0x234a4 -> 0x3db6a(2))
-        if (host.runner.line() || host.runner.menu() || tric.open) host.wait_pointer_box();
+        if (host.runner.line() || host.runner.menu() || host.runner.asked() || asking_ship || tric.open) host.wait_pointer_box();
         else host.wait_pointer_service();
       }
     }
@@ -3476,8 +3476,9 @@ static int session(int argc, char** argv) {
       auto g16 = [](const std::vector<std::uint8_t>& v, std::size_t at) { std::int16_t x; std::memcpy(&x, &v[at], 2); return int(x); };
       auto s16 = [](std::vector<std::uint8_t>& v, std::size_t at, int x) { const std::int16_t y = std::int16_t(x); std::memcpy(&v[at], &y, 2); };
       bool drawn = tp_drag_drawn;
-      if (host.wait_shown && host.wait_due && host.runner.busy() && !host.runner.line() && !host.runner.menu() && !tric.open &&
-          host.wait_picture < int(wait_pointers.size())) {  // the wait pointer (0x3db6a)
+      if (host.wait_shown && host.wait_due && host.runner.busy() && !host.runner.line() && !host.runner.menu() && !host.runner.asked() && !asking_ship && !tric.open &&
+          host.wait_picture < int(wait_pointers.size())) {  // the wait pointer (0x3db6a); a speech box, menu or
+                                                            // requester (0x1e3d0 / 0x1ffb2 -> 0x3d791(1)) puts it away
         const auto& p = wait_pointers[std::size_t(host.wait_picture)];
         for (int y = 0; y < p.height; ++y)
           for (int x = 0; x < p.width; ++x) put(mouse_x - 16 + x, mouse_y - 16 + y, p.pixels[std::size_t(y) * p.width + std::size_t(x)]);
