@@ -89,6 +89,22 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Lessons: read the original's memory for a table's real length (second time today, see the library table);
   for a struct passed between routines, follow the field offsets into the receiving routine.
 
+## 2026-12-12: table audit (Part 1): every constant table checked against the original's memory
+- Tools: tools/audit/table_extract.py (our 163 constant arrays -> json) and tools/audit/table_compare.py
+  (finds each in afu-dos-run states, AFS4 format, linear = Ghidra address + 0x7ff0000; flags a table
+  whose next data label in the decompile lies past our end, and value differences). States used: a
+  start-up state (1.5 s) and a bridge state. Record tables were checked by hand with dumps.
+- Fixed: phaser muzzle table 0x159924 has rows for object ids 0..14 (rows of 0x48), ours had 8 and
+  wrapped ids 8..14 onto 0..6; mission 3's kit list (0x16119c +0x14) ends with 0x30428 (field unit C),
+  ours stopped at 0x30427.
+- Checked and fine: library table, start-up events (fixed earlier today), kEnds (16 by the loop),
+  impulse rates (10), planet palettes (7 used of 8), looks, sizes, time codes (23 by the loop), pads,
+  masks, bridge crew, transporter rows/kit slots/voices/targets, warp rates, engineering frames.
+- Note: kCry (0x16846c) is 10 entries in the original; ids 10..13 read the next variable. No crew id
+  is above 8, so ours keeps the start-up values for them.
+- Not covered: values written as immediates in code (most small tables without an address), space
+  combat address lists, and tables we replaced with code (Part 2: per routine as it is touched).
+
 ## Next
 - Review callees.txt HIGH items per routine (start with team_tick 0x37263 -> 0x3cc8c/0x3cc74,
   apply_screen_entry 0xa139a/0x3b13f, setup_screen 0xa1c49, fab55e 0xab55e, start_mission 0x1319a/0x696db).
