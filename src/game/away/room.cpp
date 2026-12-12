@@ -476,6 +476,17 @@ void step_actor(Actor& a, Host& host, SpriteBank& bank) {
 
 }  // namespace
 
+void settle(Room& room, SpriteBank& bank, Actor& a) {
+  SoundPlayer* const sounds = room.sounds;
+  room.sounds = nullptr;  // (no sounds: it already happened)
+  Host host(room, bank);
+  for (int k = 0; k < 1000 && !(a.s[spr::kFlags] & spr::kStopped); ++k) {
+    a.s[spr::kFlags] &= ~spr::kWaiting;
+    step_actor(a, host, bank);
+  }
+  room.sounds = sounds;
+}
+
 void update(Room& room, SpriteBank& bank) {
   Host host(room, bank);
   // 0x2678a: a shift key held (BIOS flags & 3) hurries walkers: their script runs every tick, waiting

@@ -100,6 +100,9 @@ class ScriptHost : public script::EventHost {
   // is loaded, the away team, the room and the other object lists, the conversation states.
   // Call before setup_screen. The room should have been built for s.sector / s.screen.
   void load_save(const SaveGame& s);
+  // 0xa1953's part for the crew left lying (list 0x78) on the current screen: their figures where they lay;
+  // returns those who have come round meanwhile (to get up once the screen is set up, 0xa52f8)
+  std::vector<script::Object*> place_downed_crew();
   // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
   void setup_screen();
   // The object under (x, y): sprites and click areas from front to back; -1 none.

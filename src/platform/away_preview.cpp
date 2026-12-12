@@ -410,6 +410,7 @@ static int session(int argc, char** argv) {
                       std::uint8_t(r.bank->data8(data + 3 * i + 2) << 2)};
   };
   if (save) host.load_save(*save);
+  if (save && !ship) host.place_downed_crew();  // (the crew lying here; any who came round get up by themselves)
   if (!ship) host.setup_screen();
   const bool beam_in = g.beam_down && save && !ship;
   g.beam_down = false;

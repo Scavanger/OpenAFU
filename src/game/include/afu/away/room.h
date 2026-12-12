@@ -165,6 +165,8 @@ struct Room {
 
 // 0x2678a (animation part): runs every actor's script that is due.
 void update(Room& room, SpriteBank& bank);
+// Runs an animation to its end at once, silently (a picture shown again in the state it was left in).
+void settle(Room& room, SpriteBank& bank, Actor& a);
 // Background, then actors from the highest depth to the lowest (the original's window order).
 void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas);
 

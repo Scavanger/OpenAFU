@@ -515,7 +515,7 @@ void ScriptHost::setup_screen() {
     o->m[script::obj::kFlags] |= script::obj::kActive;
     w32(o->m, kSpriteField, std::int32_t(kSpriteTag | i));
     w32(o->m, 0xec, 1);
-    if (!list_contains(0x7c, *o)) list_append(0x7c, *o);
+    if (!list_contains(0x7c, *o) && !list_contains(0x78, *o)) list_append(0x7c, *o);  // (lying here: not in the team)
   }
   // the screen's objects
   char name[32];
@@ -531,8 +531,8 @@ void ScriptHost::setup_screen() {
   }
   if (save_)
     for (const SaveDiff& d : save_->diffs)
-      if (d.type == 8 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == screen_ && r32(d.rec, 0x10) == world_number_ &&
-          std::find(ids.begin(), ids.end(), d.id) == ids.end())
+      if (d.type == 8 && d.id >= 0x10 && d.rec.size() >= 0x1c && r32(d.rec, 0x14) == screen_ && r32(d.rec, 0x10) == world_number_ &&
+          std::find(ids.begin(), ids.end(), d.id) == ids.end())  // (crew lying here: below)
         ids.push_back(d.id);
   for (std::int32_t id : ids) {
     Object* o = object_find(id);
@@ -790,10 +790,38 @@ void ScriptHost::change_screen(int screen, int flag) {
     add_crew(r_, r32(o->m, script::obj::kId), x, y);
     ++placed;
   }
+  const std::vector<Object*> came_round = place_downed_crew();
   setup_screen();
+  for (Object* o : came_round) fa52f8(*o, 1);  // (0xa1953: they get up and rejoin the team)
   // the screen's start-up event (w_XXstrt.bst)
   if (flag == 0) screen_startup_event(screen);
   screen_changed = true;
+}
+
+std::vector<Object*> ScriptHost::place_downed_crew() {
+  // 0xa1953: the crew left lying on a screen (list 0x78, kept there by 0xa5415) are seen again where they
+  // lay when the team comes back, and only there (0xa2360 hid them on leaving)
+  std::vector<Object*> came_round;
+  const int screen = screen_;
+  for (Object* o : lists_[0x78]) {
+    const std::int32_t id = r32(o->m, script::obj::kId);
+    if (id >= 0x10) continue;
+    const std::int32_t kept = fad7e4(id);
+    if ((kept != -1 ? kept : std::int8_t(o->m[script::obj::kScreen])) != screen) continue;
+    o->m[script::obj::kScreen] = std::uint8_t(screen);
+    const std::size_t before = r_.room.actors.size();
+    add_crew(r_, id, r32(o->m, script::obj::kWorldX), r32(o->m, script::obj::kWorldY));
+    if (r_.room.actors.size() == before) continue;
+    Actor& a = r_.room.actors.back();
+    std::int16_t pose;  // the fall they played (0xab260: 0x3c + slot), at its end
+    std::memcpy(&pose, &o->m[0x0c], 2);
+    if (pose != 0x4e) {
+      start_animation(*r_.bank, a, pose);
+      settle(r_.room, *r_.bank, a);
+    }
+    if (o->phaser && o->phaser->size() > 9 && std::int8_t((*o->phaser)[9]) < std::int8_t((*o->phaser)[7])) came_round.push_back(o);
+  }
+  return came_round;
 }
 
 void ScriptHost::end_away_mission(int sector) {
@@ -962,6 +990,8 @@ void ScriptHost::fa5415(Object& o) {
   for (Actor& a : r_.room.actors)
     if (a.crew && a.object == id) a.path.reset();
   script::process_queue(*this, &o, 2);
+  if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
+  fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
   if (id == r32(world_, 8)) {  // 0x36f51(1): the next able member becomes the current one
     for (Object* m : lists_[0x7c])
       if ((m->m[script::obj::kFlags] & 0x20) && m->phaser && std::int8_t((*m->phaser)[7]) > std::int8_t((*m->phaser)[9])) {
@@ -987,6 +1017,7 @@ void ScriptHost::fa52f8(Object& o, int flag) {
   }
   list_remove(0x78, o);
   if (!list_contains(0x7c, o)) list_append(0x7c, o);
+  if (fad7e4(id) != -1) fad1a8(id);
   o.m[0x104] |= 2;
   panel_changed = true;
 }
