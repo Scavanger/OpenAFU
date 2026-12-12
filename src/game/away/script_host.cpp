@@ -930,7 +930,10 @@ void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t) {
 
 void ScriptHost::fall(Actor& a, Object& o, int slot) {
   // 0xab260: the crew member stops and plays the falling animation 0x3c + slot
-  a.path.reset();
+  if (tracing) trace.push_back(std::to_string(r_.room.clock) + " falls " + object_name(r32(o.m, script::obj::kId)) + " (animation " + std::to_string(slot + 0x3c) + ")");
+  a.path.reset();  // 0x24d94: the walk ends without arriving (no 0xa9237: no standing pose, no square)
+  a.arrived = false;
+  o.m[0xc8] &= 0x7f;
   w32(o.m, script::obj::kWorldX, a.obj_x);
   w32(o.m, script::obj::kWorldY, a.obj_y);
   const std::int16_t frame = std::int16_t(slot + 0x3c);
@@ -985,10 +988,12 @@ void ScriptHost::fa5415(Object& o) {
   // 0xa5415: a stunned or dead crew member leaves the away team (stays on the screen as an object)
   const std::int32_t id = r32(o.m, script::obj::kId);
   if (id >= 0x10) return;
+  if (tracing) trace.push_back(std::to_string(r_.room.clock) + " down: " + object_name(id) + " leaves the team");
   if (!list_contains(0x78, o)) list_append(0x78, o);
   list_remove(0x7c, o);
   for (Actor& a : r_.room.actors)
-    if (a.crew && a.object == id) a.path.reset();
+    if (a.crew && a.object == id) { a.path.reset(); a.arrived = false; }
+  o.m[0xc8] &= 0x7f;  // (0x24d94: no arrival for a walk cut short)
   script::process_queue(*this, &o, 2);
   if (fad7e4(id) != -1) fad1a8(id);  // kept as lying on this screen (0xad301): the screen change shows them
   fad301(o, std::int8_t(o.m[script::obj::kScreen]));  // there again (0xa1953) and nowhere else
@@ -1431,6 +1436,9 @@ void ScriptHost::tick() {
     else if (was) {
       o->m[0xc8] &= 0x7f;
       runner.post([this, o] {  // arrived (0xa9237)
+        // (posted while the script before it ran: if that script stunned the walker, 0xab260 had killed the
+        // walk, so there is no arrival: no standing pose over the fall, no second go at the square)
+        if (!in_away_team(*o)) return;
         try {
           for (Actor& w : r_.room.actors)
             if (w.crew && w.object == r32(o->m, script::obj::kId)) start_animation(*r_.bank, w, 0x4e);
