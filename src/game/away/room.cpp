@@ -507,7 +507,11 @@ void update(Room& room, SpriteBank& bank) {
     room.hurry_ticks = 0;
     hurry = false;
   }
-  for (Actor& a : room.actors) {
+  // The tick reaches the sprites' windows through the parent's child list (WindowDispatchEvent 0x1aab0:
+  // first child, then siblings), and a new window is linked in front (0x1ae45): the newest sprite steps
+  // first. (It matters: each sprite's RGBP sets the whole palette, the last one stepped wins.)
+  for (std::size_t k = room.actors.size(); k-- > 0;) {
+    Actor& a = room.actors[k];
     std::uint8_t& flags = a.s[spr::kFlags];
     if (!(flags & spr::kVisible)) clear_retained(a);
     if (hurry && a.path) {
