@@ -95,6 +95,11 @@ struct Actor {
   int height = 0;            // object +0x40: height on screen (kept by the sprite)
   int obj_x = -1, obj_y = -1;  // object +0x10/+0x14: where the object stands (kept by the sprite)
   bool crew = false;         // in the away team (others walk around it)
+  // 0x24492 -> 0x24f2f: a new animation puts the owner object where the sprite stands (the corner, the
+  // hotspot having just been taken off); the script host passes it on to the object
+  bool anim_started = false;
+  bool stepped = false;      // 0x2678a moved it a step along its path (the owner forgets its region)
+  int anim_x = 0, anim_y = 0;
   bool arrived = false;      // a walk with the arrival callback reached its end since the team was last
                              // looked at (a walk can start and end while a script runs: not to be missed)
   // 0x24ab5: a picture of its own (w x h, 0x0d blank) shown in the sprite's box instead (the
@@ -163,6 +168,10 @@ struct Room {
   int hurry_ticks = 0;         // 0x20fa00
   // RGBP (0x14874(data, 0x100, 0, 0)): a sprite sets the whole palette from its data (256 x 3 bytes)
   std::function<void(std::uint32_t data)> on_palette;
+  // The object a sprite shows (sprite +0xa4, set by 0x62b9c when the object is set up): the sprite
+  // program writes into it (FRAM -> 0x24f2f: where it stands and its size; OBJS: its state; SETI:
+  // +0xc). Empty: no such object.
+  std::function<std::span<std::uint8_t>(std::int32_t id)> owner;
 };
 
 // 0x2678a (animation part): runs every actor's script that is due.

@@ -290,7 +290,7 @@ class ScriptHost::Conv : public ConversationHost {
   std::string voice_file_;
 };
 
-ScriptHost::~ScriptHost() = default;
+ScriptHost::~ScriptHost() { r_.room.owner = nullptr; }
 
 ScriptHost::ScriptHost(LoadedRoom& room, int world, int screen)
     : r_(room), world_number_(world), screen_(screen), conv_host_(std::make_unique<Conv>(*this)) {
@@ -300,6 +300,10 @@ ScriptHost::ScriptHost(LoadedRoom& room, int world, int screen)
   w32(world_, 0x24, world);
   w32(world_, 0x28, -1);
   conversations_.replay_enabled = true;  // 0x1683c0 starts at 1
+  r_.room.owner = [this](std::int32_t id) -> std::span<std::uint8_t> {  // sprite +0xa4
+    Object* o = object_find_loaded(id);
+    return o ? std::span<std::uint8_t>(o->m) : std::span<std::uint8_t>();
+  };
 }
 
 std::string ScriptHost::object_name(std::int32_t id) {
@@ -1503,6 +1507,7 @@ void ScriptHost::tick() {
       });
     }
   }
+  for (Actor& a : r_.room.actors) owner_follows_sprite(a);  // animations started outside a script (walks, arrivals, setup)
   for (Actor& a : r_.room.actors) {  // 0x24f2f: an object without its own box takes the sprite's size
     if (a.object < 0 || !a.width) continue;
     Object* o = object_find_loaded(a.object);
@@ -1522,7 +1527,8 @@ void ScriptHost::tick() {
     // walk that began and ended since the last look; a walk cut short (path deleted, 0x24d94) has none
     const bool was = a.arrived;
     a.arrived = false;
-    const bool moved = r32(o->m, script::obj::kWorldX) != a.obj_x || r32(o->m, script::obj::kWorldY) != a.obj_y;
+    const bool moved = a.stepped;
+    a.stepped = false;
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
     if (moved) w32(o->m, 0xc4, -1);  // 0x2678a: a step forgets the region
@@ -1663,7 +1669,23 @@ void ScriptHost::f124b8(std::uint32_t sprite, std::int32_t value) {
 }
 void ScriptHost::f24090(std::uint32_t sprite) { log("hide", sprite); if (Actor* a = actor(sprite)) hide(*a); }
 void ScriptHost::f20d30(std::uint32_t sprite) { log("show", sprite); if (Actor* a = actor(sprite)) a->s[spr::kFlags] |= spr::kVisible; }
-void ScriptHost::f24492(std::uint32_t sprite, std::int32_t value) { log("anim", sprite, value); if (Actor* a = actor(sprite)) start_animation(*r_.bank, *a, value); }
+void ScriptHost::f24492(std::uint32_t sprite, std::int32_t value) {
+  log("anim", sprite, value);
+  if (Actor* a = actor(sprite)) {
+    start_animation(*r_.bank, *a, value);
+    owner_follows_sprite(*a);  // (at once: the script may look at the object's place next)
+  }
+}
+void ScriptHost::owner_follows_sprite(Actor& a) {
+  // 0x24f2f, run by 0x24492 when an animation starts: the owner object stands where the sprite is
+  if (!a.anim_started) return;
+  a.anim_started = false;
+  if (a.object < 0) return;
+  Object* o = object_find_loaded(a.object);
+  if (!o) return;
+  w32(o->m, script::obj::kWorldX, a.anim_x);
+  w32(o->m, script::obj::kWorldY, a.anim_y);
+}
 std::int32_t ScriptHost::f275d0(std::uint32_t sprite) { Actor* a = actor(sprite); return a ? r32(a->s, spr::kListIndex) : -1; }
 void ScriptHost::f24d94(std::uint32_t sprite) { if (Actor* a = actor(sprite)) a->path.reset(); }
 void ScriptHost::dispose_sprite(std::uint32_t sprite) {

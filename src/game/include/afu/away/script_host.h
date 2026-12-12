@@ -474,6 +474,7 @@ class ScriptHost : public script::EventHost {
   void put_away_screen(int sector, int old_screen);                         // 0xa2360
   void place_list(std::size_t list, bool no_team, bool at_entrance, int index);  // 0xa1c49
   void apply_screen_entry(const afu::ScreenEntry& e);                            // world +0x3c..+0x5f (0xa139a)
+  void owner_follows_sprite(Actor& a);  // 0x24f2f after an animation start
   void wait_clock(std::int32_t units);            // the script waits while the screen runs
   bool entrance_place(int screen, int slot, int pos, int& x, int& y);
   void fall(Actor& a, script::Object& o, int slot);  // 0xab260

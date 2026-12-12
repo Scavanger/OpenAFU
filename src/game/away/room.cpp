@@ -62,7 +62,11 @@ class Host : public sprite::SpriteHost {
   void set_palette(std::uint32_t data) override { if (room_.on_palette) room_.on_palette(data); }
   void redraw(std::span<std::uint8_t>) override {}  // the native engine redraws the whole screen every frame
   void fatal(const char*) override {}
-  std::span<std::uint8_t> sub() override { return {}; }
+  std::span<std::uint8_t> sub() override {  // the object the running sprite shows (+0xa4)
+    if (!current || current->object < 0 || !room_.owner) return {};
+    return room_.owner(current->object);
+  }
+  Actor* current = nullptr;  // the actor whose program runs
   std::span<std::uint8_t> path() override { return {}; }
   void buffer_box(std::int16_t box[4]) override { box[0] = box[1] = box[2] = box[3] = 0; }
 
@@ -312,6 +316,9 @@ void start_animation(SpriteBank& bank, Actor& a, int index) {
   }
   w16(s, spr::kHotX, 0);
   w16(s, spr::kHotY, 0);
+  a.anim_started = true;  // 0x24f2f: the owner's position is the sprite's (+0x50, +0x52; no hotspot now)
+  a.anim_x = r16(s, spr::kX);
+  a.anim_y = r16(s, spr::kY);
   w32(s, spr::kListIndex, index);
   w32(s, spr::kScript, std::int32_t(table - 0xc + bank.data32(table + 4 * std::uint32_t(index))));
 }
@@ -330,6 +337,7 @@ namespace {
 
 // The walking part of 0x2678a: one step along the path each time the sprite shows a new picture.
 void walk_step(Room& room, SpriteBank& bank, Actor& a, Host& host) {
+  host.current = &a;
   Path& p = *a.path;
   std::span<std::uint8_t> s = a.s;
   const PathPoint& to = p.points[std::size_t(p.index)];
@@ -393,6 +401,7 @@ void walk_step(Room& room, SpriteBank& bank, Actor& a, Host& host) {
   w16(s, spr::kY, shown(s, spr::kHotY) + p.y);
   if (r16(s, spr::kX) - r16(s, spr::kShownW) / 2 < 0) w16(s, spr::kX, r16(s, spr::kShownW) / 2);
   if (r16(s, spr::kY) - r16(s, spr::kShownH) < 0) w16(s, spr::kY, r16(s, spr::kShownH));
+  a.stepped = true;  // (0x24f2f puts the owner there; the owner's region, +0xc4, is forgotten)
   if (p.y == to.y && p.x == to.x) {
     ++p.index;
     if (p.index < int(p.points.size())) {
@@ -432,6 +441,7 @@ void draw_into_retained(std::vector<std::uint8_t>& buf, std::span<std::uint8_t> 
 }
 
 void step_actor(Actor& a, Host& host, SpriteBank& bank) {
+  host.current = &a;
   const bool had_bit = (a.s[spr::kWinFlags2] & 1) != 0;
   if (a.bson) a.s[spr::kWinFlags2] |= 1;
   sprite::step(a.s, host);
