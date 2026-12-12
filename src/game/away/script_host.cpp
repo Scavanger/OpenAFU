@@ -531,6 +531,11 @@ void ScriptHost::setup_screen() {
     if (!a.crew) continue;
     Object* o = object_find(a.object);
     if (!o) continue;
+    if (list_contains(0x78, *o) && lying_screen(*o) != screen_) {  // (kept elsewhere: only its picture here)
+      w32(o->m, kSpriteField, std::int32_t(kSpriteTag | i));
+      w32(o->m, 0xec, 1);
+      continue;
+    }
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
     o->m[script::obj::kScreen] = std::uint8_t(screen_);
@@ -941,6 +946,12 @@ void ScriptHost::change_screen(int screen, int flag) {
   screen_changed = true;
 }
 
+int ScriptHost::lying_screen(Object& o) {
+  // where a member out of the team (list 0x78) is kept: the screen its type-8 diff names, else its own
+  const std::int32_t kept = fad7e4(r32(o.m, script::obj::kId));
+  return kept != -1 ? kept : std::int8_t(o.m[script::obj::kScreen]);
+}
+
 std::vector<Object*> ScriptHost::place_downed_crew() {
   // 0xa1953: the crew left lying on a screen (list 0x78, kept there by 0xa5415) are seen again where they
   // lay when the team comes back, and only there (0xa2360 hid them on leaving)
@@ -949,8 +960,15 @@ std::vector<Object*> ScriptHost::place_downed_crew() {
   for (Object* o : lists_[0x78]) {
     const std::int32_t id = r32(o->m, script::obj::kId);
     if (id >= 0x10) continue;
-    const std::int32_t kept = fad7e4(id);
-    if ((kept != -1 ? kept : std::int8_t(o->m[script::obj::kScreen])) != screen) continue;
+    if (lying_screen(*o) != screen) {
+      // kept on another screen (lying there, or beamed there): the original keeps the member's sprite,
+      // hidden (0x24090), so a script can still move or beam them here by their picture (0xa32ca)
+      const std::size_t before = r_.room.actors.size();
+      add_crew(r_, id, r32(o->m, script::obj::kWorldX), r32(o->m, script::obj::kWorldY));
+      if (r_.room.actors.size() == before) continue;
+      hide(r_.room.actors.back());
+      continue;
+    }
     o->m[script::obj::kScreen] = std::uint8_t(screen);
     const std::size_t before = r_.room.actors.size();
     add_crew(r_, id, r32(o->m, script::obj::kWorldX), r32(o->m, script::obj::kWorldY));

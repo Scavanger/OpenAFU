@@ -479,6 +479,12 @@ static int session(int argc, char** argv) {
   // the away team and what they carry
   std::vector<int> crew_ids;
   for (const CrewSpot& c : crew) crew_ids.push_back(c.who);
+  if (save)  // (the members lying or beamed away, list 0x78, are still the away team: as in a session)
+    for (const auto& rec : save->objects[1]) {
+      std::int32_t id;
+      std::memcpy(&id, &rec[0], 4);
+      if (id < 0x10 && std::find(crew_ids.begin(), crew_ids.end(), id) == crew_ids.end()) crew_ids.push_back(id);
+    }
   if (ship) crew_ids = {kPicard};  // on the bridge the captain speaks (0x601a9: world +8 = 0)
   // 0x3bcf1 -> 0xab0f9: entering the screen, the current person is the first of Picard, Riker, Data,
   // La Forge, Worf, Crusher, Troi, 7, 8 (table 0x168448) in the team, else the first one
@@ -497,7 +503,8 @@ static int session(int argc, char** argv) {
   auto log_line = [&](const std::string& t) {
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
   };
-  host.select(crew_ids[std::size_t(selected)]);
+  // (0xab0f9 on an empty team gives 0, Picard: a save made while the whole team is beamed away)
+  host.select(crew_ids.empty() ? kPicard : crew_ids[std::size_t(selected)]);
   if (save) host.set_phaser_slot(save->phaser_slot);
   std::vector<std::int32_t> item_ids;  // the objects shown in the panel's slots
   std::int32_t held = -1;              // the item picked up from the panel (used on the next click)

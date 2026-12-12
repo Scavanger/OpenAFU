@@ -136,7 +136,7 @@ struct Search {
     int added = 0;
     std::vector<const Actor*> others;
     for (const Actor& a : room.actors)
-      if (a.crew && &a != &walker && !a.path) others.push_back(&a);
+      if (a.crew && &a != &walker && !a.path && (a.s[spr::kFlags] & spr::kVisible)) others.push_back(&a);  // (a member kept on another screen has a hidden picture here)
     for (;;) {
       int min = kFar, nx = 0, ny = 0;
       std::int16_t nregion = region;
