@@ -1450,8 +1450,12 @@ void ScriptHost::f76c9() {
 }
 
 namespace {
-constexpr std::int16_t kLibraryEntries[] = {339, 340, 341, 342, 343, 344, 345, 257, 272, 273, 274, 259, 258, 269, 270,
-                                           271, 260, 275, 261, 276, 262, 277, 263, 278, 264, 279, 280, 265, 281, 266};  // 0x15a1f8
+// 0x15a1f8: all 71 entries (read from the original's memory; the table ends before the readings at 0x15a288).
+// Entries 64..70 are the readings' library entries (229, 241, 244, 251, 255, 253, 243), so 8064..8070 learn them.
+constexpr std::int16_t kLibraryEntries[] = {
+    339, 340, 341, 342, 343, 344, 345, 257, 272, 273, 274, 259, 258, 269, 270, 271, 260, 275, 261, 276, 262, 277, 263, 278,
+    264, 279, 280, 265, 281, 266, 282, 267, 283, 268, 284, 200, 197, 198, 199, 213, 201, 202, 203, 204, 205, 207, 208, 209,
+    210, 194, 195, 196, 206, 164, 165, 214, 160, 161, 169, 170, 171, 172, 173, 174, 229, 241, 244, 251, 255, 253, 243};
 int library_entry_of(std::int32_t idx) {
   return idx >= 0 && idx < std::int32_t(std::size(kLibraryEntries)) ? kLibraryEntries[idx] : -1;
 }

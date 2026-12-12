@@ -69,6 +69,16 @@ kill squares (0x37263), damage (0xab389) and the fall (0xab260).
 - Method: tools in /tmp/em on the VM; patch.py edits a dword in an AFS4 state (page list, 4096 bytes).
 - Lesson: for a flag, look for every reader, including generic code that reads it through a pointer.
 
+## 2026-12-12: the computer library table (0x15a1f8) was cut off at 30 of 71 entries
+- Symptom: tricorder screen empty ("READING 1 of 0") on the Gatekeeper's planet. In the original an empty
+  list is not possible: opening it would hit FatalError in 0x5760f (checked: "Internal Error" in the emulator).
+- Cause: Laraq's greeting (w005c000, first response) carries misc result 8066; 0x5732a(idx 66) maps it through
+  the table 0x15a1f8 to library entry 244 and learns reading 50000 (Mission Objective). Our table stopped at idx 29,
+  so 8030..8070 (readings 8064..8070) and the bit results 9xxx/10xxx for idx 30..70 did nothing, silently.
+- Fix: the whole table (71 u16, read from the original's memory; the readings table 0x15a288 follows it).
+- Lesson: when copying a table out of the original, read up to the next known object, not the first entries
+  that happen to be used; and an index that falls outside a table should log, not return "none".
+
 ## Next
 - Review callees.txt HIGH items per routine (start with team_tick 0x37263 -> 0x3cc8c/0x3cc74,
   apply_screen_entry 0xa139a/0x3b13f, setup_screen 0xa1c49, fab55e 0xab55e, start_mission 0x1319a/0x696db).
