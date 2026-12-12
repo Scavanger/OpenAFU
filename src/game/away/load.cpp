@@ -31,14 +31,23 @@ std::string lower(std::string s) {
 std::optional<std::filesystem::path> locate_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
   static std::unordered_map<std::string, std::unordered_map<std::string, std::filesystem::path>> listed;
   const std::string want = lower(name);
-  for (const auto& dir : folders) {
+  auto listing = [&](const std::filesystem::path& dir) -> const std::unordered_map<std::string, std::filesystem::path>& {
     auto [it, fresh] = listed.try_emplace(dir.string());
     if (fresh) {
       std::error_code ec;
       for (const auto& e : std::filesystem::directory_iterator(dir, ec)) it->second.emplace(lower(e.path().filename().string()), e.path());
     }
-    if (auto f = it->second.find(want); f != it->second.end()) return f->second;
-  }
+    return it->second;
+  };
+  // The original (ResourceOpen 0x1636c / ZipFind) takes a loose file next to sttng.zip before the archive's
+  // copy: the CD's ENG00A.PIC (English) replaces the zip's eng00a.pic (German). So folders holding
+  // sttng.zip come first; the others (the archive's contents unpacked) after, in their order.
+  for (int pass = 0; pass < 2; ++pass)
+    for (const auto& dir : folders) {
+      const auto& files = listing(dir);
+      if ((files.count("sttng.zip") != 0) != (pass == 0)) continue;
+      if (auto f = files.find(want); f != files.end()) return f->second;
+    }
   return std::nullopt;
 }
 
