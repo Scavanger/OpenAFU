@@ -53,8 +53,9 @@ struct ConvWorld {                   // the fields of the world structure (0x211
 
 struct ConvRunContext {              // the 0x18-byte record handed to the result runner 0xa26ec
   std::uint8_t event = 0;
-  std::int32_t self_id = 0;          // 0 = none
+  std::int32_t self_id = 0;          // 0 when !has_self (or when self is Picard, object 0)
   std::int32_t other = -1, who = -1, x = -1, y = -1;
+  bool has_self = false;
 };
 
 // What the original calls out to while a conversation runs. Each method is one callee of 0x9d0fc / 0x9ac1c; the

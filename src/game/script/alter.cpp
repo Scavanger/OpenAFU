@@ -121,13 +121,15 @@ std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::
   // Text: "1..." speaks a line, anything else renames the object.
   if (a[0x4c] != 0) {
     if (a[0x4c] == '1') {
-      std::span<const std::uint8_t> self = ctx.self->m;
-      const char* text = reinterpret_cast<const char*>(&a[0x4d]);
-      if (a[0x4d] == '@') {
-        std::int32_t speaker = ctx.who < 0x10 ? ctx.who : host.world_field8();
-        host.talk(rd_i32(self, obj::kId) >> 16, *ctx.self, speaker, text, rd_i32(self, 0x38), rd_i16(self, 0x3c), rd_i32(self, 0x34));
-      } else if (t[obj::kFlags] & obj::kActive) {
-        host.talk(rd_i32(self, obj::kId) >> 16, *ctx.self, rd_i32(a, 0x14), text, rd_i32(a, 0xbc), rd_i16(a, 0xc0), rd_i32(a, 0xb8));
+      if (ctx.self) {
+        std::span<const std::uint8_t> self = ctx.self->m;
+        const char* text = reinterpret_cast<const char*>(&a[0x4d]);
+        if (a[0x4d] == '@') {
+          std::int32_t speaker = ctx.who < 0x10 ? ctx.who : host.world_field8();
+          host.talk(rd_i32(self, obj::kId) >> 16, *ctx.self, speaker, text, rd_i32(self, 0x38), rd_i16(self, 0x3c), rd_i32(self, 0x34));
+        } else if (t[obj::kFlags] & obj::kActive) {
+          host.talk(rd_i32(self, obj::kId) >> 16, *ctx.self, rd_i32(a, 0x14), text, rd_i32(a, 0xbc), rd_i16(a, 0xc0), rd_i32(a, 0xb8));
+        }
       }
     } else {
       copy_cstr(t, 0x5c, a, 0x4c);

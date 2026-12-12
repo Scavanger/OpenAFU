@@ -3,13 +3,16 @@
 #include <cstdio>
 #include <vector>
 
+#include "afu/astro/astro.h"
 #include "afu/audio.h"
 #include "afu/away/script_host.h"
 #include "afu/background.h"
+#include "afu/conversation/store.h"
 #include "afu/game.h"
 #include "afu/palette.h"
 #include "afu/script/condition.h"
 #include "afu/script/layout.h"
+#include "afu/script/results.h"
 #include "sha256.h"
 
 static int failures = 0;
@@ -231,6 +234,160 @@ int main() {
 
     afu::away::hide(room.actors[0]);
     CHECK(room.actors[0].retained.empty());
+  }
+
+  // Conversation results when Picard (object ID 0) speaks without an executing object (e.g. Shanok viewscreen
+  // conversation 95,11,0 at Horst III): ConvRunContext::has_self distinguishes Picard (id 0) from no self,
+  // and execute_alter's immediate "1@..." talk token invokes talk on Picard rather than dereferencing null.
+  {
+    struct PicardConvHost final : afu::ConversationHost {
+      afu::ConvObject picard{0, 0x20, 0, 0, 0, 0, 0};
+      bool ran = false;
+      afu::ConvRunContext got{};
+      std::vector<std::uint8_t> file(std::int8_t, std::int8_t) override { return {}; }
+      afu::ConvObject* find_object(int id) override { return id == 0 ? &picard : nullptr; }
+      bool in_away_team(const afu::ConvObject* o) override { return o != nullptr; }
+      void run_results(const afu::ConvRunContext& c, const std::vector<afu::ResultBlock>&) override {
+        ran = true;
+        got = c;
+      }
+    } ch;
+
+    afu::ConversationStore store;
+    afu::ConvEntry entry;
+    entry.conv.world = 95;
+    entry.conv.number = 11;
+    afu::ConvSituation sit;
+    sit.state_count = 1;
+    sit.states = {2};
+    afu::ConvResponse resp;
+    resp.id = 0;
+    resp.text = "Bad news.";
+    resp.who_can_say = 1u << 0;  // Picard (0)
+    resp.f1c = -1;
+    resp.f34 = -1;
+    afu::Result dummy_res;
+    dummy_res.type = 0x1107;
+    dummy_res.image.assign(0xc8, 0xff);
+    dummy_res.image[0x0b] = 0;
+    dummy_res.image[0x0c] = 0;
+    std::int32_t target_id = 0x5f0121;
+    std::memcpy(&dummy_res.image[0x14], &target_id, 4);
+    std::uint16_t zero16 = 0;
+    std::memcpy(&dummy_res.image[0x18], &zero16, 2);
+    dummy_res.image[0x1f] = 0;
+    dummy_res.image[0x38] = 0;
+    const char talk_tok[] = "1@11,3";
+    std::memcpy(&dummy_res.image[0x4c], talk_tok, sizeof talk_tok);
+    resp.results.push_back(afu::ResultBlock{std::nullopt, {dummy_res}});
+    sit.responses.push_back(resp);
+    entry.conv.situations.push_back(sit);
+
+    bool flag = true;
+    CHECK(afu::conversation_step(store, ch, entry, 0, 0, flag) == -1);
+    CHECK(ch.ran && ch.got.has_self && ch.got.self_id == 0 && ch.got.who == 0);
+
+    // Also verify who == -1 with no executing_object sets has_self == false, and execute_alter is null-safe.
+    entry.conv.situations[0].states[0] = 2;
+    entry.conv.situations[0].responses[0].who_can_say = 0xffffffffu;
+    entry.conv.situations[0].responses[0].text.clear();
+    ch.ran = false;
+    flag = true;
+    CHECK(afu::conversation_step(store, ch, entry, 0, -1, flag) == -1);
+    CHECK(ch.ran && !ch.got.has_self && ch.got.self_id == 0);
+
+    // Run the Alter record through ScriptHost with Picard (id 0) as ctx.self.
+    afu::away::LoadedRoom lr;
+    lr.room.background.assign(640 * 480, 0);
+    afu::script::Object picard_obj, shanok_obj;
+    // ScriptHost finds objects in its loaded table (or the game files), not in the display lists, so the test
+    // host hands out its two objects directly
+    struct TestHost final : afu::away::ScriptHost {
+      using ScriptHost::ScriptHost;
+      afu::script::Object* picard = nullptr;
+      afu::script::Object* shanok = nullptr;
+      afu::script::Object* object_find(std::int32_t id) override {
+        if (id == 0) return picard;
+        if (id == 0x5f0121) return shanok;
+        return ScriptHost::object_find(id);
+      }
+    } sh(lr, 0x5f, 0);
+    sh.picard = &picard_obj;
+    sh.shanok = &shanok_obj;
+    sh.runner.auto_answer = true;
+    std::int32_t pid = 0;
+    std::memcpy(&picard_obj.m[afu::script::obj::kId], &pid, 4);
+    std::memcpy(&shanok_obj.m[afu::script::obj::kId], &target_id, 4);
+    sh.list_append(0x74, picard_obj);
+    sh.list_append(0x90, shanok_obj);
+
+    afu::script::ConditionContext sctx;
+    sctx.self = &picard_obj;
+    sctx.who = 0;
+    CHECK(afu::script::execute_alter(sh, sctx, dummy_res.image) == 0);
+    sctx.self = nullptr;
+    CHECK(afu::script::execute_alter(sh, sctx, dummy_res.image) == 0);
+  }
+
+  // Astrogation open_astro / autowarp target preservation (0x4828f / 0x60823):
+  // Selection with sector == -1 preserves previous selection, while a valid autowarp target overrides it.
+  {
+    afu::astro::Universe u;
+    u.sectors.resize(512);
+    for (int i = 0; i < 512; ++i) u.sectors[std::size_t(i)].index = i;
+    afu::astro::StarSystem horst_sys{};
+    horst_sys.id = 10;
+    horst_sys.kind = 0x20;
+    horst_sys.x = 106; horst_sys.y = 84; horst_sys.z = 99;
+    u.sectors[293].systems.push_back(horst_sys);
+    afu::astro::StarSystem cymkoe_sys{};
+    cymkoe_sys.id = 11;
+    cymkoe_sys.kind = 0x20;
+    cymkoe_sys.x = 92; cymkoe_sys.y = 76; cymkoe_sys.z = 56;
+    u.sectors[156].systems.push_back(cymkoe_sys);
+
+    std::vector<std::uint8_t> block(0x1d00, 0);
+    std::int32_t sx = 90, sy = 90, sz = 90;
+    std::memcpy(&block[0x14], &sx, 4);
+    std::memcpy(&block[0x18], &sy, 4);
+    std::memcpy(&block[0x1c], &sz, 4);
+    block[0x25c + (0x2102d4 - 0x210258)] = 1;  // fresh
+    block[0x6e2 + 10 * 2] = 0x1d;
+    block[0x6e2 + 11 * 2] = 0x1d;
+    std::vector<std::uint8_t> bg(640 * 480, 0);
+    std::vector<afu::IndexedBitmap> pics(0x60);
+    afu::astro::Astro astro;
+
+    afu::astro::Selection horst;
+    horst.sector = 293; horst.system = 0;
+    CHECK(afu::astro::open_astro(astro, u, block, bg, pics, 100, &horst));
+    afu::astro::start_autowarp(astro, 500);
+    CHECK(afu::astro::astro_engage(astro, 200));
+    afu::astro::close_astro(astro);
+
+    std::int32_t dx = 0, dy = 0, dz = 0;
+    std::memcpy(&dx, &block[0x2c], 4);
+    std::memcpy(&dy, &block[0x30], 4);
+    std::memcpy(&dz, &block[0x34], 4);
+    CHECK(dx == 106 && dy == 84 && dz == 99);
+
+    // param_1 == -1 (Selection::sector == -1) keeps the previous Horst selection.
+    afu::astro::Selection none;
+    CHECK(afu::astro::open_astro(astro, u, block, bg, pics, 300, &none));
+    CHECK(astro.sel.sector == 293 && astro.sel.system == 0);
+    afu::astro::close_astro(astro);
+
+    // Pending autowarp target (Cymkoe) replaces Horst and engages course to (92, 76, 56).
+    afu::astro::Selection cymkoe;
+    cymkoe.sector = 156; cymkoe.system = 0;
+    CHECK(afu::astro::open_astro(astro, u, block, bg, pics, 400, &cymkoe));
+    afu::astro::start_autowarp(astro, 700);
+    CHECK(afu::astro::astro_engage(astro, 500));
+    afu::astro::close_astro(astro);
+    std::memcpy(&dx, &block[0x2c], 4);
+    std::memcpy(&dy, &block[0x30], 4);
+    std::memcpy(&dz, &block[0x34], 4);
+    CHECK(dx == 92 && dy == 76 && dz == 56);
   }
 
   if (failures) return 1;

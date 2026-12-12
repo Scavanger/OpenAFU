@@ -251,7 +251,7 @@ class ScriptHost::Conv : public ConversationHost {
   void run_results(const ConvRunContext& c, const std::vector<ResultBlock>& blocks) override {
     script::ConditionContext ctx;
     ctx.event = c.event;
-    ctx.self = c.self_id ? h_.object_find(c.self_id) : nullptr;
+    ctx.self = c.has_self ? h_.object_find(c.self_id) : nullptr;
     ctx.other = c.other;
     ctx.who = c.who;
     ctx.x = c.x;

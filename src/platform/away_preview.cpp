@@ -1364,7 +1364,23 @@ static int session(int argc, char** argv) {
   std::uint64_t astro_loading_until = 0;
   std::uint64_t astro_engage_not_before = 0;
   constexpr std::uint64_t kAstroLoadingMs = 620, kAutowarpEngageMs = 366;
+  auto autowarp_place = [&] {  // 0x210344..0x21034c as a selection
+    afu::astro::Selection t;
+    const auto& w = host.autowarp_target;
+    t.sector = w[0];
+    t.system = w[1];
+    t.planet = w[2];
+    if ((w[3] & 0xf0) == 0x40) t.thing = w[4];
+    else t.special = w[4];
+    return t;
+  };
   auto open_astro = [&](const afu::astro::Selection* target = nullptr) {
+    afu::astro::Selection pending_target;
+    if (host.autowarp_pending != 0) {  // 0x60823 / 0x55723 / 0x1319a: a pending script autowarp keeps its target
+      pending_target = autowarp_place();
+      target = &pending_target;
+      host.ship_result = -1;
+    }
     if (const char* t = SDL_getenv("AFU_TRAVEL"); t && host.travels.empty()) {  // tests: "id,x,y,z,tx,ty,tz,ticks"
       long v[8] = {};
       if (std::sscanf(t, "%lx,%ld,%ld,%ld,%ld,%ld,%ld,%ld", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) == 8) {
@@ -1825,6 +1841,7 @@ static int session(int argc, char** argv) {
     close_astro();
     if (code == 3) open_engineering();
     if (code == 4) {  // 0x100: the bridge comes back with the viewer on (0x61d75(1) -> 0x5f5b1)
+      host.autowarp_target[0] = astro.sel.sector;  // 0x44880: 0x210344 = selected sector
       if (warp_distance > 3.5 && host.ship) host.ship->encounter = -1;  // 0x46566: warping > 3.5 LY clears the active encounter
       if (const std::vector<std::uint8_t>* block = host.astro_block()) bridge.ship = afu::bridge::parse_ship_state(*block);
       if (!film.empty()) {
@@ -1862,7 +1879,16 @@ static int session(int argc, char** argv) {
         afu::bridge::end_ship_room(comp_room, r);
         host.ship_hold = false;
         if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
-        if (code == 2) open_astro();
+        if (code == 2) {
+          if (!comp.target.empty()) {  // 0x54dbf: an entry with coordinates sets 0x210344..0x21034c and 0x210350 = 1
+            int v[5] = {};
+            if (std::sscanf(comp.target.c_str(), "%d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4]) == 5) {
+              for (int j = 0; j < 5; ++j) host.autowarp_target[std::size_t(j)] = std::int16_t(v[j]);
+              host.autowarp_pending = 1;
+            }
+          }
+          open_astro();
+        }
         if (code == 3) combat_pending = true;
       }
       return;
@@ -1930,11 +1956,13 @@ static int session(int argc, char** argv) {
       return;
     }
     if (const int p = afu::bridge::panel_at(bridge, x, y); p >= 0) {
-      if (p == 0) {  // the computer button: the pause menu (0x60725)
-        bridge.pressed = 0;
-        bridge.pressed_until = r.room.clock + 0x123 / 10;
-        open_menu();
-        menu_sync();
+      if (p == 0) {  // the computer button: the pause menu (0x60725: disabled while 0x210350 != 0)
+        if (host.autowarp_pending == 0) {
+          bridge.pressed = 0;
+          bridge.pressed_until = r.room.clock + 0x123 / 10;
+          open_menu();
+          menu_sync();
+        }
       } else if (p == 1) {  // VIEWSCREEN
         afu::script::Object* ship_object = host.object_find(0x5f0100);
         std::int16_t frame = -1;
@@ -1953,13 +1981,11 @@ static int session(int argc, char** argv) {
         if (i < int(bridge.records.size())) {
           play_sound("beep7.mac");
           const afu::bridge::SensorRecord& rec = bridge.records[std::size_t(i)];
-          if (rec.kind == 0x10) {  // 0x4828f(sector, system, planet, -1, place or thing)
-            afu::astro::Selection t;
-            t.sector = rec.place[0];
-            t.system = rec.place[1];
-            t.planet = rec.place[2];
-            if ((rec.place[3] & 0xf0) == 0x40) t.thing = rec.place[4];
-            else t.special = rec.place[4];
+          if (host.autowarp_pending != 0) {  // 0x60823: 0x210344 is preserved when 0x210350 != 0
+            open_astro();
+          } else if (rec.kind == 0x10) {  // 0x4828f(sector, system, planet, -1, place or thing)
+            for (int j = 0; j < 5; ++j) host.autowarp_target[std::size_t(j)] = rec.place[std::size_t(j)];
+            const afu::astro::Selection t = autowarp_place();
             open_astro(&t);
           }
         }
@@ -2602,7 +2628,7 @@ static int session(int argc, char** argv) {
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
-          if (e.key.key == SDLK_ESCAPE && !engage_wait && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54
+          if (e.key.key == SDLK_ESCAPE && !(ship && host.autowarp_pending != 0) && !engage_wait && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54 / 0x60725
             open_menu();
             menu_sync();
             break;
@@ -2714,16 +2740,6 @@ static int session(int argc, char** argv) {
         host.travel_tick(r.room.clock);
         if (astro.open) sync_travellers();
       }
-      auto autowarp_place = [&] {  // 0x210344..0x21034c as a selection
-        afu::astro::Selection t;
-        const auto& w = host.autowarp_target;
-        t.sector = w[0];
-        t.system = w[1];
-        t.planet = w[2];
-        if ((w[3] & 0xf0) == 0x40) t.thing = w[4];
-        else t.special = w[4];
-        return t;
-      };
       if (title_menu_in > 0 && --title_menu_in == 0 && !menu_open) {
         if (sounds && sounds->bed_name().empty()) sounds->set_bed("bridgamb.rac", 0x3fff, true);
         open_menu();

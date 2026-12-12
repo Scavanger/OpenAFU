@@ -274,6 +274,7 @@ int conversation_step(ConversationStore& store, ConversationHost& host, ConvEntr
     ctx.event = 0;
     ConvObject* self = host.executing_object() ? host.executing_object() : who_obj;
     ctx.self_id = self ? self->id : 0;
+    ctx.has_self = self != nullptr;
     ctx.other = -1; ctx.who = who; ctx.x = -1; ctx.y = -1;
     host.run_results(ctx, resp.results);
   }

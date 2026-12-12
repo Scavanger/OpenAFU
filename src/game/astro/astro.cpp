@@ -1516,7 +1516,8 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
   // the selection: a target given (a sensor record), else the last one, else (fresh) where the ship
   // arrived last (+0x5c..+0x66); the view: the sector's, or the system's when a planet is picked
   const bool fresh = state[at(0x2102d4)] != 0 || !had_previous;
-  if (target) {
+  const bool has_target = target && target->sector != -1;  // 0x4828f: param_1 != -1
+  if (has_target) {
     a.sel = *target;
     a.view = 1;
   } else if (fresh) {
@@ -1531,7 +1532,7 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
     a.sel = previous;
   }
   if (a.sel.sector < 0 || a.sel.sector >= 0x200) a.sel.sector = std::int16_t(sector_index(r32(state, 0x14) / 20, r32(state, 0x18) / 20, r32(state, 0x1c) / 20));
-  if (!target && (a.sel.system != -1 || a.sel.special != -1 || a.sel.thing != -1)) a.view = a.sel.planet == -1 ? 1 : 2;
+  if (!has_target && (a.sel.system != -1 || a.sel.special != -1 || a.sel.thing != -1)) a.view = a.sel.planet == -1 ? 1 : 2;
   if (const int k = kind_of(a, a.sel); k != -1 && (k & 0x20) && system_pick_kind(a, a.sel) != -1) a.view = 2;
   state[at(0x2102d4)] = 0;
   place_selection(a);
