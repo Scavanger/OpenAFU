@@ -194,6 +194,12 @@ int computer_cores(const ShipSystems& s) {
   return std::max(unit_percent(s.units[kComputerCore1]), std::max(unit_percent(s.units[kComputerCore2]), unit_percent(s.units[kComputerCore3])));
 }
 
+int sensors(const ShipSystems& s) {
+  if (s.units.size() < 35) return 100;
+  return (unit_percent(s.units[9]) * 4 + unit_percent(s.units[8]) + unit_percent(s.units[10]) +
+          unit_percent(s.units[11]) + unit_percent(s.units[12])) >> 3;
+}
+
 int engine_limit(const ShipSystems& s) {
   const int v = overall(s) * 10 + 100;
   int limit = v - v % 10;

@@ -93,6 +93,8 @@ int unit_percent(const Unit& u);
 int overall(const ShipSystems& s);
 // 0x6f508: the best of the three computer cores, percent
 int computer_cores(const ShipSystems& s);
+// 0x6f463(0): the sensors' strength, percent (units 8..12: unit 9 counts four times, the sum / 8)
+int sensors(const ShipSystems& s);
 // 0x43235: the fastest warp the engines allow, as 100 x warp (at most 0x3ac = 9.4)
 int engine_limit(const ShipSystems& s);
 // 0x70220: the bars from the units' values

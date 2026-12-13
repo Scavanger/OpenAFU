@@ -3347,7 +3347,9 @@ static int session(int argc, char** argv) {
                 (*t)[5] = 1;
               }
           }
-        } else if (travel_seen && block) {  // arrived: the viewer goes off (0x5f5b1(3))
+        } else if (travel_seen && block && !bridge.talk.on && !combat) {
+          // arrived: the viewer goes off (0x5f5b1(3)). Not while someone talks on the viewer or combat runs
+          // (a battle ends the journey early; turning the viewer off under the hail put the bridge back)
           travel_seen = false;
           bridge.show_ly = false;
           bridge.ship = afu::bridge::parse_ship_state(*block);
@@ -3368,6 +3370,18 @@ static int session(int argc, char** argv) {
           const int sector = afu::bridge::sector_of(st);
           if (sector >= 0 && sector < 0x200 && sector != last_sector) {
             const int region = universe->sectors[std::size_t(sector)].alignment;
+            // 0x5e078: with sensors above 34% every system and thing of the new sector is charted. The ids
+            // of sector k run from the k-th to the (k+1)-th short of the table at +0x2e0 (0x21075c); the
+            // charted flags (0x210758) follow it at +0x6e2.
+            if (!host.ship || afu::engineering::sensors(*host.ship) > 0x22) {
+              std::int16_t first = 0, end = 0;
+              if (block->size() >= 0x2e0 + std::size_t(sector + 2) * 2) {
+                std::memcpy(&first, &(*block)[0x2e0 + std::size_t(sector) * 2], 2);
+                std::memcpy(&end, &(*block)[0x2e2 + std::size_t(sector) * 2], 2);
+              }
+              for (int id = first; id < end; ++id)
+                if (0x6e2 + std::size_t(id) * 2 < block->size()) (*block)[0x6e2 + std::size_t(id) * 2] |= 1;
+            }
             if (last_sector >= 0) {
               if (region != last_region || region == 1) {
                 for (int k = 0; k < 16; ++k) {
@@ -3474,7 +3488,7 @@ static int session(int argc, char** argv) {
         std::memcpy(&cconv, &cg[4], 2);
         if (cconv != -1 && cg[8] == 8 && !combat) bridge_events();
       }
-      if (host.ship_picture_changed) {  // the Enterprise's picture changed: the viewer shows the new one
+      if (host.ship_picture_changed && !bridge.talk.on) {  // the Enterprise's picture changed: the viewer shows the new one
         host.ship_picture_changed = false;
         if (ship && bridge.viewscreen) {
           afu::script::Object* ship_object = host.object_find(0x5f0100);
