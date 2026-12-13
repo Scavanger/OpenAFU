@@ -47,3 +47,7 @@ target_link_libraries(afu-away-script PRIVATE afu-game afu-formats)
 # Checks the game's files read from a picked game copy against unpacked reference folders (not run by ctest).
 add_executable(afu-game-source-check game_source_check.cpp)
 target_link_libraries(afu-game-source-check PRIVATE afu-dos)
+
+# Builds savegame.0 for a game copy and compares it with one the original wrote (not run by ctest).
+add_executable(afu-new-game-check new_game_check.cpp)
+target_link_libraries(afu-new-game-check PRIVATE afu-dos)

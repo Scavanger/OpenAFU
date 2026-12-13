@@ -4,7 +4,7 @@
 - teaser.fvf, title.fvf, shiptour.fvf marked seen without playing (0x19f1d), 0x148f8, then the ship loop 0x1319a.
 - 0x1319a: srand(time); brdgtitl.spr (depth −100) into 0x210960; if savegame.0 is missing (0x21bab("savegame.0")), SaveGame(−1) writes it (the new-game state). Room = world +0x20 (0 = bridge at a new game).
 - Bridge 0x61d75 with the title: if savegame.idx exists, the bridge is drawn twice and the menu 0x1200d(1) opens; result 0 → continue. The title goes when the bridge is left (0x61d75 end) or the viewer toggles (0x5f5b1).
-- Native: with no save named (no away_save= / AFU_SAVE) the first session loads save\savegame\savegame.0 on the bridge with the title and the menu as above. If savegame.0 is missing, the old test start (away screen) remains — native can't build savegame.0 yet because block 7 (space/ship systems, 2763 bytes, has runtime pointers) needs the engineering/space port.
+- Native: with no save named (no away_save= / AFU_SAVE) the first session loads save\savegame\savegame.0 on the bridge with the title and the menu as above. If savegame.0 is missing it is built first (src/game/away/new_game.cpp), as the original's first run writes it: COMPSTAT (0x54d35), ast_stat.dat with 0x501e4 (and 0x5e078) and no selection (0x42ffe), the opening films seen (0x19998, 0x13c2e), empty regions/conversations/sensors, the world as 0xaaa9c leaves it with the crew and inventory of 0xa248e (world 0 screens 0 and 0x70 through 0xa1953/0xa7a3b: set up, then given the screen), world +0x24 = 0x5f, the new Enterprise (0x70513(0), 0x7a2cc(4); delegate 0x6a934 and P +0x75 0x8117b from the difficulty), the loader block's start values. Checked with afu-new-game-check against the original's savegame.0: identical but for bytes the original never set (COMPSTAT is 0x184 bytes and 0x21c are copied: the heap after it; the end records' unused fields; the ship's runtime pointers) and the power block's clock words (the time the start-up took; cleared on load by 0x70220). A game started from either runs the same (same log, same picture).
 
 ## Ship loop rooms (0x1319a; result low byte = room, high byte = argument)
 0 bridge 0x61d75 · 1 transporter 0x696db (0xb → away 0x3bcf1, then 0x12e8c) · 2 viewscreen talk 0x63278 · 4 astrogation 0x4828f (high byte ≠ 0: the autowarp place 0x210344..) · 5 computer 0x55723 · 7 tactical 0x80e90/0x6d7a0 · 9 engineering 0x6abeb · 10 holodeck 0x64d14 · 0xfe end of game 0x146b8(high byte) · 0xff quit · 0xff00 away mission.
@@ -32,6 +32,5 @@
 - Travelling ships (0xa28e6 list 0x2115cc, tick 0xa7cad on bridge/astro, not saved) on the galaxy chart.
 
 ## Still open
-- Native savegame.0 creation (needs block 7 → after engineering/space).
 - Tactical/engineering rooms; general result 7000; 0x167f8c.
 - set_global_2114dc, f148f8/f14964 screen clears after films (cosmetic).

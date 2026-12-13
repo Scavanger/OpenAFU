@@ -37,6 +37,7 @@
 #endif
 
 #include "afu/away/load.h"
+#include "afu/away/new_game.h"
 #include "afu/away/panel.h"
 #include "afu/audio.h"
 #include "afu/engineering/screen.h"
@@ -421,6 +422,23 @@ static int session(int argc, char** argv) {
   bool title_start = false;
   if (save_path.empty() && !g.started) {
     std::error_code ec;
+    if (!fs::exists(save_dir / "savegame.0", ec)) {
+      // 0x1319a: on the first run there is no savegame.0 yet; the new-game state is written first
+      // (SaveGame(-1)), at the game clock of that moment (it counts from the start, 291 a second)
+      std::string why;
+      const auto bytes = afu::away::build_new_game(folders, std::int32_t(SDL_GetTicks() * 291 / 1000), g.difficulty, &why);
+      bool written = false;
+      if (!bytes.empty()) {
+        fs::create_directories(save_dir, ec);
+        std::ofstream out(save_dir / "savegame.0", std::ios::binary);
+        written = out && out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+      }
+      if (written) {
+        if (g.log) std::fprintf(g.log, "new game: wrote save\\savegame\\savegame.0 (%zu bytes)\n", bytes.size());
+      } else if (g.log) {
+        std::fprintf(g.log, "new game: could not write savegame.0: %s\n", why.empty() ? "the save folder is not writable" : why.c_str());
+      }
+    }
     if (fs::exists(save_dir / "savegame.0", ec)) {
       save_path = save_dir / "savegame.0";
       title_start = true;

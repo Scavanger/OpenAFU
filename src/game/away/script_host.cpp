@@ -603,6 +603,38 @@ void ScriptHost::load_screen_objects_now() {
   }
 }
 
+void ScriptHost::load_crew_and_inventory() {
+  auto list = afu::load_screen_list(0, [&](const std::string& n) { return find_game_file(r_.folders, n); });
+  if (!list) { report("new game", "no screen list for world 0"); return; }
+  // 0xa1953(screen): each object not moved elsewhere (0xad7e4) is loaded and set up (ObjectLoadFromFile
+  // 0xa7a3b -> 0xa7eac), and only then given the screen (+0x30)
+  auto load_screen = [&](int screen) -> const afu::ScreenEntry* {
+    for (const auto& e : list->screens) {
+      if (e.id != screen) continue;
+      for (std::int32_t id : e.objects) {
+        const std::int32_t moved = fad7e4(id);
+        if (moved != -1 && moved != screen) continue;
+        Object* o = object_find(id);
+        if (!o) continue;
+        script::object_setup_impl(*this, *o);
+        o->m[script::obj::kScreen] = std::uint8_t(screen);
+      }
+      return &e;
+    }
+    report("new game", "world 0 has no screen " + std::to_string(screen));
+    return nullptr;
+  };
+  if (const afu::ScreenEntry* crew = load_screen(0)) {
+    for (std::int32_t id : crew->objects)
+      if (id != 9)
+        if (Object* o = object_find(id); o && !list_contains(0x74, *o)) list_append(0x74, *o);
+    for (Object* o : lists_[0x74]) o->m[script::obj::kFlags] |= 0x20;
+  }
+  if (const afu::ScreenEntry* items = load_screen(0x70))
+    for (std::int32_t id : items->objects)
+      if (Object* o = object_find(id); o && !list_contains(0x84, *o)) list_append(0x84, *o);
+}
+
 std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool holding) {
   // 0x37778: the lists 0x90 (click areas), 0x7c (away team), 0x78 (room), 0x8c in turn (the team and
   // the room not in use mode with nothing in hand); in each the front-most object under the point on
