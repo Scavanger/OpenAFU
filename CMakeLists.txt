@@ -9,6 +9,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(AFU_BUILD_PLATFORM "Build the SDL3 front end" ON)
 option(AFU_BUILD_TESTS "Build tests" ON)
 
+# Release builds keep a program database (same code; names for the sweep tools' backtraces)
+if(MSVC)
+  add_compile_options($<$<CONFIG:Release>:/Zi>)
+  add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
+
 add_subdirectory(src/formats)
 add_subdirectory(src/machine)
 add_subdirectory(src/dos)

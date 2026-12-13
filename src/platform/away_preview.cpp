@@ -38,6 +38,7 @@
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
 #include "film_player.h"
+#include "watchdog.h"
 #include "combat_screen.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
@@ -414,6 +415,20 @@ static int session(int argc, char** argv) {
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
     if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "%s\n", t.c_str());
   };
+  // sweep: a wait called outside the script thread is skipped and reported with where it came from
+  host.runner.on_wrong_thread = [&host](const char* what) {
+    host.report("wait outside runner", std::string(what) + "; " + afu::platform::backtrace_here(3));
+  };
+  // sweep: FREEZE when the main loop or a running script stops moving (AFU_FREEZE_EXIT: then end the
+  // program, so an unattended run does not sit until its time limit)
+  auto watchdog = std::make_unique<afu::platform::Watchdog>(
+      [](const std::string& what) {
+        if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, what.c_str()); std::fflush(g.log); }
+        std::fprintf(stderr, "%s\n", what.c_str());
+        if (SDL_getenv("AFU_FREEZE_EXIT")) std::_Exit(70);
+      },
+      afu::platform::current_thread_handle(), host.runner.native_thread());
+  watchdog->hold(true);  // (until the main loop runs)
   std::string palette_cause;  // what last set colours, for the log (a colour change is logged with it)
   r.room.on_palette = [&r, &palette_cause](std::uint32_t data) {  // RGBP in a sprite (0x14874(data, 0x100, 0, 0)): all 256, 6-bit
     palette_cause = "colours from " + r.bank->name_of(data);
@@ -685,7 +700,9 @@ static int session(int argc, char** argv) {
     if (const char* sk = SDL_getenv("AFU_FILMSKIP")) skip_at = std::atoi(sk);  // tests: Esc after n ms
     const Uint64 film_start = SDL_GetTicks();
     if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
+    watchdog->hold(true);
     const afu::FilmResult res = afu::play_film(window, renderer, sound_device, std::move(*f), opt);
+    watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
     ticks_done += ticks;
@@ -2449,7 +2466,15 @@ static int session(int argc, char** argv) {
       holo.phase = 1;
     }
   };
+  watchdog->hold(false);
   while (running) {
+    watchdog->beat(r.room.clock, host.runner.busy(), menu_open);
+    if (static const char* tf = SDL_getenv("AFU_TESTFREEZE"); tf && g.test_start && test_ticks() - g.test_start > 2000) {
+      // tests of the sweep tools: "wait" calls a script wait from this thread (the guard reports it),
+      // "main" stops this loop (the watchdog reports it)
+      if (std::string(tf) == "wait") { host.runner.wait_frame(); tf = nullptr; }
+      else for (;;) SDL_Delay(100);
+    }
     if (combat_pending && !combat) start_combat();
     combat_pending = false;
     if (combat && combat_step == CombatStep::Conversation && !bridge.talk.on && !host.runner.busy() && !host.runner.line() &&

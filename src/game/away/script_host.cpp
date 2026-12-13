@@ -132,8 +132,22 @@ void ScriptRunner::answer(int pick) {
   answered_ = true;
 }
 
+bool ScriptRunner::on_runner_thread() const { return std::this_thread::get_id() == impl_->thread.get_id(); }
+
+void* ScriptRunner::native_thread() { return reinterpret_cast<void*>(impl_->thread.native_handle()); }
+
+namespace {
+// true when the call is on the wrong thread (reported; the caller skips its wait)
+bool wrong_thread(const ScriptRunner& r, const std::function<void(const char*)>& report, const char* what) {
+  if (r.on_runner_thread()) return false;
+  if (report) report(what);
+  return true;
+}
+}  // namespace
+
 void ScriptRunner::wait_frame() {
   if (auto_answer) return;
+  if (wrong_thread(*this, on_wrong_thread, "wait_frame")) return;
   impl_->to_screen.release();
   impl_->to_script.acquire();
 }
@@ -141,6 +155,7 @@ void ScriptRunner::wait_frame() {
 void ScriptRunner::say(Speech s) {
   said.push_back(s);
   if (auto_answer) return;
+  if (wrong_thread(*this, on_wrong_thread, ("say: " + s.text.substr(0, 60)).c_str())) return;
   line_ = std::move(s);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -163,6 +178,7 @@ int ScriptRunner::choose(std::vector<std::string> options) {
     for (const auto& o : options) t += " | " + o;
     std::fprintf(stderr, "%s\n", t.c_str());
   }
+  if (wrong_thread(*this, on_wrong_thread, "choose")) return 0;
   menu_ = std::move(options);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -178,6 +194,7 @@ int ScriptRunner::request(Ask a) {
     said.push_back(s);
     return 0;
   }
+  if (wrong_thread(*this, on_wrong_thread, ("request: " + a.text.substr(0, 60)).c_str())) return 0;
   ask_ = std::move(a);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -1134,6 +1151,7 @@ void ScriptHost::wait_for_sprite(std::uint32_t sprite, std::int32_t anim) {
   // its SILE never ran and its sound went on.)
   Actor* a = actor(sprite);
   if (!a || runner.auto_answer) return;
+  if (!runner.on_runner_thread()) { runner.wait_frame(); return; }  // (reported by the thread guard)
   while (!(a->s[spr::kFlags] & spr::kStopped) && r32(a->s, spr::kListIndex) == anim) {
     runner.wait_frame();
     a = actor(sprite);
@@ -1476,7 +1494,8 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
           }
       if (runner.auto_answer) break;
       const std::int32_t before = r_.room.clock;
-      while (r_.room.clock == before) runner.wait_frame();  // one tick
+      while (r_.room.clock == before && runner.on_runner_thread()) runner.wait_frame();  // one tick
+      if (!runner.on_runner_thread()) { runner.wait_frame(); break; }  // (reported by the thread guard)
     } while (r_.room.clock - until < 0);
   }
   wait_sound(sound);

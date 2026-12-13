@@ -48,6 +48,7 @@ def run(name, env_pairs, limit=60, exe=DEFAULT_EXE, quiet=False):
     env = dict(os.environ)
     env.update(SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy")
     env["AFU_SAVEDIR"] = str(d / "save" / "savegame")
+    env["AFU_FREEZE_EXIT"] = "1"  # the watchdog ends a frozen run (exit code 70) after logging FREEZE
     env.update(env_pairs)
     t0 = time.time()
     p = subprocess.Popen([str(d / "openafu-away.exe")], cwd=str(d), env=env,
@@ -55,7 +56,9 @@ def run(name, env_pairs, limit=60, exe=DEFAULT_EXE, quiet=False):
     status = "exit"
     try:
         rc = p.wait(timeout=limit)
-        if rc < 0 or rc >= 0xC0000000:  # Windows exception codes (access violation, abort)
+        if rc == 70:
+            status = "FREEZE"
+        elif rc < 0 or rc >= 0xC0000000:  # Windows exception codes (access violation, abort)
             status = f"crash({rc & 0xffffffff:#x})"
     except subprocess.TimeoutExpired:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
@@ -88,7 +91,7 @@ def main():
     a = ap.parse_intermixed_args()
     pairs = dict(e.split("=", 1) for e in a.env)
     status, rc, d, flagged = run(a.name, pairs, a.limit, a.exe)
-    sys.exit(0 if status == "exit" else 2 if status == "TIMEOUT" else 3)
+    sys.exit({"exit": 0, "TIMEOUT": 2, "FREEZE": 4}.get(status, 3))
 
 
 if __name__ == "__main__":

@@ -73,6 +73,12 @@ class ScriptRunner {
   int choose(std::vector<std::string> options);
   int request(Ask a);
   bool auto_answer = false;                 // tools: lines are recorded and the first choice is taken
+  // Sweep (thread guard): a wait called from any thread but the script thread would hand the turn to
+  // a script that is not waiting and freeze both. Such a wait is skipped (a box answers 0) and this is
+  // called with what it was, so the front end can report it with a backtrace.
+  std::function<void(const char* what)> on_wrong_thread;
+  bool on_runner_thread() const;
+  void* native_thread();                    // the script thread's handle (watchdog backtraces)
   std::vector<Speech> said;                 // every line, oldest first (tools)
 
  private:

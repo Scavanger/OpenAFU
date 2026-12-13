@@ -9,7 +9,7 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 
 ## Phase 0 (tools)
 - [x] 0.1 Loud failures: `ConditionHost::report(where, details)`; ScriptHost writes `UNHANDLED where: details` once per case to openafu-away.log at once (`on_report`), keeps them in `unhandled`, F12 writes them to `save\f12-N.txt`. Sites: unknown result kind, unknown event type, alter / react with no object, unknown react target / kind, encounter (not implemented in the original either), bad trigger id, hail object without '@', unknown misc result, script stops (fatal / exceptions), object file missing, region not found, sound id out of table, phaser shooter without crew picture, advice without time, unconnected global reads, bridge communicate kinds with no handler, conversation log messages.
-- [ ] 0.2 Thread guard + watchdog
+- [x] 0.2 Thread guard + watchdog: `ScriptRunner::on_runner_thread()`; a wait / box from another thread is skipped (box answers 0) and reported `UNHANDLED wait outside runner: <what>; <backtrace>`. `src/platform/watchdog.*`: FREEZE when no frame for 5 s or a script runs and the clock stops for 10 s, with both threads' stacks (Release now builds PDBs: /Zi, /DEBUG /OPT:REF /OPT:ICF, same code). AFU_FREEZE_EXIT=1 (run.py sets it) exits with 70 after FREEZE. Test hook AFU_TESTFREEZE=wait|main (both checked).
 - [ ] 0.3 Self-checks (AFU_CHECK=1)
 - [ ] 0.4 Sweep driver (AFU_SWEEP)
 
