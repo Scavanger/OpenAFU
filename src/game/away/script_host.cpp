@@ -2133,6 +2133,8 @@ void ScriptHost::advice_timer(std::int32_t advice, std::int32_t time) {
       return;
     }
   }
+  // normal difficulty with the whole recommended crew (+0xe4 == 0): twice as long
+  if (r32(world_, 0xe4) == 0 && difficulty && *difficulty == 1) time <<= 1;
   advice_due_ = r_.room.clock + time * 0x123;
   advice_period_ = time;
 }
@@ -2688,6 +2690,8 @@ std::string ScriptHost::state_dump(bool with_places) {
   char b[300];
   std::snprintf(b, sizeof b, "world %d screen %d entrance %d person %d current %d phaser %d\n", r32(world_, 0x24), r32(world_, 0x20),
                 r32(world_, 0x28), r32(world_, 8), current_person_, r32(world_, 0x18));
+  t += b;
+  std::snprintf(b, sizeof b, "advice %d period %d level %d\n", advice_, advice_period_, r32(world_, 0xe4));
   t += b;
   for (const auto& [list, v] : lists_) {
     if (v.empty() || list == kScreenObjects) continue;

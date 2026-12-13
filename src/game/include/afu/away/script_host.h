@@ -481,6 +481,9 @@ class ScriptHost : public script::EventHost {
   }
   std::int32_t advice_ = -1;
   std::int32_t advice_period_ = 0, advice_due_ = 0;  // 0x20fdd0 (seconds), 0x20fdd4
+ public:
+  const int* difficulty = nullptr;  // 0x18955c (the pause menu's difficulty), owned by the platform
+ private:
   void advice_timer(std::int32_t advice, std::int32_t time);  // 0x3ccc4
   int advice_time_from_file();                                // 0x3cfa9's time line, -1 none
   std::vector<std::string> advice_lines() const;              // w%03da000.dat, one string per line

@@ -413,6 +413,7 @@ static int session(int argc, char** argv) {
   bool music_pending = !save && !ship;
   std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
+  host.difficulty = &g.difficulty;
   host.ship_side = world == 0x5f;
   host.on_report = [](const std::string& t) {  // sweep: loud failures, written at once
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
