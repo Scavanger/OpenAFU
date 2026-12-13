@@ -306,8 +306,11 @@ void build_sector_list(Astro& a) {
     e.w = e.h = 0x12;
     a.list.push_back(e);
   }
+  // a selection the list does not hold is cleared, except the place of a script's autowarp to a thing
+  // in space (0x21034a kind 0x48, e.g. the Unity Device): it stays picked though it is not charted
+  const int wk = a.autowarp_kind;
   if (a.list.empty()) {
-    clear_but_sector(a.sel);
+    if (wk != 0x48 && (std::int8_t(wk) == -1 || !(wk & 0x40))) clear_but_sector(a.sel);
     place_selection(a);
     measure(a);
     return;
@@ -321,7 +324,7 @@ void build_sector_list(Astro& a) {
     measure(a);
   }
   if (k == -1) {
-    clear_but_sector(a.sel);
+    if (wk != 0x48) clear_but_sector(a.sel);
     place_selection(a);
     measure(a);
   }
@@ -1477,7 +1480,9 @@ bool open_astro(Astro& a, const Universe& u, std::vector<std::uint8_t>& state, c
                 const std::vector<IndexedBitmap>& pics, int clock, const Selection* target) {
   const Selection previous = a.sel;
   const bool had_previous = a.u != nullptr;
+  const std::int16_t autowarp_kind = a.autowarp_kind;
   a = Astro{};
+  a.autowarp_kind = autowarp_kind;
   if (state.size() < 0x1d00 || pics.size() < 0x60) return false;
   a.u = &u;
   a.state = &state;

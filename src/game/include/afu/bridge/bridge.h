@@ -36,7 +36,7 @@ struct ShipState {
   bool impulse = false;                // +0x23e: the journey is at impulse
   float progress = 0;                  // +8: how much of the journey is done
   std::int32_t length = 0;             // +0x240: the journey's length in light years
-  std::int16_t orbit = -1;             // +0x5c
+  std::int16_t system = -1;            // +0x5e: the star system the ship is at (-1: open space)
 };
 ShipState parse_ship_state(const std::vector<std::uint8_t>& astro_block);
 inline int sector_of(const ShipState& s) { return s.x / 20 + (s.y / 20) * 8 + (s.z / 20) * 64; }  // 0x625c7

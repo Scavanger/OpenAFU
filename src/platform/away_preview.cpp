@@ -1444,6 +1444,7 @@ static int session(int argc, char** argv) {
     }
     if (!universe) return;
     if (!(drop_title(), afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast"))) return;
+    astro.autowarp_kind = host.autowarp_target[3];  // 0x21034a (the global the charts read)
     if (!afu::astro::open_astro(astro, *universe, *block, r.room.background, astro_pics, r.room.clock, target)) {
       afu::bridge::end_ship_room(astro_room, r);
       return;
@@ -2847,6 +2848,7 @@ static int session(int argc, char** argv) {
           }
         } else if (host.autowarp_pending != 0) {  // 0x43295: aimed again
           host.autowarp_pending = 0;
+          astro.autowarp_kind = host.autowarp_target[3];
           afu::astro::aim_astro(astro, autowarp_place(), host.autowarp_speed);
           host.autowarp_speed = 0;
         }

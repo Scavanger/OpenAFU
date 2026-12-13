@@ -93,6 +93,7 @@ struct Astro {
   std::vector<ViewEntry> list;           // 0x2102ec
   std::vector<Traveller> travellers;     // kept up to date by the caller
   bool autowarp = false;                 // 0x210358: an autowarp waits to engage (the room buttons are off)
+  std::int16_t autowarp_kind = -1;       // 0x21034a: the kind of the last script autowarp's place (kept after it)
   int mode = 0;                          // 0x21025a: 0 warp, 1 impulse (the COURSE tab)
   int speed_clock = -100000;             // 0x210768: when the speed last changed
   int speed_interval = 100;              // 0x15a0f8: ticks between steps while a speed button is held

@@ -80,7 +80,7 @@ ShipState parse_ship_state(const std::vector<std::uint8_t>& a) {
   s.x = i32(a, 0x14);
   s.y = i32(a, 0x18);
   s.z = i32(a, 0x1c);
-  s.orbit = i16(a, 0x5c);
+  s.system = i16(a, 0x5e);  // (0x5028f reads it as the dword at +0x5c shifted right 16: the short at +0x5e)
   s.destination = std::string(reinterpret_cast<const char*>(&a[0x7c]), strnlen(reinterpret_cast<const char*>(&a[0x7c]), 0x13));
   s.at_warp_picture = a[0x23e] == 0;
   s.impulse = a[0x23e] != 0;
@@ -250,11 +250,11 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
 void toggle_viewscreen(BridgeScreen& b, LoadedRoom& r, std::int32_t ship_frame) {
   if (!b.viewscreen) {
     // 0x5f5b1: the bridge goes, the viewer shows space: at warp VWWARPED, else the ship object's picture,
-    // else VWSPACE (or a planet in orbit)
+    // else (0x5028f) VWSPACE in open space, a planet picture at a star system
     int picture;
     if (b.ship.travelling) picture = b.ship.at_warp_picture ? 0x30b : 0x30f;
     else if (ship_frame != -1) picture = ship_frame;
-    else picture = b.ship.orbit == -1 ? 0x30f : 0x336;
+    else picture = b.ship.system == -1 ? 0x30f : 0x336;
     for (int a : b.crew_actor) show(r, a, false);
     show(r, b.lift_door, false);
     show(r, b.lounge_door, false);
