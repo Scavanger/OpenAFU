@@ -597,9 +597,11 @@ void ScriptHost::load_screen_objects_now() {
   for (std::int32_t id : ids) {
     Object* o = object_find(id);
     if (!o) continue;
-    o->m[script::obj::kScreen] = std::uint8_t(screen_);
     if (!list_contains(kScreenObjects, *o)) list_append(kScreenObjects, *o);
+    // ObjectLoadFromFile (0xa7a3b) sets the object up (0xa7eac) with the screen it has so far (its file's,
+    // or a saved one); only then does 0xa1953 give it this screen (+0x30)
     script::object_setup_impl(*this, *o);
+    o->m[script::obj::kScreen] = std::uint8_t(screen_);
   }
 }
 
