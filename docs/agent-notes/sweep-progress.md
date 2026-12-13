@@ -70,13 +70,21 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 
 ## Coverage
 - [x] Worlds: the data has away worlds 2-7 only (sl002..sl007.scr). w_00 = crew objects (no screens), w_10 = the 40 space scenes (combat, free-roam-findings.md), w_5f = the ship. No world 1, 8 or 9: item 1 needs nothing more. Missions 2-7 -> worlds 2-7, mission 8 -> world 5 (ScreenLoadWorld), missions 1 and 9 -> no world (F28).
-- [ ] Ship side: transporter s1 run done (see findings); bridge, rooms, warp to do.
-- [ ] Conversation branches (fork.py p4: 18 starts from part 1's runs).
-- [ ] Walking in.
-- [ ] Open items F10, F12, F14, F16, F17, F24.
-- [ ] Failure paths.
+- [x] Ship side, transporter (s2 with q2, s3 with q3 for m1/m4): missions 2-8 beam down at d0/d1/d2 (m8 -> world 5, m6 = the shuttle, no beam); m1 d0/d1 no locations (endless sweep, as the original); m1 d2 and m9 d2 FATAL (F28). Earlier m1d2/m4d0 cross-wiring was our parallel runs sharing one temp file (fixed 92f0525).
+- [x] Ship side, bridge (s2, q2): slots 6, 0, 7, u2.sav, fix.sav: hotspots, crew talk menus, comms, viewscreen, pause open/close: no findings. Slot 0 tactical: DELEGATE on, Worf destroys the opening Garidian ship in ~19 s -> ending 9 (story ending "destroyed a ship containing political fugitives"; not compared in the emulator). Slot 7/u2: an ending with entrance 1 from a crew choice (bridge 0xfe path).
+- [x] Ship side, rooms (s2, slot 6): computer pages 0-9 + astro/tactical, holodeck films 0-6 + scroll, engineering + tactical, astrogation buttons/computer/engineering, pause save+load: no findings.
+- [ ] Ship side, warp (s2 running: 23 codes + 64 charted places).
+- [ ] Conversation branches (fork.py p4 queued in batch 2).
+- [x] Walking in (from part 1's p4 logs: _to_delete\sweep\walkins-p4.txt): 181 walk-in screen changes, 91 distinct from->to, 75 of 141 entrances reached by walking; no flags but F21. The other 66 entrances are only reached by scripts, beam-down or the test jump.
+- [x] Open items: F10, F12, F16 test-jump only; F17 and F24 original behaviour; F14 still unverified (see table).
+- [~] Failure paths: whole team down fixed (F29); ship destroyed by story choice (Data "make it so", slot 6) and by delegate combat (slot 0, ending 9) reached; winning ending (w6 s16 entrance 3) still plays the credits.
 
 ## Findings (part 2)
 | # | What | Status |
 |---|------|--------|
 | F28 | Transporter with mission 1 or 9 (test hook AFU_MISSION) in list mode: the lever beams down to a world that does not exist; ours exited with code 1 silently | original does the same (0x6a559 sets 0x210a40 for every mission but -1/0, 0x67e6e gives 0xb, ScreenLoadWorld fails, fatal error). Ours now logs FATAL and says so (3216d23). Every ship save has mission -1; scripts set 2..8: not reachable in play unless a script gives mission 1/9 |
+| F29 | Whole away team down (slot 9 backup, w2 s10, La Forge falls): ours went back to the bridge and the story carried on (trigger 34) | original ends the game: 0x1319a gets world +0x20 = 0xfe from the away loop and calls 0x146b8(entrance 2) -> Admiral's log, inquiry into the loss of Starfleet personnel (emulator run alldown3). Fixed e71bc71: the beam-up keeps the entrance with the 0xfe room and the ship session ends the game before any bridge trigger. Checked: same log in ours; w6 ending still runs the credits; regression q3 = q0 |
+| F10/F12/F16 | (part 1) | test jump only: the real walk-ins to w2 s10 draw the team normally; w2 s14 has no real way in; s3->s4 / s5->s4 do not jump |
+| F17 | (part 1) | original behaviour: react with a named target needs sprite kind 1; same log, returns 0 |
+| F24 | (part 1) | original behaviour: emulator from b2.sav lists +0x74 = 5,1,3,6,7,4,8 (flags 0x24), +0x78 = 0 (screen 3), +0x7c = 2 (screen 2); ours the same |
+| F14 | (part 1) | still unverified: the disruptor scene cannot keep a body lying (the hit member is taken away; another walking in is hit too). Branch sweep-detour-unverified not merged |
