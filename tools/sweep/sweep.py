@@ -49,6 +49,9 @@ def world_screens(world):
     out = {}
     for k in range(n):
         sc, off = struct.unpack_from("<ii", b, 2 + 8 * k)
+        pic = b[off + 1:off + 15].split(b"\0")[0].decode("latin-1")
+        if pic and not game_file(pic):  # (no picture in the game's files: the screen cannot be reached)
+            continue
         out[sc] = b[off + 0x1c] if off + 0x1c < len(b) else 1
     return out
 

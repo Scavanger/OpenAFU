@@ -2657,8 +2657,9 @@ static int session(int argc, char** argv) {
       }
     if (sweep_reloaded) {  // the run went on in a new session (a beam-up): 5 s of it, then the end
       static std::int32_t reload_clock = r.room.clock;
-      if (r.room.clock - reload_clock > 5 * 0x123 && !host.runner.busy()) {
-        log_line(std::string("SWEEP done (the session was reloaded: ") + (ship ? "the ship" : "a save") + ")");
+      if (r.room.clock - reload_clock > 5 * 0x123) {  // (a line there waits for a click: not answered)
+        log_line(std::string("SWEEP done (the session was reloaded: ") + (ship ? "the ship" : "a save") +
+                 (host.runner.busy() ? ", a script still running" : "") + ")");
         sweep_reloaded = false;
         running = false;
       }
