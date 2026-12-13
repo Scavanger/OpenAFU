@@ -211,6 +211,8 @@ class ScriptHost : public script::EventHost {
   // run that freezes afterwards still has it). Any thread; one side runs at a time.
   std::function<void(const std::string&)> on_report;
   void report(const char* where, const std::string& details) override;
+  // Sweep self-checks (AFU_CHECK=1): each broken rule as "<rule>: <ids>" (empty: all hold).
+  std::vector<std::string> self_check();
   std::vector<ClickArea> areas;
   std::string object_name(std::int32_t id);
 

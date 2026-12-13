@@ -3153,6 +3153,15 @@ static int session(int argc, char** argv) {
     }
     if (ticks_done < due) ticks_done = due;  // never fall behind more than 20 ticks
     if (!menu_open) host.runner.frame();       // the script goes on until it waits again
+    // sweep self-checks (AFU_CHECK=1), in the states a player can see: no script running, or one
+    // waiting for the player; each broken rule written once as "CHECK <rule>: <ids>"
+    if (static const bool checking = SDL_getenv("AFU_CHECK") != nullptr; checking && !ship && !host.screen_changed &&
+        !host.to_ship && (!host.runner.busy() || host.runner.line() || host.runner.menu() || host.runner.asked())) {
+      static std::set<std::string> checked;
+      for (const std::string& c : host.self_check())
+        if (checked.insert(c).second)
+          log_line("CHECK " + c + " (world " + std::to_string(host.current_sector()) + " screen " + std::to_string(host.current_screen()) + ")");
+    }
     if (host.runner.line() || host.runner.menu() || host.runner.asked() || host.screen_changed || menu_open || tric.open ||
         asking_ship || host.to_ship)
       pending_click.reset();

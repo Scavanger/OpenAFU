@@ -2568,6 +2568,87 @@ Object* ScriptHost::object_from_sprite(std::uint32_t sprite) {
 
 void ScriptHost::fatal(const char* message) { throw std::runtime_error(message); }
 
+std::vector<std::string> ScriptHost::self_check() {
+  std::vector<std::string> out;
+  auto id_of = [](const Object& o) { return r32(o.m, script::obj::kId); };
+  auto ids = [&](const std::vector<std::int32_t>& v) {
+    std::string t;
+    for (std::int32_t i : v) t += (t.empty() ? "" : " ") + script::hex_id(i);
+    return t;
+  };
+  auto fail = [&](const char* rule, const std::vector<std::int32_t>& v) {
+    if (!v.empty()) out.push_back(std::string(rule) + ": " + ids(v));
+  };
+  const auto& team = lists_[0x7c];
+  // a team member is not also lying on a screen (0x78)
+  {
+    std::vector<std::int32_t> bad;
+    for (Object* o : team)
+      if (list_contains(0x78, *o)) bad.push_back(id_of(*o));
+    fail("team member also in 0x78", bad);
+  }
+  // the current person (world +8) is in the team, or the team is empty
+  if (!team.empty()) {
+    const std::int32_t cur = r32(world_, 8);
+    bool in = false;
+    for (Object* o : team) in = in || id_of(*o) == cur;
+    if (!in) fail("current person not in the team", {cur});
+  }
+  // no list holds an object that is not loaded (or a stale copy of one)
+  {
+    std::vector<std::int32_t> bad;
+    for (const auto& [list, v] : lists_)
+      for (Object* o : v) {
+        (void)list;
+        auto it = objects_.find(id_of(*o));
+        if (it == objects_.end() || it->second.get() != o) bad.push_back(id_of(*o));
+      }
+    std::sort(bad.begin(), bad.end());
+    bad.erase(std::unique(bad.begin(), bad.end()), bad.end());
+    fail("list holds an unloaded object", bad);
+  }
+  // every object's sprite belongs to it
+  {
+    std::vector<std::int32_t> bad;
+    for (const auto& [id, o] : objects_) {
+      const std::uint32_t h = std::uint32_t(r32(o->m, 0xe8));
+      if (h == 0 || r32(o->m, 0xec) != 1) continue;
+      Actor* a = actor(h);
+      if (!a || a->object != id) bad.push_back(id);
+    }
+    fail("sprite handle not owned by its object", bad);
+  }
+  // every crew member on this screen (active team members, crew lying here) has exactly one picture
+  {
+    std::vector<std::int32_t> none, many;
+    std::vector<Object*> here;
+    if (!closeup())  // (0xa1c49 makes no pictures on a close-up, it only hides those there are)
+      for (Object* o : team)
+        if (o->m[script::obj::kFlags] & 0x20) here.push_back(o);
+    for (Object* o : lists_[0x78])
+      if (std::int8_t(o->m[script::obj::kScreen]) == screen_) here.push_back(o);
+    for (Object* o : here) {
+      const std::int32_t id = id_of(*o);
+      if (id >= 0x10) continue;
+      int n = 0;
+      for (const Actor& a : r_.room.actors) n += a.object == id ? 1 : 0;
+      if (n == 0) none.push_back(id);
+      if (n > 1) many.push_back(id);
+    }
+    fail("crew member on this screen without a picture", none);
+    fail("crew member with more than one picture", many);
+  }
+  // action squares (0x88) belong to this screen
+  {
+    std::vector<std::int32_t> bad;
+    for (Object* o : lists_[0x88]) {
+      if (std::int8_t(o->m[script::obj::kScreen]) != screen_) bad.push_back(id_of(*o));
+    }
+    fail("action square not of this screen", bad);
+  }
+  return out;
+}
+
 void ScriptHost::report(const char* where, const std::string& details) {
   std::string key = std::string(where) + ": " + details;
   if (!unhandled.insert(key).second) return;  // once per distinct case
