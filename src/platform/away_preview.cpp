@@ -917,6 +917,7 @@ static int session(int argc, char** argv) {
       const long due = long(double(ms) * 72.8 / 1000.0);
       for (; ticks_done < due; ++ticks_done) r.room.clock += 4;
       if (sounds) sounds->service();
+      watchdog->beat(r.room.clock, false, false);  // (the credits are frames too: no false freeze report)
       for (std::size_t i = 0; i < out.size(); ++i) {
         const afu::Rgb& col = pal[c.pixels[i]];
         auto full = [](int v) { return std::uint32_t(v | v >> 6); };
