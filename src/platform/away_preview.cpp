@@ -2697,12 +2697,23 @@ static int session(int argc, char** argv) {
         running = false;
       }
     }
+    // the driver's clock: the game's, and real time (in clock units) while the game's stands still (the pause
+    // menu, space combat), so that waits and limits still end there
+    static std::int32_t drv_clock = 0, drv_room = r.room.clock;
+    static Uint64 drv_real = test_ticks();
+    {
+      const Uint64 now_real = test_ticks();
+      const std::int32_t d = r.room.clock - drv_room;
+      drv_clock += d > 0 ? d : std::int32_t((now_real - drv_real) * 0x123 / 1000);
+      drv_room = r.room.clock;
+      drv_real = now_real;
+    }
     if (sweep_at < sweep.size() || (!sweep.empty() && sweep_at == sweep.size())) {
       auto num = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 0)); };
       auto hexid = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 16)); };
       if (!sweep_begun) {
         sweep_begun = true;
-        sweep_since = r.room.clock;
+        sweep_since = drv_clock;
       }
       // boxes are answered
       if (host.runner.line()) {
@@ -2734,11 +2745,11 @@ static int session(int argc, char** argv) {
       static std::int32_t busy_since = -1;
       const bool waiting = host.runner.busy() && !host.runner.line() && !host.runner.menu() && !host.runner.asked();
       if (!waiting) busy_since = -1;
-      else if (busy_since < 0) busy_since = r.room.clock;
-      else if (r.room.clock - busy_since > 20 * 0x123) {
+      else if (busy_since < 0) busy_since = drv_clock;
+      else if (drv_clock - busy_since > 20 * 0x123) {
         if (!host.escape_pressed) log_line("SWEEP Esc (script busy 20 s)");
         host.escape_pressed = true;
-        busy_since = r.room.clock;
+        busy_since = drv_clock;
       }
       if (asking_ship) { asking_ship = false; log_line("SWEEP contact-the-ship box closed"); }
       {  // a bridge menu (0x1da38) is left open for a "pick" step; its options are logged once each time it opens
@@ -2753,14 +2764,15 @@ static int session(int argc, char** argv) {
       }
       bool walking = false;
       for (const Actor& a : r.room.actors) walking = walking || (a.path && a.object >= 0);
-      const bool calm = !host.runner.busy() && !host.screen_changed && !host.to_ship && !walking && !menu_open && !tric.open &&
-                        !host.runner.line() && !host.runner.menu() && !host.runner.asked();
+      // (an open pause menu is settled too: the game stands still under it and the next step answers it)
+      const bool calm = menu_open || (!host.runner.busy() && !host.screen_changed && !host.to_ship && !walking && !tric.open &&
+                                      !host.runner.line() && !host.runner.menu() && !host.runner.asked());
       sweep_calm = calm ? sweep_calm + 1 : 0;
       if (sweep_until >= 0) {
-        if (r.room.clock - sweep_until >= 0) { sweep_until = -1; sweep_since = r.room.clock; }
+        if (drv_clock - sweep_until >= 0) { sweep_until = -1; sweep_since = drv_clock; }
       } else if (sweep_calm >= 4) {
         sweep_calm = 0;
-        sweep_since = r.room.clock;
+        sweep_since = drv_clock;
         sweep_stuck_logged = false;
         if (sweep_at == sweep.size()) {
           log_line("SWEEP done");
@@ -2830,7 +2842,7 @@ static int session(int argc, char** argv) {
           } else if (st.op == "answer") {
             for (const auto& v : A) sweep_answers.push_back(num(v));
           } else if (st.op == "wait" && !A.empty()) {
-            sweep_until = r.room.clock + std::int32_t(std::atof(A[0].c_str()) * 0x123);
+            sweep_until = drv_clock + std::int32_t(std::atof(A[0].c_str()) * 0x123);
           } else if (st.op == "limit" && !A.empty()) {
             sweep_limit = std::int32_t(std::atof(A[0].c_str()) * 0x123);
           } else if (st.op == "goto" && A.size() >= 2) {
@@ -2901,7 +2913,7 @@ static int session(int argc, char** argv) {
             log_line("SWEEP bad step: " + st.text);
           }
         }
-      } else if (r.room.clock - sweep_since > sweep_limit && !sweep_stuck_logged) {
+      } else if (drv_clock - sweep_since > sweep_limit && !sweep_stuck_logged) {
         sweep_stuck_logged = true;
         log_line(std::string("SWEEP stuck (step ") + std::to_string(sweep_at) + "): script " + (host.runner.busy() ? "busy" : "idle") +
                  (walking ? ", walking" : "") + (host.screen_changed ? ", screen change pending" : "") +

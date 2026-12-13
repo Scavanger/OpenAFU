@@ -51,7 +51,7 @@ def interesting(line):
     return bool(ERRORS.search(body)) and not QUIET.search(body) and not body.startswith(("line [", "SWEEP obj", "SWEEP choice", "SWEEP request", "SWEEP bmenu"))
 
 
-def do_run(name, save, steps, folder, env=None, limit=300):
+def do_run(name, save, steps, folder, env=None, limit=180):
     folder.mkdir(parents=True, exist_ok=True)
     script = folder / f"{name}.steps"
     script.write_text("\n".join(steps) + "\n")
@@ -65,7 +65,9 @@ def do_run(name, save, steps, folder, env=None, limit=300):
         shutil.copy2(extra, folder / f"{name}.{extra.name}")
     shutil.rmtree(d, ignore_errors=True)
     found = sorted({body_of(l) for l in log.splitlines() if interesting(l)})
-    if status != "exit":
+    if status == "TIMEOUT" and "combat begins" in log and "combat ends" not in log and not any("FREEZE" in f for f in found):
+        pass  # (combat has its own loop and no driver: it runs on until the time limit; freezes only are looked for)
+    elif status != "exit":
         found.append(f"RUN {status}")
     if "SWEEP done" not in log and status == "exit":
         found.append("RUN ended before its last step")
@@ -77,7 +79,7 @@ def bmenu_count(log):
     return int(m[1]) if m else 0
 
 
-def run_all(work, save, folder, jobs, env=None, limit=300):
+def run_all(work, save, folder, jobs, env=None, limit=180):
     findings = []
 
     def go(w):
@@ -101,7 +103,7 @@ def bridge(save, folder, jobs):
     work = []
     for k in ("riker", "troi", "data", "worf"):
         work.append((f"talk-{k}", ["limit 120", click(k), "wait 5", click(k), "wait 5", click(k)] + tail))
-    work.append(("tactical", ["limit 120", click("tactical"), "wait 40"] + tail))
+    work.append(("tactical", ["limit 120", click("tactical"), "wait 40"] + tail, {"AFU_COMBATSHOTS": "cb:5000,30000"}))
     work.append(("viewscreen", ["limit 60", click("viewscreen"), "wait 3", "shot v1.bmp", click("viewscreen")] + tail))
     work.append(("rows", ["limit 120", click("row0"), "wait 8", "shot r0.bmp", click("down"), click("down"), click("row1"),
                           "wait 8", click("up"), click("row2")] + tail))
@@ -135,7 +137,7 @@ def rooms(save, folder, jobs):
             "press 500 56", "move 520 56", "move 560 56", "release 560 56", "wait 3", "shot drag.bmp",
             "key 27", "wait 2", "shot pause.bmp", "key 27", "wait 1", "click 550 406", "wait 5"]
     work.append(("engineering", eng + tail))
-    work.append(("eng-tactical", ["limit 120"] + lift(1) + ["click 550 441", "wait 40"] + tail))
+    work.append(("eng-tactical", ["limit 120"] + lift(1) + ["click 550 441", "wait 40"] + tail, {"AFU_COMBATSHOTS": "cb:5000,30000"}))
     # holodeck: each film row (the list scrolls with its arrow), then BRIDGE
     for k in range(7):
         work.append((f"holo{k}", ["limit 200"] + lift(2) + ["wait 4", f"click 140 {80 + 32 * k}", "wait 60", "shot h.bmp",
@@ -148,7 +150,7 @@ def rooms(save, folder, jobs):
         work.append((f"comp{k}", ["limit 120", click("computer"), "wait 3", f"click 60 {y}", "wait 2", "shot c1.bmp",
                                   "click 60 300", "wait 2", "click 300 400", "wait 2", "shot c2.bmp", "click 536 392", "wait 4"] + tail))
     for n, (x, y) in {"comp-astro": (536, 422), "comp-tactical": (536, 450)}.items():
-        work.append((n, ["limit 120", click("computer"), "wait 3", f"click {x} {y}", "wait 30"] + tail))
+        work.append((n, ["limit 120", click("computer"), "wait 3", f"click {x} {y}", "wait 30"] + tail, {"AFU_COMBATSHOTS": "cb:5000,30000"}))
     # astrogation: its three ways out, the galaxy / sector / system views, the speed buttons, the pause menu
     for n, (x, y) in {"astro-bridge": (550, 392), "astro-computer": (550, 422), "astro-engineering": (550, 450)}.items():
         work.append((n, ["limit 120", click("astro"), "wait 6", "shot a.bmp", f"click {x} {y}", "wait 10"] + tail))
