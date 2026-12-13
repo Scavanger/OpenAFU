@@ -978,10 +978,11 @@ int ScriptHost::lying_screen(Object& o) {
 
 std::vector<Object*> ScriptHost::place_downed_crew(bool from_save) {
   // the crew out of the team (list 0x78, kept on a screen by 0xa5415). After a screen change (0xa1953)
-  // the ones kept here have the sprite they had, which was hidden (0x24090: no picture, no animation)
-  // when they were beamed or when the team left this screen (0xa2360): 0xa1953 only puts it back in
-  // place, and gets up those who came round (0xa52f8, then placed with the team by 0xa1c49). A loaded
-  // save (0xae294) makes them a picture in the pose they fell in.
+  // the ones kept here have the sprite they had: still showing the picture they fell in, but with no
+  // animation (0x24090 by 0xa2360 when the team left, or by the beam that sent them: +0x8c = -1).
+  // 0xa1953 puts it back in place and gets up those who came round (0xa52f8 picks animation 0x39 since
+  // +0x8c is -1; 0xa1c49 then places them standing). Checked in the emulator: a member left stunned is
+  // seen lying there again when the team comes back. A loaded save (0xae294) draws them the same way.
   std::vector<Object*> came_round;
   const int screen = screen_;
   for (Object* o : lists_[0x78]) {
@@ -1003,11 +1004,11 @@ std::vector<Object*> ScriptHost::place_downed_crew(bool from_save) {
     Actor& a = r_.room.actors.back();
     std::int16_t pose;  // the fall they played (0xab260: 0x3c + slot), at its end
     std::memcpy(&pose, &o->m[0x0c], 2);
-    if (!from_save) hide(a);
-    else if (pose != 0x4e) {
+    if (pose != 0x4e) {
       start_animation(*r_.bank, a, pose);
       settle(r_.room, *r_.bank, a);
     }
+    if (!from_save) w32(a.s, spr::kListIndex, -1);  // (the picture stays; no animation)
     if (o->phaser && o->phaser->size() > 9 && std::int8_t((*o->phaser)[9]) < std::int8_t((*o->phaser)[7])) came_round.push_back(o);
   }
   return came_round;
