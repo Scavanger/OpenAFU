@@ -41,6 +41,7 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 | F15 | w2 s4 drone (0x2040b) use: "no file o_02041a.bst" | original data: there is no object 0x2041a; 0xa7a3b prints "Couldn't load object" and returns none, as ours |
 | F16 | w2 s14 (only reached by the test jump, a close-up of the gun): "get gun" leaves an invisible walk that never ends | open, low: no way into s14 found in play |
 | F17 | w2 s9: using "oops" (0x20912) logs "no react object" from the phaser beamer 0x20906 (named object 0x20908, Optimator One) | open, low: the original logs the same message when its object is missing; not compared |
+| F18 | w2 s20: every run "stuck" in a long timer scene (escort: footsteps 533, transporter 525, acid 529 sound pictures) | not a freeze: the scene keeps going; sound pictures play in real time whatever AFU_SPEED is, so it outlasts the 90 s step limit. The driver now presses Esc after 20 s busy (after p4) |
 | F2 | (analysis) kinds 0xc..0xf are combat requests that 0x76ca6 (space combat) handles; the bridge leaves them pending for it | not changed (combat behaviour is out of scope): for the maintainer |
 | F8 | w5 s9 reload: stasis field 0x50910 x 508 before save, 509 after | open (low) |
 | F9 | Silent conversation 5,17,11 talking to Aelont (slot 2) | open: compare with the original |

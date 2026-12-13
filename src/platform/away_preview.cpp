@@ -2698,6 +2698,17 @@ static int session(int argc, char** argv) {
       static int tric_turns = 0;  // (the script that opened it may wait for it: closed after a few turns)
       tric_turns = tric.open ? tric_turns + 1 : 0;
       if (tric.open && (!host.runner.busy() || tric_turns > 8)) { tric.open = false; host.tricorder_pending = false; log_line("SWEEP tricorder closed"); }
+      // a sound picture (0x23b58) plays in real time whatever AFU_SPEED is: after 20 s of the game clock with a
+      // script busy and nothing on screen to answer, Esc, as a player would (it only ends a sound picture)
+      static std::int32_t busy_since = -1;
+      const bool waiting = host.runner.busy() && !host.runner.line() && !host.runner.menu() && !host.runner.asked();
+      if (!waiting) busy_since = -1;
+      else if (busy_since < 0) busy_since = r.room.clock;
+      else if (r.room.clock - busy_since > 20 * 0x123) {
+        if (!host.escape_pressed) log_line("SWEEP Esc (script busy 20 s)");
+        host.escape_pressed = true;
+        busy_since = r.room.clock;
+      }
       if (asking_ship) { asking_ship = false; log_line("SWEEP contact-the-ship box closed"); }
       bool walking = false;
       for (const Actor& a : r.room.actors) walking = walking || (a.path && a.object >= 0);
