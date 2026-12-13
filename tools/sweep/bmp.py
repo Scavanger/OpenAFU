@@ -9,8 +9,29 @@ import sys
 import zlib
 
 
+def read_ppm(b):
+    parts, pos = [], 0
+    while len(parts) < 4:  # P6 width height maxval (comments skipped)
+        while b[pos:pos + 1].isspace():
+            pos += 1
+        if b[pos:pos + 1] == b"#":
+            pos = b.index(b"\n", pos) + 1
+            continue
+        end = pos
+        while not b[end:end + 1].isspace():
+            end += 1
+        parts.append(b[pos:end])
+        pos = end
+    pos += 1
+    w, h = int(parts[1]), int(parts[2])
+    rows = [[(b[pos + 3 * (y * w + x)], b[pos + 3 * (y * w + x) + 1], b[pos + 3 * (y * w + x) + 2]) for x in range(w)] for y in range(h)]
+    return w, h, rows
+
+
 def read(path):
     b = open(path, "rb").read()
+    if b[:2] == b"P6":
+        return read_ppm(b)
     off = struct.unpack_from("<I", b, 10)[0]
     w, h = struct.unpack_from("<ii", b, 18)
     bpp = struct.unpack_from("<H", b, 28)[0]
@@ -70,6 +91,6 @@ def diff(a, b, out=None):
 if __name__ == "__main__":
     if sys.argv[1] == "png":
         w, h, rows = read(sys.argv[2])
-        write_png(sys.argv[3] if len(sys.argv) > 3 else sys.argv[2][:-4] + ".png", w, h, rows)
+        write_png(sys.argv[3] if len(sys.argv) > 3 else sys.argv[2].rsplit(".", 1)[0] + ".png", w, h, rows)
     elif sys.argv[1] == "diff":
         print(diff(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None))
