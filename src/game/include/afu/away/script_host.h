@@ -213,6 +213,12 @@ class ScriptHost : public script::EventHost {
   void report(const char* where, const std::string& details) override;
   // Sweep self-checks (AFU_CHECK=1): each broken rule as "<rule>: <ids>" (empty: all hold).
   std::vector<std::string> self_check();
+  // Sweep driver: every loaded object as one line "id where kind flags x y name lists=u/g/l/t
+  // trans=id" (where: team, down (0x78), item (carried), screen (this screen), off); and the game
+  // state as text (world, team, lists, region states, each object's flags / screen / place / phaser)
+  // for comparing a save with its reload.
+  std::vector<std::string> sweep_objects();
+  std::string state_dump(bool with_places);
   std::vector<ClickArea> areas;
   std::string object_name(std::int32_t id);
 

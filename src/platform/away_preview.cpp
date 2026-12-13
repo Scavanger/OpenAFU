@@ -18,7 +18,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <sstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -2326,6 +2328,41 @@ static int session(int argc, char** argv) {
       p = std::strchr(p, ';');
       if (p) ++p;
     }
+  // Sweep driver (docs/agent-notes/sweep-plan.md, Phase 0.4): AFU_SWEEP=<file>, one step per line,
+  // each run once the screen has settled (no script, no walk, no box); speech boxes are answered,
+  // choices and question boxes take the next "answer" (else 0, and the options are logged so the
+  // caller can fork). Steps (WHO = crew id, default the current person; OBJ / ITEM = object ids, hex):
+  //   look|talk|use|get|walkto OBJ [WHO]   useon ITEM OBJ [WHO]   useself ITEM [WHO]   walk X Y [WHO]
+  //   select WHO   answer N...   wait SECONDS   goto WORLD SCREEN [ENTRANCE]   click X Y   rclick   key CH
+  //   objects   state FILE [noplaces]   save FILE   shot FILE   limit SECONDS   home   end
+  // Every step is logged "SWEEP <n> <step>"; a step that does not settle within the limit (game
+  // seconds, default 120) logs "SWEEP stuck" with what is still going on and ends the run.
+  struct SweepStep { std::string op; std::vector<std::string> a; std::string text; };
+  std::vector<SweepStep> sweep;
+  if (const char* sf = SDL_getenv("AFU_SWEEP")) {
+    std::ifstream in{fs::u8path(sf)};
+    for (std::string line; std::getline(in, line);) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (const auto h = line.find('#'); h != std::string::npos) line.erase(h);
+      std::istringstream ls(line);
+      SweepStep st;
+      st.text = line;
+      if (!(ls >> st.op)) continue;
+      for (std::string w; ls >> w;) st.a.push_back(w);
+      sweep.push_back(std::move(st));
+    }
+    if (sweep.empty()) log_line("SWEEP no steps in " + std::string(sf));
+  }
+  std::size_t sweep_at = 0;
+  std::deque<int> sweep_answers;
+  int sweep_calm = 0;                // loop turns in a row with nothing going on
+  std::int32_t sweep_since = 0;      // game clock when the step began waiting to settle
+  std::int32_t sweep_until = -1;     // "wait": the game clock to wait for
+  std::int32_t sweep_limit = 120 * 0x123;
+  int sweep_line_turns = 0;
+  bool sweep_stuck_logged = false;
+  bool sweep_begun = false;
+  int sweep_home_world = -1, sweep_home_screen = -1;  // "home": where the run began
   int shot_ms = -1;
   struct PlannedAutowarp { long ms, code, speed; };
   std::vector<PlannedAutowarp> autowarps_at;  // tests: AFU_AUTOWARPAT="ms,code,speed;..."
@@ -2613,6 +2650,142 @@ static int session(int argc, char** argv) {
         else if (pl.x < 1000) { press(pl.x, pl.y); release(pl.x, pl.y); }
         pl.ms = -1;
       }
+    if (sweep_at < sweep.size() || (!sweep.empty() && sweep_at == sweep.size())) {
+      auto num = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 0)); };
+      auto hexid = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 16)); };
+      if (!sweep_begun) {
+        sweep_begun = true;
+        sweep_since = r.room.clock;
+        sweep_home_world = host.current_sector();
+        sweep_home_screen = host.current_screen();
+      }
+      // boxes are answered
+      if (host.runner.line()) {
+        if (++sweep_line_turns > 2) { end_line(); sweep_line_turns = 0; }
+      } else {
+        sweep_line_turns = 0;
+      }
+      auto pick = [&](const std::vector<std::string>& options, const char* kind) {
+        int k = 0;
+        if (!sweep_answers.empty()) { k = sweep_answers.front(); sweep_answers.pop_front(); }
+        if (k >= int(options.size())) k = int(options.size()) - 1;
+        std::string t = "SWEEP " + std::string(kind) + " " + std::to_string(options.size()) + " options, picked " + std::to_string(k) + ":";
+        for (const auto& o : options) t += " | " + o.substr(0, 50);
+        log_line(t);
+        return std::max(k, 0);
+      };
+      if (const auto* m = host.runner.menu()) { host.runner.answer(pick(*m, "choice")); cbox.reset(); }
+      else if (const auto* q = host.runner.asked()) { host.runner.answer(pick(q->buttons, "request")); req_icon.reset(); }
+      if (tric.open && !host.runner.busy()) { tric.open = false; host.tricorder_pending = false; log_line("SWEEP tricorder closed"); }
+      if (asking_ship) { asking_ship = false; log_line("SWEEP contact-the-ship box closed"); }
+      bool walking = false;
+      for (const Actor& a : r.room.actors) walking = walking || (a.path && a.object >= 0);
+      const bool calm = !host.runner.busy() && !host.screen_changed && !host.to_ship && !walking && !menu_open && !tric.open &&
+                        !host.runner.line() && !host.runner.menu() && !host.runner.asked();
+      sweep_calm = calm ? sweep_calm + 1 : 0;
+      if (sweep_until >= 0) {
+        if (r.room.clock - sweep_until >= 0) { sweep_until = -1; sweep_since = r.room.clock; }
+      } else if (sweep_calm >= 4) {
+        sweep_calm = 0;
+        sweep_since = r.room.clock;
+        sweep_stuck_logged = false;
+        if (sweep_at == sweep.size()) {
+          log_line("SWEEP done");
+          sweep_at++;
+          running = false;
+        } else {
+          const SweepStep& st = sweep[sweep_at++];
+          log_line("SWEEP " + std::to_string(sweep_at) + " " + st.text);
+          const auto& A = st.a;
+          auto who_at = [&](std::size_t i) { return A.size() > i ? hexid(A[i]) : host.current_person(); };
+          auto obj_xy = [&](std::int32_t id, int& x, int& y) {
+            x = y = -1;
+            if (afu::script::Object* o = host.object_find(id)) {
+              x = r32o(o->m, afu::script::obj::kWorldX);
+              y = r32o(o->m, afu::script::obj::kWorldY) - std::int16_t(r32o(o->m, 0x40) & 0xffff) / 2;
+            }
+          };
+          int x = -1, y = -1;
+          using namespace afu::script;
+          if ((st.op == "look" || st.op == "talk" || st.op == "use" || st.op == "get" || st.op == "walkto") && !A.empty()) {
+            const std::int32_t id = hexid(A[0]), who = who_at(1);
+            obj_xy(id, x, y);
+            afu::script::Object* t = host.object_find(id);
+            const bool square = t && t->m[0xc9] == 2;
+            if (st.op == "look") {
+              if (host.closeup() && square) host.click(kUse, id, who, x, y, -1, true);
+              else host.click_with_line(kLook, id, who, x, y, -1, kLook, -1);
+            } else if (st.op == "talk") host.click_with_line(kTalk, id, who, x, y, -1, kTalk, -1);
+            else if (st.op == "use") {
+              if (host.closeup() && square) host.click_with_line(kUse, id, who, x, y, id, kUse, -1);
+              else host.click_with_line(kUse, id, who, x, y, -1, kUse, -1, true);
+            } else if (st.op == "get") host.click_with_line(kGet, id, who, x, y, -1, kGet, -1);
+            else host.click_with_line(kWalk, id, who, x - 1, y - 1, -1, kWalk, -1);
+          } else if (st.op == "useon" && A.size() >= 2) {
+            const std::int32_t item = hexid(A[0]), id = hexid(A[1]), who = who_at(2);
+            obj_xy(id, x, y);
+            host.click_with_line(kUse, id, who, x, y, item, kUse, item, true);
+          } else if (st.op == "useself" && !A.empty()) {
+            host.click(kUse, hexid(A[0]), who_at(1), -1, -1);
+          } else if (st.op == "walk" && A.size() >= 2) {
+            host.click_with_line(kWalk, -1, who_at(2), num(A[0]), num(A[1]), -1, kWalk, -1);
+          } else if (st.op == "select" && !A.empty()) {
+            host.set_current_person(hexid(A[0]));
+          } else if (st.op == "answer") {
+            for (const auto& v : A) sweep_answers.push_back(num(v));
+          } else if (st.op == "wait" && !A.empty()) {
+            sweep_until = r.room.clock + std::int32_t(std::atof(A[0].c_str()) * 0x123);
+          } else if (st.op == "limit" && !A.empty()) {
+            sweep_limit = std::int32_t(std::atof(A[0].c_str()) * 0x123);
+          } else if (st.op == "goto" && A.size() >= 2) {
+            host.set_world_i32(0x24, num(A[0]));
+            if (A.size() >= 3) host.set_world_i32(0x28, num(A[2]));
+            host.change_screen(num(A[1]), 0);
+          } else if (st.op == "click" && A.size() >= 2) {
+            mouse_x = num(A[0]);
+            mouse_y = num(A[1]);
+            press(mouse_x, mouse_y);
+            release(mouse_x, mouse_y);
+          } else if (st.op == "rclick") {
+            if (!host.keys_blocked) right_click();
+          } else if (st.op == "key" && !A.empty()) {
+            const int ch = num(A[0]);
+            if (menu_open) menu_act(pause_menu_key(menu, ch));
+            else if (ch == 27 && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
+            menu_sync();
+          } else if (st.op == "objects") {
+            for (const std::string& o : host.sweep_objects()) log_line("SWEEP obj " + o);
+          } else if (st.op == "state" && !A.empty()) {
+            if (std::ofstream out{fs::u8path(A[0])}; out) out << host.state_dump(!(A.size() > 1 && A[1] == "noplaces"));
+          } else if (st.op == "save" && !A.empty()) {
+            if (ship) host.sensor_block = afu::bridge::build_sensor_block(bridge.records);
+            const auto bytes = host.save_file();
+            if (std::ofstream out{fs::u8path(A[0]), std::ios::binary}; out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+          } else if (st.op == "shot" && !A.empty()) {
+            SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
+            SDL_SaveBMP(surf, A[0].c_str());
+            SDL_DestroySurface(surf);
+          } else if (st.op == "home") {  // back to where the run began, if a step went elsewhere
+            if (!ship && (host.current_sector() != sweep_home_world || host.current_screen() != sweep_home_screen)) {
+              log_line("SWEEP home from world " + std::to_string(host.current_sector()) + " screen " + std::to_string(host.current_screen()));
+              host.set_world_i32(0x24, sweep_home_world);
+              host.set_world_i32(0x28, 0);
+              host.change_screen(sweep_home_screen, 0);
+            }
+          } else if (st.op == "end") {
+            sweep_at = sweep.size();
+          } else {
+            log_line("SWEEP bad step: " + st.text);
+          }
+        }
+      } else if (r.room.clock - sweep_since > sweep_limit && !sweep_stuck_logged) {
+        sweep_stuck_logged = true;
+        log_line(std::string("SWEEP stuck (step ") + std::to_string(sweep_at) + "): script " + (host.runner.busy() ? "busy" : "idle") +
+                 (walking ? ", walking" : "") + (host.screen_changed ? ", screen change pending" : "") +
+                 (host.runner.line() ? ", line up" : "") + (menu_open ? ", menu open" : "") + (tric.open ? ", tricorder open" : "") + "; run ended");
+        running = false;
+      }
+    }
     if (save_at_ms >= 0 && now_ms >= save_at_ms && !host.runner.busy()) {  // tests: AFU_SAVEAT="ms,file"
       save_at_ms = -1;
       if (ship) host.sensor_block = afu::bridge::build_sensor_block(bridge.records);

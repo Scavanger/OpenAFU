@@ -2649,6 +2649,64 @@ std::vector<std::string> ScriptHost::self_check() {
   return out;
 }
 
+std::vector<std::string> ScriptHost::sweep_objects() {
+  std::vector<std::string> out;
+  for (const auto& [id, op] : objects_) {
+    Object& o = *op;
+    const char* where = list_contains(0x7c, o) ? "team"
+                      : list_contains(0x78, o) ? "down"
+                      : (o.m[script::obj::kFlags] & 0x40) ? "item"
+                      : std::int8_t(o.m[script::obj::kScreen]) == screen_ ? "screen" : "off";
+    char b[400];
+    std::snprintf(b, sizeof b, "%s %s kind=%d flags=%02x x=%d y=%d lists=%zu/%zu/%zu/%zu trans=%s sprite=%d %s", script::hex_id(id).c_str(),
+                  where, int(o.m[0xc9]), unsigned(o.m[script::obj::kFlags]), r32(o.m, script::obj::kWorldX), r32(o.m, script::obj::kWorldY),
+                  o.lists[0].size(), o.lists[1].size(), o.lists[2].size(), o.lists[3].size(), script::hex_id(r32(o.m, 0xcc)).c_str(),
+                  r32(o.m, 0xe8) != 0 ? 1 : 0, reinterpret_cast<const char*>(&o.m[0x48]));
+    out.push_back(b);
+  }
+  return out;
+}
+
+std::string ScriptHost::state_dump(bool with_places) {
+  std::string t;
+  char b[300];
+  std::snprintf(b, sizeof b, "world %d screen %d entrance %d person %d current %d phaser %d\n", r32(world_, 0x24), r32(world_, 0x20),
+                r32(world_, 0x28), r32(world_, 8), current_person_, r32(world_, 0x18));
+  t += b;
+  for (const auto& [list, v] : lists_) {
+    if (v.empty() || list == kScreenObjects) continue;
+    std::snprintf(b, sizeof b, "list %zx:", list);
+    t += b;
+    std::vector<std::int32_t> ids;
+    for (Object* o : v) ids.push_back(r32(o->m, script::obj::kId));
+    if (list != 0x7c && list != 0x78 && list != 0x8c && list != 0xa4) std::sort(ids.begin(), ids.end());  // (order kept where it matters)
+    for (std::int32_t i : ids) t += " " + script::hex_id(i);
+    t += "\n";
+  }
+  for (const RegionRecord& rec : region_records_) {
+    std::snprintf(b, sizeof b, "regions %d/%d:", rec.sector, rec.screen);
+    t += b;
+    for (std::uint8_t s : rec.states) t += char('0' + s % 10);
+    t += "\n";
+  }
+  for (const auto& [id, op] : objects_) {
+    const Object& o = *op;
+    std::snprintf(b, sizeof b, "obj %s flags=%02x screen=%d frame=%d", script::hex_id(id).c_str(), unsigned(o.m[script::obj::kFlags]),
+                  int(std::int8_t(o.m[script::obj::kScreen])), int(std::int16_t(r16(o.m, 0x0c))));
+    t += b;
+    if (with_places) {
+      std::snprintf(b, sizeof b, " at=%d,%d region=%d", r32(o.m, script::obj::kWorldX), r32(o.m, script::obj::kWorldY), r32(o.m, 0xc4));
+      t += b;
+    }
+    if (o.phaser && o.phaser->size() >= 10) {
+      std::snprintf(b, sizeof b, " phaser=%d/%d", int((*o.phaser)[7]), int((*o.phaser)[9]));
+      t += b;
+    }
+    t += "\n";
+  }
+  return t;
+}
+
 void ScriptHost::report(const char* where, const std::string& details) {
   std::string key = std::string(where) + ": " + details;
   if (!unhandled.insert(key).second) return;  // once per distinct case
