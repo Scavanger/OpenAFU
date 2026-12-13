@@ -347,7 +347,7 @@ static int session(int argc, char** argv) {
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     save = parse_savegame(bytes);
     if (save && SDL_getenv("AFU_SAVEINFO")) {
-      std::fprintf(stderr, "save sector %d screen %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
+      std::fprintf(stderr, "save sector %d screen %d mission %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->world34, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
       for (const auto& rec : save->objects[1]) { std::int32_t id; std::memcpy(&id, &rec[0], 4); std::fprintf(stderr, " %x", unsigned(id)); }
       std::fprintf(stderr, "\n");
     }
@@ -404,8 +404,14 @@ static int session(int argc, char** argv) {
   };
   apply_volumes();
   if (!loaded) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen",
-                             "Could not find the game files. Put this program next to openafu.ini (with data= lines).", nullptr);
+    // the original stops with its fatal-error routine when a world's files cannot be opened (ScreenLoadWorld,
+    // e.g. a beam-down to a mission with no world: missions 1 and 9): said, logged, and the program ends
+    std::string why = "Could not find the game files. Put this program next to openafu.ini (with data= lines).";
+    if (g.sessions > 0)
+      why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
+            ": its files are missing from the game's data.";
+    if (g.log) { std::fprintf(g.log, "%8.1f s  FATAL %s\n", double(SDL_GetTicks()) / 1000.0, why.c_str()); std::fflush(g.log); }
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen", why.c_str(), nullptr);
     return 1;
   }
   LoadedRoom& r = *loaded;

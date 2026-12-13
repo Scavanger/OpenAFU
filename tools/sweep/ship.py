@@ -40,10 +40,14 @@ HOT = {
 }
 
 
+def body_of(line):
+    return re.sub(r"^\s*[0-9.]+ s  ", "", line).strip()
+
+
 def interesting(line):
-    if re.search(r"^\s*[0-9.]+ s  (UNHANDLED|CHECK|FREEZE)\b|SWEEP stuck|SWEEP bad step", line):
+    if re.search(r"^\s*[0-9.]+ s  (UNHANDLED|CHECK|FREEZE|FATAL)\b|SWEEP stuck|SWEEP bad step", line):
         return True
-    body = line.split("  ", 2)[-1] if re.match(r"^\s*[0-9.]+ s  ", line) else line
+    body = body_of(line)
     return bool(ERRORS.search(body)) and not QUIET.search(body) and not body.startswith(("line [", "SWEEP obj", "SWEEP choice", "SWEEP request", "SWEEP bmenu"))
 
 
@@ -60,7 +64,7 @@ def do_run(name, save, steps, folder, env=None, limit=300):
     for extra in list(d.glob("*.bmp")) + list(d.glob("*.sav")) + list(d.glob("*.state")):
         shutil.copy2(extra, folder / f"{name}.{extra.name}")
     shutil.rmtree(d, ignore_errors=True)
-    found = sorted({l.split("  ", 1)[-1].strip() for l in log.splitlines() if interesting(l)})
+    found = sorted({body_of(l) for l in log.splitlines() if interesting(l)})
     if status != "exit":
         found.append(f"RUN {status}")
     if "SWEEP done" not in log and status == "exit":
@@ -169,9 +173,11 @@ def transporter(save, folder, jobs, missions=range(1, 10), levels=(0, 1, 2)):
         for d in levels:
             steps = ["limit 150", click("lift"), "wait 2", "pick 0", "wait 6", "shot t0.bmp"]
             if d == 2:  # nobody is put on the pads: the first two in the crew list
-                steps += ["click 28 325", "wait 1", "dclick 330 310", "wait 10", "dclick 330 310", "wait 10"]
-            steps += ["shot t1.bmp", "press 480 390", "move 480 380", "move 480 360", "move 480 340", "release 480 340",
-                      "wait 30", "shot t2.bmp", "end"]
+                steps += ["click 28 325", "wait 1", "dclick 330 310", "wait 12", "dclick 330 310", "wait 12"]
+            else:  # the mission's crew walk on one after another (and the map finds the place)
+                steps += ["wait 25"]
+            lever = ["press 480 390", "move 480 380", "move 480 360", "move 480 340", "release 480 340"]
+            steps += ["shot t1.bmp"] + lever + ["wait 15"] + lever + ["wait 30", "shot t2.bmp", "end"]
             env = {"AFU_MISSION": f"{m},1", "AFU_DIFFICULTY": str(d), "AFU_SWEEP_AFTER": "30",
                    "AFU_SWEEP_AFTERSAVE": "after.sav"}
             work.append((f"m{m}d{d}", steps, env))
