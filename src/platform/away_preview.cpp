@@ -1283,12 +1283,15 @@ static int session(int argc, char** argv) {
     if (const std::uint32_t h = sounds->play_file(name, 0, 0x7fff)) oneshots.push_back(h);
     else log_line(std::string("sound not played: ") + name);
   };
+  std::int32_t voice_end_clock = 0;  // (tests: when the last voice ends on the game's clock)
   auto play_voice = [&](const std::string& name, bool after = false) {  // 0x43197(name, 1): a voice file
     if (!voice) { log_line("voice " + name + ": no voice output"); return; }
     if (auto f = find_game_file(folders, name)) {
       if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
         if (!after) SDL_ClearAudioStream(voice);
         SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+        voice_end_clock = (after && r.room.clock - voice_end_clock < 0 ? voice_end_clock : r.room.clock) +
+                          std::int32_t(double(clip->samples.size()) * 0x123 / 22050.0);
         SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
         log_line("voice " + name);
       } else {
@@ -1329,7 +1332,14 @@ static int session(int argc, char** argv) {
     return true;
   };
   tp_io.voice = [&](const std::string& name) { play_voice(name); };
-  tp_io.voice_busy = [&] { return voice && SDL_GetAudioStreamQueued(voice) > 0; };
+  // the voice plays in real time; with AFU_SPEED above 1 (tests) the game would wait 12 times longer for it than
+  // a player does: there the wait counts the game's clock (22050 samples a second, 0x123 clock a second)
+  static const bool fast_test = SDL_getenv("AFU_SPEED") && std::atof(SDL_getenv("AFU_SPEED")) > 1.0;
+  tp_io.voice_busy = [&] {
+    if (!voice) return false;
+    if (fast_test) return r.room.clock - voice_end_clock < 0;
+    return SDL_GetAudioStreamQueued(voice) > 0;
+  };
   auto ids_of = [&](std::size_t list) {
     std::vector<std::int32_t> out;
     for (afu::script::Object* o : host.list_objects(list)) {
@@ -2338,8 +2348,9 @@ static int session(int argc, char** argv) {
   // choices and question boxes take the next "answer" (else 0, and the options are logged so the
   // caller can fork). Steps (WHO = crew id, default the current person; OBJ / ITEM = object ids, hex):
   //   look|talk|use|get|walkto OBJ [WHO]   useon ITEM OBJ [WHO]   useself ITEM [WHO]   walk X Y [WHO]
-  //   select WHO   answer N...   wait SECONDS   goto WORLD SCREEN [ENTRANCE]   click X Y   rclick   key CH
+  //   select WHO   answer N...   wait SECONDS   goto WORLD SCREEN [ENTRANCE]   click X Y   dclick X Y   rclick   key CH
   //   objects   state FILE [noplaces]   save FILE   shot FILE   limit SECONDS   home   end
+  //   autowarp SECTOR SYSTEM PLANET KIND PLACE [SPEED]   press X Y / move X Y / release X Y (a drag)   pick N (row N of an open bridge menu, logged "SWEEP bmenu ..." when it opens; N past the end closes it)
   // Every step is logged "SWEEP <n> <step>"; a step that does not settle within the limit (game
   // seconds, default 120) logs "SWEEP stuck" with what is still going on and ends the run.
   struct SweepStep { std::string op; std::vector<std::string> a; std::string text; };
@@ -2659,8 +2670,21 @@ static int session(int argc, char** argv) {
         pl.ms = -1;
       }
     if (sweep_reloaded) {  // the run went on in a new session (a beam-up): 5 s of it, then the end
+      // AFU_SWEEP_AFTER=seconds (default 5) of it, its lines answered; AFU_SWEEP_AFTERSAVE=file: a save at its end
       static std::int32_t reload_clock = r.room.clock;
-      if (r.room.clock - reload_clock > 5 * 0x123) {  // (a line there waits for a click: not answered)
+      static const double after = SDL_getenv("AFU_SWEEP_AFTER") ? std::atof(SDL_getenv("AFU_SWEEP_AFTER")) : 5.0;
+      static int line_turns = 0;
+      if (after > 5.0 && host.runner.line()) {
+        if (++line_turns > 2) { end_line(); line_turns = 0; }
+      }
+      if (r.room.clock - reload_clock > std::int32_t(after * 0x123) &&
+          (after <= 5.0 || !host.runner.busy() || r.room.clock - reload_clock > std::int32_t((after + 60) * 0x123))) {
+        if (const char* f = SDL_getenv("AFU_SWEEP_AFTERSAVE")) {
+          if (ship) host.sensor_block = afu::bridge::build_sensor_block(bridge.records);
+          const auto bytes = host.save_file();
+          if (std::ofstream out{fs::u8path(f), std::ios::binary}; out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+          log_line(std::string("SWEEP saved ") + f + " (world " + std::to_string(host.current_sector()) + " screen " + std::to_string(host.current_screen()) + ")");
+        }
         log_line(std::string("SWEEP done (the session was reloaded: ") + (ship ? "the ship" : "a save") +
                  (host.runner.busy() ? ", a script still running" : "") + ")");
         sweep_reloaded = false;
@@ -2711,6 +2735,16 @@ static int session(int argc, char** argv) {
         busy_since = r.room.clock;
       }
       if (asking_ship) { asking_ship = false; log_line("SWEEP contact-the-ship box closed"); }
+      {  // a bridge menu (0x1da38) is left open for a "pick" step; its options are logged once each time it opens
+        static std::string shown;
+        std::string t;
+        if (bmenu) {
+          t = "SWEEP bmenu kind " + std::to_string(bmenu->kind) + ", " + std::to_string(bmenu->items.size()) + " options:";
+          for (const auto& o : bmenu->items) t += " | " + o.substr(0, 50);
+        }
+        if (t != shown && !t.empty()) log_line(t);
+        shown = t;
+      }
       bool walking = false;
       for (const Actor& a : r.room.actors) walking = walking || (a.path && a.object >= 0);
       const bool calm = !host.runner.busy() && !host.screen_changed && !host.to_ship && !walking && !menu_open && !tric.open &&
@@ -2797,11 +2831,38 @@ static int session(int argc, char** argv) {
             host.set_world_i32(0x24, num(A[0]));
             if (A.size() >= 3) host.set_world_i32(0x28, num(A[2]));
             host.runner.post([&host, sc = num(A[1])] { host.change_screen(sc, 0); });
-          } else if (st.op == "click" && A.size() >= 2) {
+          } else if ((st.op == "click" || st.op == "dclick") && A.size() >= 2) {  // dclick: twice on the same clock
             mouse_x = num(A[0]);
             mouse_y = num(A[1]);
             press(mouse_x, mouse_y);
             release(mouse_x, mouse_y);
+            if (st.op == "dclick") {
+              press(mouse_x, mouse_y);
+              release(mouse_x, mouse_y);
+            }
+          } else if (st.op == "pick" && !A.empty()) {  // row N of an open bridge menu (beyond the last: outside it)
+            const std::size_t k = std::size_t(num(A[0]));
+            if (!bmenu) log_line("SWEEP pick: no menu open");
+            else {
+              if (k < bmenu_boxes.size()) {
+                mouse_x = (bmenu_boxes[k][0] + bmenu_boxes[k][2]) / 2;
+                mouse_y = (bmenu_boxes[k][1] + bmenu_boxes[k][3]) / 2;
+              } else {
+                mouse_x = 639;
+                mouse_y = 0;
+              }
+              press(mouse_x, mouse_y);
+              release(mouse_x, mouse_y);
+            }
+          } else if ((st.op == "press" || st.op == "move" || st.op == "release") && A.size() >= 2) {  // a drag, in parts
+            mouse_x = num(A[0]);
+            mouse_y = num(A[1]);
+            if (st.op == "press") press(mouse_x, mouse_y);
+            else if (st.op == "release") release(mouse_x, mouse_y);
+          } else if (st.op == "autowarp" && A.size() >= 5) {  // a script's autowarp to any place (0x210344..: 5 shorts)
+            for (int j = 0; j < 5; ++j) host.autowarp_target[std::size_t(j)] = std::int16_t(num(A[std::size_t(j)]));
+            host.set_global_210350(1);
+            host.set_global_210354(A.size() > 5 ? num(A[5]) : 900);
           } else if (st.op == "rclick") {
             if (!host.keys_blocked) right_click();
           } else if (st.op == "key" && !A.empty()) {

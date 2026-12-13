@@ -3,6 +3,7 @@
 
   bmp.py png IN.bmp [OUT.png]          convert (for viewing)
   bmp.py diff A.bmp B.bmp [OUT.png]    count differing pixels; OUT shows them in red over a dimmed A
+  bmp.py sheet OUT.png IN.bmp...       pictures at half size, two to a row (to look at several at once)
 """
 import struct
 import sys
@@ -88,9 +89,26 @@ def diff(a, b, out=None):
     return n
 
 
+def sheet(out, paths, cols=2):
+    imgs = [read(p) for p in paths]
+    w, h = 320, 240
+    rows_n = (len(imgs) + cols - 1) // cols
+    canvas = [[(40, 40, 40)] * (w * cols) for _ in range(h * rows_n)]
+    for i, (iw, ih, rows) in enumerate(imgs):
+        ox, oy = (i % cols) * w, (i // cols) * h
+        for y in range(min(h, ih // 2)):
+            src = rows[2 * y]
+            line = canvas[oy + y]
+            for x in range(min(w, iw // 2)):
+                line[ox + x] = src[2 * x]
+    write_png(out, w * cols, h * rows_n, canvas)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "png":
         w, h, rows = read(sys.argv[2])
         write_png(sys.argv[3] if len(sys.argv) > 3 else sys.argv[2].rsplit(".", 1)[0] + ".png", w, h, rows)
     elif sys.argv[1] == "diff":
         print(diff(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None))
+    elif sys.argv[1] == "sheet":
+        sheet(sys.argv[2], sys.argv[3:])
