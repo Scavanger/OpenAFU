@@ -56,3 +56,27 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 | F8 | w5 s9 reload: stasis field 0x50910 x 508 before save, 509 after | open (low) |
 | F9 | Silent conversation 5,17,11 talking to Aelont (slot 2) | open: compare with the original |
 | - | advice 0 on w3 s3 (f12-848): w003a000.dat starts with block 0 on line 1, the F4 case | fixed by b9ca7a7 (no report in r-f4) |
+
+# Part 2 (sweep-plan-2.md), started 2026-12-13
+
+## Tools added
+- Driver steps (away_preview.cpp "Sweep driver"): `pick N` (row N of an open bridge menu; each menu logs `SWEEP bmenu kind K, N options: ...` when it opens), `dclick X Y` (two clicks on one clock: the transporter's double click is 0x7d clock), `press/move/release X Y` (drags: transporter sliders, kit, engineering bars), `autowarp SECTOR SYSTEM PLANET KIND PLACE [SPEED]` (a script autowarp to any place; speed in hundredths, 900 = warp 9). After a beam-down the run goes on for AFU_SWEEP_AFTER seconds (lines answered) and AFU_SWEEP_AFTERSAVE=file saves there.
+- With AFU_SPEED > 1 the transporter's "ready" voice wait counts the game clock (voices play in real time; tests only).
+- `tools/sweep/ship.py bridge|rooms|transporter|warp SAVE --tag s1` -> `_to_delete\sweep\p2\s1\<group>-<save>\` (findings.txt, one log + pictures per run). Transporter mission-start saves -> `_to_delete\sweep\saves\m<M>d<D>.sav`.
+- `tools/sweep/fork.py p4|one|list|summary --tag s1`: conversation branches (re-run per option at every choice, breadth first, --depth 6 --runs 40) -> `p2\s1\fork\<name>\tree.json`.
+- `bmp.py sheet OUT.png A.bmp B.bmp ...` (half-size contact sheet). scenes.py has the b2 scene (its 20 s and 24 s pictures vary between runs of one build: the beam).
+- Frozen exe for part 2 runs: `_to_delete\sweep\exe\q1.exe` (= 16d7b58), use `SWEEP_EXE`.
+- Regression tag after part 2 start: q0 (HEAD ef573ff: 40 pictures identical to r-ship; disruptor 1.5 s varies as before).
+
+## Coverage
+- [x] Worlds: the data has away worlds 2-7 only (sl002..sl007.scr). w_00 = crew objects (no screens), w_10 = the 40 space scenes (combat, free-roam-findings.md), w_5f = the ship. No world 1, 8 or 9: item 1 needs nothing more. Missions 2-7 -> worlds 2-7, mission 8 -> world 5 (ScreenLoadWorld), missions 1 and 9 -> no world (F28).
+- [ ] Ship side: transporter s1 run done (see findings); bridge, rooms, warp to do.
+- [ ] Conversation branches (fork.py p4: 18 starts from part 1's runs).
+- [ ] Walking in.
+- [ ] Open items F10, F12, F14, F16, F17, F24.
+- [ ] Failure paths.
+
+## Findings (part 2)
+| # | What | Status |
+|---|------|--------|
+| F28 | Transporter with mission 1 or 9 (test hook AFU_MISSION) in list mode: the lever beams down to a world that does not exist; ours exited with code 1 silently | original does the same (0x6a559 sets 0x210a40 for every mission but -1/0, 0x67e6e gives 0xb, ScreenLoadWorld fails, fatal error). Ours now logs FATAL and says so (3216d23). Every ship save has mission -1; scripts set 2..8: not reachable in play unless a script gives mission 1/9 |
