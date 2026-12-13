@@ -1840,6 +1840,9 @@ static int session(int argc, char** argv) {
         else view_talk(object, talk);
         break;
       case 8:  // a talk on the ship
+        // 0x616d9: a world that has none yet (+0x24 == -1, as 0xaaa9c leaves a new world) is the ship's.
+        // (Every game here starts from savegame.0, where it is already 0x5f.)
+        if (host.world_i32(0x24) == -1) host.set_world_i32(0x24, 0x5f);
         clear();
         host.runner.post([&host, object, talk] {
           afu::script::Object* o = object != -1 ? host.object_find(object) : nullptr;
