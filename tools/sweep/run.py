@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[2]                     # OpenAFU-Source Code
 ROOT = REPO.parent                         # OpenAFU
-DEFAULT_EXE = ROOT / "build-playtest" / "src" / "platform" / "Release" / "openafu-away.exe"
+DEFAULT_EXE = Path(os.environ.get("SWEEP_EXE", ROOT / "build-playtest" / "src" / "platform" / "Release" / "openafu-away.exe"))
 RUNS = ROOT / "_to_delete" / "sweep" / "runs"
 INI = ROOT / "OpenAFU-game" / "openafu.ini"
 FLAGS = re.compile(r"\b(UNHANDLED|CHECK|FREEZE|CRASH)\b")
@@ -34,6 +34,8 @@ def prepare(name, exe):
         shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True, exist_ok=True)
     shutil.copy2(exe, d / "openafu-away.exe")
+    if exe.with_suffix(".pdb").exists():  # (names in backtraces)
+        shutil.copy2(exe.with_suffix(".pdb"), d / "openafu-away.pdb")
     # data= lines only (no away_save or films): tests say what they want through the environment
     lines = [l for l in INI.read_text().splitlines() if l.startswith(("data=", "program=", "native"))]
     lines.append("startup=off")

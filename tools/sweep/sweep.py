@@ -124,7 +124,8 @@ def sweep_screen(save, world, screen, entrances, tag, jobs=4):
                 (folder / n).unlink(missing_ok=True)
     team = [o for o in objs if o["where"] == "team"]
     crew = [o["id"] for o in team if o["flags"] & 0x20] or [o["id"] for o in team]
-    items = [o["id"] for o in objs if o["where"] == "item"]
+    # (the communicator on anything calls the ship and a beam-up ends the run: once, in its own run)
+    items = [o["id"] for o in objs if o["where"] == "item" and o["id"] != "0x7002"]
     targets = [o for o in objs if o["where"] in ("screen", "team") and (o["flags"] & 0x20) and not SKIP_NAMES.search(o["name"])]
     # one run per object
     work = []
@@ -141,6 +142,8 @@ def sweep_screen(save, world, screen, entrances, tag, jobs=4):
             steps += [f"walk {o['x']} {o['y']}", "home"]
         steps += ["wait 5", "end"]
         work.append((f"o{o['id'][2:]}", steps))
+    if crew:
+        work.append(("comm", ["limit 90", f"useself 7002 {crew[0][2:]}", "wait 5", "end"]))
 
     def go(w):
         name, steps = w

@@ -268,6 +268,7 @@ struct Shared {
   bool movies_on = true;  // 0x18955b, openafu.ini movies=on|off
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
+  int sessions = 0;       // sessions run so far (a beam-up or a load starts another)
   std::FILE* log = nullptr;  // openafu-away.log next to the program: what happened, for bug reports
   afu::space::CombatState combat;   // what lasts from battle to battle (P +0x75, 0x16642c)
   std::vector<std::uint8_t> program;  // STTNG.OVL: combat's arena starts from its globals
@@ -635,7 +636,7 @@ static int session(int argc, char** argv) {
     }
   };
   fill_panel();
-  if (const char* g = SDL_getenv("AFU_GOTO")) {  // tests: change to that screen at the start ("screen" or "world,screen")
+  if (const char* g = (::g.sessions == 0) ? SDL_getenv("AFU_GOTO") : nullptr) {  // tests: change to that screen at the start ("screen" or "world,screen")
     int w = -1, sc = -1, ent = 0;
     const int got = std::sscanf(g, "%d,%d,%d", &w, &sc, &ent);
     if (got >= 2) host.set_world_i32(0x24, w);
@@ -2339,7 +2340,10 @@ static int session(int argc, char** argv) {
   // seconds, default 120) logs "SWEEP stuck" with what is still going on and ends the run.
   struct SweepStep { std::string op; std::vector<std::string> a; std::string text; };
   std::vector<SweepStep> sweep;
-  if (const char* sf = SDL_getenv("AFU_SWEEP")) {
+  bool sweep_reloaded = false;  // a later session (beam-up, load): the steps were for the first one
+  if (const char* sf = SDL_getenv("AFU_SWEEP"); sf && g.sessions > 0) {
+    sweep_reloaded = true;
+  } else if (sf) {
     std::ifstream in{fs::u8path(sf)};
     for (std::string line; std::getline(in, line);) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -2650,6 +2654,14 @@ static int session(int argc, char** argv) {
         else if (pl.x < 1000) { press(pl.x, pl.y); release(pl.x, pl.y); }
         pl.ms = -1;
       }
+    if (sweep_reloaded) {  // the run went on in a new session (a beam-up): 5 s of it, then the end
+      static std::int32_t reload_clock = r.room.clock;
+      if (r.room.clock - reload_clock > 5 * 0x123 && !host.runner.busy()) {
+        log_line(std::string("SWEEP done (the session was reloaded: ") + (ship ? "the ship" : "a save") + ")");
+        sweep_reloaded = false;
+        running = false;
+      }
+    }
     if (sweep_at < sweep.size() || (!sweep.empty() && sweep_at == sweep.size())) {
       auto num = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 0)); };
       auto hexid = [](const std::string& v) { return std::int32_t(std::strtol(v.c_str(), nullptr, 16)); };
@@ -2707,7 +2719,26 @@ static int session(int argc, char** argv) {
           };
           int x = -1, y = -1;
           using namespace afu::script;
-          if ((st.op == "look" || st.op == "talk" || st.op == "use" || st.op == "get" || st.op == "walkto") && !A.empty()) {
+          // an event is done by the current person (0x37f93 sets world +8 from 0x20fda4): a step naming
+          // someone makes them current first, as the player switching to them would; one who is down
+          // or not in the team cannot act (picture_press)
+          static const std::set<std::string> kActs = {"look", "talk", "use", "get", "walkto", "useon", "useself", "walk"};
+          bool can_act = true;
+          if (kActs.count(st.op) && !ship) {
+            const std::size_t wi = (st.op == "useon" || st.op == "walk") ? 2 : 1;
+            const std::int32_t who = who_at(wi);
+            bool in_team = false;
+            for (afu::script::Object* m : host.away_team()) in_team = in_team || r32o(m->m, afu::script::obj::kId) == who;
+            if (!in_team || crew_down(who)) {
+              log_line("SWEEP skip: " + host.object_name(who) + (in_team ? " is down" : " is not in the team"));
+              can_act = false;
+            } else if (who != host.current_person()) {
+              host.set_current_person(who);
+              host.panel_changed = true;
+            }
+          }
+          if (!can_act) {
+          } else if ((st.op == "look" || st.op == "talk" || st.op == "use" || st.op == "get" || st.op == "walkto") && !A.empty()) {
             const std::int32_t id = hexid(A[0]), who = who_at(1);
             obj_xy(id, x, y);
             afu::script::Object* t = host.object_find(id);
@@ -3922,6 +3953,7 @@ static int session(int argc, char** argv) {
   }
   r.room.sounds = nullptr;
   sounds.reset();
+  g.sessions++;
   return reload ? kReload : 0;
 }
 
