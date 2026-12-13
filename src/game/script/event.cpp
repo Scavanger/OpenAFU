@@ -24,7 +24,10 @@ bool in_this_world(EventHost& host, const Object& o) {
 
 std::uint32_t execute_event_impl(EventHost& host, Object* self, std::uint8_t event, std::int32_t who, std::int32_t other,
                                  std::int32_t x, std::int32_t y) {
-  if (event > 6) return 0;  // "Unknown event type"
+  if (event > 6) {  // "Unknown event type"
+    host.report("execute", "unknown event type " + std::to_string(event));
+    return 0;
+  }
   EventState& st = host.events();
   const bool outermost = !st.executing;
   if (outermost) {

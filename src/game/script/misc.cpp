@@ -33,7 +33,9 @@ std::uint32_t execute_general(ResultHost& host, const ConditionContext&, std::sp
       case 8: host.f5732a(host.global_i32(0x2107d8), idx); break;
       case 9: host.f572f8(host.global_i32(0x2107d8), idx); break;
       case 10: host.f572c9(host.global_i32(0x2107d8), idx); break;
-      default: host.fatal("Internal Error");  // "Unknown Misc result"
+      default:
+        host.report("general result", "unknown misc result " + std::to_string(v));
+        host.fatal("Internal Error");  // "Unknown Misc result"
     }
   }
   return stop_flag(r);
@@ -62,7 +64,9 @@ std::uint32_t execute_communicate(ResultHost& host, const ConditionContext&, std
         wr_i32(g, 0, rd_i32(o->m, obj::kId));
       }
       g[8] = r[0x1c];
-    }  // else: "Invalid talk string for a hail (ie; no '@')"
+    } else {
+      host.report("communicate result", "object " + hex_id(rd_i32(r, 0x14)) + " has no '@' talk string (the original only logs it)");
+    }
   }
   host.f659b0();
   return stop_flag(r);

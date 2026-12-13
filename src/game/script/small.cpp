@@ -27,7 +27,11 @@ std::uint32_t execute_beam_down(ResultHost& host, const ConditionContext&, std::
 
 std::uint32_t execute_planet(ResultHost&, const ConditionContext&, std::span<const std::uint8_t> r) { return stop_flag(r); }
 
-std::uint32_t execute_encounter(ResultHost&, const ConditionContext&, std::span<const std::uint8_t>) { return 0; }
+std::uint32_t execute_encounter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t>) {
+  // 0xa50a6 only logs "Encounter react type not implemented" (original behaviour)
+  host.report("encounter result", "kind 12 is not implemented in the original either, in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1));
+  return 0;
+}
 
 std::uint32_t execute_trigger(ResultHost& host, const ConditionContext&, std::span<const std::uint8_t> r) {
   if (auto* t = host.trigger_find(rd_i32(r, 0x14))) {
@@ -39,7 +43,9 @@ std::uint32_t execute_trigger(ResultHost& host, const ConditionContext&, std::sp
       if (rd_i32(*t, 8) == 1) wr_i32(*t, 0x18, 0);
     }
     (*t)[5] = 1;
-  }  // else: "*****Invalid trigger id in object*****"
+  } else {
+    host.report("trigger result", "invalid trigger id " + hex_id(rd_i32(r, 0x14)) + " (the original only logs it)");
+  }
   return stop_flag(r);
 }
 

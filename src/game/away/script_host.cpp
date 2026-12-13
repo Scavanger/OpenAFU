@@ -272,7 +272,7 @@ class ScriptHost::Conv : public ConversationHost {
     }
     script::run_entries(h_, ctx, entries, [&](const script::ConditionContext& cc, Result& r) { return script::execute_result(h_, cc, r); });
   }
-  void log(const std::string& m) override { h_.unhandled.insert("conversation: " + m); }
+  void log(const std::string& m) override { h_.report("conversation", m); }
 
  private:
   static constexpr int kMenu = 0x7000001, kLine = 0x7000002;
@@ -330,9 +330,9 @@ Object* ScriptHost::object_find(std::int32_t id) {
   char name[32];
   std::snprintf(name, sizeof name, "o_%06x.bst", unsigned(id));
   auto f = find_game_file(r_.folders, name);
-  if (!f) return nullptr;
+  if (!f) { report("object_find", std::string("no file ") + name); return nullptr; }
   auto file = parse_object_file(*f);
-  if (!file) return nullptr;
+  if (!file) { report("object_find", std::string("cannot read ") + name); return nullptr; }
   auto o = std::make_unique<Object>();
   o->m = file->header;
   o->m.resize(0x108);
@@ -512,7 +512,10 @@ void ScriptHost::set_region_state(std::int32_t id, std::uint8_t on) {
   int index = -1;
   for (std::size_t k = 0; k < r_.room.regions.size(); ++k)
     if (r_.room.regions[k].id == id) { index = int(k); break; }
-  if (index < 0) return;  // "Couldn't find region"
+  if (index < 0) {  // "Couldn't find region" (the original only logs it)
+    report("region state", "no region " + std::to_string(id) + " on world " + std::to_string(world_number_) + " screen " + std::to_string(screen_));
+    return;
+  }
   const std::int32_t sector = r32(world_, 0x24), screen = r32(world_, 0x20);
   for (RegionRecord& rec : region_records_)
     if (rec.sector == sector && rec.screen == screen) {
@@ -650,7 +653,7 @@ std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, s
   try {
     return execute_event(object >= 0 ? object_find(object) : nullptr, event, who, other, x, y);
   } catch (const std::exception& e) {
-    unhandled.insert(std::string("stopped: ") + e.what());
+    report("stopped", e.what());
     events_.executing = false;
     return 0;
   }
@@ -692,7 +695,7 @@ void ScriptHost::click_with_line(std::uint8_t event, std::int32_t object, std::i
     try {
       talk(r32(world_, 0x24), *self, who, text, -1, -1, -1);
     } catch (const std::exception& e) {
-      unhandled.insert(std::string("stopped: ") + e.what());
+      report("stopped", e.what());
     }
     conversations_.replay_enabled = keep || true;
   });
@@ -1250,7 +1253,8 @@ void ScriptHost::f23b58(std::int32_t id) {
       "hypospra.mac", "c_phaser.mac", "extract.mac", "rodprog.mac", "redalert.mac", "buttn.mac", "buttn2.mac",
       "beep11.mac", "beep14.mac", "tactical.mac", "level21.mac"};
   if (tracing) trace.push_back("sound picture " + std::to_string(id) + (r_.room.sounds ? "" : " (no sound)"));
-  if (id < 500 || id >= 560 || !r_.room.sounds) return;
+  if (id < 500 || id >= 560) { report("sound result", "sound id " + std::to_string(id) + " outside the table (500..559)"); return; }
+  if (!r_.room.sounds) return;
   const std::uint32_t h = r_.room.sounds->play_file(kSounds[id - 500], 0, 0x7fff);
   if (tracing) trace.push_back(std::string("  handle ") + std::to_string(h));
   if (!h) return;
@@ -1304,7 +1308,10 @@ void ScriptHost::fab55e(Object* shooter_obj, Object& target) {
     if (sy < ty) code = across(7, 6, 5);
     else if (ty < sy - hh) code = across(10, 0, 2);
     else code = across(9, 6, 5);
-    if (!s || r32(shooter.m, 0xec) != 1) return;  // "User of phaser does not have correct sprite."
+    if (!s || r32(shooter.m, 0xec) != 1) {  // "User of phaser does not have correct sprite." (original: logs, returns)
+      report("phaser", object_name(r32(shooter.m, script::obj::kId)) + " has no crew picture to fire from");
+      return;
+    }
     cut_walk(*s);
     w32(s->s, spr::kListIndex, -1);
     start_animation(*r_.bank, *s, code + 0xc);
@@ -1615,7 +1622,7 @@ void ScriptHost::tick() {
       try {
         script::process_queue(*this, nullptr, 1);
       } catch (const std::exception& e) {
-        unhandled.insert(std::string("stopped: ") + e.what());
+        report("stopped", e.what());
       }
     });
   // timed results (0xa7be9): each object on list 0xa8 runs its timer list when its time comes. The
@@ -1634,7 +1641,7 @@ void ScriptHost::tick() {
           try {
             execute_event(o, script::kTimer, r32(world_, 8), -1, -1, -1);
           } catch (const std::exception& e) {
-            unhandled.insert(std::string("stopped: ") + e.what());
+            report("stopped", e.what());
             events_.executing = false;
           }
         }
@@ -1692,7 +1699,7 @@ void ScriptHost::tick() {
           script::process_queue(*this, o, 0);
           o->m[0x104] |= 2;
         } catch (const std::exception& e) {
-          unhandled.insert(std::string("stopped: ") + e.what());
+          report("stopped", e.what());
         }
       });
     }
@@ -1734,7 +1741,7 @@ void ScriptHost::action_squares() {
         try {
           execute_event(q, script::kUse, id, -1, -1, -1);
         } catch (const std::exception& e) {
-          unhandled.insert(std::string("stopped: ") + e.what());
+          report("stopped", e.what());
         }
         if (Actor* w2 = actor(std::uint32_t(r32(m->m, kSpriteField)))) w2->s[spr::kFlags] &= std::uint8_t(~0x24);
       }
@@ -2086,7 +2093,10 @@ void ScriptHost::advice_timer(std::int32_t advice, std::int32_t time) {
       return;
     }
     time = advice_time_from_file();
-    if (time == -1) return;  // "Bad timer val in advice timer"
+    if (time == -1) {  // "Bad timer val in advice timer" (the original only logs it; advice -2 / none ends here too)
+      if (advice_ != -1) report("advice timer", "no time for advice " + std::to_string(advice_));
+      return;
+    }
   }
   advice_due_ = r_.room.clock + time * 0x123;
   advice_period_ = time;
@@ -2384,7 +2394,7 @@ void ScriptHost::trigger_tick(int mode) {
           try {
             execute_event(o, script::kUse, 0, -1, -1, -1);
           } catch (const std::exception& e) {
-            unhandled.insert(std::string("stopped: ") + e.what());
+            report("stopped", e.what());
           }
         }
       });
@@ -2483,7 +2493,7 @@ void ScriptHost::run_conversation(int world, int number, int situation, int who)
     bool flag = false;
     conversations_.open(*conv_host_, world == 0 ? 0x5f : world, number, situation, who, true, flag);
   } catch (const std::exception& e) {
-    unhandled.insert(std::string("conversation stopped: ") + e.what());
+    report("conversation stopped", e.what());
   }
   events_.current = saved;
 }
@@ -2539,6 +2549,13 @@ Object* ScriptHost::object_from_sprite(std::uint32_t sprite) {
 
 void ScriptHost::fatal(const char* message) { throw std::runtime_error(message); }
 
+void ScriptHost::report(const char* where, const std::string& details) {
+  std::string key = std::string(where) + ": " + details;
+  if (!unhandled.insert(key).second) return;  // once per distinct case
+  if (on_report) on_report("UNHANDLED " + key);
+  else if (tracing) trace.push_back("UNHANDLED " + key);
+}
+
 void ScriptHost::f3c405(Object& o, std::int16_t x, std::int16_t y) {
   // 0x3c405 with no callback (0xa40ec: the team gathers at the leader): no arrival when they get there
   const std::int32_t id = r32(o.m, script::obj::kId);
@@ -2551,7 +2568,7 @@ std::int32_t ScriptHost::global_i32(std::uint32_t address) {
   if (address == 0x105344) return 480;
   if (address == 0x18955b) return movies_on ? 1 : 0;  // movies on (execute_general films)
   if (address == 0x2107d8) return 0;  // the computer (its state is ScriptHost::computer)
-  note("global_i32");
+  report("global_i32", "address " + script::hex_id(address) + " not connected (read as 0)");
   return 0;
 }
 

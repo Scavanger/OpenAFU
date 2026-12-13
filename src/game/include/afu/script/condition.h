@@ -1,7 +1,9 @@
 // Condition evaluation: a port of the original routine at 0xa5939 (newobj/result.cpp), instruction for instruction.
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "afu/script/object.h"
@@ -35,7 +37,19 @@ class ConditionHost {
   // The original reads absolute address 0x10.. when "other" is absent but a location is required (a null
   // pointer read that DOS/4GW allows). Default: zero.
   virtual std::int32_t low_memory_dword(std::uint32_t address) { (void)address; return 0; }
+  // Something a script asked for that the engine drops, ignores or cannot do (sweep plan, loud
+  // failures): an unknown result kind, an object that is not there, a request the original only logs.
+  // The host writes "UNHANDLED <where>: <details>" once per distinct case. Default: nothing.
+  virtual void report(const char* where, const std::string& details) { (void)where; (void)details; }
 };
+
+// "0x2080b": ids and values in UNHANDLED lines
+inline std::string hex_id(std::int64_t v) {
+  char b[24];
+  if (v < 0) std::snprintf(b, sizeof b, "%lld", static_cast<long long>(v));
+  else std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
+  return b;
+}
 
 struct ConditionContext {
   Object* self = nullptr;        // the object whose results are being run

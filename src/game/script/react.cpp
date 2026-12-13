@@ -69,10 +69,15 @@ std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::
       break;
     }
     default:  // original logs "ERROR: %s FILE: %s LINE: %d"
+      host.report("react result", "unknown target kind " + std::to_string(r[0x2c]) + " in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1) + " (the original only logs it)");
       break;
   }
 
-  if (sprites.empty()) return 0;  // "No react object in %x"
+  if (sprites.empty()) {  // "No react object in %x" (the original logs it and returns 0)
+    if (static_cast<std::int8_t>(r[0x2c] - 1) != 6)  // (a random member of an empty team: nothing to say)
+      host.report("react result", "no react object (target kind " + std::to_string(r[0x2c]) + ", object " + hex_id(rd_i32(r, 0x14)) + ") in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1));
+    return 0;
+  }
 
   const bool quick = r[0x2f] != 0;
   auto damage_slot = [&](Object& o) { return host.f275d0(sprite_of(o)) % 0xc; };
@@ -214,6 +219,7 @@ std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::
         break;
       }
       default:
+        host.report("react result", "unknown react kind " + std::to_string(r[0x2d]) + " in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1));
         break;
     }
   } else {  // command branch: record byte +0x2e is the damage (0x7f: revive)

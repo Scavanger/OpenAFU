@@ -51,7 +51,9 @@ std::uint32_t execute_result(ResultHost& host, const ConditionContext& ctx, Resu
         return run_results(ctx, list, [&](const ConditionContext& c, Result& n) { return execute_result(host, c, n, service); }, service);
       });
     case 12: return execute_encounter(host, ctx, img);
-    default: return 0;
+    default:
+      host.report("result", "unknown result kind " + std::to_string(rd_i8(r.image, 0x0b)) + " in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1));
+      return 0;
   }
 }
 

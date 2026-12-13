@@ -1,0 +1,24 @@
+# Sweep progress (resume from here)
+
+Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never pushed.
+
+## How to run things
+- Build: `"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" --build ..\build-playtest --config Release --parallel` (cmake is not on PATH; from Git Bash do not pass `/m`, it becomes a path). ctest: same folder, `ctest.exe -C Release` in build-playtest.
+- One headless run: `python tools/sweep/run.py NAME --limit 40 AFU_SAVE=... AFU_SHOTS=s:4000 ...` -> folder `OpenAFU\_to_delete\sweep\runs\NAME` (own exe copy, ini, log, save dir), SDL dummy, killed after the limit. Prints UNHANDLED / CHECK / FREEZE lines.
+- Pictures: `python tools/sweep/bmp.py png X.bmp` (no Pillow; pip installs are not allowed), `bmp.py diff A.bmp B.bmp out.png`.
+
+## Phase 0 (tools)
+- [x] 0.1 Loud failures: `ConditionHost::report(where, details)`; ScriptHost writes `UNHANDLED where: details` once per case to openafu-away.log at once (`on_report`), keeps them in `unhandled`, F12 writes them to `save\f12-N.txt`. Sites: unknown result kind, unknown event type, alter / react with no object, unknown react target / kind, encounter (not implemented in the original either), bad trigger id, hail object without '@', unknown misc result, script stops (fatal / exceptions), object file missing, region not found, sound id out of table, phaser shooter without crew picture, advice without time, unconnected global reads, bridge communicate kinds with no handler, conversation log messages.
+- [ ] 0.2 Thread guard + watchdog
+- [ ] 0.3 Self-checks (AFU_CHECK=1)
+- [ ] 0.4 Sweep driver (AFU_SWEEP)
+
+## Phase 1 (coverage)
+(not started)
+
+## Findings
+| # | What | Status |
+|---|------|--------|
+| F1 | Bridge request kind 8 (talk on the ship): 0x616d9 sets world +0x24 = 0x5f when it is -1 before TalkSay; ours does not | open |
+| F2 | Bridge requests kinds 0xc..0xf: 0x616d9 leaves them pending (no clear); ours clears them | open (low) |
+| F3 | Advice timer 0x3ccc4: when world +0xe4 == 0 and difficulty (0x18955c) == 1 the time is doubled; ours never doubles | open |

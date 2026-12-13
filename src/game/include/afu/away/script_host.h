@@ -200,7 +200,11 @@ class ScriptHost : public script::EventHost {
   bool tracing = false;
   std::string dist_trace_;
   std::vector<std::string> trace;          // engine calls, when tracing
-  std::set<std::string> unhandled;         // engine services called but not connected yet
+  std::set<std::string> unhandled;         // engine services called but not connected yet ("where: details")
+  // Each new UNHANDLED case as it happens (the front end writes it to openafu-away.log at once, so a
+  // run that freezes afterwards still has it). Any thread; one side runs at a time.
+  std::function<void(const std::string&)> on_report;
+  void report(const char* where, const std::string& details) override;
   std::vector<ClickArea> areas;
   std::string object_name(std::int32_t id);
 
@@ -453,7 +457,7 @@ class ScriptHost : public script::EventHost {
   }
 
  private:
-  void note(const char* what) { unhandled.insert(what); }
+  void note(const char* what) { report("host", what); }
   // 0x3ccc4 (the advice part): the advice the crew gives when talked to (-1 none, -2 none either)
   void set_advice(std::int32_t advice) {
     if (advice == -1) return;

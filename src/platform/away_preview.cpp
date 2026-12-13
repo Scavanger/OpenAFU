@@ -410,6 +410,10 @@ static int session(int argc, char** argv) {
   std::vector<std::uint32_t> oneshots;  // a mission start (not a loaded save) begins with the world's music
   ScriptHost host(r, world, screen);
   host.ship_side = world == 0x5f;
+  host.on_report = [](const std::string& t) {  // sweep: loud failures, written at once
+    if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
+    if (SDL_getenv("AFU_TRACE")) std::fprintf(stderr, "%s\n", t.c_str());
+  };
   std::string palette_cause;  // what last set colours, for the log (a colour change is logged with it)
   r.room.on_palette = [&r, &palette_cause](std::uint32_t data) {  // RGBP in a sprite (0x14874(data, 0x100, 0, 0)): all 256, 6-bit
     palette_cause = "colours from " + r.bank->name_of(data);
@@ -1825,7 +1829,11 @@ static int session(int argc, char** argv) {
       case 9: clear(); open_transporter(); break;  // 0x616d9: the conversation is dropped, result 1 (the transporter room)
       case 10: case 0x10: clear(); combat_pending = true; break;
       case 0xb: case 0xc: case 0xd: case 0xe: case 0xf: case 0x11: clear(); break;
-      default: break;
+      case 0: case 1: case 2: case 3: case 6: case 0xff: break;  // (the hail box / f659b0 has them)
+      default:
+        host.report("communicate", "kind " + std::to_string(kind) + " (conversation " + std::to_string(conv) + ", object " +
+                                      afu::script::hex_id(object) + ") left pending: no bridge handler");
+        break;
     }
   };
   auto door = [&](int actor, int set) {
@@ -2664,6 +2672,11 @@ static int session(int argc, char** argv) {
         SDL_SaveBMP(surf, (base / "save" / (std::string(name) + ".bmp")).string().c_str());
         SDL_DestroySurface(surf);
         log_line("F12: snapshot " + sav.filename().string() + (host.runner.busy() ? " (a script was running)" : ""));
+        // what the engine dropped or could not do so far this session (sweep: loud failures)
+        if (std::ofstream txt(base / "save" / (std::string(name) + ".txt")); txt) {
+          txt << "world " << host.current_sector() << " screen " << host.current_screen() << (host.runner.busy() ? " (a script was running)" : "") << "\n";
+          for (const auto& u : host.unhandled) txt << "UNHANDLED " << u << "\n";
+        }
         notice = "Snapshot saved for a bug report.";
         notice_until = r.room.clock + 0x123;
         continue;

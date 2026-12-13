@@ -15,7 +15,10 @@ void copy_cstr(std::span<std::uint8_t> dst, std::size_t at, std::span<const std:
 std::uint32_t execute_alter(ResultHost& host, const ConditionContext& ctx, std::span<const std::uint8_t> a) {
   Object* target = nullptr;
   if (std::int32_t id = rd_i32(a, 0x14); id != -1) target = host.object_find(id == 0x10 ? ctx.who : id);
-  if (!target) return 2;  // "No object to alter"
+  if (!target) {  // "No object to alter" (the original logs it and returns 2)
+    host.report("alter result", "no object " + hex_id(rd_i32(a, 0x14)) + " to alter");
+    return 2;
+  }
   std::span<std::uint8_t> t = target->m;
   auto sprite = [&] { return static_cast<std::uint32_t>(rd_i32(t, 0xe8)); };
   auto sprite_kind = [&] { return rd_i32(t, 0xec); };
