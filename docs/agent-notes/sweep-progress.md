@@ -34,4 +34,4 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 | F7 | `UNHANDLED react result: no react object (target kind 1, object -1) in 0x20a06` on arriving at w2 s10 by AFU_GOTO (both builds) | open: check whether a real arrival does it |
 | F8 | w5 s9 reload: stasis field 0x50910 x 508 before save, 509 after | open (low) |
 | F9 | Silent conversation 5,17,11 talking to Aelont (slot 2) | open: compare with the original |
-| - | advice 0 on w3 s3 (f12-848): no block 0 in the file, the original logs "Bad timer val" too | not a bug |
+| - | advice 0 on w3 s3 (f12-848): w003a000.dat starts with block 0 on line 1, the F4 case | fixed by b9ca7a7 (no report in r-f4) |
