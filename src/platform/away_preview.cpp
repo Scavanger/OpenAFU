@@ -2680,7 +2680,12 @@ static int session(int argc, char** argv) {
         sweep_line_turns = 0;
       }
       auto pick = [&](const std::vector<std::string>& options, const char* kind) {
-        int k = 0;
+        // a given answer, else the next option of a box already seen (a menu that comes back after each
+        // answer is walked through, which ends with its way out), else the first
+        static std::map<std::string, int> seen;
+        std::string key = kind;
+        for (const auto& o : options) key += "|" + o;
+        int k = seen[key]++ % int(std::max<std::size_t>(options.size(), 1));
         if (!sweep_answers.empty()) { k = sweep_answers.front(); sweep_answers.pop_front(); }
         if (k >= int(options.size())) k = int(options.size()) - 1;
         std::string t = "SWEEP " + std::string(kind) + " " + std::to_string(options.size()) + " options, picked " + std::to_string(k) + ":";
@@ -2690,7 +2695,9 @@ static int session(int argc, char** argv) {
       };
       if (const auto* m = host.runner.menu()) { host.runner.answer(pick(*m, "choice")); cbox.reset(); }
       else if (const auto* q = host.runner.asked()) { host.runner.answer(pick(q->buttons, "request")); req_icon.reset(); }
-      if (tric.open && !host.runner.busy()) { tric.open = false; host.tricorder_pending = false; log_line("SWEEP tricorder closed"); }
+      static int tric_turns = 0;  // (the script that opened it may wait for it: closed after a few turns)
+      tric_turns = tric.open ? tric_turns + 1 : 0;
+      if (tric.open && (!host.runner.busy() || tric_turns > 8)) { tric.open = false; host.tricorder_pending = false; log_line("SWEEP tricorder closed"); }
       if (asking_ship) { asking_ship = false; log_line("SWEEP contact-the-ship box closed"); }
       bool walking = false;
       for (const Actor& a : r.room.actors) walking = walking || (a.path && a.object >= 0);
