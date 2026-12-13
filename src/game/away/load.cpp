@@ -87,7 +87,8 @@ void add_crew(LoadedRoom& r, int who, int x, int y) {
 }
 
 std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
-                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active, bool objects) {
+                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active, bool objects,
+                                    std::unique_ptr<SpriteBank>* bank) {
   LoadedRoom r;
   r.folders = folders;
   char name[32];
@@ -144,7 +145,8 @@ std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& fo
       else cur += char((*f)[k]);
     }
   }
-  r.bank = std::make_unique<SpriteBank>(folders);
+  if (bank && *bank) r.bank = std::move(*bank);
+  else r.bank = std::make_unique<SpriteBank>(folders);
 
   // icon.map: lines "hexid file  # comment"
   if (auto f = find_game_file(folders, "icon.map")) {

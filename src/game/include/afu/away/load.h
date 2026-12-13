@@ -38,8 +38,11 @@ std::optional<std::filesystem::path> locate_game_file(const std::vector<std::fil
 // Loads world/screen: background sbWWWSSS.scr, regions stWWWSSS.scr, the active objects of wWWSSobj.bst
 // with their sprites, and the away team at the given spots. `active`: object ids to treat as active
 // (empty: the objects' own flags). objects=false: leave them out (the script system sets them up). nullopt if the background is missing.
+// `bank`: the session's sprite files, taken over (only when the screen loads) so that sprites made from them
+// outside the room (the panel's portrait and items, a speaker's head) stay valid, as the original's pointers do.
 std::optional<LoadedRoom> load_room(const std::vector<std::filesystem::path>& folders, int world, int screen,
-                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active = {}, bool objects = true);
+                                    const std::vector<CrewSpot>& crew, const std::vector<std::int32_t>& active = {}, bool objects = true,
+                                    std::unique_ptr<SpriteBank>* bank = nullptr);
 
 // A ship room (bridge.rm, transp.rm, viewscr.rm, holodeck.rm: 0x1499c): its palette half and picture,
 // sprite.lst and icon.map; no walk regions or objects.

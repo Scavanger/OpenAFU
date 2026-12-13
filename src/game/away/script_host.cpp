@@ -983,7 +983,9 @@ void ScriptHost::change_screen(int screen, int flag) {
     to_ship = true;
     return;
   }
-  auto fresh = load_room(r_.folders, sector, screen, {}, {}, false);
+  // (the session's sprite files are kept: the original's pictures outside the screen, such as the panel's
+  // portrait, point into files that stay loaded; a new bank renumbered them under those sprites)
+  auto fresh = load_room(r_.folders, sector, screen, {}, {}, false, &r_.bank);
   if (!fresh) { note("screen change: screen not found"); return; }
   world_[0] = 0;
   stop_sound_bed = true;  // 0x22ce4(0): the music or ambient stops; the new screen's ambient follows (0x3bc19)
