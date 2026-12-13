@@ -1319,6 +1319,7 @@ static int session(int argc, char** argv) {
     for (std::int32_t id : ids)
       if (afu::script::Object* o = host.object_find(id)) host.list_append(list, *o);
   };
+  std::function<void(const afu::bridge::TransporterLists&)> beam_down_with;  // (set below)
   auto open_transporter = [&] {
     int mission = host.world_i32(0x34);
     if (const char* m = SDL_getenv("AFU_MISSION")) {  // tests: "mission,screen" as a beam-down result sets them
@@ -1346,6 +1347,30 @@ static int session(int argc, char** argv) {
       if (id == 0x7002 || (id == 0x7003 && no_phaser)) continue;
       if (afu::script::Object* o = host.object_find(id)) { o->m[0x30] = 0xff; o->m[4] |= 0x40; }
       equipment.push_back(id);
+    }
+    if (mission == 6) {
+      // 0x696db, mission 6 (the Unity Device, by shuttlecraft): no room, no sliders (0x6955c), no dissolve
+      // (0x694db); 0x6a559(0) puts the mission's crew in the team and moves the phaser, the tricorder and
+      // the mission's kit, whatever the difficulty, and the away mission starts (0xb)
+      afu::bridge::TransporterLists l;
+      const auto& mk = afu::bridge::mission_kit(mission);
+      std::vector<std::int32_t> crew = ids_of(0x74);
+      for (std::int32_t id : mk.crew)
+        if (auto it = std::find(crew.begin(), crew.end(), id); it != crew.end()) {
+          l.team.push_back(id);
+          crew.erase(it);
+        }
+      l.crew = crew;
+      std::vector<std::int32_t> kit_ids = {0x7003, 0x7001};
+      kit_ids.insert(kit_ids.end(), mk.kit.begin(), mk.kit.end());
+      for (std::int32_t id : kit_ids)
+        if (auto it = std::find(equipment.begin(), equipment.end(), id); it != equipment.end()) {
+          l.kit.push_back(id);
+          equipment.erase(it);
+        }
+      l.equipment = equipment;
+      beam_down_with(l);
+      return;
     }
     if (!(drop_title(), afu::bridge::begin_ship_room(tp_room, r, "transp.rm"))) return;
     if (!afu::bridge::open_transporter(tp, r, ids_of(0x74), equipment, mission, g.difficulty, tp_io)) {
@@ -1657,8 +1682,7 @@ static int session(int argc, char** argv) {
   };
   // 0x696db = 0xb, then 0x1319a: the lists as the transporter leaves them, the mission's world and
   // screen, the team at the beam-down entrance; the away screen starts from that state
-  auto beam_down = [&] {
-    const afu::bridge::TransporterLists l = afu::bridge::close_transporter(tp, r);
+  beam_down_with = [&](const afu::bridge::TransporterLists& l) {
     set_list(0x74, l.crew);
     set_list(0x7c, l.team);
     std::vector<std::int32_t> kit = l.kit;
@@ -1701,6 +1725,7 @@ static int session(int argc, char** argv) {
     reload = true;
     running = false;
   };
+  auto beam_down = [&] { beam_down_with(afu::bridge::close_transporter(tp, r)); };
   // 0x5fe31: active objects of world 0x5f screen n (names +0x48); `hail`: only those with a picture
   // to show on the viewscreen (i16 +0xe not -1)
   auto screen_objects = [&](int screen_id, bool hail = false) {

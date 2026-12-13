@@ -107,6 +107,9 @@ void transporter_release(Transporter& t, away::LoadedRoom& r, int x, int y);
 void transporter_menu_done(Transporter& t, away::LoadedRoom& r, int value);
 // 0x696db after the loop: who goes back to the lists (world +0x74 crew, +0x84 equipment; on energize
 // +0x7c the team and +0x80 the kit).
+// 0x16119c: each mission's crew (difficulty 0 and 1 put them on the pads) and kit (+0x14)
+struct MissionKit { std::vector<std::int32_t> crew, kit; };
+const MissionKit& mission_kit(int mission);
 struct TransporterLists {
   std::vector<std::int32_t> crew, team, kit, equipment;
   std::vector<int> team_pads;  // the pad each of the team stood on (-1 none)

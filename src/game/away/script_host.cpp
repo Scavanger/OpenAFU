@@ -795,11 +795,23 @@ void ScriptHost::place_list(std::size_t list, bool no_team, bool at_entrance, in
       continue;
     }
     if (list == 0xa4 && std::int8_t(o->m[script::obj::kScreen]) != screen) continue;  // (shown only on its screen)
-    bool exists = false;  // (a picture already made for it in this room: the save's team)
-    for (const Actor& a : r_.room.actors) if (a.object == id && (id >= 0x10 || a.crew)) exists = true;
-    if (exists) continue;
+    // a picture already made for it in this room (the save's team, a member who came round here): the
+    // original places an existing sprite again too, when the object is on this screen (without the
+    // entrance, except for list 0x8c) or is a crew member of the team; any other is hidden
+    std::size_t existing = SIZE_MAX;
+    for (std::size_t k = 0; k < r_.room.actors.size(); ++k)
+      if (r_.room.actors[k].object == id && (id >= 0x10 || r_.room.actors[k].crew)) existing = k;
+    bool to_entrance = at_entrance;
+    if (existing != SIZE_MAX) {
+      if (std::int8_t(o->m[script::obj::kScreen]) == screen) {
+        if (list != 0x8c) to_entrance = false;
+      } else if (!(id < 0x10 && list == 0x7c)) {
+        hide(r_.room.actors[existing]);
+        continue;
+      }
+    }
     int x = r32(o->m, script::obj::kWorldX), y = r32(o->m, script::obj::kWorldY);
-    if (at_entrance) {  // (an entrance with no such slot leaves the place: the original reads stale values)
+    if (to_entrance) {  // (an entrance with no such slot leaves the place: the original reads stale values)
       if (entrance_place(screen, entrance & 0xf, ((place % 4) + 4) % 4, x, y)) {
         w32(o->m, script::obj::kWorldX, x);
         w32(o->m, script::obj::kWorldY, y);
@@ -809,14 +821,24 @@ void ScriptHost::place_list(std::size_t list, bool no_team, bool at_entrance, in
     o->m[script::obj::kScreen] = std::uint8_t(screen);
     const std::int16_t bitmap = std::int16_t(r16(o->m, 0x0e));
     std::size_t made = r_.room.actors.size();
-    if (id < 0x10) add_crew(r_, id, x, y);
+    if (existing != SIZE_MAX) {
+      made = existing;
+      Actor& e = r_.room.actors[existing];
+      cut_walk(e);  // 0x24d94
+      if (x != -1 && y != -1) {
+        move_to(e, x, y);
+        e.obj_x = x;
+        e.obj_y = y;
+      }
+      e.s[spr::kFlags] |= spr::kVisible;
+    } else if (id < 0x10) add_crew(r_, id, x, y);
     else if (bitmap != -1 && sprite_create(bitmap) != 0) {
       Actor& a = r_.room.actors.back();
       if (x != -1 && y != -1) move_to(a, x, y);
       sprite_set_owner(kSpriteTag | std::uint32_t(made), *o);
     }
-    if (r_.room.actors.size() == made) continue;
-    Actor& a = r_.room.actors.back();
+    if (existing == SIZE_MAX && r_.room.actors.size() == made) continue;
+    Actor& a = r_.room.actors[made];
     w32(o->m, kSpriteField, std::int32_t(kSpriteTag | made));
     w32(o->m, 0xec, 1);
     if (!(o->m[script::obj::kFlags] & script::obj::kInInventory)) {
@@ -831,7 +853,7 @@ void ScriptHost::place_list(std::size_t list, bool no_team, bool at_entrance, in
       start_animation(*r_.bank, a, pose);
       if (pose != 0x4e) settle(r_.room, *r_.bank, a);
       a.depth = -y;
-      if (at_entrance && (entrance & 0x80) && x != -1 && y != -1) {  // a few steps into the room
+      if (to_entrance && (entrance & 0x80) && x != -1 && y != -1) {  // a few steps into the room
         static constexpr int kStep[3] = {-1, 0, 1};  // 0x1683c8
         const int size = size_at(r_.room.regions, x, y, 2).value_or(0x100);
         const int k = (size * 0x1e + 0x80) >> 8;
@@ -877,7 +899,8 @@ void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::o
   // come back from one (they stand where they were)
   const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
   // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
-  const std::vector<Object*> came_round = place_downed_crew();
+  // (0xa1953 also gets those who came round back up and into the team, before the team is placed)
+  for (Object* o : place_downed_crew()) fa52f8(*o, 1);
   for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
   const int with_team = int(lists_[0x8c].size());
   place_list(0x8c, closeup, at_entrance, 0);
@@ -890,7 +913,6 @@ void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::o
     place_list(0x7c, closeup, at_entrance, index + with_team);
   }
   setup_screen();
-  for (Object* o : came_round) fa52f8(*o, 1);  // (0xa1953: they get up and rejoin the team)
   if (now) {
     apply_screen_entry(*now);
     // the screen's start-up event (w_XXstrt.bst), not when coming back from a close-up
