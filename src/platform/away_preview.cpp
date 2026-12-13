@@ -2510,6 +2510,9 @@ static int session(int argc, char** argv) {
   std::int32_t fx_clock = -1;
   std::vector<std::uint32_t> last_dump;
   if (start_room == 1) open_transporter();  // 0x1319a: the room of the ship world +0x20 names
+  // 0x1319a: back from the away loop with world +0x20 = 0xfe the game ends at once (0x146b8), before
+  // the bridge or any of its triggers runs
+  if ((start_room & 0xff) == 0xfe) end_game(start_room >> 8);
   if (const char* e = SDL_getenv("AFU_ENDGAME"); e && ship) end_game(std::atoi(e));  // tests: the end of the game n
   if (const char* e = SDL_getenv("AFU_AUTOWARP"); e && ship) {  // tests: "code,speed" as a script's autowarp
     long code = 0, speed = 0;
@@ -3198,6 +3201,9 @@ static int session(int argc, char** argv) {
         if (std::ofstream out(p, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
         g.next_save = p;
         g.ship_room = host.world_i32(0x20);
+        // 0x3bcf1's result: a script's screen 0xfe (an ending) carries its entrance, which 0x1319a
+        // passes to 0x146b8 as the ending's number (the whole team down: entrance 2, the inquiry)
+        if (g.ship_room == 0xfe) g.ship_room = host.world_i32(0x28) << 8 | 0xfe;
         reload = true;
         running = false;
       }

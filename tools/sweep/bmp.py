@@ -29,10 +29,47 @@ def read_ppm(b):
     return w, h, rows
 
 
+def read_png(b):  # 8-bit RGB / RGBA, as write_png and the emulator write them
+    i, idat, w, h, ct = 8, b"", 0, 0, 2
+    while i < len(b):
+        n = struct.unpack(">I", b[i:i + 4])[0]
+        t, c = b[i + 4:i + 8], b[i + 8:i + 8 + n]
+        if t == b"IHDR":
+            w, h = struct.unpack(">II", c[:8])
+            ct = c[9]
+        elif t == b"IDAT":
+            idat += c
+        i += 12 + n
+    raw, bpp = zlib.decompress(idat), (4 if ct == 6 else 3)
+    stride, prev, rows = w * bpp, bytearray(w * bpp), []
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0
+            up = prev[x]
+            ul = prev[x - bpp] if x >= bpp else 0
+            if f == 1:
+                line[x] = (line[x] + a) & 255
+            elif f == 2:
+                line[x] = (line[x] + up) & 255
+            elif f == 3:
+                line[x] = (line[x] + (a + up) // 2) & 255
+            elif f == 4:
+                pp = a + up - ul
+                pa, pb, pc = abs(pp - a), abs(pp - up), abs(pp - ul)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else up if pb <= pc else ul)) & 255
+        rows.append([tuple(line[bpp * x:bpp * x + 3]) for x in range(w)])
+        prev = line
+    return w, h, rows
+
+
 def read(path):
     b = open(path, "rb").read()
     if b[:2] == b"P6":
         return read_ppm(b)
+    if b[:4] == b"\x89PNG":
+        return read_png(b)
     off = struct.unpack_from("<I", b, 10)[0]
     w, h = struct.unpack_from("<ii", b, 18)
     bpp = struct.unpack_from("<H", b, 28)[0]
