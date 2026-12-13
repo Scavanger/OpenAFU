@@ -12,7 +12,10 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace afu::dos {
@@ -58,6 +61,10 @@ class GameFiles {
   bool exists(const std::string& name) const;
   // Names (lower case, '/'-separated, relative) and sizes of the files in a folder ("" = top).
   std::vector<std::pair<std::string, int64_t>> list(const std::string& folder) const;
+  // A data file as the game itself finds it (ResourceOpen 0x1636c / ZipFind): a loose file of that name
+  // (installed folder or CD) before the copy inside the CD's STTNG.ZIP. Whole file; nullopt if there is
+  // none. Safe to call from several threads.
+  std::optional<std::vector<uint8_t>> resource(const std::string& name) const;
   // A short description of where the game was found, for the log and the settings screen.
   const std::string& description() const { return description_; }
 
@@ -82,7 +89,13 @@ class GameFiles {
   std::vector<uint8_t> read_all(const Entry& e) const;
   static std::string key(const std::string& dos_name);
 
+  struct Member { uint32_t local = 0, csize = 0, usize = 0; uint16_t method = 0; };
+  void index_data_archive() const;  // STTNG.ZIP's directory, read on first use
+
   std::map<std::string, Entry> files_;  // key: lower-case relative path with '/'
+  mutable std::mutex mu_;
+  mutable bool indexed_ = false;
+  mutable std::unordered_map<std::string, Member> members_;  // STTNG.ZIP: lower-case name -> where
   std::string description_;
 };
 

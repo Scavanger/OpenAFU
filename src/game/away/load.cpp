@@ -51,9 +51,21 @@ std::optional<std::filesystem::path> locate_game_file(const std::vector<std::fil
   return std::nullopt;
 }
 
+namespace {
+GameFileSource& game_file_source() {
+  static GameFileSource source;
+  return source;
+}
+}  // namespace
+
+void set_game_file_source(GameFileSource source) { game_file_source() = std::move(source); }
+
 std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
   const auto path = locate_game_file(folders, name);
-  if (!path) return std::nullopt;
+  if (!path) {
+    if (const auto& source = game_file_source()) return source(name);
+    return std::nullopt;
+  }
   std::ifstream in(*path, std::ios::binary);
   if (!in) return std::nullopt;
   return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

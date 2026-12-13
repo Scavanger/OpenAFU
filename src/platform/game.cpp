@@ -50,6 +50,7 @@
 #include "film_player.h"
 #include "watchdog.h"
 #include "combat_screen.h"
+#include "source_picker.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
 #include "afu/bridge/transporter.h"
@@ -289,6 +290,7 @@ struct Shared {
   std::FILE* log = nullptr;  // openafu.log next to the program: what happened, for bug reports
   afu::space::CombatState combat;   // what lasts from battle to battle (P +0x75, 0x16642c)
   std::vector<std::uint8_t> program;  // STTNG.OVL: combat's arena starts from its globals
+  std::shared_ptr<afu::dos::GameFiles> game;  // the player's copy of the game (game= in openafu.ini)
 };
 Shared g;
 constexpr int kReload = 2;
@@ -311,6 +313,68 @@ class CombatSoundsOn final : public CombatSounds {
   SdlSounds& s_;
 };
 
+// The window (640 x 480 game pictures scaled into it); made once, by the game copy chooser or the first session.
+static void make_window(const std::string& title) {
+  if (g.window) return;
+  g.window = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
+  g.renderer = SDL_CreateRenderer(g.window, nullptr);
+  SDL_SetRenderLogicalPresentation(g.renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  g.texture = SDL_CreateTexture(g.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
+  SDL_HideCursor();  // the game draws its own pointer
+  SDL_SetTextureScaleMode(g.texture, SDL_SCALEMODE_NEAREST);
+}
+
+static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
+
+// Where the game's files come from. Developers list folders in openafu.ini ("data=" lines, read by each
+// session). Players pick their copy of the game (a folder, CD drive or CD image) in the chooser on the first
+// start, or when Shift is held while OpenAFU starts; it is remembered as "game=" in openafu.ini.
+// False if the player closed the chooser.
+static bool choose_game() {
+  const char* base_c = SDL_GetBasePath();
+  const fs::path base = base_c ? from_utf8(base_c) : fs::current_path();
+  const fs::path ini = base / "openafu.ini";
+  std::vector<std::string> lines;
+  std::string picked;
+  if (std::ifstream in(ini); in)
+    for (std::string line; std::getline(in, line);) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+      if (line.rfind("data=", 0) == 0) return true;
+      if (line.rfind("game=", 0) == 0) picked = line.substr(5);
+      lines.push_back(line);
+    }
+  const bool ask = afu::platform::shift_held();
+  std::string problem;
+  if (!picked.empty() && !ask) {
+    std::string report;
+    g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
+    if (!g.game) problem = "The game copy used before (" + picked + ") could not be used: " + report;
+  }
+  if (!g.game) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) return false;
+    make_window(std::string("OpenAFU ") + AFU_VERSION);
+    afu::platform::GameChoice choice;
+    if (!afu::platform::pick_game(g.window, g.renderer, problem, choice)) {
+      SDL_DestroyTexture(g.texture);
+      SDL_DestroyRenderer(g.renderer);
+      SDL_DestroyWindow(g.window);
+      g.texture = nullptr, g.renderer = nullptr, g.window = nullptr;
+      SDL_Quit();
+      return false;
+    }
+    g.game = choice.game;
+    // remember it, keeping the other settings
+    std::ofstream out(ini);
+    out << "game=" << to_utf8(choice.picked) << "\n";
+    for (const auto& l : lines)
+      if (l.rfind("game=", 0) != 0) out << l << "\n";
+  }
+  std::shared_ptr<afu::dos::GameFiles> game = g.game;
+  afu::away::set_game_file_source([game](const std::string& name) { return game->resource(name); });
+  return true;
+}
+
 static int session(int argc, char** argv) {
   std::vector<fs::path> folders;
   int world = 5, screen = 9;
@@ -322,6 +386,7 @@ static int session(int argc, char** argv) {
   if (!g.log) {
     g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
     if (g.log) std::fprintf(g.log, "OpenAFU %s\n", AFU_VERSION);
+    if (g.log && g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
   }
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
@@ -434,7 +499,9 @@ static int session(int argc, char** argv) {
   if (!loaded) {
     // the original stops with its fatal-error routine when a world's files cannot be opened (ScreenLoadWorld,
     // e.g. a beam-down to a mission with no world: missions 1 and 9): said, logged, and the program ends
-    std::string why = "Could not find the game files. Put this program next to openafu.ini (with data= lines).";
+    std::string why = g.game ? "Could not read the game's files from " + g.game->description() +
+                                   ". Hold Shift while starting OpenAFU to choose your game copy again."
+                             : "Could not find the game files (data= lines in openafu.ini).";
     if (g.sessions > 0)
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
             ": its files are missing from the game's data.";
@@ -684,14 +751,7 @@ static int session(int argc, char** argv) {
     return std::string("OpenAFU ") + AFU_VERSION;
   };
 
-  if (!g.window) {
-    g.window = SDL_CreateWindow(title().c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
-    g.renderer = SDL_CreateRenderer(g.window, nullptr);
-    SDL_SetRenderLogicalPresentation(g.renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    g.texture = SDL_CreateTexture(g.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
-    SDL_HideCursor();  // the game draws its own pointer
-    SDL_SetTextureScaleMode(g.texture, SDL_SCALEMODE_NEAREST);
-  }
+  make_window(title());
   SDL_Window* window = g.window;
   SDL_Renderer* renderer = g.renderer;
   SDL_Texture* texture = g.texture;
@@ -3633,7 +3693,7 @@ static int session(int argc, char** argv) {
         voice_playing = false;
         if (voice) SDL_ClearAudioStream(voice);
         log_line("line [" + host.object_name(line->speaker) + "] " + line->text.substr(0, 60) + " | voice " +
-                 (line->voice_file.empty() ? std::string("(none)") : line->voice_file + (locate_game_file(folders, line->voice_file) ? "" : " (file not found)")) +
+                 (line->voice_file.empty() ? std::string("(none)") : line->voice_file + (find_game_file(folders, line->voice_file) ? "" : " (file not found)")) +
                  (voice ? "" : " (no voice output)"));
         if (voice && !line->voice_file.empty())
           if (auto f = find_game_file(folders, line->voice_file))
@@ -4122,6 +4182,7 @@ static int session(int argc, char** argv) {
 int main(int argc, char** argv) {
   if (const char* d = SDL_getenv("AFU_DIFFICULTY")) g.difficulty = std::atoi(d);  // tests
   if (SDL_getenv("AFU_BEAMIN")) g.beam_down = true;  // tests: AFU_SAVE is a game saved as the team beams down
+  if (!choose_game()) return 0;
   int rc;
   do rc = session(argc, argv);
   while (rc == kReload);

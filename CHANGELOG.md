@@ -3,7 +3,7 @@
 ## Next version (not released yet)
 
 - OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`.
-- Not yet in the new engine: finding the game by itself (CD, CD image or GOG folder). For now the game's files are listed in `openafu.ini`.
+- Choosing your game copy: on the first start (or with Shift held), a new GAME SOURCE screen asks for the game's folder, CD drive or CD image, checks it at once and remembers it. CD images are read in place, as before.
 
 ## 0.1.2-alpha
 

@@ -474,6 +474,65 @@ std::vector<std::pair<std::string, int64_t>> GameFiles::list(const std::string& 
   return out;
 }
 
+// ---------------------------------------------------------------- the game's data archive
+
+void GameFiles::index_data_archive() const {
+  indexed_ = true;
+  auto f = open("sttng.zip");
+  if (!f) return;
+  const int64_t size = f->size();
+  const int64_t tail_size = std::min<int64_t>(size, 65536 + 22);
+  std::vector<uint8_t> tail(static_cast<size_t>(tail_size));
+  f->seek(size - tail_size);
+  if (f->read(tail.data(), tail.size()) != tail.size()) return;
+  for (int64_t i = tail_size - 22; i >= 0; --i) {
+    const uint8_t* r = &tail[size_t(i)];
+    if (!(r[0] == 'P' && r[1] == 'K' && r[2] == 5 && r[3] == 6)) continue;
+    const uint32_t cd_size = le32(r + 12), cd_offset = le32(r + 16);
+    if (int64_t(cd_offset) + cd_size > size) continue;
+    std::vector<uint8_t> cd(cd_size);
+    f->seek(cd_offset);
+    if (f->read(cd.data(), cd.size()) != cd.size()) return;
+    for (size_t at = 0; at + 46 <= cd.size() && le32(&cd[at]) == 0x02014b50;) {
+      const uint16_t nlen = le16(&cd[at + 28]), xlen = le16(&cd[at + 30]), clen = le16(&cd[at + 32]);
+      if (at + 46 + nlen > cd.size()) break;
+      std::string name = lower(std::string(reinterpret_cast<const char*>(&cd[at + 46]), nlen));
+      if (const auto k = name.find_last_of("/\\"); k != std::string::npos) name = name.substr(k + 1);
+      Member m;
+      m.method = le16(&cd[at + 10]);
+      m.csize = le32(&cd[at + 20]);
+      m.usize = le32(&cd[at + 24]);
+      m.local = le32(&cd[at + 42]);
+      if (!name.empty()) members_.try_emplace(name, m);  // the first of a name, as ZipFind
+      at += 46 + size_t(nlen) + xlen + clen;
+    }
+    return;
+  }
+}
+
+std::optional<std::vector<uint8_t>> GameFiles::resource(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mu_);  // (CD images are read through one shared file)
+  const std::string k = key(name);
+  if (auto it = files_.find(k); it != files_.end()) return read_all(it->second);
+  if (!indexed_) index_data_archive();
+  std::string base = k;
+  if (const auto s = base.find_last_of('/'); s != std::string::npos) base = base.substr(s + 1);
+  const auto m = members_.find(base);
+  if (m == members_.end()) return std::nullopt;
+  auto f = open("sttng.zip");
+  if (!f) return std::nullopt;
+  uint8_t h[30];
+  f->seek(m->second.local);
+  if (f->read(h, 30) != 30 || le32(h) != 0x04034b50) return std::nullopt;
+  f->seek(int64_t(m->second.local) + 30 + le16(h + 26) + le16(h + 28));
+  std::vector<uint8_t> packed(m->second.csize);
+  if (f->read(packed.data(), packed.size()) != packed.size()) return std::nullopt;
+  if (m->second.method == 0) return packed;
+  std::vector<uint8_t> out;
+  if (m->second.method != 8 || !inflate(packed.data(), packed.size(), out, m->second.usize)) return std::nullopt;
+  return out;
+}
+
 // ---------------------------------------------------------------- DEFLATE
 
 namespace {

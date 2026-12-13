@@ -14,6 +14,13 @@ add_executable(afu-gl-test gl_view_test.cpp)
 target_link_libraries(afu-gl-test PRIVATE afu-glview)
 
 # The game: OpenAFU's own engine (no original program code).
-add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp)
-target_link_libraries(openafu PRIVATE afu-game SDL3::SDL3)
+# The chooser's lettering (Antonio, SIL Open Font License: assets/Antonio-OFL.txt) is built into the program.
+set(AFU_FONT ${CMAKE_CURRENT_SOURCE_DIR}/assets/Antonio-SemiBold.ttf)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
+  COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
+  DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
+add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
+target_link_libraries(openafu PRIVATE afu-game afu-dos SDL3::SDL3)
 target_compile_definitions(openafu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
