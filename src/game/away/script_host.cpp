@@ -1289,7 +1289,8 @@ void ScriptHost::f23b58(std::int32_t id) {
       "hypospra.mac", "c_phaser.mac", "extract.mac", "rodprog.mac", "redalert.mac", "buttn.mac", "buttn2.mac",
       "beep11.mac", "beep14.mac", "tactical.mac", "level21.mac"};
   if (tracing) trace.push_back("sound picture " + std::to_string(id) + (r_.room.sounds ? "" : " (no sound)"));
-  if (id < 500 || id >= 560) { report("sound result", "sound id " + std::to_string(id) + " outside the table (500..559)"); return; }
+  // an id not in the table: the original looks for it and returns (the data has some, e.g. 36 in world 5)
+  if (id < 500 || id >= 560) { if (tracing) trace.push_back("  not in the table: nothing"); return; }
   if (!r_.room.sounds) return;
   const std::uint32_t h = r_.room.sounds->play_file(kSounds[id - 500], 0, 0x7fff);
   if (tracing) trace.push_back(std::string("  handle ") + std::to_string(h));
