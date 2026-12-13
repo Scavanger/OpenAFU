@@ -119,6 +119,13 @@ def sweep_screen(save, world, screen, entrances, tag, jobs=4):
             if (folder / "b.state").exists() and (folder / f"arrive{ent}.state").exists():
                 a = (folder / f"arrive{ent}.state").read_text().splitlines()
                 b = (folder / "b.state").read_text().splitlines()
+                # an object loaded on one side only (a script looked it up) is not state: compare the
+                # objects both have; the advice is not saved (the original loses it too)
+                def oid(x):
+                    return x.split()[1] if x.startswith("obj ") else None
+                both = {oid(x) for x in a} & {oid(x) for x in b}
+                a = [x for x in a if (oid(x) is None or oid(x) in both) and not x.startswith("advice ")]
+                b = [x for x in b if (oid(x) is None or oid(x) in both) and not x.startswith("advice ")]
                 if a != b:
                     diff = [f"- {x}" for x in a if x not in b][:6] + [f"+ {x}" for x in b if x not in a][:6]
                     findings.append(f"reload e{ent}: state differs after save and reload: " + " ; ".join(diff))
