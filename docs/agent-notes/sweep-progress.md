@@ -73,11 +73,12 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 - [x] Ship side, transporter (s2 with q2, s3 with q3 for m1/m4): missions 2-8 beam down at d0/d1/d2 (m8 -> world 5, m6 = the shuttle, no beam); m1 d0/d1 no locations (endless sweep, as the original); m1 d2 and m9 d2 FATAL (F28). Earlier m1d2/m4d0 cross-wiring was our parallel runs sharing one temp file (fixed 92f0525).
 - [x] Ship side, bridge (s2, q2): slots 6, 0, 7, u2.sav, fix.sav: hotspots, crew talk menus, comms, viewscreen, pause open/close: no findings. Slot 0 tactical: DELEGATE on, Worf destroys the opening Garidian ship in ~19 s -> ending 9 (story ending "destroyed a ship containing political fugitives"; not compared in the emulator). Slot 7/u2: an ending with entrance 1 from a crew choice (bridge 0xfe path).
 - [x] Ship side, rooms (s2, slot 6): computer pages 0-9 + astro/tactical, holodeck films 0-6 + scroll, engineering + tactical, astrogation buttons/computer/engineering, pause save+load: no findings.
-- [ ] Ship side, warp (s2 running: 23 codes + 64 charted places).
-- [ ] Conversation branches (fork.py p4 queued in batch 2).
+- [x] Ship side, warp (s2): 23 codes + 64 charted places: 86 engage (long trips still under way at the run's end), code 8 refused (already there). No flags.
+- [x] Pause menu save/load (s3/s4): bridge saves and loads; other ship rooms have no pause menu in the original (F30, fixed f7fcb35).
+- [x] Conversation branches (fork.py p4, s2): 18 starts, 9 complete trees, the rest at the 40-run limit; no new findings (w5 s10 = F22 on every branch; the magic wand's jump to w2 s0x14 outlasts a step, known).
 - [x] Walking in (from part 1's p4 logs: _to_delete\sweep\walkins-p4.txt): 181 walk-in screen changes, 91 distinct from->to, 75 of 141 entrances reached by walking; no flags but F21. The other 66 entrances are only reached by scripts, beam-down or the test jump.
 - [x] Open items: F10, F12, F16 test-jump only; F17 and F24 original behaviour; F14 still unverified (see table).
-- [~] Failure paths: whole team down fixed (F29); ship destroyed by story choice (Data "make it so", slot 6) and by delegate combat (slot 0, ending 9) reached; winning ending (w6 s16 entrance 3) still plays the credits.
+- [x] Failure paths: whole team down fixed (F29); ship destroyed by story choice (Data "make it so", slot 6) and by delegate combat (slot 0, ending 9) reached; winning ending (w6 s16 entrance 3) still plays the credits.
 
 ## Findings (part 2)
 | # | What | Status |
@@ -88,3 +89,6 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 | F17 | (part 1) | original behaviour: react with a named target needs sprite kind 1; same log, returns 0 |
 | F24 | (part 1) | original behaviour: emulator from b2.sav lists +0x74 = 5,1,3,6,7,4,8 (flags 0x24), +0x78 = 0 (screen 3), +0x7c = 2 (screen 2); ours the same |
 | F14 | (part 1) | still unverified: the disruptor scene cannot keep a body lying (the hit member is taken away; another walking in is hit too). Branch sweep-detour-unverified not merged |
+| F30 | Esc opened the pause menu in every ship room (engineering, astrogation, computer, holodeck, transporter) | original: only the bridge (0x60fac) and away screens (0x38fbd) call 0x1200d; all five rooms checked in the emulator from slot 6 ignore Esc. Fixed f7fcb35; regression q5 = q0 |
+
+Part 2 finished: report in sweep-report-2.md. Game folder exes updated from f7fcb35.
