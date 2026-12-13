@@ -1732,7 +1732,13 @@ static int session(int argc, char** argv) {
     bmenu_boxes.clear();
     host.runner.post([&host, v, text] {
       afu::script::Object* o = host.object_find(v);
-      if (!o) return;
+      if (!o) {
+        // 0x635fb: TalkSay(0x5f, ObjectFind(v), ...) with no such object (a script's request with object -1)
+        // still runs "@95,conv,sit"; that branch of TalkSay never looks at the object
+        static afu::script::Object none;
+        if (!text.empty() && text[0] == '@') host.talk(0x5f, none, 0, text.c_str(), -1, -1, -1);
+        return;
+      }
       if (!text.empty()) host.talk(0x5f, *o, 0, text.c_str(), -1, -1, -1);
       else host.talk(0x5f, *o, 0, reinterpret_cast<const char*>(&o->m[0x5c]), r32o(o->m, 0x38), std::int16_t(r32o(o->m, 0x3a) >> 16), r32o(o->m, 0x34));
     });
