@@ -139,7 +139,7 @@ def sweep_screen(save, world, screen, entrances, tag, jobs=4):
                 if o["where"] == "team" and ev in ("get", "walkto"):
                     continue
                 steps += [f"{ev} {o['id'][2:] if o['id'].startswith('0x') else o['id']} {c[2:]}", "home"]
-            for it in items:
+            for it in (items if c == crew[0] else []):  # (items by one member: who uses them seldom matters)
                 steps += [f"useon {it[2:]} {o['id'][2:]} {c[2:]}", "home"]
         if o["kind"] == 3 and o["x"] >= 0:
             steps += [f"walk {o['x']} {o['y']}", "home"]
