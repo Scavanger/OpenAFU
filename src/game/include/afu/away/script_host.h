@@ -483,6 +483,8 @@ class ScriptHost : public script::EventHost {
   std::int32_t advice_period_ = 0, advice_due_ = 0;  // 0x20fdd0 (seconds), 0x20fdd4
   void advice_timer(std::int32_t advice, std::int32_t time);  // 0x3ccc4
   int advice_time_from_file();                                // 0x3cfa9's time line, -1 none
+  std::vector<std::string> advice_lines() const;              // w%03da000.dat, one string per line
+  std::size_t advice_block(const std::vector<std::string>& lines) const;  // 0x3ce9a: index of the time line
   void team_tick();                                           // 0x37263 (states, stun recovery) and 0x3d1f6
   // triggers (newobj/trigger.cpp): TRIGGER.DAT records (first 0x20 bytes kept), states from the save;
   // the away screen checks those of context 1 every tick (0x3bc6a -> 0xa64e4(1))

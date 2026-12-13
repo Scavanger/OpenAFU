@@ -2026,27 +2026,20 @@ bool ScriptHost::advise(std::int32_t speaker, int level, bool speak) {
   // "Name,text" for level 1, "~", lines for level 2, "#"
   if (tracing) trace.push_back("advice " + std::to_string(advice_) + " level " + std::to_string(level) + " by " + std::to_string(speaker));
   if (level == 3 || advice_ == -1) return false;
-  char name[32];
-  std::snprintf(name, sizeof name, "w%03da000.dat", world_number_);
-  auto f = find_game_file(r_.folders, name);
-  if (!f) return false;
-  std::string text(f->begin(), f->end());
-  std::vector<std::string> lines;
-  for (std::size_t p = 0, q; p < text.size(); p = q + 1) {
-    q = text.find('\n', p);
-    if (q == std::string::npos) q = text.size();
-    std::string l = text.substr(p, q - p);
-    if (!l.empty() && l.back() == '\r') l.pop_back();
-    lines.push_back(l);
-  }
+  const std::vector<std::string> lines = advice_lines();
   static const struct { const char* name; int id; } kNames[] = {{"ANYONE", 15}, {"PICARD", 0}, {"RIKER", 1}, {"DATA", 2}, {"TROI", 3},
                                                                   {"WORF", 4}, {"CRUSHER", 5}, {"LAFORGE", 6}, {"CARLSTROM", 7}, {"BUTLER", 8}};
   const int who = speaker < 15 ? speaker : 15;
-  for (std::size_t k = 0; k + 1 < lines.size(); ++k) {
-    if (lines[k].empty() || lines[k][0] != '#' || std::atoi(lines[k + 1].c_str()) != advice_) continue;
-    std::size_t at = k + 3;  // after the number and the time
-    for (int skip = level == 2 ? 1 : 0; skip > 0 && at < lines.size(); ++at)
-      if (!lines[at].empty() && lines[at][0] == '~') --skip;
+  {
+    const std::size_t time = advice_block(lines);
+    if (time == std::string::npos) return false;
+    std::size_t at = time + 1;
+    // level 2: past the first line holding '~', stopping at "EOF" (0x3cfa9)
+    if (level == 2) {
+      while (at < lines.size() && lines[at].find('~') == std::string::npos && lines[at].compare(0, 3, "EOF") != 0) ++at;
+      if (at >= lines.size() || lines[at].find('~') == std::string::npos) return false;
+      ++at;
+    }
     for (; at < lines.size() && !lines[at].empty() && lines[at][0] != '#' && lines[at][0] != '~'; ++at) {
       const std::string& l = lines[at];
       const auto comma = l.find(',');
@@ -2080,14 +2073,13 @@ bool ScriptHost::advise(std::int32_t speaker, int level, bool speak) {
   return false;
 }
 
-int ScriptHost::advice_time_from_file() {
-  // the line after "#" and the advice number
+std::vector<std::string> ScriptHost::advice_lines() const {
+  std::vector<std::string> lines;
   char name[32];
   std::snprintf(name, sizeof name, "w%03da000.dat", world_number_);
   auto f = find_game_file(r_.folders, name);
-  if (!f || advice_ == -1) return -1;
+  if (!f) return lines;
   std::string text(f->begin(), f->end());
-  std::vector<std::string> lines;
   for (std::size_t p = 0, q; p < text.size(); p = q + 1) {
     q = text.find('\n', p);
     if (q == std::string::npos) q = text.size();
@@ -2095,9 +2087,33 @@ int ScriptHost::advice_time_from_file() {
     if (!l.empty() && l.back() == '\r') l.pop_back();
     lines.push_back(l);
   }
-  for (std::size_t k = 0; k + 2 < lines.size(); ++k)
-    if (!lines[k].empty() && lines[k][0] == '#' && std::atoi(lines[k + 1].c_str()) == advice_) return std::atoi(lines[k + 2].c_str());
-  return -1;
+  return lines;
+}
+
+std::size_t ScriptHost::advice_block(const std::vector<std::string>& lines) const {
+  // 0x3ce9a: a block is the advice number, its time, then lines up to one holding '#'; the next
+  // block's number follows. The first block starts on the first line, with no '#' before it.
+  // "EOF" ends the file. Returns the index of the time line, or npos.
+  std::size_t k = 0;
+  while (k < lines.size()) {
+    if (std::atoi(lines[k].c_str()) == advice_) return k + 1 < lines.size() ? k + 1 : std::string::npos;
+    ++k;
+    while (k < lines.size() && lines[k].find('#') == std::string::npos) {
+      if (lines[k].compare(0, 3, "EOF") == 0) return std::string::npos;
+      ++k;
+    }
+    ++k;
+    if (k < lines.size() && lines[k].compare(0, 3, "EOF") == 0) return std::string::npos;
+  }
+  return std::string::npos;
+}
+
+int ScriptHost::advice_time_from_file() {
+  // the line after the advice number (0x3ce9a)
+  if (advice_ == -1) return -1;
+  const std::vector<std::string> lines = advice_lines();
+  const std::size_t time = advice_block(lines);
+  return time == std::string::npos ? -1 : std::atoi(lines[time].c_str());
 }
 
 void ScriptHost::advice_timer(std::int32_t advice, std::int32_t time) {
