@@ -23,4 +23,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
 add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 target_link_libraries(openafu PRIVATE afu-game afu-dos SDL3::SDL3)
+if(WIN32)
+  target_link_libraries(openafu PRIVATE dbghelp)  # the watchdog's stack traces
+endif()
 target_compile_definitions(openafu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
