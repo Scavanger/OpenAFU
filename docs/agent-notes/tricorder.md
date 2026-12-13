@@ -1,6 +1,6 @@
 # Tricorder screen (objects/tricord.cpp) — native, checked pixel for pixel
 
-Implemented in `afu/away/tricorder.h` + openafu-away (commit 0b4ecbc, local). Compared with the original (Gatekeeper save): the screen, page down/up, and all nine conversation records are pixel-identical (only the pointer differs).
+Implemented in `afu/away/tricorder.h` + openafu (commit 0b4ecbc, local). Compared with the original (Gatekeeper save): the screen, page down/up, and all nine conversation records are pixel-identical (only the pointer differs).
 
 ## Opening
 - Look mode, nothing in hand, click the tricorder (0x7001) item → 0x4158d(sector, 0x8000).

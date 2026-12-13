@@ -59,7 +59,7 @@ def do_run(name, save, steps, folder, env=None, limit=180):
     e.update(env or {})
     rn = f"p2-{folder.name}-{name}"
     status, rc, d, flagged = runner.run(rn, e, limit=limit, quiet=True)
-    log = (d / "openafu-away.log").read_text(errors="replace") if (d / "openafu-away.log").exists() else ""
+    log = (d / "openafu.log").read_text(errors="replace") if (d / "openafu.log").exists() else ""
     (folder / f"{name}.log").write_text(log)
     for extra in list(d.glob("*.bmp")) + list(d.glob("*.sav")) + list(d.glob("*.state")):
         shutil.copy2(extra, folder / f"{name}.{extra.name}")

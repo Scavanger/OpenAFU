@@ -14,9 +14,9 @@ Written for another agent picking up OpenAFU. Read this first, then the notes in
 
 ## 1. Where things stand
 
-- Tactical combat (the 3D battle) is ported to native code in `src/game/space` and is connected into `openafu-away` (the main player exe). It runs on its own SDL thread (64 MB stack) and takes turns with the main loop through `CombatSession` (`src/platform/combat_screen.{h,cpp}`).
-- Integration is in `src/platform/away_preview.cpp` (`start_combat`, `finish_combat`, `after_combat`, `bridge_events`).
-- Latest test build for the maintainer: `OpenAFU\OpenAFU-test-2026-12-07\` (`openafu-away.exe`, `openafu.exe`, `openafu.ini`, `save\`, `openafu-away.log`). Built with mingw (`build-win`), stripped, copied with `device_commit_files` (needs `force:true` to overwrite).
+- Tactical combat (the 3D battle) is ported to native code in `src/game/space` and is connected into `openafu` (the main player exe). It runs on its own SDL thread (64 MB stack) and takes turns with the main loop through `CombatSession` (`src/platform/combat_screen.{h,cpp}`).
+- Integration is in `src/platform/game.cpp` (`start_combat`, `finish_combat`, `after_combat`, `bridge_events`).
+- Latest test build for the maintainer: `OpenAFU\OpenAFU-test-2026-12-07\` (`openafu.exe`, `openafu-emu.exe`, `openafu.ini`, `save\`, `openafu.log`). Built with mingw (`build-win`), stripped, copied with `device_commit_files` (needs `force:true` to overwrite).
 - Last two fixes (not yet confirmed by the maintainer): (a) the encounter number from the script's combat request is stored in `host.ship->encounter` so the enemy spawns; (b) the DELEGATE slider is set when `[P] == 0`, as in the original (0x6b8c6).
 - WARNING about the source: those fixes were committed in the repository of the Claude cloud session, not necessarily in the repository on the maintainer's PC. The other agent found the PC repo's latest commit is dated 2026-12-05 (`80fad2c`). The combat port work from 2026-12-06/07 may therefore be missing from it. Check this before anything else (see section 7).
 - The maintainer's report after that build is the list below. It was written from his notes of one play session. Nothing below has been reproduced yet.
@@ -31,13 +31,13 @@ Reported: the player ship turns too fast in combat.
 
 ### B2. Cymkoe away mission, transporter room: strange option menus after tricorder use
 Reported: on the first away mission (Cymkoe), in the transporter room, after using the tricorder on the cable and on the woman, unexpected option menus appear before the expected ones.
-- Lead: the native away room (`src/game/away/room.cpp`, script bridge in `away_preview.cpp` `bridge_events`) probably shows script menus/requests that the original answers silently or shows in a different order. Log which script request kinds / menu ids appear at that moment. See `tricorder.md` and `away-input.md`.
-- Read `openafu-away.log` for the event sequence. Compare with the original through the interpreter/harness (`interpreter-notes.md`) if it can reach that point.
+- Lead: the native away room (`src/game/away/room.cpp`, script bridge in `game.cpp` `bridge_events`) probably shows script menus/requests that the original answers silently or shows in a different order. Log which script request kinds / menu ids appear at that moment. See `tricorder.md` and `away-input.md`.
+- Read `openafu.log` for the event sequence. Compare with the original through the interpreter/harness (`interpreter-notes.md`) if it can reach that point.
 
 ### B3. Normal play needs two clicks
 Reported: actions need two clicks. The first click only walks there; the second does the action.
 - First click walks the character, the second does the action. The original (to be confirmed from `away-input.md`) walks to the hotspot and performs the action on arrival from one click.
-- Leads: the pending action is dropped when the walk starts or ends, or the hit-test fails on the first click (e.g. it uses the cursor position after the character moved). Look at the click handler in `away_preview.cpp` and the room code. Test with `AFU_CLICK` and a single click.
+- Leads: the pending action is dropped when the walk starts or ends, or the hit-test fails on the first click (e.g. it uses the cursor position after the character moved). Look at the click handler in `game.cpp` and the room code. Test with `AFU_CLICK` and a single click.
 
 ### B4. Game froze after talking to the injured woman
 Reported: the game froze after the conversation with the injured woman (an F12 snapshot was taken).
@@ -66,7 +66,7 @@ For each fix: reproduce with the harness where possible, fix, verify, commit loc
 
 ## 4. Test hooks and tools
 
-- `openafu-away`: `AFU_ENCOUNTER`, `AFU_COMBATCLICK="ms,x,y;..."`, `AFU_COMBATSHOTS="prefix:ms,..."`, `AFU_MONO`, `AFU_SAVE`, `AFU_CLICK`, `AFU_SHOT`.
+- `openafu`: `AFU_ENCOUNTER`, `AFU_COMBATCLICK="ms,x,y;..."`, `AFU_COMBATSHOTS="prefix:ms,..."`, `AFU_MONO`, `AFU_SAVE`, `AFU_CLICK`, `AFU_SHOT`.
 - `afu-combat-host`: `AFU_BUILD`, `AFU_KEYS`, `AFU_CALL`, `AFU_FNPTRS`, `AFU_P75`, `AFU_DUMPPICS`, `AFU_CLICK`, `AFU_EVERY`.
 - Harness limit: the start menu ignores scripted clicks, so play cannot start from a new game; load a save (`AFU_SAVE`, `savegame.0`).
 - Builds: `build-sdl` (Linux, tests) and `build-win` (mingw, player exe).
@@ -81,7 +81,7 @@ For each fix: reproduce with the harness where possible, fix, verify, commit loc
 
 ## 6. Where the maintainer's evidence is
 
-- `OpenAFU\OpenAFU-test-2026-12-07\openafu-away.log` and `save\`.
+- `OpenAFU\OpenAFU-test-2026-12-07\openafu.log` and `save\`.
 
 ## 7. First check for the next agent: is the combat work in the PC repository?
 

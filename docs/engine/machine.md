@@ -30,6 +30,6 @@ Measured on the game: the start-up, title, intro and bridge execute 99 distinct 
 
 Status: the C++ machine boots the original game through the title screens to the bridge scene, the same as the Python prototype it replaces. Sound is not connected yet (the game is set to "no sound card"); see the core decision notes.
 
-## The window (`src/platform/main.cpp`)
+## The window (`src/platform/emu_main.cpp`)
 
 The first time, OpenAFU asks for the folder of the game and remembers it (`openafu.ini` in the user's settings folder; the game's own `sttng.ini` and saved games go in `game/` there). The window is resizable and keeps the 4:3 picture with black borders; F11 or Alt+Enter switches to borderless fullscreen (never exclusive fullscreen). The system mouse pointer is hidden over the window because the game draws its own.

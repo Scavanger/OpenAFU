@@ -13,7 +13,7 @@ Stage 2 (later, for enhancements): replace the game's own sound calls ("play voi
 ## Bugs fixed on the way
 - Interrupt/mouse handlers must be selector:offset (driver has its own CS); external_interrupt loads the handler's CS; mouse callback returns via POPAD/IRETD stub so the interrupted CS is restored.
 
-## Real-time playback (main.cpp)
+## Real-time playback (emu_main.cpp)
 - Audio stream at the card's rate (SDL converts). Queue target 120 ms; queue level smoothed (EMA ~1 s); playback ratio nudged at most 1%. Earlier versions (per-frame ratio up to 5%, or dropping chunks) caused wavering music and pops.
 - Emulated CPU speed default 30,000 instructions per game ms (`cpu=` in openafu.ini). The maintainer's PC: ~40 achieved at a 40k target with dips to 34 in heavy scenes, which ran game time behind real time and starved the audio.
 
@@ -21,7 +21,7 @@ Stage 2 (later, for enhancements): replace the game's own sound calls ("play voi
 - Headless WAV of the intro (31 s): no clipping, sound-like signal; copy at OpenAFU-test\intro_test.wav for the maintainer to listen to (decides whether music distortion is in the emulation or in real-time playback).
 - Mixer volume registers are not applied (full scale). FM (OPL) not emulated: the game's music is digital.
 - Machine save states do not include the Sound Blaster/DMA state yet.
-- (Note: the native engine, openafu-away, plays sound on SDL streams through its own mixer, SdlSounds, not through this emulation; this document describes the emulator build, openafu.exe.)
+- (Note: the native engine, openafu, plays sound on SDL streams through its own mixer, SdlSounds, not through this emulation; this document describes the emulator build, openafu-emu.exe.)
 
 ## Films
 - Video=HIxx: 320x200 film drawn in a box in a 640x480 mode. Video=LO15: 320x200 15-bit mode, film fills the screen (matches DOSBox, per the maintainer). The film decoder writes 5-5-5 pixels even in 16-bit modes, so HI16/LO16 look green. Default LO15.

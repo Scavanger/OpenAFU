@@ -33,7 +33,7 @@ def one(tag, name, path, exe):
     shot = d / "s_4000.bmp"
     if shot.exists():
         shutil.copy2(shot, dst / f"{name}.bmp")
-    shutil.copy2(d / "openafu-away.log", dst / f"{name}.log") if (d / "openafu-away.log").exists() else None
+    shutil.copy2(d / "openafu.log", dst / f"{name}.log") if (d / "openafu.log").exists() else None
     shutil.rmtree(d, ignore_errors=True)
     return name, status, flagged
 

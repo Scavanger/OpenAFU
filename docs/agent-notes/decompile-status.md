@@ -32,8 +32,8 @@ Everything is in `OpenAFU\Study` (study material; never goes in the public repo)
 - https://github.com/raistlen007/OpenAFU (GPL-3.0-or-later, public).
 - **Never push or publish without the maintainer's express permission** (2026-12-05). Any branch pushed to the public repo is public and triggers CI.
 - Releases: v0.1.0-alpha and v0.1.1-alpha are published. The draft v0.1.2-alpha (game-clock search) was not released, at the maintainer's decision.
-- The code on main has since gained: Sound Blaster IRQ take-back on ack/reset; the voice-line watcher in openafu.log ("voice …" lines; F12 writes the game's sound list); the shadow harness with rand/Random/ZipFind.
-- **Unpushed local commit (2026-12-05):** script layer in the live game (EvaluateCondition + 4 small executors under the shadow harness), shadow robustness (native writes outside the game's memory), voice-watcher slot count. Saved as `build\engine\unpushed-2026-12-05-script-layer.patch` and in `engine_src_v58.tgz`; unit tests pass. Test build `OpenAFU-test-2026-12-05\openafu.exe` (MinGW cross-build from the session, not CI/MSVC).
+- The code on main has since gained: Sound Blaster IRQ take-back on ack/reset; the voice-line watcher in openafu-emu.log ("voice …" lines; F12 writes the game's sound list); the shadow harness with rand/Random/ZipFind.
+- **Unpushed local commit (2026-12-05):** script layer in the live game (EvaluateCondition + 4 small executors under the shadow harness), shadow robustness (native writes outside the game's memory), voice-watcher slot count. Saved as `build\engine\unpushed-2026-12-05-script-layer.patch` and in `engine_src_v58.tgz`; unit tests pass. Test build `OpenAFU-test-2026-12-05\openafu-emu.exe` (MinGW cross-build from the session, not CI/MSVC).
 
 ## Progress
 - **Conversation store and runner** done (not the whole module): `src/game/conversation/store.cpp`, `step.cpp`; store 600 sequences, runner 220 generated sequences (150 kept in `tests/vectors/step.txt`), 0 mismatches. CHECKED ON GENERATED FILES ONLY. NOT ported: the replay text and playback helpers (0x9cfb2, 0x9d5f6, 0x9d470, 0x9d4bc, 0x9d57c), and the file I/O side of 0x9d98f. Docs: repo `docs/engine/conversations.md`.
@@ -51,7 +51,7 @@ Port each one together with the code that uses it: terminal t_XXYY00.bst (0xb064
 References: discully `Existing material\afinalunity-master\AFU\*.py` (has unknown fields; prefer the original-code oracle) and fuzzie `unity-master`.
 
 ## Next (as of 2026-12-05; mostly superseded by later work)
-1. Silent voice lines (1 in about 50, replay works): waiting for the maintainer's openafu.log. Seen headless 2026-12-05: engineering callout cm_275.vac loaded via 0x22708 as a queued sound and unloaded on the next update (0x75451) because SoundIsPlaying is false for a sound that never got a mixing slot; probably the original's own behaviour when all 4 slots are busy (the log now prints free slots).
+1. Silent voice lines (1 in about 50, replay works): waiting for the maintainer's openafu-emu.log. Seen headless 2026-12-05: engineering callout cm_275.vac loaded via 0x22708 as a queued sound and unloaded on the next update (0x75451) because SoundIsPlaying is false for a sound that never got a mixing slot; probably the original's own behaviour when all 4 slots are busy (the log now prints free slots).
 2. ~~Snapshot restore at scene changes~~: no longer reproduces (2026-12-05), see native-migration.md.
 3. Overnight compile-fix answers: compile, register, sweep (native-migration.md).
 4. Naming: check function names area by area as they are worked on; add to verified_names.tsv and re-run make_readable_decomp.py.

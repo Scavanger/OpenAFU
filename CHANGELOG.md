@@ -1,5 +1,10 @@
 # Changes
 
+## Next version (not released yet)
+
+- OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`.
+- Not yet in the new engine: finding the game by itself (CD, CD image or GOG folder). For now the game's files are listed in `openafu.ini`.
+
 ## 0.1.2-alpha
 
 - Fixed a freeze: the game could get stuck on a black screen, for example when moving to another screen on an away mission. It happened when OpenAFU skipped one of the game's waiting loops just as the game briefly paused its interrupts; nothing could then wake it up. OpenAFU now only skips waiting while interrupts are on.

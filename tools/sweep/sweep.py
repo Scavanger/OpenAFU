@@ -82,7 +82,7 @@ def do_run(name, save, env, script_lines, folder, limit=240):
     e.update(env)
     rn = f"{folder.parent.name}-{folder.name}-{name}"
     status, rc, d, flagged = runner.run(rn, e, limit=limit, quiet=True)
-    log = (d / "openafu-away.log").read_text(errors="replace") if (d / "openafu-away.log").exists() else ""
+    log = (d / "openafu.log").read_text(errors="replace") if (d / "openafu.log").exists() else ""
     (folder / f"{name}.log").write_text(log)
     for extra in d.glob("*.state"):
         shutil.copy2(extra, folder / extra.name)

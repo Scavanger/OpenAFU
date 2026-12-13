@@ -1,5 +1,5 @@
 // Sweep tools (docs/agent-notes/sweep-plan.md, Phase 0.2): backtraces and a freeze watchdog for
-// openafu-away. Not part of the original game.
+// the game (openafu). Not part of the original game.
 #pragma once
 #include <atomic>
 #include <cstdint>

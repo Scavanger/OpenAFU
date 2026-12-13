@@ -1,6 +1,6 @@
 # Away screen: mouse, keys, pointer and per-tick logic (objects/awayteam.cpp, awaycurs.cpp)
 
-Implemented in openafu-away (commits 983fb77, 2a00304, d448e74, 86f1d22, b5bc84d, local). Checked against the original with the harness (its pictures include the pointer), including a side-by-side play of the Shonoisho screen (see the end).
+Implemented in openafu (commits 983fb77, 2a00304, d448e74, 86f1d22, b5bc84d, local). Checked against the original with the harness (its pictures include the pointer), including a side-by-side play of the Shonoisho screen (see the end).
 
 ## Window events (0x39e0a)
 Event kinds: 1 tick, 2 mouse move, 3 left press, 4 left release, 5 key, 6 mouse enters, 7 mouse leaves, 8 draw, 0xb right button. Room window: 2 → 0x37b64, 3/4 → 0x37f93, 0xb/5 → 0x38fbd, 1 → 0x37dc9.

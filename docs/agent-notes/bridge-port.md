@@ -1,7 +1,7 @@
 # Bridge — native port status (companion to bridge.md)
 
 ## Native port status (2026-12-06, local commits)
-Built: src/game/bridge/bridge.cpp, computer.cpp, transporter.cpp, ship mode in src/platform/away_preview.cpp. Checked against harness shots (fx/br, fx/hc, fx/hd, fx/dt, fx/dn, fx/rp, fx/rq, fx/holo, fx/comp, fx/tp).
+Built: src/game/bridge/bridge.cpp, computer.cpp, transporter.cpp, ship mode in src/platform/game.cpp. Checked against harness shots (fx/br, fx/hc, fx/hd, fx/dt, fx/dn, fx/rp, fx/rq, fx/holo, fx/comp, fx/tp).
 - Panel text, turbolift menu: pixel-exact. Menu = 0x1da38: rows 16 high + 4 gap, inside rounded up (0x1d5cb) to 8 wide / 6 high with 2 px side and 4 px top/bottom padding; frame style 0x102f34 = dialog.mrg 17..24 (corners TL 44x19, TR 20x19, BL, BR; edges 21/22 every 8, 23/24 every 6; insets 40 left, 16 right/top/bottom), inside cleared to 0x80, each piece drawn centred (0x329bc). Text at row origin +4 x. Row under the pointer in font3 (0x1d91a). A press in the 40-px left inset drags the menu (it does not pick a row).
 - Speech box position = loader block id 1 (0x102f18), choice list id 0 (0x102f14), saved only when the player dragged the box. Defaults (100,300) / (400,300).
 - Speech box size (0x1e3d0): 3+ lines roundup(24n+20, 8)+16 high, text 24 below the top.

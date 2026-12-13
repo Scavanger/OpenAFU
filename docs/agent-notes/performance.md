@@ -9,12 +9,12 @@
 ## Done
 - Lazy flags + cheaper fetch: ~15% fewer host instructions per guest instruction (~163).
 - Wait skipping: the CPU counts instructions that name the game clock 0x159554 directly ([disp32]/moffs); after 8 reads within one timer tick the rest of each ms is not emulated until an interrupt (timer, SB, mouse) is delivered. Tactical: 30 s game time = 1.8 s emulation instead of 11.8 s. AFU_NOSKIP disables it in the headless runner.
-- **Freeze fix (2026-12-05, on main, in the 0.1.2-alpha draft release):** skipping also requires the CPU's interrupt flag. Before, if the game turned interrupts off right after its clock reads (briefly around screen updates, e.g. at 0xb3e49 after a VESA bank switch), no interrupt could end the skip and the game froze on a black screen with "speed: 0.0 M instructions/s" in openafu.log. Reproduced from the maintainer's F12 snapshot by forcing the skip state after loading (load_state does not keep the skip counter, so a plain reload ran on). Affected 0.1.0 and 0.1.1. (Note: F12 saves a snapshot in the emulator build; check what F12 does in openafu-away.)
-- Sound-card pacing in main.cpp (game runs to keep ~100 ms audio queued) replaces clock pacing + ratio correction (which clicked).
+- **Freeze fix (2026-12-05, on main, in the 0.1.2-alpha draft release):** skipping also requires the CPU's interrupt flag. Before, if the game turned interrupts off right after its clock reads (briefly around screen updates, e.g. at 0xb3e49 after a VESA bank switch), no interrupt could end the skip and the game froze on a black screen with "speed: 0.0 M instructions/s" in openafu-emu.log. Reproduced from the maintainer's F12 snapshot by forcing the skip state after loading (load_state does not keep the skip counter, so a plain reload ran on). Affected 0.1.0 and 0.1.1. (Note: F12 saves a snapshot in the emulator build; check what F12 does in openafu.)
+- Sound-card pacing in emu_main.cpp (game runs to keep ~100 ms audio queued) replaces clock pacing + ratio correction (which clicked).
 
 ## Known: astrogation sound on slower hosts (decided 2026-12-05: wait for native code)
 - The maintainer heard slow, warbling sound on the destination/warp screen (log: "sound nearly ran dry" 18-19 times with ~50 slow frames in two 10 s windows). The emulated sound is correct: a headless WAV of the screen matches astro.rac at speed 1.0 (correlation 0.86 with Data's voice mixed in).
-- Cause: the automatic CPU speed never goes below kCpuMin = 30,000 instructions per game ms (main.cpp); when the host cannot emulate that in real time, game time falls behind and the audio queue drains.
+- Cause: the automatic CPU speed never goes below kCpuMin = 30,000 instructions per game ms (emu_main.cpp); when the host cannot emulate that in real time, game time falls behind and the audio queue drains.
 - One-line mitigation tried and NOT kept (the maintainer's decision): kCpuMin 15,000. The maintainer prefers to fix it once the star map runs as native code, which removes the emulation cost there.
 
 ## Not worth it now

@@ -1,6 +1,6 @@
 # Astrogation — native port notes (2026-12-06)
 
-Entry: main loop 0x1319a room 4 → 0x4828f(6 shorts target or -1). Code: astro/astro.cpp 0x44776–0x5524d (+ handlers 0x42d80–0x44776 "phasanim" boundary), astgrid.cpp 0x52454–0x5402d, universe.cpp/fractal.cpp 0x58614–0x5d100, travel 0x63929–0x63e00. Concatenated decomp: Study/build/fx/src/astro.c, astro2.c, fractal.asm, selgrid.asm. Arg extractor for calls: device /tmp/cs/ca.py ADDR SIZE (names in /tmp/cs/names.txt). Native: src/game/astro/{universe,planets,astro,fractal}.cpp; preview glue in src/platform/away_preview.cpp.
+Entry: main loop 0x1319a room 4 → 0x4828f(6 shorts target or -1). Code: astro/astro.cpp 0x44776–0x5524d (+ handlers 0x42d80–0x44776 "phasanim" boundary), astgrid.cpp 0x52454–0x5402d, universe.cpp/fractal.cpp 0x58614–0x5d100, travel 0x63929–0x63e00. Concatenated decomp: Study/build/fx/src/astro.c, astro2.c, fractal.asm, selgrid.asm. Arg extractor for calls: device /tmp/cs/ca.py ADDR SIZE (names in /tmp/cs/names.txt). Native: src/game/astro/{universe,planets,astro,fractal}.cpp; preview glue in src/platform/game.cpp.
 
 ## Data
 - astro.db (0x5b678): 0x200 sector headers × 0x24 (int index, nsys +4, nthings +8, nlistA +0xc, alignment +0x10 (0 Fed, 1 Rom, 2 neutral zone, 3 Z'Tarnis, 4 nonaligned; identical to the region table 0x16068c), runtime ptrs +0x14 systems/+0x18 things/+0x1c listA, +0x20 text offset or -1); then systems × 0x44, things × 0x28, then count A, count B, list A × 0x24, list B × 0x24, string pool (offsets relative to it).

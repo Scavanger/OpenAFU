@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Space combat (room 7) in openafu-away: the native combat (afu/space) on an arena made for the
+// Space combat (room 7) in the game (openafu): the native combat (afu/space) on an arena made for the
 // battle. It runs on a thread of its own that takes turns with the main loop (never both at once):
 // combat runs until it has a frame to show or needs something only the engine around it has (the
 // engineering room, a conversation on the viewer, a film), then waits while the main loop shows the

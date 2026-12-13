@@ -12,7 +12,7 @@
 - Drawing: BSON (window flag 0x15 bit 1) keeps the screen under the window, so frames come and go over the stars; otherwise pictures stay on the screen. The logo's pictures use blank index 237: the original's decoder fills blanks with 0x0d and 0x36113 draws 0x0d as transparent — native make_picture now maps a picture's own blank index to 0x0d.
 - Sprite RGBP palettes: 256 × 3 six-bit values (Room::on_palette; the away screen ignores them).
 
-## Native (src/platform/away_preview.cpp run_startup)
+## Native (src/platform/game.cpp run_startup)
 - First start only: legaleze.spr (Esc skips), teaser.fvf, title.fvf (each skippable with Esc), then the away screen (save from openafu.ini) — the bridge was not native yet at the time (it is since 2026-12-06).
 - openafu.ini `startup=off` skips it. Tests: AFU_NOSTARTUP, AFU_LEGALSKIP=<ms>, AFU_LEGALSHOTS="prefix:ms,…", AFU_LEGALTRACE.
 - Checked against the harness pictures every 0.5 s: same pictures in the same order; set 1 runs ~9 s natively vs ~10.5 s in the 50-MIPS harness (machine speed, as with walking).

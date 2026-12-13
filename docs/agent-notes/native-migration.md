@@ -1,6 +1,6 @@
 # Moving to native code: shadow harness (started 2026-12-02, updated 2026-12-05 night, second pass)
 
-(Historical: the shadow harness is used in the emulator build (openafu.exe / afu-dos-run). Since 2026-12-05 the project moved to system-by-system native rewrites (see away-screen-native.md); the harness remains the checker for the combat port, see combat-port-plan.md.)
+(Historical: the shadow harness is used in the emulator build (openafu-emu.exe / afu-dos-run). Since 2026-12-05 the project moved to system-by-system native rewrites (see away-screen-native.md); the harness remains the checker for the combat port, see combat-port-plan.md.)
 
 ## Approach
 - Replace the original program's functions one at a time with native C++.

@@ -1,6 +1,6 @@
 # Engineering — native (2026-12-06)
 
-Status: the room and the ship's power/repair simulation are native (commit a84669e, local only). Code: src/game/engineering/systems.cpp (units, save block 7), sim.cpp (simulation, presets, voices), screen.cpp (the room); wired in src/platform/away_preview.cpp (open_engineering / close_engineering / engine_voices).
+Status: the room and the ship's power/repair simulation are native (commit a84669e, local only). Code: src/game/engineering/systems.cpp (units, save block 7), sim.cpp (simulation, presets, voices), screen.cpp (the room); wired in src/platform/game.cpp (open_engineering / close_engineering / engine_voices).
 
 Original code: engineer/mech.cpp 0x6a934–0x6ef22 (room), damage.cpp 0x6ef23–0x70512, gl.cpp 0x70513–0x7515b (ship systems, panels, simulation), audio.cpp 0x7515c–0x75adb (voices), ai.cpp 0x75adc– (allocation, combat AI).
 

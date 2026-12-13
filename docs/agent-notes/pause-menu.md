@@ -1,6 +1,6 @@
 # Pause menu (main/adminmnu.cpp) — done 2026-12-06 (commit 9590b27, local)
 
-Opened by Esc (0x38fbd → 0x38b54) or the panel's computer button (0,0x1a5)-(0x2d,0x1df) on release (0x39e0a). Module src/game/away/pause_menu.cpp, wired in src/platform/away_preview.cpp. The game clock stands still while it is open (0x1200d puts GameClock back); the menu has its own clock for the lights.
+Opened by Esc (0x38fbd → 0x38b54) or the panel's computer button (0,0x1a5)-(0x2d,0x1df) on release (0x39e0a). Module src/game/away/pause_menu.cpp, wired in src/platform/game.cpp. The game clock stands still while it is open (0x1200d puts GameClock back); the menu has its own clock for the lights.
 
 ## Layout
 - adminmnu.spr at (320,480), picture sets 0 main, 1 load, 2 save, 3 new, 4 quit, 5 sound (0x24492). Windows (0x115fe) are relative to (112,0).

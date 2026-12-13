@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// openafu-away: the away-team screen running in the native engine (no original program code), as it
-// is being built. The panel's action buttons select look, use, talk, walk; clicking in the picture
+// OpenAFU: the game, running in OpenAFU's own engine (no original program code). It started as the
+// away-team screen and now runs the whole game. On the away-team screen the panel's action buttons select look, use, talk, walk; clicking in the picture
 // then walks there, or looks at / uses / talks to what is under the cursor, running the game's own
 // scripts (lines are shown in a box; click to go on; choices are picked by clicking one).
 // 1-9 select a member of the away team.
@@ -10,6 +10,9 @@
 //
 // Game files: the "data=" folders of openafu.ini next to this program, or the folders given on the
 // command line. Screen: "away=<world>,<screen>" in openafu.ini (default 5,9: the Gatekeeper).
+#ifndef AFU_VERSION
+#define AFU_VERSION "dev"
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <functional>
@@ -283,7 +286,7 @@ struct Shared {
   bool started = false;   // the start films have been shown
   Uint64 test_start = 0;  // tests: AFU_CLICK / AFU_SHOTS times count from the first start
   int sessions = 0;       // sessions run so far (a beam-up or a load starts another)
-  std::FILE* log = nullptr;  // openafu-away.log next to the program: what happened, for bug reports
+  std::FILE* log = nullptr;  // openafu.log next to the program: what happened, for bug reports
   afu::space::CombatState combat;   // what lasts from battle to battle (P +0x75, 0x16642c)
   std::vector<std::uint8_t> program;  // STTNG.OVL: combat's arena starts from its globals
 };
@@ -317,8 +320,8 @@ static int session(int argc, char** argv) {
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (!g.log) {
-    g.log = std::fopen((base / "openafu-away.log").string().c_str(), "w");
-    if (g.log) std::fprintf(g.log, "OpenAFU native (openafu-away)\n");
+    g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
+    if (g.log) std::fprintf(g.log, "OpenAFU %s\n", AFU_VERSION);
   }
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
@@ -436,7 +439,7 @@ static int session(int argc, char** argv) {
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
             ": its files are missing from the game's data.";
     if (g.log) { std::fprintf(g.log, "%8.1f s  FATAL %s\n", double(SDL_GetTicks()) / 1000.0, why.c_str()); std::fflush(g.log); }
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU away screen", why.c_str(), nullptr);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", why.c_str(), nullptr);
     return 1;
   }
   LoadedRoom& r = *loaded;
@@ -546,7 +549,7 @@ static int session(int argc, char** argv) {
       if (found) break;
     }
   }  // (on the bridge the captain speaks: 0x601a9, world +8 = 0)
-  host.tracing = true;  // (written to openafu-away.log as it happens; AFU_TRACE also prints it at the end)
+  host.tracing = true;  // (written to openafu.log as it happens; AFU_TRACE also prints it at the end)
   std::size_t trace_logged = 0;
   auto log_line = [&](const std::string& t) {
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
@@ -678,7 +681,7 @@ static int session(int argc, char** argv) {
     host.runner.post([&host, sc] { host.change_screen(sc, 0); });
   }
   auto title = [&] {
-    return "OpenAFU - native away-team screen (" + host.object_name(host.current_person()) + ")";
+    return std::string("OpenAFU ") + AFU_VERSION;
   };
 
   if (!g.window) {
@@ -1487,7 +1490,7 @@ static int session(int argc, char** argv) {
   };
   // 0x4828f takes a while before the charts can be used: "ACCESSING ASTROGATION CHARTS" (font 4 at
   // (0x50, 0x8c)) while astro.db is read and the view built, then the chart and a script's autowarp.
-  // Times measured on the original in the emulator at 30,000 instructions per ms (openafu.exe's speed,
+  // Times measured on the original in the emulator at 30,000 instructions per ms (openafu-emu's speed,
   // a 486 DX2-66): the message 0.62 s; from the autowarp's course to its ENGAGE (the poll 0x437d3 after
   // 16 passes of the window loop) 0.37 s.
   std::uint64_t astro_loading_until = 0;
@@ -3676,7 +3679,7 @@ static int session(int argc, char** argv) {
       }
     }
     // the log: what is on the screen whenever that changes, and every change of colours with what
-    // caused it (so a wrong-colour report can be traced from openafu-away.log)
+    // caused it (so a wrong-colour report can be traced from openafu.log)
     if (g.log) {
       auto sprite_name = [&](int a) -> std::string {
         if (a < 0 || a >= int(r.room.actors.size())) return "-";

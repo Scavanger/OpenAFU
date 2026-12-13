@@ -207,7 +207,7 @@ class ScriptHost : public script::EventHost {
   std::string dist_trace_;
   std::vector<std::string> trace;          // engine calls, when tracing
   std::set<std::string> unhandled;         // engine services called but not connected yet ("where: details")
-  // Each new UNHANDLED case as it happens (the front end writes it to openafu-away.log at once, so a
+  // Each new UNHANDLED case as it happens (the front end writes it to openafu.log at once, so a
   // run that freezes afterwards still has it). Any thread; one side runs at a time.
   std::function<void(const std::string&)> on_report;
   void report(const char* where, const std::string& details) override;

@@ -15,7 +15,7 @@ Goal (the maintainer, 2026-11-30): the public release ships only once combat is 
 - Pipeline: Scene3D capture → `build_gpu()` → `GpuFrame` → `GlView::present`.
 - Verified offscreen: `afu-gl-test` under xvfb/llvmpipe on the combat frame matches the CPU drawing. 3037 pixels differ at 3×, 15 of them noticeably.
 - Normal quit: an exit-code-0 stop reason with "Game message: Program terminated." no longer shows an error box.
-- (This work is for the emulator build, openafu.exe. The native combat in openafu-away draws on the CPU path of the native engine; see combat-port-plan.md, point 4 of the method.)
+- (This work is for the emulator build, openafu-emu.exe. The native combat in openafu draws on the CPU path of the native engine; see combat-port-plan.md, point 4 of the method.)
 
 Test states on the device: `/tmp/eng/combat.state` (the maintainer's F12 snapshot: two ships) and `/tmp/eng/tac54.state` (combat through to an explosion).
 

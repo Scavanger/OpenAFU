@@ -13,7 +13,7 @@ import os, re, sys
 from collections import defaultdict
 
 root, calls_tsv = sys.argv[1], sys.argv[2]
-dirs = sys.argv[3:] or ['src/game/away', 'src/game/script', 'src/game/sprite', 'src/platform/away_preview.cpp']
+dirs = sys.argv[3:] or ['src/game/away', 'src/game/script', 'src/game/sprite', 'src/platform/game.cpp']
 
 # routines that only log, check, allocate, format or redraw: their absence changes no game state
 NOISE = set('''MonoPrint FatalError DebugStub_ReturnMinus1 sprintf strlen strcpy strcmp memset_like operator_new

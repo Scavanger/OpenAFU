@@ -14,6 +14,6 @@
 
 ## Sprite sounds
 - Sprite blocks (tags stored reversed in the files: "FDNS", "IGID"): SNDF plays a named .mac file (0x22708; 30 in the game, e.g. weld.mac, assimil8.mac); DIGI sound data in the sprite (207) — 0x239d8: +4 kind (≠2 sets a flag), +8 volume %, +0xc loop/mode, +0x10 rate (22050), ADPCM from +0x14, length − 0x1c.
-- Native: `away::SoundPlayer` on `Room::sounds`; openafu-away mixes on SDL streams. Not yet heard by the maintainer at the time; DIGI looping not done.
+- Native: `away::SoundPlayer` on `Room::sounds`; openafu mixes on SDL streams. Not yet heard by the maintainer at the time; DIGI looping not done.
 
 Native commits (local): 6a229f1 advice, 61b7799 voices, ead5f62 sprite sounds.

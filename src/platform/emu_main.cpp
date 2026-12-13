@@ -16,8 +16,8 @@
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
 //                 game files are never changed.
-//   openafu.log   what happened: where the game was found, speed, and why the game stopped. The
-//                 log of the run before is kept as openafu-previous.log.
+//   openafu-emu.log  what happened: where the game was found, speed, and why the game stopped. The
+//                 log of the run before is kept as openafu-emu-previous.log.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -220,9 +220,9 @@ int main(int, char**) {
   const fs::path base = program_folder();
   {
     std::error_code ec;  // keep the previous run's log
-    fs::rename(base / "openafu.log", base / "openafu-previous.log", ec);
+    fs::rename(base / "openafu-emu.log", base / "openafu-emu-previous.log", ec);
   }
-  g_log.open(base / "openafu.log");
+  g_log.open(base / "openafu-emu.log");
   log_line("OpenAFU " AFU_VERSION);
   const fs::path ini = base / "openafu.ini";
   // openafu.ini: "game=<what the player picked>", options, and for developers "program=" + "data=".

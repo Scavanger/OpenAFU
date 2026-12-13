@@ -1,75 +1,57 @@
 # OpenAFU
 
-**Play *Star Trek: The Next Generation – A Final Unity* (Spectrum HoloByte, 1995) on modern computers, without DOSBox.**
+**An open-source engine for *Star Trek: The Next Generation – A Final Unity* (Spectrum HoloByte, 1995), so the game runs on modern computers without DOSBox.**
 
-OpenAFU runs the original game, from your own copy, in a normal window. It does not need an installer or any setup. It also adds a few optional improvements, such as space combat drawn by your graphics card at full resolution.
+OpenAFU is a new engine written from scratch that plays the original game's own data: its rooms, scripts, conversations, voices, music and films. It aims to behave exactly like the original. It contains **no game files**: you need your own copy of the game.
 
-OpenAFU contains **no game files**. You need your own copy of the game: the CD-ROM, a CD image, or the GOG release.
+> **Work in progress.** OpenAFU is not ready for players yet. It doesn't find the game by itself yet, and parts of the game are still being checked against the original. For news, join the Discord (below).
 
-## Getting started
+## Trying it now (for testers and developers)
 
-1. Download the zip for your system from the [Releases](https://github.com/raistlen007/OpenAFU/releases) page.
-2. Unzip it into any folder you like. OpenAFU keeps everything it writes in that folder (settings, saved games, log). Nothing is installed.
+1. Build OpenAFU (see *Building from source* below), or use a build you were given.
+2. OpenAFU reads the game's files from folders you list in `openafu.ini`, next to the program. Each folder goes on its own `data=` line. They must hold, between them:
+   - the installed game folder (with `STTNG.OVL`),
+   - the files on the game's CD,
+   - the unpacked contents of the CD's `STTNG.ZIP`.
+
+   ```
+   data=D:\AFU\Install
+   data=D:\AFU\CD
+   data=D:\AFU\Unpacked
+   ```
 3. Start `openafu.exe` (on Linux: `openafu`).
-4. The first time, OpenAFU asks where your game is. You can choose any of these:
-   - a **folder**: your CD drive, a folder with the CD's files, or your GOG game folder;
-   - a **CD image**: `.cue`, `.bin`, `.iso`, or GOG's `.gog`/`.inst` files.
-
-   OpenAFU finds the game files by itself and remembers your choice. **Hold Shift while starting** to choose again.
 
 Your original game files are never changed. Saved games go into the `save` folder next to the program.
-
-## What's different from the original
-
-All of these can be switched off in `openafu.ini` (see below). Without them, the game behaves as it did in 1995.
-
-- **Space combat on the graphics card.** Your graphics card draws the ships, shields and explosions sharply at your window's full size, with smoothed edges. It uses the game's own textures, lighting and colours. Everything else looks exactly as it did originally.
-- **Skippable title card.** Any key or click ends the *A Final Unity* title card. The Spectrum HoloByte logo and the opening film then play as usual.
-- **Windowed or borderless fullscreen.** The game runs in a resizable window. **F11** or **Alt+Enter** switches to borderless fullscreen and back.
-- **Smooth speed.** The emulated processor speeds up when the game has work to do, such as battles, and does nothing while the game waits.
 
 ## Keys
 
 | Key | What it does |
 |---|---|
-| F11 or Alt+Enter | Fullscreen (borderless) on/off |
-| F12 | Saves a snapshot for bug reports (`save/snapshot.state`) |
-| Shift (held while starting) | Choose the game copy again |
+| F11 | Borderless fullscreen on/off |
+| F12 | Saves a snapshot of the game for bug reports (`save/f12-….sav`) |
+| Esc | Pause menu (save, load, options, quit), as in the original |
 
 All other keys and the mouse work as in the original game.
 
 ## Settings (`openafu.ini`)
 
-OpenAFU writes this file next to the program the first time it starts. You can add these lines to it:
-
 | Line | Effect |
 |---|---|
-| `skip_title=0` | The title card waits for Esc, as originally |
-| `hires3d=0` | Space combat drawn by the game itself, at the original resolution |
-| `cpu=30000` | Fixed emulated processor speed (default: adapts by itself) |
-
-## Known problems
-
-- Battles with several ships can still be slow. The game's own calculations, not the drawing, are the bottleneck.
-- The **Linux** version is new and has not been tested with the game yet. Opening the game-picker dialog there may need `zenity` or an XDG desktop portal.
-- There is no **Mac** version yet.
-- This is an alpha, so other bugs are likely.
+| `data=<folder>` | A folder with game files (see above; several lines allowed) |
+| `movies=off` | No films |
+| `startup=off` | Skip the logo and opening films |
 
 ## Community and reporting problems
 
 Questions, ideas or a bug? **Join us on Discord: https://discord.gg/N8wuwK5hF**
 
-When you report a problem, please bring:
-- `openafu.log` from the program's folder. It shows what happened, and the log of the run before is kept as `openafu-previous.log`.
-- If you can, a snapshot: press **F12** right when the problem is visible, then share `save/snapshot.state`. When the window is closed, OpenAFU also saves `save/last.state`.
-
-Please don't share any of the game's own files.
+When you report a problem, please bring `openafu.log` from the program's folder and, if you can, an F12 snapshot taken right when the problem is visible. Please don't share any of the game's own files.
 
 ## How it works (for the curious)
 
-OpenAFU does not use DOSBox. It contains its own small 32-bit x86 interpreter and a minimal DOS/DPMI environment, just enough for the game's program (`STTNG.OVL`). It reads the game's files straight from your folder or CD image. Graphics, sound (Sound Blaster), mouse and keyboard go through SDL3.
+OpenAFU was built by studying the original program closely and rewriting it system by system: the away-team screens, the bridge, astrogation, engineering, conversations, films, sound and space combat. Each part is checked against the original game running in OpenAFU's own x86/DOS emulator, so that both show the same pictures and reach the same game state. Graphics, sound, mouse and keyboard go through SDL3.
 
-Improvements are made by watching the original program at known places, never by changing your files. For space combat, OpenAFU picks up every polygon the game's 3D engine is about to draw and draws it on the graphics card instead (OpenGL 3.3). It then tells the game's depth buffer about it, so phaser beams and sparks still disappear behind ships correctly.
+The emulator is still in the source code as a developer tool, `openafu-emu`. It runs the original program (`STTNG.OVL`) itself and was used for OpenAFU's first test releases.
 
 ## Building from source
 
@@ -84,11 +66,12 @@ On Linux you also need the usual SDL3 development packages: X11/Wayland, ALSA/Pu
 
 | Folder | Contents |
 |---|---|
-| `src/machine` | x86 interpreter, memory, FPU |
-| `src/dos` | DOS/DPMI host, Sound Blaster, game-file reading, combat 3D capture (`scene3d`) |
-| `src/platform` | The window: SDL3 input, sound, OpenGL drawing |
-| `src/formats`, `src/game` | Loaders for the game's file formats and a reimplementation of its script engine (work in progress) |
-| `tests` | Unit tests and a headless runner for testing with the original game |
+| `src/formats` | Loaders for the game's file formats |
+| `src/game` | The engine: away-team screens, bridge, astrogation, engineering, scripts, conversations, space combat |
+| `src/platform` | The programs: `openafu` (the game) and `openafu-emu` (the original program in the emulator, for developers) |
+| `src/machine`, `src/dos` | The x86 interpreter and minimal DOS/DPMI environment used by `openafu-emu` and the tests |
+| `tests` | Unit tests and test runners that compare OpenAFU with the original |
+| `tools` | Scripts for checking OpenAFU against the original |
 | `docs` | Notes on the game's formats and the engine |
 
 ## License
