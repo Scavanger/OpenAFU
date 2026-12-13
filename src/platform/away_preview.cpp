@@ -27,6 +27,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "afu/away/load.h"
 #include "afu/away/panel.h"
@@ -59,6 +64,15 @@ Uint64 test_ticks() {
     return v ? std::max(1.0, std::atof(v)) : 1.0;
   }();
   return Uint64(double(SDL_GetTicks()) * speed);
+}
+// the beam-down / beam-up states go through a temp file named for this process (two copies of the game, or the
+// sweep's parallel runs, each read their own)
+long process_id() {
+#ifdef _WIN32
+  return long(_getpid());
+#else
+  return long(getpid());
+#endif
 }
 }  // namespace
 
@@ -324,7 +338,11 @@ static int session(int argc, char** argv) {
   // the save game folder (savegame.0 .. savegame.8, savegame.idx): save\savegame next to this program
   fs::path save_dir = base / "save" / "savegame";
   if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
-  if (!g.next_save.empty()) save_path = g.next_save;
+  bool temp_save = false;
+  if (!g.next_save.empty()) {
+    save_path = g.next_save;
+    temp_save = save_path.filename().string().rfind("openafu-beam", 0) == 0;
+  }
   g.next_save.clear();
   // "away_save=2": save number 2 in the save\savegame folder next to this program
   if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
@@ -343,8 +361,15 @@ static int session(int argc, char** argv) {
   std::optional<SaveGame> save;
   std::vector<CrewSpot> crew = {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}};
   if (!save_path.empty()) {
-    std::ifstream in(save_path, std::ios::binary);
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<std::uint8_t> bytes;
+    {
+      std::ifstream in(save_path, std::ios::binary);
+      bytes.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    if (temp_save) {  // (read once)
+      std::error_code ec;
+      fs::remove(save_path, ec);
+    }
     save = parse_savegame(bytes);
     if (save && SDL_getenv("AFU_SAVEINFO")) {
       std::fprintf(stderr, "save sector %d screen %d mission %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->world34, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
@@ -1759,7 +1784,7 @@ static int session(int argc, char** argv) {
     host.ship_hold = false;
     const auto bytes = host.save_file();
     std::error_code ec;
-    const fs::path p = fs::temp_directory_path(ec) / "openafu-beamdown.sav";
+    const fs::path p = fs::temp_directory_path(ec) / ("openafu-beamdown-" + std::to_string(process_id()) + ".sav");
     if (std::ofstream out(p, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     g.next_save = p;
     g.beam_down = true;
@@ -3169,7 +3194,7 @@ static int session(int argc, char** argv) {
         host.end_away_mission(away_sector);
         const auto bytes = host.save_file();
         std::error_code ec;
-        const fs::path p = fs::temp_directory_path(ec) / "openafu-beamup.sav";
+        const fs::path p = fs::temp_directory_path(ec) / ("openafu-beamup-" + std::to_string(process_id()) + ".sav");
         if (std::ofstream out(p, std::ios::binary); out) out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
         g.next_save = p;
         g.ship_room = host.world_i32(0x20);

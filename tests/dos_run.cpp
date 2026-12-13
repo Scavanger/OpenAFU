@@ -452,6 +452,23 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%9.0f ds[%08x] unmapped (dsbase %x)\n", ev.ms, uint32_t(ev.a), m.cpu().seg[afu::machine::DS].base);
       }
     }
+    else if (ev.kind == 'l') {  // "ms:l:offset": the objects of the world's list at +offset (nodes: object, -, next), id and flags
+      const uint32_t ds = 0;  // (pointers the game holds are linear here, as AFU_SPRTRACE reads them)
+      try {
+        const uint32_t world = m.memory().read32(0x7ff0000 + 0x2115b8);
+        uint32_t node = m.memory().read32(ds + world + uint32_t(ev.a));
+        std::fprintf(stderr, "%9.0f list +%x:", ev.ms, unsigned(ev.a));
+        for (int guard = 0; node && guard < 64; ++guard) {
+          const uint32_t obj = m.memory().read32(ds + node);
+          std::fprintf(stderr, " %x/flags %02x/screen %d", m.memory().read32(ds + obj), m.memory().read8(ds + obj + 4),
+                       int(m.memory().read8(ds + obj + 0x30)));
+          node = m.memory().read32(ds + node + 8);
+        }
+        std::fprintf(stderr, "\n");
+      } catch (...) {
+        std::fprintf(stderr, "%9.0f list +%x unmapped\n", ev.ms, unsigned(ev.a));
+      }
+    }
     else if (ev.kind == 'w') {  // "ms:w:address:value": write a dword (DS-relative = linear here)
       try { m.memory().write32(uint32_t(ev.a), uint32_t(ev.b)); } catch (...) { std::fprintf(stderr, "%9.0f w %08x unmapped\n", ev.ms, uint32_t(ev.a)); }
     }
