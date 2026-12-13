@@ -24,6 +24,11 @@ SCENES = {
     "disruptor": dict(save=SAVES / "savegame.9.before-unity-fix", limit=40,
                       env={"AFU_GOTO": "2,10", "AFU_CLICK": "2000,123,319;9000,15,330;14000,630,330"},
                       shots=[1500, 8000, 12500, 18000]),
+    # the Unity Device beam (screen-change.md): world 6 screen 2 with three of the team beamed; two clicks on the
+    # transporter: Data walks on and is beamed, the screen changes to 3 at about 19 s and Picard beams in standing
+    "b2": dict(save=runner.ROOT / "_to_delete" / "sweep" / "saves" / "b2.sav", limit=50,
+               env={"AFU_CLICK": "2000,424,294;5000,424,294"},
+               shots=[10000, 16000, 20000, 22000, 24000]),
 }
 
 
