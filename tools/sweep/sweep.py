@@ -70,7 +70,8 @@ def parse_objects(log):
 
 
 def interesting(line):
-    return re.search(r"\b(UNHANDLED|CHECK|FREEZE)\b|SWEEP stuck|SWEEP bad step", line) is not None
+    # (the engine starts these words a line, after its time: an object named "TUNNEL CHECK 4" is not one)
+    return re.search(r"^\s*[0-9.]+ s  (UNHANDLED|CHECK|FREEZE)\b|SWEEP stuck|SWEEP bad step", line) is not None
 
 
 def do_run(name, save, env, script_lines, folder, limit=240):

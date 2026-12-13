@@ -35,6 +35,8 @@ def main():
         for line in f.read_text(errors="replace").splitlines():
             if any(s in line for s in SKIP):
                 continue
+            if re.search(r"\d s  (?!UNHANDLED|CHECK|FREEZE|SWEEP stuck|SWEEP bad)", line):
+                continue  # (an object named "... CHECK ..." flagged by the old match)
             m = re.match(r"o([0-9a-f]+): (.*)", line)
             if not m:
                 other.append(f"{folder.name} {line}")

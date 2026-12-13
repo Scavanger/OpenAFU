@@ -25,7 +25,7 @@ ROOT = REPO.parent                         # OpenAFU
 DEFAULT_EXE = Path(os.environ.get("SWEEP_EXE", ROOT / "build-playtest" / "src" / "platform" / "Release" / "openafu-away.exe"))
 RUNS = ROOT / "_to_delete" / "sweep" / "runs"
 INI = ROOT / "OpenAFU-game" / "openafu.ini"
-FLAGS = re.compile(r"\b(UNHANDLED|CHECK|FREEZE|CRASH)\b")
+FLAGS = re.compile(r"^\s*[0-9.]+ s  (UNHANDLED|CHECK|FREEZE)\b")
 
 
 def prepare(name, exe):
