@@ -362,7 +362,9 @@ class ScriptHost : public script::EventHost {
   // script runs (a running script may still hold it, as in the original, which frees it anyway).
   void unload_object(script::Object& o);
   std::vector<std::unique_ptr<script::Object>> unloaded_;
-  void set_global_2114dc(std::int32_t) override { note("set_global_2114dc"); }
+  // 0x2114dc, the conversation's speaker sprite (0x9ac1c): the screen result to world 0 clears it so
+  // that the end of the conversation does not put a sprite of the screen left back into its animation
+  void set_global_2114dc(std::int32_t v) override { conversations_.speaker.sprite = v; }
   // 0x3ff40 / 0x3ff6e: the walk region with that id (0x3fe32) on or off in this screen's record (0x3fe9e)
   void f3ff40(std::int32_t id) override { set_region_state(id, 1); }
   void f3ff6e(std::int32_t id) override { set_region_state(id, 0); }
