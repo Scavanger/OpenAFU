@@ -20,6 +20,7 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 ## Phase 1 (coverage)
 - World sweep running: `sweep.py world SAVE W --tag p4 --jobs 6` for w2 (slot 4), w3 (slot 1), w4 (f12-119), w5 (slot 2), w6 (slot 8), w7 (f12-145) with the frozen exe `_to_delete\sweep\exe\p4.exe` (SWEEP_EXE, = b89fed9). Log `_to_delete\sweep\p4-world.log`, results `_to_delete\sweep\p1\p4\w<W>s<S>\`. About 8 min a screen; 74 screens (w2 has no picture for screens 2 and 21, w5 for 11: skipped, unreachable). If it stopped, rerun the same command: done screens (done.json) are skipped. p4 finished (all worlds 2-7). Then `sweep.py summary --tag p4` and `triage.py p4` (reachable objects first, controllers after). (Runs p2 and p3 were stopped to pick up fixes: team sprites 4b02ba3, driver b89fed9.)
 - The first run (tag p1, exe p1.exe = 8ce3878) was stopped after w2 s1-s2: it found the stale-portrait freeze (fixed 0eca244) and runs that went back to the ship and waited on a line (driver fixed 1347cfd).
+- Idle scenes: every slot and F12 snapshot left 120 s (`_to_delete\sweep\idle.log`): F26, F27, nothing else.
 - Still to cover: arrival by walking in, conversation branches (fork on SWEEP choice), ship side, endings, mission-start saves, idle scenes, combat freezes.
 
 ## Findings
@@ -49,6 +50,8 @@ Plan: `sweep-plan.md`. Branch `combat-playtest-fixes`, local commits only, never
 | F23 | Reload w2 s10: current member 6 -> 2 | original behaviour: the emulator gives person 2 (world +8) after loading the same save |
 | F24 | Reload w6 s2: off-team Data, Worf, Butler gain flag 0x20 | open, low: not compared (no picture to find them by in the emulator) |
 | F25 | Reload position differences on w3 s2/s4/s16, w5 s6, w6 s4 (and F8, w5 s9) | wandering creatures and animated objects: their place changes with time, not a reload fault |
+| F26 | Losing endings on the ship (slots 7 and 9 idle: plasma discharge, Admiral's log): "screen change: screen not found" | fixed cb910b9: the original's 0xa139a takes its ship branch on the ship too; ours tried to load screen 0xfe |
+| F27 | f12-59 idle: space combat starts and the sweep's wait never ends | not a freeze: without the driver combat runs and the story continues (21 s); the driver's wait counts the away clock, which combat does not move |
 | F2 | (analysis) kinds 0xc..0xf are combat requests that 0x76ca6 (space combat) handles; the bridge leaves them pending for it | not changed (combat behaviour is out of scope): for the maintainer |
 | F8 | w5 s9 reload: stasis field 0x50910 x 508 before save, 509 after | open (low) |
 | F9 | Silent conversation 5,17,11 talking to Aelont (slot 2) | open: compare with the original |
