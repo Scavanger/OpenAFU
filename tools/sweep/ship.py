@@ -164,8 +164,14 @@ def rooms(save, folder, jobs):
         steps += [f"click {x} {y}", "wait 1"]
     steps += ["shot a2.bmp", "key 27", "wait 2", "shot pause.bmp", "key 27", "wait 1", "click 550 392", "wait 5"]
     work.append(("astro-buttons", steps + tail))
-    # the pause menu from the bridge: save to slot 9 of the run's own save folder, then load it
-    work.append(("pause-save", ["limit 120", click("pause"), "wait 2", "shot p0.bmp", "key 27", "wait 2"] + tail))
+    # the pause menu from each room (Esc): save to slot 9 of the run's own save folder (SAVE, the last row,
+    # Enter), then LOAD that row; the run ends when the session reloads ("SWEEP done (the session was reloaded")
+    saveload = ["key 27", "wait 3", "click 412 264", "wait 3", "click 220 236", "wait 2", "key 13", "wait 4", "shot s.bmp",
+                "key 27", "wait 3", "click 190 262", "wait 3", "click 220 236", "wait 10"]
+    into = {"bridge": [], "engineering": lift(1), "holodeck": lift(2) + ["wait 4"], "transporter": lift(0),
+            "computer": [click("computer"), "wait 3"], "astro": [click("astro"), "wait 6"]}
+    for n, steps in into.items():
+        work.append((f"pause-{n}", ["limit 120"] + steps + saveload + tail))
     return run_all(work, save, folder, jobs)
 
 

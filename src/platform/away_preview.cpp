@@ -2556,6 +2556,10 @@ static int session(int argc, char** argv) {
       holo.phase = 1;
     }
   };
+  // the pause menu opens with Esc on the bridge (0x60fac: key 0x1b -> 0x1200d(1)) and the away screens
+  // (0x38fbd); engineering (0x6abeb), astrogation, the computer, the holodeck and the transporter room
+  // have their own loops that do not call it (checked in the emulator from slot 6)
+  auto esc_pauses = [&] { return !(ship && (astro.open || eng.open || tp.open || comp.open || holo.phase != 0)); };
   watchdog->hold(false);
   while (running) {
     watchdog->beat(r.room.clock, host.runner.busy(), menu_open);
@@ -2691,7 +2695,7 @@ static int session(int argc, char** argv) {
         } else if (pl.x >= 3000) {  // x + 3000: a key (ASCII: 27 Esc, 8 backspace, 13 Enter, letters)
           const int ch = pl.x - 3000;
           if (menu_open) menu_act(pause_menu_key(menu, ch));
-          else if (ch == 27 && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
+          else if (ch == 27 && esc_pauses() && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
           menu_sync();
         } else if (menu_open && pl.x < 1000) {
           mouse_x = pl.x;
@@ -2880,9 +2884,15 @@ static int session(int argc, char** argv) {
           } else if ((st.op == "click" || st.op == "dclick") && A.size() >= 2) {  // dclick: twice on the same clock
             mouse_x = num(A[0]);
             mouse_y = num(A[1]);
-            press(mouse_x, mouse_y);
-            release(mouse_x, mouse_y);
-            if (st.op == "dclick") {
+            if (menu_open) {  // the pause menu takes the click (as AFU_CLICK's)
+              menu_act(pause_menu_press(menu, r, mouse_x, mouse_y, menu_clock));
+              menu_act(pause_menu_release(menu, mouse_x, mouse_y));
+              menu_sync();
+            } else {
+              press(mouse_x, mouse_y);
+              release(mouse_x, mouse_y);
+            }
+            if (st.op == "dclick" && !menu_open) {
               press(mouse_x, mouse_y);
               release(mouse_x, mouse_y);
             }
@@ -2914,7 +2924,7 @@ static int session(int argc, char** argv) {
           } else if (st.op == "key" && !A.empty()) {
             const int ch = num(A[0]);
             if (menu_open) menu_act(pause_menu_key(menu, ch));
-            else if (ch == 27 && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
+            else if (ch == 27 && esc_pauses() && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
             menu_sync();
           } else if (st.op == "objects") {
             for (const std::string& o : host.sweep_objects()) log_line("SWEEP obj " + o);
@@ -3096,7 +3106,7 @@ static int session(int argc, char** argv) {
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
           if (e.key.key == SDLK_ESCAPE) host.escape_pressed = true;
-          if (e.key.key == SDLK_ESCAPE && !(ship && host.autowarp_pending != 0) && !engage_wait && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54 / 0x60725
+          if (e.key.key == SDLK_ESCAPE && esc_pauses() && !(ship && host.autowarp_pending != 0) && !engage_wait && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd -> 0x38b54 / 0x60725
             open_menu();
             menu_sync();
             break;
