@@ -544,6 +544,19 @@ void ScriptHost::setup_screen() {
     w32(o->m, 0xec, 1);
     if (!list_contains(0x7c, *o) && !list_contains(0x78, *o)) list_append(0x7c, *o);  // (lying here: not in the team)
   }
+}
+
+void ScriptHost::load_screen_objects(bool with_team) {
+  // 0xa1953's first part: the screen's objects are loaded and set up (0xa7a3b -> 0xa7eac), before the
+  // team is placed (0xa1c49); an action square set up here is used by a member standing in its region
+  // (by the region the member had so far). A loaded save (0xae294) loads the screen before its team.
+  std::vector<Object*> team;
+  if (!with_team) team.swap(lists_[0x7c]);
+  load_screen_objects_now();
+  if (!with_team) team.swap(lists_[0x7c]);
+}
+
+void ScriptHost::load_screen_objects_now() {
   // the screen's objects
   char name[32];
   std::snprintf(name, sizeof name, "w%02x%02xobj.bst", world_number_, screen_);
@@ -899,6 +912,7 @@ void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::o
   // come back from one (they stand where they were)
   const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
   // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
+  load_screen_objects(true);  // 0xa1953: the file's objects, then those moved here
   // (0xa1953 also gets those who came round back up and into the team, before the team is placed)
   for (Object* o : place_downed_crew(false)) fa52f8(*o, 1);
   for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
@@ -2444,6 +2458,7 @@ void ScriptHost::start_mission() {
 
 void ScriptHost::enter_screen(bool from_save) {
   apply_region_states();  // 0x3fbb7
+  load_screen_objects(!from_save);
   if (from_save) {
     const std::optional<ScreenEntry> e = screen_entry(r32(world_, 0x24), r32(world_, 0x20));
     const bool closeup = e && e->f28 != 0;
