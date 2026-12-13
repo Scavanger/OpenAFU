@@ -9,14 +9,14 @@ Port: `ScriptHost::change_screen` (src/game/away/script_host.cpp), with `put_awa
 4. Otherwise: ScreenLoadWorld when the world differs from the cached one or flag != 0 (world +0x20 = -1 meanwhile); world +0 = 0; 0x22ce4(0) stops the sound bed (music or ambient: one channel); 0x237a0(0x7fff); 0x1bdea frees window backings.
 5. New entry (local_20) and old entry (local_24, the cached screen). world +0x20 = screen; cached = screen.
 6. Entrance: world +0x28, made 0 when the new screen is a close-up (entry +0x28) or, if -1, when the old screen was a close-up or flag != 0. Not -1: 0x3fbb7 (region data and its state record) is loaded; -1: the previous screen's regions stay (same room, other view).
-7. 0xa1953: the screen's objects (file, then moved here); crew in 0x78 kept on this screen shown where they lay, getting up (0xa52f8) if they came round, others hidden; list 0x8c objects get this screen.
+7. 0xa1953: the screen's objects (file, then moved here); crew in 0x78 kept on this screen: their sprite is only put back in place. It is hidden (0x24090: no picture, +0x8c = -1), because 0xa2360 hid it when the team left this screen, or the beam that sent them here did; nothing in a screen change shows it again. Those who came round get up (0xa52f8: animation 0x39, since +0x8c is -1) and join the team, so 0xa1c49 below places them standing; those still stunned stay unseen. Crew kept elsewhere: hidden. List 0x8c objects get this screen. (Corrected 2026-12-13; checked in the emulator with Picard beamed into the Unity Device.)
 8. at_entrance = (no old entry or old not a close-up or entrance != -1) and new not a close-up.
 9. 0xa1c49(0x8c, closeup, at_entrance, 0); 0xa1c49(0xa4, closeup, 0, 0); if flag == 0: 0xa1c49(0x7c, closeup, at_entrance, index of world +0x10 in 0x7c + count of 0x8c).
 10. 0xad6d4: a kept screen-info diff (type 0x10) applied to the entry; world +0x3c..+0x5f = entry +8..+0x2c.
 11. Start-up event (ObjectDelay(event, 1)) when the entry names one, flag == 0 and the old screen was not a close-up.
 12. 0x3ccc4(entry +0x24, +0x26) when +0x24 != -1 (the advice and its timer).
 
-0xa1c49 per object: close-up or not active (+4 & 0x20): screen byte set (not for 0xa4), picture hidden. Otherwise placed: at the entrance's slot (sl%03d.scr, world +0x28 & 0xf, place (4 - index + n) % 4) when at_entrance; picture made from +0xe; size from the region (not in inventory); pose 0x4e when well, else the pose it had if 0xc..0x46; entrance +0x80: each walks a few steps in (ObjectExecute walk, offsets ((size * 0x1e + 0x80) >> 8) * {-1,0,1}[(rand >> 4) % 3], table 0x1683c8). List 0xa4 objects only show on their own screen.
+0xa1c49 per object: close-up or not active (+4 & 0x20): screen byte set (not for 0xa4), picture hidden. An object that already has a sprite is placed again when its screen byte is this screen (then without the entrance, except list 0x8c) or it is a crew member in list 0x7c; any other existing sprite is hidden. Otherwise placed: at the entrance's slot (sl%03d.scr, world +0x28 & 0xf, place (4 - index + n) % 4) when at_entrance; picture made from +0xe; size from the region (not in inventory); pose 0x4e when well, else the pose it had if 0xc..0x46; entrance +0x80: each walks a few steps in (ObjectExecute walk, offsets ((size * 0x1e + 0x80) >> 8) * {-1,0,1}[(rand >> 4) % 3], table 0x1683c8). List 0xa4 objects only show on their own screen.
 
 Callers: 0xa92ee (screen result, flag 0), 0x1319a (mission start, flag 0, entrance from world +0x38), 0xae294 (load, flag 1, then 0xa1c49 on 0x7c/0x8c/0xa4 without entrance and pictures for 0x78), 0xa0c14 ScreenLoadWorld(0), 0x306ab (debug "Which screen?").
 
@@ -43,3 +43,6 @@ Port: the beam-down saves the state with the world, screen and entrance set (no 
 ## Still different (known)
 - Step 6's "regions stay" case (entrance -1 between two non-close-up screens): the port always loads the new screen's regions.
 - With at_entrance and no matching slot the original writes stale locals into the position; the port keeps the position.
+
+## Mission 6 (checked 2026-12-13 in the emulator)
+0x696db with world +0x34 == 6 (the Unity Device, by shuttlecraft) shows no room: 0x6a163, 0x3b13f, 0x6a559(0) (the mission's crew and kit from table 0x16119c into the team at once, whatever the difficulty), no sliders 0x6955c, no dissolve 0x694db, then 0xb. 0x1319a calls 0x3bcf1(world != 6), so world 6 gets no phaser reset (world +0x18 kept), no beam-in and no mission music. In the original the bridge stays up until the away screen has loaded (black while loading).

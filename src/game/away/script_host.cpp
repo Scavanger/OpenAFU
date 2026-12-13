@@ -900,7 +900,7 @@ void ScriptHost::arrive_on_screen(int sector, int screen, int flag, const std::o
   const bool at_entrance = (!from_closeup || r32(world_, 0x28) != -1) && !closeup;
   // 0xa1953: the screen's objects, the crew left lying here, those with the team come along
   // (0xa1953 also gets those who came round back up and into the team, before the team is placed)
-  for (Object* o : place_downed_crew()) fa52f8(*o, 1);
+  for (Object* o : place_downed_crew(false)) fa52f8(*o, 1);
   for (Object* o : lists_[0x8c]) o->m[script::obj::kScreen] = std::uint8_t(screen);
   const int with_team = int(lists_[0x8c].size());
   place_list(0x8c, closeup, at_entrance, 0);
@@ -976,9 +976,12 @@ int ScriptHost::lying_screen(Object& o) {
   return kept != -1 ? kept : std::int8_t(o.m[script::obj::kScreen]);
 }
 
-std::vector<Object*> ScriptHost::place_downed_crew() {
-  // 0xa1953: the crew left lying on a screen (list 0x78, kept there by 0xa5415) are seen again where they
-  // lay when the team comes back, and only there (0xa2360 hid them on leaving)
+std::vector<Object*> ScriptHost::place_downed_crew(bool from_save) {
+  // the crew out of the team (list 0x78, kept on a screen by 0xa5415). After a screen change (0xa1953)
+  // the ones kept here have the sprite they had, which was hidden (0x24090: no picture, no animation)
+  // when they were beamed or when the team left this screen (0xa2360): 0xa1953 only puts it back in
+  // place, and gets up those who came round (0xa52f8, then placed with the team by 0xa1c49). A loaded
+  // save (0xae294) makes them a picture in the pose they fell in.
   std::vector<Object*> came_round;
   const int screen = screen_;
   for (Object* o : lists_[0x78]) {
@@ -1000,7 +1003,8 @@ std::vector<Object*> ScriptHost::place_downed_crew() {
     Actor& a = r_.room.actors.back();
     std::int16_t pose;  // the fall they played (0xab260: 0x3c + slot), at its end
     std::memcpy(&pose, &o->m[0x0c], 2);
-    if (pose != 0x4e) {
+    if (!from_save) hide(a);
+    else if (pose != 0x4e) {
       start_animation(*r_.bank, a, pose);
       settle(r_.room, *r_.bank, a);
     }
@@ -2442,7 +2446,7 @@ void ScriptHost::enter_screen(bool from_save) {
   if (from_save) {
     const std::optional<ScreenEntry> e = screen_entry(r32(world_, 0x24), r32(world_, 0x20));
     const bool closeup = e && e->f28 != 0;
-    place_downed_crew();  // (any who came round get up by themselves)
+    place_downed_crew(true);  // (any who came round get up by themselves)
     place_list(0x8c, closeup, false, 0);
     place_list(0xa4, closeup, false, 0);
   }

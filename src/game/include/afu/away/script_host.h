@@ -104,7 +104,7 @@ class ScriptHost : public script::EventHost {
   void load_save(const SaveGame& s);
   // 0xa1953's part for the crew left lying (list 0x78) on the current screen: their figures where they lay;
   // returns those who have come round meanwhile (to get up once the screen is set up, 0xa52f8)
-  std::vector<script::Object*> place_downed_crew();
+  std::vector<script::Object*> place_downed_crew(bool from_save);
   // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
   void setup_screen();
   // The object under (x, y): sprites and click areas from front to back; -1 none.

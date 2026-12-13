@@ -1710,7 +1710,7 @@ static int session(int argc, char** argv) {
     host.set_world_i32(0x24, world_no);
     host.set_world_i32(0x20, screen_no);
     host.set_world_i32(0x28, host.world_i32(0x38));
-    host.set_phaser_slot(0);  // 0x3bcf1(1): phaser setting 0
+    if (world_no != 6) host.set_phaser_slot(0);  // 0x3bcf1(1): phaser setting 0 (0x1319a passes world != 6)
     for (std::int32_t id : l.team)  // (placed by the mission start's screen change, at the entrance +0x38)
       if (afu::script::Object* o = host.object_find(id)) o->m[4] |= 0x20;
     // (the transporter room stays on the screen until the away screen replaces it: 0x1319a goes
@@ -2423,10 +2423,12 @@ static int session(int argc, char** argv) {
     const int arrival = host.current_screen();
     const bool effect = host.current_sector() != 6;  // 0x3bcf1(world +0x24 != 6)
     (void)arrival;  // (its start-up event was queued by the mission start's screen change; it runs after this)
-    host.runner.post([&host, &music_pending, sprites, effect] {
-      if (effect) host.f62be4(sprites, 0, 0);
-      music_pending = true;
-    });
+    // world 6 (0x3bcf1(0), the shuttle): no beam-in, no mission music (0x3b3d4), the phaser setting kept
+    if (effect)
+      host.runner.post([&host, &music_pending, sprites] {
+        host.f62be4(sprites, 0, 0);
+        music_pending = true;
+      });
   }
   // where combat leaves to: the bridge (0), engineering (9), the transporter room (1), the holodeck
   // (10); (n << 8) | 0xfe ends the game (n: which ending; 0x1fe the ship lost)
