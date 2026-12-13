@@ -973,14 +973,15 @@ void ScriptHost::change_screen(int screen, int flag) {
   screen_texts_.clear();  // 0xa139a: world +0xe8's list freed
   script::process_queue(*this, nullptr, 3);
   const int sector = r32(world_, 0x24);
-  if (!ship_side && (sector == 0 || sector == 0x5f)) {  // to the ship: list 0x8c goes, +0x24 = 0x5f
+  if (sector == 0 || sector == 0x5f) {  // to the ship: list 0x8c goes, +0x24 = 0x5f, no room is looked for
     for (Object* o : std::vector<Object*>(lists_[0x8c])) {
       list_remove(0x8c, *o);
       unload_object(*o);
     }
     lists_[0x8c].clear();
     w32(world_, 0x24, 0x5f);
-    to_ship = true;
+    // (on the ship already, e.g. a script's screen 0xfe for an ending, the original takes the same branch)
+    if (!ship_side) to_ship = true;
     return;
   }
   // (the session's sprite files are kept: the original's pictures outside the screen, such as the panel's
