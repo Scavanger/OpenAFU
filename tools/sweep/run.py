@@ -36,8 +36,8 @@ def prepare(name, exe):
     shutil.copy2(exe, d / "openafu.exe")
     if exe.with_suffix(".pdb").exists():  # (names in backtraces)
         shutil.copy2(exe.with_suffix(".pdb"), d / "openafu.pdb")
-    # data= lines only (no away_save or films): tests say what they want through the environment
-    lines = [l for l in INI.read_text().splitlines() if l.startswith(("data=", "program=", "native"))]
+    # the game copy (game= or data= lines) only (no away_save or films): tests say what they want through the environment
+    lines = [l for l in INI.read_text().splitlines() if l.startswith(("game=", "data=", "program=", "native"))]
     lines.append("startup=off")
     lines.append("movies=off")
     (d / "openafu.ini").write_text("\n".join(lines) + "\n")
