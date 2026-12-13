@@ -75,7 +75,8 @@ std::uint32_t execute_react(ResultHost& host, const ConditionContext& ctx, std::
 
   if (sprites.empty()) {  // "No react object in %x" (the original logs it and returns 0)
     if (static_cast<std::int8_t>(r[0x2c] - 1) != 6)  // (a random member of an empty team: nothing to say)
-      host.report("react result", "no react object (target kind " + std::to_string(r[0x2c]) + ", object " + hex_id(rd_i32(r, 0x14)) + ") in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1));
+      host.report("react result", "no react object (target kind " + std::to_string(r[0x2c]) + ", object " + hex_id(rd_i32(r, 0x14)) + ") in " + hex_id(ctx.self ? rd_i32(ctx.self->m, obj::kId) : -1) +
+                   " (event " + std::to_string(ctx.event) + ", who " + hex_id(ctx.who) + ")");
     return 0;
   }
 

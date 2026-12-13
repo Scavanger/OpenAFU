@@ -989,7 +989,18 @@ void ScriptHost::change_screen(int screen, int flag) {
   if (!fresh) { note("screen change: screen not found"); return; }
   world_[0] = 0;
   stop_sound_bed = true;  // 0x22ce4(0): the music or ambient stops; the new screen's ambient follows (0x3bc19)
-  for (auto& [id, o] : objects_) {  // every picture belongs to the old room
+  // 0xa2360 unloads the screen's objects; the away team (list 0x7c) is not among them and keeps its
+  // sprites, so the new screen's set-up (0xa7eac: a member standing in an action square's region uses it)
+  // and 0xa1c49, which places an existing sprite again, see the members' pictures. Every other picture
+  // belongs to the old room.
+  std::vector<std::pair<Object*, Actor>> carried;
+  for (Object* o : lists_[0x7c])
+    if (r32(o->m, script::obj::kId) < 0x10 && r32(o->m, 0xec) == 1)
+      if (Actor* a = actor(std::uint32_t(r32(o->m, kSpriteField)))) {
+        carried.emplace_back(o, *a);
+        w32(a->s, spr::kSound, 0);  // (the copy keeps its sound: the old room's sprite must not free it)
+      }
+  for (auto& [id, o] : objects_) {
     w32(o->m, kSpriteField, 0);
     w32(o->m, 0xec, -1);
   }
@@ -999,6 +1010,11 @@ void ScriptHost::change_screen(int screen, int flag) {
   r_ = std::move(*fresh);
   kept.take_screen(std::move(r_.room));
   r_.room = std::move(kept);
+  for (auto& [o, a] : carried) {
+    r_.room.actors.push_back(std::move(a));
+    w32(o->m, kSpriteField, std::int32_t(kSpriteTag | (r_.room.actors.size() - 1)));
+    w32(o->m, 0xec, 1);
+  }
   // (the old screen looked up in the world now loaded: after a world change the original finds a screen
   // of the new world with the old number, if any)
   const std::optional<ScreenEntry> before = screen_entry(sector, old_screen);

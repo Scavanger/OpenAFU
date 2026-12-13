@@ -643,9 +643,8 @@ static int session(int argc, char** argv) {
     if (got >= 2) host.set_world_i32(0x24, w);
     else sc = std::atoi(g);
     if (got == 3) host.set_world_i32(0x28, ent);  // ("world,screen,entrance")
-    host.change_screen(sc, 0);
-    host.screen_changed = false;
-    fill_panel();
+    // on the script thread, as a screen result runs it: the new screen's set-up may wait (a react)
+    host.runner.post([&host, sc] { host.change_screen(sc, 0); });
   }
   auto title = [&] {
     return "OpenAFU - native away-team screen (" + host.object_name(host.current_person()) + ")";
@@ -2673,8 +2672,6 @@ static int session(int argc, char** argv) {
       if (!sweep_begun) {
         sweep_begun = true;
         sweep_since = r.room.clock;
-        sweep_home_world = host.current_sector();
-        sweep_home_screen = host.current_screen();
       }
       // boxes are answered
       if (host.runner.line()) {
@@ -2713,6 +2710,10 @@ static int session(int argc, char** argv) {
         } else {
           const SweepStep& st = sweep[sweep_at++];
           log_line("SWEEP " + std::to_string(sweep_at) + " " + st.text);
+          if (sweep_home_screen == -1) {  // (where the first step runs: after AFU_GOTO, which runs as a script)
+            sweep_home_world = host.current_sector();
+            sweep_home_screen = host.current_screen();
+          }
           const auto& A = st.a;
           auto who_at = [&](std::size_t i) { return A.size() > i ? hexid(A[i]) : host.current_person(); };
           auto obj_xy = [&](std::int32_t id, int& x, int& y) {
@@ -2776,7 +2777,7 @@ static int session(int argc, char** argv) {
           } else if (st.op == "goto" && A.size() >= 2) {
             host.set_world_i32(0x24, num(A[0]));
             if (A.size() >= 3) host.set_world_i32(0x28, num(A[2]));
-            host.change_screen(num(A[1]), 0);
+            host.runner.post([&host, sc = num(A[1])] { host.change_screen(sc, 0); });
           } else if (st.op == "click" && A.size() >= 2) {
             mouse_x = num(A[0]);
             mouse_y = num(A[1]);
@@ -2806,7 +2807,7 @@ static int session(int argc, char** argv) {
               log_line("SWEEP home from world " + std::to_string(host.current_sector()) + " screen " + std::to_string(host.current_screen()));
               host.set_world_i32(0x24, sweep_home_world);
               host.set_world_i32(0x28, 0);
-              host.change_screen(sweep_home_screen, 0);
+              host.runner.post([&host, sc = sweep_home_screen] { host.change_screen(sc, 0); });  // (a script's place)
             }
           } else if (st.op == "end") {
             sweep_at = sweep.size();
