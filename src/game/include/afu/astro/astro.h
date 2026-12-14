@@ -91,6 +91,7 @@ struct PlanetScene {
   const PlanetPicture* picture = nullptr;  // its surface map (256 x 168, palette indices) and image
   int turn = 0;               // the map columns turned, as the original draws it
   double turn_exact = 0;      // the same between whole columns (smooth spin)
+  bool air = false;           // a planet class with air (for the optional glowing rim): H, J, K, L, M, N, S, T
   std::vector<std::uint8_t> drawn;  // the screen as the planet left it
 };
 

@@ -11,6 +11,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "afu/dos/scene3d.h"
@@ -37,6 +38,10 @@ struct SceneOptions {
   bool clean_cutouts = false;    // (true colour, anti-aliasing) soft edges on see-through texture parts
   // the stars drawn by the card: placed between pixels, as fine round dots (snap: whole pixels, squares)
   bool sharp_stars = false;
+  bool glow = false;  // bright parts (phasers, torpedoes, explosions) glow softly
+  // (true colour) hull textures replaced by pictures in this folder, named by the texture's number
+  // (<16 hex digits>.bmp); with an "originals" folder in it, each texture seen is saved there
+  std::string texture_folder;
 };
 
 // How the star maps (astrogation's galaxy and sector charts, afu::astro::ChartScene) are drawn.
@@ -47,6 +52,8 @@ struct ChartOptions {
   bool smooth_lines = true;  // (not snap) lines and dots anti-aliased, as thick as a game pixel at any size
   bool filtered = true;      // (not snap) pictures smoothed (bilinear, mipmaps) where they are, not on whole pixels
   bool depth_fade = false;   // (not snap) far lines, dots and pictures fade towards the background
+  // the planet (not snap): lit by its star, with relief, with a glowing rim of air (where it has air)
+  bool planet_light = false, planet_relief = false, planet_air = false;
 };
 class GlView {
  public:
@@ -114,6 +121,9 @@ class GlView {
   // solid squares over game pixels (over / leftover), drawn with the chart program
   void draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels);
   unsigned planet_prog_ = 0;
+  void glow(const space::CapturedFrame& f, int w, int h);
+  unsigned blur_prog_ = 0, glow_prog_ = 0, glow_fb_[2] = {}, glow_tex_[2] = {};
+  int glow_w_ = 0, glow_h_ = 0;
   unsigned chart_prog_ = 0, chart_vao_ = 0, chart_vbo_ = 0;
   uint64_t palette_key_ = 0;  // the chart's colours (for its pictures' textures)
   struct ChartVertex {
@@ -171,6 +181,16 @@ class GlView {
   long frame_no_ = 0;
   float max_anisotropy_ = 0;
   unsigned texture_for(const space::CapturedTexture& t, bool cutout, uint64_t palette_key, const uint32_t palette[256]);
+  unsigned replaced_texture(const space::CapturedTexture& t, bool cutout, uint64_t palette_key, const uint32_t palette[256]);
+  std::string texture_folder_;
+  struct Replacement {
+    int width = 0, height = 0;
+    bool alpha = false;
+    std::vector<uint32_t> pixels;  // ARGB (none: no picture for this texture)
+  };
+  std::unordered_map<uint64_t, Replacement> replacements_;
+  std::unordered_map<uint64_t, double> replacement_brightness_;
+  std::unordered_set<uint64_t> saved_originals_;
   unsigned target_fb_ = 0, target_rb_[2] = {}, resolve_fb_ = 0, resolve_rb_ = 0;
   int target_w_ = 0, target_h_ = 0, target_samples_ = 0;
   struct SceneVertex {

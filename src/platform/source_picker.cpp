@@ -379,6 +379,14 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
        "With smooth edges: see-through parts of textures, such as shields, get soft edges and fade properly "
        "with distance instead of breaking up.",
        [&] { return gs.true_colour && gs.antialiasing > 0; }},
+      {"SPACE COMBAT", "GLOW", [&] { return std::string(gs.glow ? "ON" : "OFF"); },
+       [&] { gs.glow = !gs.glow; },
+       "Phasers, torpedoes, engines and explosions glow softly. Not in the original; off by default."},
+      {"SPACE COMBAT", "NEW TEXTURES", [&] { return std::string(gs.new_textures ? "ON" : "OFF"); },
+       [&] { gs.new_textures = !gs.new_textures; },
+       "With full colour: hull pictures from the textures folder beside OpenAFU replace the game's, if "
+       "you have any (none come with it). See the README.",
+       [&] { return gs.true_colour; }},
       {"STAR MAPS", "DRAWN BY CARD", [&] { return std::string(gs.star_maps ? "ON" : "OFF"); },
        [&] { gs.star_maps = !gs.star_maps; },
        "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "
@@ -420,6 +428,19 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
        [&] { gs.smooth_spin = !gs.smooth_spin; },
        "The planet turns gliding, at the original's speed, instead of in small jumps.",
        [&] { return gs.planets; }},
+      {"PLANETS", "SUNLIGHT", [&] { return std::string(gs.planet_light ? "ON" : "OFF"); },
+       [&] { gs.planet_light = !gs.planet_light; },
+       "The planet is lit by its star, with a day side and a night side. Not in the original; off by "
+       "default.",
+       [&] { return gs.planets; }},
+      {"PLANETS", "RELIEF", [&] { return std::string(gs.planet_relief ? "ON" : "OFF"); },
+       [&] { gs.planet_relief = !gs.planet_relief; },
+       "With sunlight: the surface's light and dark parts stand out as heights that catch the light.",
+       [&] { return gs.planets && gs.planet_light; }},
+      {"PLANETS", "ATMOSPHERE", [&] { return std::string(gs.planet_air ? "ON" : "OFF"); },
+       [&] { gs.planet_air = !gs.planet_air; },
+       "Worlds with air get a thin glowing rim. Not in the original; off by default.",
+       [&] { return gs.planets; }},
   };
   const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
   // where each toggle's button is: three columns, a heading above each group, the explanation below
@@ -428,8 +449,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   float about_y = 684;
   {
     constexpr int kColumns = 3;
-    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 40, gap = 6;
-    float ty = 342;  // the top of the next row
+    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 38, gap = 5;
+    float ty = 322;  // the top of the next row
     int column = 0;
     const char* group = nullptr;
     for (int k = 0; k < toggle_count; ++k) {
@@ -439,8 +460,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           column = 0;
         }
         group = toggles[k].group;
-        group_heads.push_back({group, ty + 17});
-        ty += 26;
+        group_heads.push_back({group, ty + 16});
+        ty += 24;
       }
       toggle_box[size_t(k)] = {content_x + float(column) * (col_w + space), ty, col_w, row_h};
       if (++column == kColumns) {
@@ -488,14 +509,14 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       buttons.push_back({{content_x, choose_y, 320, 64}, kFolder});
       buttons.push_back({{content_x + 340, choose_y, 360, 64}, kImage});
     } else {
-      buttons.push_back({{content_x, 278, 300, 52}, kClassic});
-      if (gl_ok) buttons.push_back({{content_x + 320, 278, 300, 52}, kEnhanced});
-      buttons.push_back({{content_x + 640, 278, 220, 52}, kDefaults});
+      buttons.push_back({{content_x, 262, 300, 48}, kClassic});
+      if (gl_ok) buttons.push_back({{content_x + 320, 262, 300, 48}, kEnhanced});
+      buttons.push_back({{content_x + 640, 262, 220, 48}, kDefaults});
       if (gl_ok && io.graphics.enhanced)
         for (int k = 0; k < toggle_count; ++k) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
     }
-    buttons.push_back({{846, 778, 180, 60}, kExit});
-    buttons.push_back({{1046, 778, 210, 60}, kEngage});
+    buttons.push_back({{846, 826, 180, 52}, kExit});
+    buttons.push_back({{1046, 826, 210, 52}, kEngage});
     const bool busy = state == State::Scanning || dialog_open;
     auto clicked = [&](int id) {
       if (id == kExit) { running = false; return; }
@@ -627,7 +648,6 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           }
       }
       paragraph(intro, 196, intro_c, 2);
-      small.draw(renderer, "DRAWING", content_x, 268, kLilac);
       for (const auto& [name, at] : group_heads)
         small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
       for (int k = 0; k < toggle_count; ++k) {  // the techniques (dimmed with Classic: they do not apply)

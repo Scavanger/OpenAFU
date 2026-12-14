@@ -51,6 +51,12 @@ struct GraphicsSettings {
   bool planets = true;          // planets=on | off: astrogation's turning planet drawn by the card as a sphere
   bool smooth_surface = true;   // smoothsurface=on | off: (planets) the surface smoothed, no sparkle at the rim
   bool smooth_spin = true;      // smoothspin=on | off: (planets) the planet turns smoothly between the map's columns
+  // optional polish (off by default)
+  bool glow = false;            // glow=on | off: combat's phasers, torpedoes and explosions glow softly
+  bool new_textures = false;    // newtextures=on | off: (full colour) hull textures from the textures folder
+  bool planet_light = false;    // planetlight=on | off: (planets) a day and a night side, lit by the star
+  bool planet_relief = false;   // planetrelief=on | off: (planet light) the surface's heights catch the light
+  bool planet_air = false;      // planetair=on | off: (planets) a glowing rim on worlds with air
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);

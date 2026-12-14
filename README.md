@@ -54,9 +54,23 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planets=on` or `off` | Enhanced: astrogation's turning planet drawn by the graphics card as a round sphere |
 | `smoothsurface=on` or `off` | Planets: the surface smoothed, calm towards the edge |
 | `smoothspin=on` or `off` | Planets: the planet turns gliding, at the original's speed |
+| `glow=on` or `off` | Not in the original (off by default): phasers, torpedoes, engines and explosions glow softly |
+| `newtextures=on` or `off` | With full colour: hull pictures from the `textures` folder beside OpenAFU replace the game's (see below) |
+| `planetlight=on` or `off` | Not in the original (off by default): the planet lit by its star, with a night side |
+| `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
+| `planetair=on` or `off` | Not in the original (off by default): a glowing rim on planets with air |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |
+
+### Your own hull pictures (`newtextures=on`)
+
+OpenAFU ships no new pictures, but it can use yours. Make a folder `textures` beside `openafu.exe`, and in
+it a folder `originals`, then play a battle with full colour and `newtextures=on`: every hull picture the
+game shows is saved in `originals`, named by a number (for example `1a4d575f2051b460.bmp`). Draw a better
+one of any size and put it in `textures` with the same name; it is used in place of the game's from then on
+(see-through where the game's is, unless your picture has its own transparency; it fades and dims with the
+game's). Delete `originals` when you are done collecting.
 
 ## Community and reporting problems
 

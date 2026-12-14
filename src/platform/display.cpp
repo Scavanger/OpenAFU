@@ -39,7 +39,8 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
-                                    "planets=", "smoothsurface=", "smoothspin="};
+                                    "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
+                                    "planetlight=", "planetrelief=", "planetair="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -69,6 +70,11 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "planets=")) planets = on("planets=");
   else if (starts_with(line, "smoothsurface=")) smooth_surface = on("smoothsurface=");
   else if (starts_with(line, "smoothspin=")) smooth_spin = on("smoothspin=");
+  else if (starts_with(line, "glow=")) glow = on("glow=");
+  else if (starts_with(line, "newtextures=")) new_textures = on("newtextures=");
+  else if (starts_with(line, "planetlight=")) planet_light = on("planetlight=");
+  else if (starts_with(line, "planetrelief=")) planet_relief = on("planetrelief=");
+  else if (starts_with(line, "planetair=")) planet_air = on("planetair=");
   else return false;
   return true;
 }
@@ -93,7 +99,12 @@ std::vector<std::string> GraphicsSettings::lines() const {
           std::string("smoothturning=") + (smooth_turning ? "on" : "off"),
           std::string("planets=") + (planets ? "on" : "off"),
           std::string("smoothsurface=") + (smooth_surface ? "on" : "off"),
-          std::string("smoothspin=") + (smooth_spin ? "on" : "off")};
+          std::string("smoothspin=") + (smooth_spin ? "on" : "off"),
+          std::string("glow=") + (glow ? "on" : "off"),
+          std::string("newtextures=") + (new_textures ? "on" : "off"),
+          std::string("planetlight=") + (planet_light ? "on" : "off"),
+          std::string("planetrelief=") + (planet_relief ? "on" : "off"),
+          std::string("planetair=") + (planet_air ? "on" : "off")};
 }
 
 bool GraphicsSettings::is_setting(const std::string& line) {
@@ -248,6 +259,9 @@ void Display::present_planet(const std::uint32_t* rgb, const afu::astro::PlanetS
   if (check_report_) check_planet(rgb, planet, over, palette);
   ChartOptions o = chart_options();
   o.filtered = settings_.smooth_surface;
+  o.planet_light = settings_.planet_light;
+  o.planet_relief = settings_.planet_relief;
+  o.planet_air = settings_.planet_air;
   gl_->present_planet(rgb, planet, over, palette, o);
 }
 
@@ -299,6 +313,9 @@ void Display::check_planet(const std::uint32_t* rgb, const afu::astro::PlanetSce
     save(out, 640, 480, "gpu");
     ChartOptions shown = chart_options();
     shown.filtered = settings_.smooth_surface;
+    shown.planet_light = settings_.planet_light;
+    shown.planet_relief = settings_.planet_relief;
+    shown.planet_air = settings_.planet_air;
     std::vector<std::uint32_t> big;
     const int bw = shown.full_resolution ? 1280 : 640, bh = shown.full_resolution ? 960 : 480;
     if (gl_->capture_planet(rgb, planet, over, palette, shown, bw, bh, big)) save(big, bw, bh, "enhanced");
@@ -552,6 +569,11 @@ SceneOptions Display::scene_options() const {
   o.smooth_lighting = settings_.true_colour && settings_.smooth_lighting;
   o.clean_cutouts = settings_.true_colour && settings_.clean_cutouts;
   o.sharp_stars = settings_.sharp_stars;
+  o.glow = settings_.glow;
+  if (settings_.true_colour && settings_.new_textures) {  // the textures folder beside the program
+    const char* base = SDL_GetBasePath();
+    o.texture_folder = std::string(base ? base : "") + "textures";
+  }
   return o;
 }
 

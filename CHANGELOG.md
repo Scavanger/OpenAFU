@@ -11,6 +11,8 @@
 - Enhanced drawing, space combat: the stars are fine round points that glide smoothly between pixels as the view turns.
 - Enhanced drawing, astrogation: the galaxy and sector charts are drawn by the graphics card at your screen's resolution: fine smooth grid and course lines, round stars, smoothed pictures of stars, ships and stations, all exactly where they are. The mouse wheel zooms the chart (clicks pick what you see), the charts turn smoothly instead of a degree at a time, and far parts can fade (off by default). Each has its own switch in the new STAR MAPS group on the ENHANCEMENTS page; the game and saved games are unchanged.
 - Enhanced drawing, astrogation: the turning planet is drawn by the graphics card as a round sphere at your screen's resolution, from the very surface the original makes, with a smooth edge, a smoothed surface and gliding spin. Switches in the new PLANETS group.
+- Optional extras, all off by default and not in the original: GLOW in combat (phasers, torpedoes, engines and explosions glow; the panels do not); a planet's SUNLIGHT with a night side, its RELIEF, and an ATMOSPHERE rim on worlds with air.
+- NEW TEXTURES: hull pictures of your own, from a `textures` folder beside OpenAFU, used in place of the game's (any size); OpenAFU can save the game's pictures there for you to start from. None come with it.
 - The ENHANCEMENTS page shows what the setting under the pointer does at the top, so all groups fit beside the EXIT and ENGAGE buttons.
 
 ## 0.1.2-alpha

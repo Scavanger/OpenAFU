@@ -77,6 +77,7 @@ struct Gl {
   AFU_GL(void, BindRenderbuffer, (GLenum, GLuint))
   AFU_GL(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei))
   AFU_GL(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))
+  AFU_GL(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))
   AFU_GL(GLenum, CheckFramebufferStatus, (GLenum))
   AFU_GL(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))
   AFU_GL(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
@@ -106,7 +107,7 @@ bool load_gl(std::string& missing) {
   AFU_LOAD(VertexAttribPointer) AFU_LOAD(VertexAttribIPointer) AFU_LOAD(EnableVertexAttribArray) AFU_LOAD(DrawArrays)
   AFU_LOAD(ReadPixels) AFU_LOAD(GenFramebuffers) AFU_LOAD(DeleteFramebuffers) AFU_LOAD(BindFramebuffer)
   AFU_LOAD(GenRenderbuffers) AFU_LOAD(DeleteRenderbuffers) AFU_LOAD(BindRenderbuffer) AFU_LOAD(RenderbufferStorage)
-  AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(CheckFramebufferStatus) AFU_LOAD(RenderbufferStorageMultisample)
+  AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(FramebufferTexture2D) AFU_LOAD(CheckFramebufferStatus) AFU_LOAD(RenderbufferStorageMultisample)
   AFU_LOAD(BlitFramebuffer) AFU_LOAD(GenerateMipmap) AFU_LOAD(TexParameterf) AFU_LOAD(GetFloatv) AFU_LOAD(Uniform1f)
   AFU_LOAD(Uniform3f) AFU_LOAD(Uniform3fv) AFU_LOAD(Uniform2f)
 #undef AFU_LOAD
@@ -365,16 +366,33 @@ uniform vec2 centre;   // the disc's middle (game pixels)
 uniform float scale;   // window pixels per game pixel
 uniform float turn;    // map columns turned
 uniform bool snap;     // as the original: whole pixels, its rounding, no smoothing
+uniform bool sunlight; // (not snap) lit from the system's star, on the chart's left: a day and a night side
+uniform bool relief;   // (sunlight) the surface's light and dark parts as heights that catch the light
+uniform bool air;      // (not snap) a thin glowing rim of atmosphere
 in vec2 v_pos;
 out vec4 colour;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 void main() {
   vec2 p = v_pos - centre;
-  float r2 = dot(p, p), a = 1.0;
+  float r2 = dot(p, p), a = 1.0, r = sqrt(r2);
+  const vec3 L = normalize(vec3(-0.8, 0.3, 0.55));
+  vec3 air_colour = vec3(0.0);
+  float glow = 0.0;
+  if (!snap && air) {  // the air's colour: the planet's own, lightened towards sky blue
+    air_colour = min(mix(textureLod(tex, vec2(0.5), 10.0).rgb, vec3(0.55, 0.75, 1.0), 0.55) * 1.25, vec3(1.0));
+    float outward = r > 0.0 ? dot(vec3(p.x, -p.y, 0.0) / r, L) : 0.0;
+    float lit = sunlight ? smoothstep(-0.45, 0.25, outward) : 1.0;
+    glow = 0.8 * pow(clamp(1.0 - (r - 60.0) / 4.0, 0.0, 1.0), 2.0) * lit;
+  }
   if (snap) {
     if (r2 > 3600.0) discard;
   } else {
-    a = clamp((60.0 - sqrt(r2)) * scale + 0.5, 0.0, 1.0);
-    if (a <= 0.0) discard;
+    a = clamp((60.0 - r) * scale + 0.5, 0.0, 1.0);
+    if (a <= 0.0 && glow <= 0.0) discard;
+    if (r >= 60.0) {  // only the air's glow out here
+      colour = vec4(air_colour, glow * (1.0 - a));
+      return;
+    }
   }
   float x = p.x, y = p.y;
   float z = sqrt(max(0.0, 3600.0 - x * x - y * y));
@@ -384,9 +402,64 @@ void main() {
     int row = y < 0.0 ? int(v) : 168 - int(168.0 - v);
     colour = vec4(texelFetch(tex, ivec2((int(u) + int(turn)) & 255, clamp(row, 0, 167)), 0).rgb, 1.0);
   } else {
-    colour = vec4(texture(tex, vec2((u + turn) / 256.0, clamp(v, 0.5, 167.5) / 168.0)).rgb, a);
+    vec2 uv = vec2((u + turn) / 256.0, clamp(v, 0.5, 167.5) / 168.0);
+    vec3 c = texture(tex, uv).rgb;
+    vec3 n0 = vec3(x, -y, z) / 60.0, n = n0;
+    if (sunlight) {
+      if (relief) {  // brightness as height: its slope across the map tilts the surface
+        vec2 du = vec2(1.0 / 256.0, 0.0), dv = vec2(0.0, 1.0 / 168.0);
+        float gx = lum(texture(tex, uv + du).rgb) - lum(texture(tex, uv - du).rgb);
+        float gy = lum(texture(tex, uv + dv).rgb) - lum(texture(tex, uv - dv).rgb);
+        vec3 east = normalize(vec3(n0.z, 0.0, -n0.x) + vec3(1e-5, 0.0, 0.0));
+        vec3 south = cross(east, n0);
+        n = normalize(n0 - 1.6 * (gx * east + gy * south));
+      }
+      float d = dot(n, L), day = smoothstep(-0.12, 0.3, dot(n0, L));
+      c *= 0.1 + 0.9 * day * (0.55 + 0.45 * max(d, 0.0));
+    }
+    if (air) {  // the air thickens towards the rim
+      float lit = sunlight ? smoothstep(-0.35, 0.25, dot(n0, L)) : 1.0;
+      c = mix(c, air_colour, 0.6 * pow(1.0 - clamp(n0.z, 0.0, 1.0), 3.0) * lit);
+    }
+    float total = a + glow * (1.0 - a);  // the disc's edge over the air's glow, both partly covering
+    colour = vec4((c * a + air_colour * glow * (1.0 - a)) / max(total, 1e-4), total);
   }
 })";
+
+// Glow: the bright parts of the picture, blurred (once across, once down) at a quarter of its size.
+const char* kGlowVs = R"(#version 330 core
+layout(location = 0) in vec2 pos;
+out vec2 v_uv;
+void main() {
+  v_uv = pos;
+  gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
+})";
+const char* kBlurFs = R"(#version 330 core
+uniform sampler2D src;
+uniform vec2 step;
+uniform bool bright;  // the first pass keeps only what is bright
+in vec2 v_uv;
+out vec4 colour;
+vec3 pick(vec2 uv) {
+  vec3 c = texture(src, uv).rgb;
+  if (bright) c *= smoothstep(0.75, 1.0, max(c.r, max(c.g, c.b)));
+  return c;
+}
+void main() {
+  const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+  vec3 sum = pick(v_uv) * w[0];
+  for (int k = 1; k < 5; ++k) {
+    vec2 d = step * float(k) * 1.5;
+    sum += (pick(v_uv + d) + pick(v_uv - d)) * w[k];
+  }
+  colour = vec4(sum, 1.0);
+})";
+const char* kGlowFs = R"(#version 330 core
+uniform sampler2D glow;
+uniform float strength;
+in vec2 v_uv;
+out vec4 colour;
+void main() { colour = vec4(texture(glow, v_uv).rgb * strength, 1.0); })";
 
 // What the game drew over the 3D: its own pixels where the alpha says so.
 const char* kOverFs = R"(#version 330 core
@@ -481,6 +554,13 @@ bool GlView::init(SDL_Window* window) {
   if (!chart_prog_) return false;
   planet_prog_ = compile(kPlanetVs, kPlanetFs, error_);
   if (!planet_prog_) return false;
+  blur_prog_ = compile(kGlowVs, kBlurFs, error_);
+  glow_prog_ = compile(kGlowVs, kGlowFs, error_);
+  if (!blur_prog_ || !glow_prog_) return false;
+  gl.UseProgram(blur_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(blur_prog_, "src"), 0);
+  gl.UseProgram(glow_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(glow_prog_, "glow"), 0);
   gl.UseProgram(planet_prog_);
   gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "tex"), 5);
   gl.UseProgram(chart_prog_);
@@ -750,8 +830,99 @@ bool GlView::capture(const uint32_t* rgb, int width, int height, const dos::GpuF
 unsigned GlView::texture_for(const space::CapturedTexture& t, bool cutout, uint64_t palette_key,
                              const uint32_t palette[256]) {
   if (t.width <= 0 || t.height <= 0 || t.pixels.size() != size_t(t.width) * size_t(t.height)) return 0;
+  if (!texture_folder_.empty())
+    if (const unsigned id = replaced_texture(t, cutout, palette_key, palette)) return id;
   return picture_texture(t.hash ^ (cutout ? 0x5bd1e9955bd1e995ull : 0), t.pixels.data(), t.width, t.height,
                          cutout ? 0 : -1, palette_key, palette);
+}
+
+// The texture replacement folder (a hook for the community's sharper hull textures; nothing is shipped):
+// <folder>/<the texture's number, 16 hex digits>.bmp, any size, used in place of the game's texture
+// (its see-through parts from the picture's alpha, else from the game's texture); its brightness follows
+// the game's colour fades. With <folder>/originals present, each game texture seen is saved there.
+unsigned GlView::replaced_texture(const space::CapturedTexture& t, bool cutout, uint64_t palette_key,
+                                  const uint32_t palette[256]) {
+  char name[32];
+  std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(t.hash));
+  // the game's texture's brightness now (its solid texels), against the first time it was seen
+  double sum = 0;
+  long n = 0;
+  for (uint8_t v : t.pixels) {
+    if (cutout && v == 0) continue;
+    const uint32_t c = palette[v];
+    sum += 0.3 * double((c >> 16) & 255) + 0.59 * double((c >> 8) & 255) + 0.11 * double(c & 255);
+    ++n;
+  }
+  const double brightness = n ? sum / double(n) : 0.0;
+  auto [ref, first] = replacement_brightness_.try_emplace(t.hash, brightness);
+  (void)first;
+  static bool checked_originals = false;
+  static bool save_originals = false;
+  if (!checked_originals) {
+    checked_originals = true;
+    SDL_PathInfo info;
+    save_originals = SDL_GetPathInfo((texture_folder_ + "/originals").c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+  }
+  if (save_originals && saved_originals_.insert(t.hash).second) {
+    std::vector<uint32_t> px(t.pixels.size());
+    for (size_t i = 0; i < px.size(); ++i) px[i] = (palette[t.pixels[i]] & 0xffffffu) | (cutout && t.pixels[i] == 0 ? 0u : 0xff000000u);
+    if (SDL_Surface* sf = SDL_CreateSurfaceFrom(t.width, t.height, SDL_PIXELFORMAT_ARGB8888, px.data(), t.width * 4)) {
+      SDL_SaveBMP(sf, (texture_folder_ + "/originals/" + name + ".bmp").c_str());
+      SDL_DestroySurface(sf);
+    }
+  }
+  auto found = replacements_.find(t.hash);
+  if (found == replacements_.end()) {
+    Replacement r;
+    if (SDL_Surface* loaded = SDL_LoadBMP((texture_folder_ + "/" + name + ".bmp").c_str())) {
+      r.alpha = SDL_ISPIXELFORMAT_ALPHA(loaded->format);
+      if (SDL_Surface* argb = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_ARGB8888)) {
+        r.width = argb->w;
+        r.height = argb->h;
+        r.pixels.resize(size_t(r.width) * size_t(r.height));
+        for (int y = 0; y < r.height; ++y)
+          std::memcpy(&r.pixels[size_t(y) * size_t(r.width)], static_cast<const uint8_t*>(argb->pixels) + size_t(y) * size_t(argb->pitch),
+                      size_t(r.width) * 4);
+        SDL_DestroySurface(argb);
+      }
+      SDL_DestroySurface(loaded);
+    }
+    found = replacements_.emplace(t.hash, std::move(r)).first;
+  }
+  const Replacement& r = found->second;
+  if (r.pixels.empty()) return 0;
+  const uint64_t key = t.hash ^ 0x2545f4914f6cdd1dull ^ (palette_key * 0x9E3779B97F4A7C15ull) ^ (cutout ? 0x5bd1e9955bd1e995ull : 0);
+  if (auto it = textures_.find(key); it != textures_.end()) {
+    it->second.used = frame_no_;
+    return it->second.id;
+  }
+  const double fade = ref->second > 0 ? std::clamp(brightness / ref->second, 0.0, 1.0) : 1.0;
+  std::vector<uint32_t> px(r.pixels.size());
+  for (int y = 0; y < r.height; ++y)
+    for (int x = 0; x < r.width; ++x) {
+      const size_t i = size_t(y) * size_t(r.width) + size_t(x);
+      const uint32_t c = r.pixels[i];
+      uint32_t a = (c >> 24) & 255;
+      if (!r.alpha) {  // see-through where the game's texture is
+        const int ox = x * t.width / r.width, oy = y * t.height / r.height;
+        a = cutout && t.pixels[size_t(oy) * size_t(t.width) + size_t(ox)] == 0 ? 0u : 255u;
+      } else if (!cutout) {
+        a = 255;
+      }
+      const uint32_t cr = uint32_t(double((c >> 16) & 255) * fade), cg = uint32_t(double((c >> 8) & 255) * fade), cb = uint32_t(double(c & 255) * fade);
+      px[i] = a << 24 | cr << 16 | cg << 8 | cb;
+    }
+  GLuint id = 0;
+  gl.GenTextures(1, &id);
+  gl.ActiveTexture(GL_TEXTURE5);
+  gl.BindTexture(GL_TEXTURE_2D, id);
+  gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, r.width, r.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, px.data());
+  gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gl.GenerateMipmap(GL_TEXTURE_2D);
+  gl.ActiveTexture(GL_TEXTURE0);
+  textures_[key] = {id, r.width, r.height, frame_no_};
+  return id;
 }
 
 unsigned GlView::picture_texture(uint64_t picture_key, const uint8_t* pixels, int w, int h, int transparent,
@@ -888,6 +1059,7 @@ void scene_offset(float& dx, float& dy) {
 void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, const uint32_t palette[256],
                         const SceneOptions& o, int w, int h) {
   constexpr std::size_t kPixels = 640 * 480;
+  texture_folder_ = o.true_colour ? o.texture_folder : std::string();
   gl.Viewport(0, 0, w, h);
   gl.Disable(GL_SCISSOR_TEST);
   gl.Disable(GL_BLEND);
@@ -1149,6 +1321,8 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     gl.Disable(GL_BLEND);
   }
 
+  if (o.glow) glow(f, w, h);
+
   // What the game drew over the 3D (its panels, text, the pointer).
   over_rgb_.resize(kPixels);
   for (std::size_t i = 0; i < kPixels; ++i) over_rgb_[i] = f.over[i] ? (rgb[i] | 0xff000000u) : 0u;
@@ -1159,6 +1333,73 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.BindVertexArray(quad_vao_);
   gl.DrawArrays(GL_TRIANGLES, 0, 6);
   gl.BindVertexArray(0);
+}
+
+// Phasers, torpedoes, engines and explosions glowing softly: the picture so far (what lay under the 3D
+// and the 3D) made a quarter of its size, its bright parts blurred, and added back inside the views.
+// Drawn before the game's panels, which therefore do not glow.
+void GlView::glow(const space::CapturedFrame& f, int w, int h) {
+  const int bw = std::max(1, w / 4), bh = std::max(1, h / 4);
+  if (!glow_fb_[0] || bw != glow_w_ || bh != glow_h_) {
+    if (glow_fb_[0]) {
+      gl.DeleteFramebuffers(2, glow_fb_);
+      gl.DeleteTextures(2, glow_tex_);
+    }
+    gl.GenFramebuffers(2, glow_fb_);
+    for (int k = 0; k < 2; ++k) {
+      glow_tex_[k] = make_texture(GL_RGBA8, bw, bh, GL_BGRA, GL_UNSIGNED_BYTE, GL_LINEAR);
+      gl.BindTexture(GL_TEXTURE_2D, glow_tex_[k]);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      gl.BindFramebuffer(GL_FRAMEBUFFER, glow_fb_[k]);
+      gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glow_tex_[k], 0);
+    }
+    glow_w_ = bw;
+    glow_h_ = bh;
+  }
+  unsigned from = target_fb_;
+  if (resolve_fb_) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fb_);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    from = resolve_fb_;
+  }
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, glow_fb_[0]);
+  gl.BlitFramebuffer(0, 0, w, h, 0, 0, bw, bh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_BLEND);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Viewport(0, 0, bw, bh);
+  gl.UseProgram(blur_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.ActiveTexture(GL_TEXTURE0);
+  const int step_at = gl.GetUniformLocation(blur_prog_, "step"), bright_at = gl.GetUniformLocation(blur_prog_, "bright");
+  for (int pass = 0; pass < 2; ++pass) {  // across into [1], then down back into [0]
+    gl.BindFramebuffer(GL_FRAMEBUFFER, glow_fb_[1 - pass]);
+    gl.BindTexture(GL_TEXTURE_2D, glow_tex_[pass]);
+    gl.Uniform2f(step_at, pass == 0 ? 1.0f / float(bw) : 0.0f, pass == 0 ? 0.0f : 1.0f / float(bh));
+    gl.Uniform1i(bright_at, pass == 0 ? 1 : 0);
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  gl.Viewport(0, 0, w, h);
+  gl.UseProgram(glow_prog_);
+  gl.Uniform1f(gl.GetUniformLocation(glow_prog_, "strength"), 0.75f);
+  gl.BindTexture(GL_TEXTURE_2D, glow_tex_[0]);
+  gl.Enable(GL_BLEND);
+  gl.BlendFunc(GL_ONE, GL_ONE);
+  gl.Enable(GL_SCISSOR_TEST);
+  for (const space::CapturedView& v : f.views) {
+    const double x0 = v.ox + v.x0, x1 = v.ox + v.x1 + 1, y0 = v.oy + v.y0, y1 = v.oy + v.y1 + 1;
+    const int sx0 = int(std::lround(x0 * w / 640.0)), sx1 = int(std::lround(x1 * w / 640.0));
+    const int sy0 = int(std::lround(y0 * h / 480.0)), sy1 = int(std::lround(y1 * h / 480.0));
+    gl.Scissor(sx0, h - sy1, std::max(0, sx1 - sx0), std::max(0, sy1 - sy0));
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  }
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_BLEND);
+  gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
@@ -1549,6 +1790,9 @@ void GlView::draw_planet(const uint32_t* rgb, const astro::PlanetScene& ps, cons
   const uint32_t bg = palette[0x80];
   gl.ClearColor(float((bg >> 16) & 255) / 255.0f, float((bg >> 8) & 255) / 255.0f, float(bg & 255) / 255.0f, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
+  const bool air = !o.snap && o.planet_air && ps.air;
+  const int m = air ? 5 : 0;  // the air's glow reaches past the picture's square
+  gl.Scissor(wx(ps.x0 - m), h - wy(ps.y0 + 120 + m), wx(ps.x0 + 120 + m) - wx(ps.x0 - m), wy(ps.y0 + 120 + m) - wy(ps.y0 - m));
   if (ps.picture && ps.picture->map.size() >= 256 * 168) {
     const unsigned id = picture_texture(0x3c6ef372fe94f82bull ^ (uint64_t(uint32_t(ps.picture->type)) << 32) ^ uint64_t(uint32_t(ps.picture->seed)),
                                         ps.picture->map.data(), 256, 168, -1, palette_key_, palette);
@@ -1566,8 +1810,11 @@ void GlView::draw_planet(const uint32_t* rgb, const astro::PlanetScene& ps, cons
       gl.Uniform1f(gl.GetUniformLocation(planet_prog_, "scale"), s);
       gl.Uniform1f(gl.GetUniformLocation(planet_prog_, "turn"), o.snap ? float(ps.turn & 255) : float(ps.turn_exact));
       gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "snap"), o.snap ? 1 : 0);
+      gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "sunlight"), !o.snap && o.planet_light ? 1 : 0);
+      gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "relief"), !o.snap && o.planet_light && o.planet_relief ? 1 : 0);
+      gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "air"), air ? 1 : 0);
       chart_vertices_.clear();
-      const float x0 = float(ps.x0), y0 = float(ps.y0), x1 = x0 + 120, y1 = y0 + 120;
+      const float x0 = float(ps.x0 - m), y0 = float(ps.y0 - m), x1 = float(ps.x0 + 120 + m), y1 = float(ps.y0 + 120 + m);
       const float c[6][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
       for (const auto& v : c) chart_vertices_.push_back({v[0], v[1], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
       gl.BindVertexArray(chart_vao_);

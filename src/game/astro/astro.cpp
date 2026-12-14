@@ -1079,6 +1079,7 @@ void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     ps.valid = true;
     ps.picture = &a.planet;
     ps.turn = a.planet.turn;
+    ps.air = (0xFE80u >> (type & 15)) & 1;  // the letters "ABCDEFGHIJKLMNST": H, J..N, S, T
     ps.turn_exact = a.turn_override >= 0 || !a.enhance.smooth_spin ? double(a.planet.turn) : std::fmod(double(a.clock) / 16.0, 256.0);
     ps.drawn = c.pixels;
   }
