@@ -782,7 +782,15 @@ static int session(int argc, char** argv) {
   make_window(title());
   if (!g.display.started()) {
     g.display.start(g.graphics.enhanced);
-    if (g.log) std::fprintf(g.log, "drawing: %s\n", g.display.description().c_str());
+    g.display.set_settings(g.graphics);
+    if (g.log) {
+      std::fprintf(g.log, "drawing: %s\n", g.display.description().c_str());
+      if (g.display.enhanced()) {
+        std::string t;
+        for (const auto& l : g.graphics.lines()) t += (t.empty() ? "" : ", ") + l;
+        std::fprintf(g.log, "drawing settings: %s\n", t.c_str());
+      }
+    }
     if (SDL_getenv("AFU_GLCHECK"))  // tests: each enhanced picture compared with the classic one
       g.display.set_check([](const std::string& t) {
         if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
@@ -1725,6 +1733,7 @@ static int session(int argc, char** argv) {
     io.host = &host;
     io.log = [&](const std::string& t) { log_line(t); };
     io.ticks = [] { return std::uint64_t(test_ticks()); };
+    io.gpu = g.display.enhanced();
     try {
       combat = std::make_unique<CombatSession>(std::move(io), cs, g.program);
     } catch (const std::exception& e) {
@@ -2697,7 +2706,7 @@ static int session(int argc, char** argv) {
       }
       switch (combat->resume()) {
         case CombatSession::Wait::Frame: {
-          g.display.present(combat->frame().data(), 640, 480);
+          g.display.present_combat(combat->frame().data(), combat->scene(), combat->palette());
           // Pace battle frames to ~20 FPS (original 1995 DOS speed where turn/steering step per frame),
           // while keeping UI/fade wait frames responsive at ~60 FPS.
           const Uint64 interval = combat->battle_frame() ? 50 : 16;

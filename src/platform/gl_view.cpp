@@ -8,7 +8,9 @@
 #include <SDL3/SDL_opengl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 namespace afu::platform {
@@ -74,6 +76,8 @@ struct Gl {
   AFU_GL(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei))
   AFU_GL(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))
   AFU_GL(GLenum, CheckFramebufferStatus, (GLenum))
+  AFU_GL(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))
+  AFU_GL(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
 #undef AFU_GL
 };
 Gl gl;
@@ -93,7 +97,8 @@ bool load_gl(std::string& missing) {
   AFU_LOAD(VertexAttribPointer) AFU_LOAD(VertexAttribIPointer) AFU_LOAD(EnableVertexAttribArray) AFU_LOAD(DrawArrays)
   AFU_LOAD(ReadPixels) AFU_LOAD(GenFramebuffers) AFU_LOAD(DeleteFramebuffers) AFU_LOAD(BindFramebuffer)
   AFU_LOAD(GenRenderbuffers) AFU_LOAD(DeleteRenderbuffers) AFU_LOAD(BindRenderbuffer) AFU_LOAD(RenderbufferStorage)
-  AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(CheckFramebufferStatus)
+  AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(CheckFramebufferStatus) AFU_LOAD(RenderbufferStorageMultisample)
+  AFU_LOAD(BlitFramebuffer)
 #undef AFU_LOAD
   return true;
 }
@@ -169,6 +174,68 @@ void main() {
   colour = vec4(texelFetch(palette, ivec2(int(index), 0), 0).rgb, v_alpha);
 })";
 
+// The native combat's 3D (afu::space::CapturedFrame): corners already in clip space; the shader makes
+// each pixel as the original span fillers do (raster.cpp run_filler): the texel at the rounded texture
+// position (texel 0 see-through for some kinds), the light row's and then the fog row's table look-up
+// (rows rounded), then the palette; translucent polygons blended by their alpha.
+const char* kScene3Vs = R"(
+layout(location = 0) in vec4 pos;
+layout(location = 1) in vec4 attr;
+layout(location = 2) in vec4 rect;
+layout(location = 3) in float alpha;
+layout(location = 4) in ivec2 kind;
+layout(location = 5) in float near;
+INTERP out vec4 v_attr;
+noperspective out float v_near;
+flat out vec4 v_rect;
+flat out float v_alpha;
+flat out ivec2 v_kind;
+void main() {
+  v_attr = attr;
+  v_rect = rect;
+  v_alpha = alpha;
+  v_kind = kind;
+  v_near = near;
+  gl_Position = pos;
+})";
+const char* kScene3Fs = R"(
+uniform usampler2D atlas;
+uniform usampler2D shade;
+uniform sampler2D palette;
+uniform usampler2D fog;
+INTERP in vec4 v_attr;
+noperspective in float v_near;
+flat in vec4 v_rect;
+flat in float v_alpha;
+flat in ivec2 v_kind;
+out vec4 colour;
+void main() {
+  uint index;
+  if ((v_kind.x & 1) != 0) {
+    ivec2 t = clamp(ivec2(floor(v_attr.xy + 0.5)), ivec2(0), ivec2(v_rect.zw) - 1);
+    index = texelFetch(atlas, ivec2(v_rect.xy) + t, 0).r;
+  } else {
+    index = uint(v_kind.y);
+  }
+  if ((v_kind.x & 8) != 0 && index == 0u) discard;
+  if ((v_kind.x & 2) != 0) index = texelFetch(shade, ivec2(int(index), clamp(int(floor(v_attr.z + 0.5)), 0, 32)), 0).r;
+  if ((v_kind.x & 4) != 0) index = texelFetch(fog, ivec2(int(index), clamp(int(floor(v_attr.w + 0.5)), 0, 16)), 0).r;
+  colour = vec4(texelFetch(palette, ivec2(int(index), 0), 0).rgb, v_alpha);
+  // depth: 1 / z (as the original's depth buffer, greater is nearer; a float depth buffer keeps it
+  // finer than the original's at every distance)
+  gl_FragDepth = v_near;
+})";
+// What the game drew over the 3D: its own pixels where the alpha says so.
+const char* kOverFs = R"(#version 330 core
+uniform sampler2D screen;
+in vec2 v_uv;
+out vec4 colour;
+void main() {
+  vec4 c = texture(screen, v_uv);
+  if (c.a < 0.5) discard;
+  colour = vec4(c.rgb, 1.0);
+})";
+
 unsigned compile(const char* vs, const char* fs, std::string& error) {
   auto stage = [&](GLenum type, const char* src) -> GLuint {
     GLuint sh = gl.CreateShader(type);
@@ -231,6 +298,21 @@ bool GlView::init(SDL_Window* window) {
   screen_prog_ = compile(kScreenVs, kScreenFs, error_);
   scene_prog_ = screen_prog_ ? compile(kSceneVs, kSceneFs, error_) : 0;
   if (!scene_prog_) return false;
+  for (int k = 0; k < 2; ++k) {
+    const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
+    const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
+    scene3_prog_[k] = compile(vs.c_str(), fs.c_str(), error_);
+    if (!scene3_prog_[k]) return false;
+    gl.UseProgram(scene3_prog_[k]);
+    gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "atlas"), 0);
+    gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "shade"), 1);
+    gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "palette"), 2);
+    gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "fog"), 4);
+  }
+  over_prog_ = compile(kScreenVs, kOverFs, error_);
+  if (!over_prog_) return false;
+  gl.UseProgram(over_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(over_prog_, "screen"), 0);
   gl.UseProgram(scene_prog_);
   gl.Uniform1i(gl.GetUniformLocation(scene_prog_, "atlas"), 0);
   gl.Uniform1i(gl.GetUniformLocation(scene_prog_, "shade"), 1);
@@ -244,6 +326,9 @@ bool GlView::init(SDL_Window* window) {
   shade_tex_ = make_texture(GL_R8UI, 256, 33, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
   palette_tex_ = make_texture(GL_RGBA8, 256, 1, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
   hidden_tex_ = make_texture(GL_R8UI, 640, 480, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
+  fog_tex_ = make_texture(GL_R8UI, 256, 17, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
+  under_tex_ = make_texture(GL_RGBA8, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
+  over_tex_ = make_texture(GL_RGBA8, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
 
   // The screen quad.
   const float quad[12] = {0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1};
@@ -271,6 +356,22 @@ bool GlView::init(SDL_Window* window) {
   gl.VertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, at(offsetof(GlVertex, alpha)));
   gl.VertexAttribIPointer(6, 2, GL_INT, stride, at(offsetof(GlVertex, mode)));
   for (GLuint i = 0; i <= 6; ++i) gl.EnableVertexAttribArray(i);
+
+  // The native combat's 3D.
+  gl.GenVertexArrays(1, &scene3_vao_);
+  gl.BindVertexArray(scene3_vao_);
+  gl.GenBuffers(1, &scene3_vbo_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, scene3_vbo_);
+  {
+    const GLsizei st = sizeof(SceneVertex);
+    gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, st, at(offsetof(SceneVertex, px)));
+    gl.VertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, st, at(offsetof(SceneVertex, u)));
+    gl.VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, st, at(offsetof(SceneVertex, ax)));
+    gl.VertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, at(offsetof(SceneVertex, alpha)));
+    gl.VertexAttribIPointer(4, 2, GL_INT, st, at(offsetof(SceneVertex, flags)));
+    gl.VertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, st, at(offsetof(SceneVertex, inv_z)));
+    for (GLuint i = 0; i <= 5; ++i) gl.EnableVertexAttribArray(i);
+  }
   gl.BindVertexArray(0);
   if (gl.GetError() != GL_NO_ERROR) {
     error_ = "OpenGL setup failed";
@@ -286,26 +387,26 @@ GlView::~GlView() {
 }
 
 // Finds (or makes) the texture's place in the atlas; false when it does not fit even when emptied.
-bool GlView::place(const dos::GpuFrame::Texture& t, int& x, int& y) {
-  if (auto it = placed_.find(t.key); it != placed_.end()) {
+bool GlView::place(uint64_t key, int width, int height, const uint8_t* pixels, int& x, int& y) {
+  if (auto it = placed_.find(key); it != placed_.end()) {
     x = it->second.first;
     y = it->second.second;
     return true;
   }
-  if (t.width > kAtlas || t.height > kAtlas) return false;
-  if (shelf_x_ + t.width > kAtlas) {  // next shelf
+  if (width > kAtlas || height > kAtlas) return false;
+  if (shelf_x_ + width > kAtlas) {  // next shelf
     shelf_y_ += shelf_h_;
     shelf_x_ = 0;
     shelf_h_ = 0;
   }
-  if (shelf_y_ + t.height > kAtlas) return false;
+  if (shelf_y_ + height > kAtlas) return false;
   x = shelf_x_;
   y = shelf_y_;
-  shelf_x_ += t.width;
-  shelf_h_ = std::max(shelf_h_, t.height);
+  shelf_x_ += width;
+  shelf_h_ = std::max(shelf_h_, height);
   gl.BindTexture(GL_TEXTURE_2D, atlas_);
-  gl.TexSubImage2D(GL_TEXTURE_2D, 0, x, y, t.width, t.height, GL_RED_INTEGER, GL_UNSIGNED_BYTE, t.pixels.data());
-  placed_[t.key] = {x, y};
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RED_INTEGER, GL_UNSIGNED_BYTE, pixels);
+  placed_[key] = {x, y};
   return true;
 }
 
@@ -340,7 +441,10 @@ void GlView::draw(const uint32_t* rgb, int width, int height, const dos::GpuFram
   std::vector<std::pair<int, int>> where(frame->textures.size(), {-1, -1});
   for (int attempt = 0; attempt < 2; ++attempt) {
     bool fits = true;
-    for (size_t i = 0; i < frame->textures.size() && fits; ++i) fits = place(frame->textures[i], where[i].first, where[i].second);
+    for (size_t i = 0; i < frame->textures.size() && fits; ++i) {
+      const auto& t = frame->textures[i];
+      fits = place(t.key, t.width, t.height, t.pixels.data(), where[i].first, where[i].second);
+    }
     if (fits) break;
     placed_.clear();
     shelf_x_ = shelf_y_ = shelf_h_ = 0;
@@ -438,6 +542,296 @@ bool GlView::capture(const uint32_t* rgb, int width, int height, const dos::GpuF
   gl.DeleteRenderbuffers(2, rb);
   gl.DeleteFramebuffers(1, &fb);
   return ok;
+}
+
+bool GlView::target(int w, int h, int samples) {
+  if (target_fb_ && w == target_w_ && h == target_h_ && samples == target_samples_) return true;
+  if (target_fb_) {
+    gl.DeleteFramebuffers(1, &target_fb_);
+    gl.DeleteRenderbuffers(2, target_rb_);
+    target_fb_ = 0;
+  }
+  if (resolve_fb_) {
+    gl.DeleteFramebuffers(1, &resolve_fb_);
+    gl.DeleteRenderbuffers(1, &resolve_rb_);
+    resolve_fb_ = 0;
+  }
+  gl.GenFramebuffers(1, &target_fb_);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  gl.GenRenderbuffers(2, target_rb_);
+  gl.BindRenderbuffer(GL_RENDERBUFFER, target_rb_[0]);
+  if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
+  else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+  gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target_rb_[0]);
+  gl.BindRenderbuffer(GL_RENDERBUFFER, target_rb_[1]);
+  if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, w, h);
+  else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
+  gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, target_rb_[1]);
+  bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  if (ok && samples > 1) {  // the anti-aliased picture is resolved into this one
+    gl.GenFramebuffers(1, &resolve_fb_);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, resolve_fb_);
+    gl.GenRenderbuffers(1, &resolve_rb_);
+    gl.BindRenderbuffer(GL_RENDERBUFFER, resolve_rb_);
+    gl.RenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolve_rb_);
+    ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  target_w_ = w;
+  target_h_ = h;
+  target_samples_ = samples;
+  if (!ok) {
+    gl.DeleteFramebuffers(1, &target_fb_);
+    gl.DeleteRenderbuffers(2, target_rb_);
+    target_fb_ = 0;
+    if (resolve_fb_) {
+      gl.DeleteFramebuffers(1, &resolve_fb_);
+      gl.DeleteRenderbuffers(1, &resolve_rb_);
+      resolve_fb_ = 0;
+    }
+  }
+  return ok;
+}
+
+namespace {
+// Where the graphics card's pixels (sampled at their centres) best match the original's spans: the
+// polygon moved just under half a pixel right and down, measured against classic battle pictures
+// (0.49: the original's whole-pixel corners then fall just before the centres, so ties go its way).
+// AFU_GLOFF="dx,dy" tries others.
+void scene_offset(float& dx, float& dy) {
+  static float ox = 0.49f, oy = 0.49f;
+  static bool read = false;
+  if (!read) {
+    read = true;
+    if (const char* e = SDL_getenv("AFU_GLOFF")) std::sscanf(e, "%f,%f", &ox, &oy);
+  }
+  dx = ox;
+  dy = oy;
+}
+}  // namespace
+
+void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, const uint32_t palette[256],
+                        const SceneOptions& o, int w, int h) {
+  constexpr std::size_t kPixels = 640 * 480;
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_BLEND);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.ClearDepth(0.0);
+  gl.DepthMask(GL_TRUE);
+  gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+  // What lay under the 3D.
+  under_rgb_.resize(kPixels);
+  for (std::size_t i = 0; i < kPixels; ++i) under_rgb_[i] = palette[f.under[i]] | 0xff000000u;
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, under_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, under_rgb_.data());
+  gl.UseProgram(screen_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+
+  // The textures into the atlas (emptied and filled again when they no longer fit).
+  std::vector<std::pair<int, int>> where(f.textures.size(), {-1, -1});
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    bool fits = true;
+    for (std::size_t i = 0; i < f.textures.size() && fits; ++i) {
+      const auto& t = f.textures[i];
+      fits = place(t.hash, t.width, t.height, t.pixels.data(), where[i].first, where[i].second);
+    }
+    if (fits) break;
+    placed_.clear();
+    shelf_x_ = shelf_y_ = shelf_h_ = 0;
+    std::fill(where.begin(), where.end(), std::make_pair(-1, -1));
+  }
+
+  // The polygons, as triangle fans, in the order the game drew them.
+  float offx = 0, offy = 0;
+  scene_offset(offx, offy);
+  scene_vertices_.clear();
+  runs_.clear();
+  std::vector<SceneVertex> corners;
+  for (const space::CapturedPolygon& p : f.polygons) {
+    if (!p.chosen || p.count < 3 || p.view < 0 || std::size_t(p.view) >= f.views.size()) continue;
+    float ax = 0, ay = 0, aw = 1, ah = 1;
+    if (p.tex) {
+      if (p.texture < 0 || std::size_t(p.texture) >= where.size() || where[std::size_t(p.texture)].first < 0) continue;
+      ax = float(where[std::size_t(p.texture)].first);
+      ay = float(where[std::size_t(p.texture)].second);
+      aw = float(f.textures[std::size_t(p.texture)].width);
+      ah = float(f.textures[std::size_t(p.texture)].height);
+    }
+    const space::CapturedView& v = f.views[std::size_t(p.view)];
+    const int32_t flags = (p.tex ? 1 : 0) | (p.shade ? 2 : 0) | (p.fog ? 4 : 0) | (p.zero_skip ? 8 : 0);
+    const bool blend = p.translucent && p.translucency >= 0x100;
+    const float alpha = blend ? float(std::clamp(64 - (p.translucency >> 8), 0, 64)) / 64.0f : 1.0f;
+    bool snap = o.snap;
+    for (int32_t k = 0; k < p.count && snap; ++k) snap = f.corners[std::size_t(p.first + k)].z >= 1.0f;
+    corners.clear();
+    for (int32_t k = 0; k < p.count; ++k) {
+      const space::CapturedCorner& c = f.corners[std::size_t(p.first + k)];
+      SceneVertex sv{};
+      const double z = c.z;
+      if (snap) {
+        // the original's projection: trunc(x * kx / z + 0.5 + cx)
+        double sx = double(c.x) * v.kx / z + v.cx, sy = double(c.y) * v.ky / z + v.cy;
+        sx = p.from_view ? std::trunc(sx + 0.5) : std::round(sx);
+        sy = p.from_view ? std::trunc(sy + 0.5) : std::round(sy);
+        const double gx = sx + v.ox + offx, gy = sy + v.oy + offy;
+        // (with perspective, the same place given with its depth, so the card can correct for it)
+        const double w = o.perspective ? z : 1.0;
+        sv.px = float((gx / 320.0 - 1.0) * w);
+        sv.py = float((1.0 - gy / 240.0) * w);
+        sv.pz = float((1.0 - 2.0 / z) * w);
+        sv.pw = float(w);
+      } else {
+        sv.px = float((double(c.x) * v.kx + (v.cx + v.ox + offx) * z) / 320.0 - z);
+        sv.py = float(z - (double(c.y) * v.ky + (v.cy + v.oy + offy) * z) / 240.0);
+        sv.pz = float(z - 2.0);
+        sv.pw = float(z);
+      }
+      // the depth: 1 / z; snapped, as the original keeps it (a whole number of 1048575 / z)
+      sv.inv_z = snap ? float(std::min(std::trunc(v.depth_scale / z), 1048575.0) / 1048576.0) : float(1.0 / z);
+      sv.u = float((c.u + 0x8000) >> 16);
+      sv.v = float((c.v + 0x8000) >> 16);
+      sv.light = float((c.light + 0x800) >> 12);
+      sv.fog = float((c.fog + 0x800) >> 12);
+      sv.ax = ax, sv.ay = ay, sv.aw = aw, sv.ah = ah;
+      sv.alpha = alpha;
+      sv.flags = flags;
+      sv.colour = p.colour;
+      corners.push_back(sv);
+    }
+    const int first = int(scene_vertices_.size());
+    for (std::size_t k = 1; k + 1 < corners.size(); ++k) {
+      scene_vertices_.push_back(corners[0]);
+      scene_vertices_.push_back(corners[k]);
+      scene_vertices_.push_back(corners[k + 1]);
+    }
+    const int count = int(scene_vertices_.size()) - first;
+    if (!runs_.empty() && runs_.back().view == p.view && runs_.back().depth == p.depth && runs_.back().blend == blend &&
+        runs_.back().first + runs_.back().count == first)
+      runs_.back().count += count;
+    else
+      runs_.push_back({first, count, p.view, p.depth, blend});
+  }
+
+  if (!runs_.empty()) {
+    gl.ActiveTexture(GL_TEXTURE1);
+    gl.BindTexture(GL_TEXTURE_2D, shade_tex_);
+    if (f.shade.size() == 33 * 256)
+      gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 33, GL_RED_INTEGER, GL_UNSIGNED_BYTE, f.shade.data());
+    gl.ActiveTexture(GL_TEXTURE4);
+    gl.BindTexture(GL_TEXTURE_2D, fog_tex_);
+    if (f.fog.size() == 17 * 256)
+      gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 17, GL_RED_INTEGER, GL_UNSIGNED_BYTE, f.fog.data());
+    gl.ActiveTexture(GL_TEXTURE2);
+    gl.BindTexture(GL_TEXTURE_2D, palette_tex_);
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_BGRA, GL_UNSIGNED_BYTE, palette);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, atlas_);
+    gl.UseProgram(scene3_prog_[o.perspective ? 1 : 0]);
+    gl.BindVertexArray(scene3_vao_);
+    gl.BindBuffer(GL_ARRAY_BUFFER, scene3_vbo_);
+    gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(scene_vertices_.size() * sizeof(SceneVertex)), scene_vertices_.data(),
+                  GL_STREAM_DRAW);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.DepthFunc(GL_GREATER);  // as the original: only a nearer pixel replaces one drawn
+    const double kx = double(w) / 640.0, ky = double(h) / 480.0;
+    int view = -1;
+    for (const SceneRun& r : runs_) {
+      if (r.view != view) {  // each view has its own depth buffer and clip window
+        view = r.view;
+        const space::CapturedView& v = f.views[std::size_t(view)];
+        const double x0 = v.ox + v.x0, x1 = v.ox + v.x1 + 1, y0 = v.oy + v.y0, y1 = v.oy + v.y1 + 1;
+        const int sx0 = int(std::lround(x0 * kx)), sx1 = int(std::lround(x1 * kx));
+        const int sy0 = int(std::lround(y0 * ky)), sy1 = int(std::lround(y1 * ky));
+        gl.Enable(GL_SCISSOR_TEST);
+        gl.Scissor(sx0, h - sy1, std::max(0, sx1 - sx0), std::max(0, sy1 - sy0));
+        gl.DepthMask(GL_TRUE);
+        gl.Clear(GL_DEPTH_BUFFER_BIT);
+      }
+      if (r.depth) gl.Enable(GL_DEPTH_TEST);
+      else gl.Disable(GL_DEPTH_TEST);
+      if (r.blend) gl.Enable(GL_BLEND);
+      else gl.Disable(GL_BLEND);
+      gl.DrawArrays(GL_TRIANGLES, r.first, r.count);
+    }
+    gl.Disable(GL_SCISSOR_TEST);
+    gl.Disable(GL_DEPTH_TEST);
+    gl.Disable(GL_BLEND);
+  }
+
+  // What the game drew over the 3D (its panels, text, the pointer).
+  over_rgb_.resize(kPixels);
+  for (std::size_t i = 0; i < kPixels; ++i) over_rgb_[i] = f.over[i] ? (rgb[i] | 0xff000000u) : 0u;
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, over_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, over_rgb_.data());
+  gl.UseProgram(over_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  gl.BindVertexArray(0);
+}
+
+void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
+                           const SceneOptions& o) {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  int x, y, pw, ph;
+  fit(w, h, x, y, pw, ph);
+  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  bool ok = pw > 0 && ph > 0;
+  if (ok) {  // (fewer samples if the driver cannot make as many)
+    int samples = std::max(1, o.samples);
+    while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
+  }
+  if (!ok) {
+    present(rgb, 640, 480, nullptr, palette);
+    return;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_scene(rgb, scene, palette, o, tw, th);
+  unsigned from = target_fb_;
+  if (resolve_fb_) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fb_);
+    gl.BlitFramebuffer(0, 0, tw, th, 0, 0, tw, th, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    from = resolve_fb_;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.Viewport(0, 0, w, h);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  SDL_GL_SwapWindow(window_);
+}
+
+bool GlView::capture_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
+                           const SceneOptions& o, int out_w, int out_h, std::vector<uint32_t>& out) {
+  if (!target(out_w, out_h, std::max(1, o.samples))) return false;
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_scene(rgb, scene, palette, o, out_w, out_h);
+  unsigned from = target_fb_;
+  if (resolve_fb_) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fb_);
+    gl.BlitFramebuffer(0, 0, out_w, out_h, 0, 0, out_w, out_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    from = resolve_fb_;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, from);
+  out.resize(size_t(out_w) * size_t(out_h));
+  std::vector<uint32_t> rows(out.size());
+  gl.ReadPixels(0, 0, out_w, out_h, GL_BGRA, GL_UNSIGNED_BYTE, rows.data());
+  for (int r = 0; r < out_h; ++r)  // OpenGL's rows go upwards
+    std::memcpy(&out[size_t(r) * size_t(out_w)], &rows[size_t(out_h - 1 - r) * size_t(out_w)], size_t(out_w) * 4);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  return true;
 }
 
 void GlView::to_game(float wx, float wy, float& gx, float& gy) const {

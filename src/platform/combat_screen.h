@@ -20,6 +20,7 @@
 
 #include "afu/away/script_host.h"
 #include "afu/space/arena.h"
+#include "afu/space/gpu_capture.h"
 
 // The engine's sound mixer as combat uses it (lib/sounds.cpp): handles nonzero, volumes 0..0x7fff.
 class CombatSounds {
@@ -43,6 +44,7 @@ struct CombatScreenIo {
   afu::away::ScriptHost* host = nullptr;
   std::function<void(const std::string&)> log;  // what happened (the log file)
   std::function<std::uint64_t()> ticks;          // milliseconds (the engine's timer)
+  bool gpu = false;  // record the 3D for the graphics card (enhanced drawing): scene()
 };
 
 class CombatSession {
@@ -71,7 +73,11 @@ class CombatSession {
   void event(const SDL_Event& e);
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
-  bool battle_frame() const { return battle_frame_; }  // true: rendered combat frame (0x2769f); false: UI/fade wait
+  bool battle_frame() const { return battle_frame_; }
+  // With io.gpu: the frame's 3D for the graphics card (null when this frame has none), and the colours
+  // of frame() (0x00RRGGBB) it is drawn with.
+  const afu::space::CapturedFrame* scene() const { return has_scene_ ? &scene_ : nullptr; }
+  const std::uint32_t* palette() const { return palette_; }  // true: rendered combat frame (0x2769f); false: UI/fade wait
   std::int32_t talk_object() const { return talk_object_; }
   const std::string& talk_text() const { return talk_text_; }  // "@95,conversation,situation"
   const std::string& film_name() const { return film_; }
@@ -106,6 +112,10 @@ class CombatSession {
   std::string talk_text_;
   std::string film_;
   std::vector<std::uint32_t> rgb_;
+  std::uint32_t palette_[256] = {};
+  std::unique_ptr<afu::space::GpuCapture> capture_;
+  afu::space::CapturedFrame scene_, pending_scene_;
+  bool has_scene_ = false, has_pending_scene_ = false;
   // input since combat last looked
   afu::space::MouseState mouse_;
   std::deque<std::uint32_t> keys_;

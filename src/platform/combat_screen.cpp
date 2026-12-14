@@ -130,14 +130,27 @@ class CombatSession::Services final : public afu::space::CombatServices {
     draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);  // colours 0x8f / 0x80 of the standard palette
     s_.rgb_.resize(640 * 480);
     auto full = [](int v) { return std::uint32_t(v * 4 + v / 16); };  // the DAC's 6-bit levels at full range
-    for (std::size_t i = 0; i < s_.rgb_.size(); ++i) {
-      const std::uint8_t* c = palette + frame_[i] * 3;
-      s_.rgb_[i] = full(c[0] & 63) << 16 | full(c[1] & 63) << 8 | full(c[2] & 63);
+    for (int k = 0; k < 256; ++k) {
+      const std::uint8_t* c = palette + k * 3;
+      s_.palette_[k] = full(c[0] & 63) << 16 | full(c[1] & 63) << 8 | full(c[2] & 63);
+    }
+    for (std::size_t i = 0; i < s_.rgb_.size(); ++i) s_.rgb_[i] = s_.palette_[frame_[i]];
+    // enhanced drawing: the frame's 3D, with the pointer among what is drawn over it
+    s_.has_scene_ = battle && s_.has_pending_scene_;
+    s_.has_pending_scene_ = false;
+    if (s_.has_scene_) {
+      s_.scene_ = std::move(s_.pending_scene_);
+      for (std::size_t i = 0; i < frame_.size(); ++i)
+        if (frame_[i] != pixels[i]) s_.scene_.over[i] = 1;
     }
     s_.battle_frame_ = battle;
     s_.yield(Wait::Frame);
   }
   void present(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, true); }
+  void scene(afu::space::CapturedFrame&& frame) override {
+    s_.pending_scene_ = std::move(frame);
+    s_.has_pending_scene_ = true;
+  }
   void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, false); }
   // the original's debug lines (its monochrome screen): in the log only when AFU_MONO is set
   void mono(const std::string& text) override {
@@ -256,6 +269,10 @@ CombatSession::CombatSession(CombatScreenIo io, afu::space::CombatState& state, 
       p = q + 1;
     }
   }
+  if (io_.gpu) {  // enhanced drawing: the 3D recorded for the graphics card
+    capture_ = std::make_unique<afu::space::GpuCapture>();
+    afu::space::GpuCapture::active = capture_.get();
+  }
   arena_ = std::make_unique<afu::space::ArenaMem>();
   services_ = std::make_unique<Services>(*this);
   host_ = std::make_unique<afu::space::CombatHost>(*arena_, *services_);
@@ -276,6 +293,7 @@ CombatSession::CombatSession(CombatScreenIo io, afu::space::CombatState& state, 
   SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 64 * 1024 * 1024);
   thread_ = SDL_CreateThreadWithProperties(props);
   SDL_DestroyProperties(props);
+  if (!thread_ && capture_) afu::space::GpuCapture::active = nullptr;
   if (!thread_) throw std::runtime_error(std::string("combat could not start: ") + SDL_GetError());
 }
 
@@ -289,6 +307,7 @@ CombatSession::~CombatSession() {
   }
   if (cond_) SDL_DestroyCondition(cond_);
   if (mutex_) SDL_DestroyMutex(mutex_);
+  if (capture_ && afu::space::GpuCapture::active == capture_.get()) afu::space::GpuCapture::active = nullptr;
 }
 
 int CombatSession::thread_main(void* self) {

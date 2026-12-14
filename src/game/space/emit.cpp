@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/space/gpu_capture.h"
 #include "afu/space/emit.h"
 
 #include <vector>
@@ -281,10 +282,12 @@ void emit_polygons(Mem& m, EmitHost& host, std::uint32_t mesh) {
     for (int k = 0; k < 7; ++k) m.w32(e.a + 4 * std::uint32_t(k), m.r32(m.g(kListA) + 4 * std::uint32_t(k)));
     std::uint32_t list = m.g(kListA);
     std::int32_t count = std::int32_t(corners);
+    if (GpuCapture* c = GpuCapture::active) c->corners(m, m.g(kListA), m.g(kListB), count);
     if (m.r32(m.g(0x2369bc)) != 0) {
       for (int k = 0; k < 4; ++k) m.w32(e.b + 4 * std::uint32_t(k), m.r32(m.g(kListB) + 4 * std::uint32_t(k)));
       list = host.clip(style, count);
       if (!list) {
+        if (GpuCapture* c = GpuCapture::active) c->cancel();
         e.bump(0x2369c4);
         normal += 0xc;
         continue;

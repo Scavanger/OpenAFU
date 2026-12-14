@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/space/gpu_capture.h"
 #include "afu/space/raster.h"
 
 #include <utility>
@@ -653,6 +654,7 @@ void run_filler(Mem& m, const Filler& f) {
             const std::uint32_t b = m.r16(std::uint32_t(s.at(0xf4)) + v * 2);
             v = m.r8(blend + a + b);
           }
+          if (GpuCapture* c = GpuCapture::active) c->pixel(scr, m.r8(scr), std::uint8_t(v));
           m.w8(scr, std::uint8_t(v));
           if (f.doubled) {
             m.w8(scr + 1, std::uint8_t(v));
@@ -752,7 +754,10 @@ static void fill_spans(Mem& m, RasterHost& host, std::int32_t rows, bool depth) 
                                     : (s.gv(0x16cad0) == 1 ? (translucent ? 0x188bac : 0x188c6c) : (translucent ? 0x188d2c : 0x188dec));
   const std::uint32_t target = m.r32(m.g(table) + index * 4) - m.shift;
   Filler f;
-  if (filler_of(target, f)) run_filler(m, f);
+  const bool known = filler_of(target, f);
+  if (GpuCapture* c = GpuCapture::active)
+    c->filler(known, std::uint8_t(kind), f.depth, f.tex, f.shade, f.fog, f.zero_skip, f.translucent);
+  if (known) run_filler(m, f);
   else host.filler(target);
 }
 
@@ -760,6 +765,7 @@ void fill_triangle(Mem& m, RasterHost& host, std::int32_t rows) { fill_spans(m, 
 void fill_triangle_no_depth(Mem& m, RasterHost& host, std::int32_t rows) { fill_spans(m, host, rows, false); }
 
 void begin_frame(Mem& m) {
+  if (GpuCapture* c = GpuCapture::active) c->view_begins(m);
   m.w32(m.g(0x2369c8), 0);
   m.w32(m.g(0x2369c4), 0);
   m.w32(m.g(0x2369b8), 0);
@@ -770,8 +776,9 @@ void begin_frame(Mem& m) {
 void draw_polygon(Mem& m, RasterHost& host, bool two_pass, std::uint32_t list, std::uint32_t colour, std::uint32_t style,
                   std::int32_t count, std::int32_t translucency) {
   Tri t{m};
+  if (translucency == 0x4000) return;
+  if (GpuCapture* c = GpuCapture::active) c->polygon(m, list, count, colour, style, translucency);
   if (translucency >= 0x100) {
-    if (translucency == 0x4000) return;
     const std::int32_t a = translucency >> 8;
     t.s(0x236f14, std::int32_t(m.g(0x245f84) + std::uint32_t(a << 9)));
     t.s(0x236f10, std::int32_t(m.g(0x245f84) + std::uint32_t((0x40 - a) << 9)));

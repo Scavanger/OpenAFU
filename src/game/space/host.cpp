@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/space/gpu_capture.h"
 #include "afu/space/host.h"
 #include "afu/space/arena.h"
 #include "afu/space/buttons.h"
@@ -550,6 +551,10 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       return 0;
     case 0x28149: case 0x30846: return 0;  // the monochrome debug screen
     case 0x2769f: {  // the back buffer to the screen
+      if (GpuCapture* c = GpuCapture::active) {  // enhanced drawing: the frame's 3D for the graphics card
+        CapturedFrame f;
+        if (c->finish(m_, f)) services_.scene(std::move(f));
+      }
       shown_.resize(640 * 480);
       m_.read(m_.r32(m_.g(0x10534c)), shown_.data(), shown_.size());
       services_.present(shown_.data(), dac_);

@@ -1,5 +1,5 @@
 add_library(afu-glview STATIC gl_view.cpp)
-target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos SDL3::SDL3)
 
 # The earlier version: the original program (STTNG.OVL) run in OpenAFU's own x86 emulator. Kept for

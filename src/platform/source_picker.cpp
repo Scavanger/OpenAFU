@@ -8,8 +8,11 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -317,7 +320,63 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     });
   };
 
-  enum { kFolder = 1, kImage, kExit, kEngage, kPageSource, kPageEnhance, kClassic, kEnhanced, kDefaults, kPlace = 10 };
+  const float fx = 24, cw = 176;
+  const float content_x = 236, content_w = 1004;
+  enum { kFolder = 1, kImage, kExit, kEngage, kPageSource, kPageEnhance, kClassic, kEnhanced, kDefaults, kPlace = 10,
+         kToggle = 100 };
+  // The techniques of enhanced drawing, as buttons that change at a click (grouped as in the plan).
+  struct Toggle {
+    const char* group;
+    const char* name;
+    std::function<std::string()> value;
+    std::function<void()> next;
+    const char* about;
+  };
+  GraphicsSettings& gs = io.graphics;
+  const Toggle toggles[] = {
+      {"GENERAL", "3D RESOLUTION", [&] { return std::string(gs.full_resolution ? "FULL" : "640 X 480"); },
+       [&] { gs.full_resolution = !gs.full_resolution; },
+       "Full: the 3D is drawn at your screen's own resolution, sharp at any window size. 640 x 480: drawn at "
+       "the original's size and enlarged."},
+      {"GENERAL", "SMOOTH EDGES", [&] { return gs.antialiasing ? std::to_string(gs.antialiasing) + "X" : std::string("OFF"); },
+       [&] { gs.antialiasing = gs.antialiasing == 0 ? 4 : gs.antialiasing == 4 ? 8 : 0; },
+       "Smooths the stair-steps along the edges of ships and other 3D shapes (anti-aliasing). 8x is smoother "
+       "still and asks more of the graphics card."},
+      {"GENERAL", "STEADY MOTION", [&] { return std::string(gs.subpixel ? "ON" : "OFF"); },
+       [&] { gs.subpixel = !gs.subpixel; },
+       "Shapes are placed exactly where they are, between pixels, so slow movement glides instead of stepping "
+       "a pixel at a time. Off: corners snap to whole pixels as in the original."},
+      {"SPACE COMBAT", "PERSPECTIVE", [&] { return std::string(gs.perspective ? "ON" : "OFF"); },
+       [&] { gs.perspective = !gs.perspective; },
+       "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
+       "turn (the original's shortcut)."},
+  };
+  const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
+  // where each toggle's button is: two columns, a heading above each group
+  std::vector<SDL_FRect> toggle_box(static_cast<size_t>(toggle_count));
+  std::vector<std::pair<std::string, float>> group_heads;
+  {
+    const float col_w = 492, row_h = 50, gap = 12;
+    float ty = 404;  // the top of the next row
+    int column = 0;
+    const char* group = nullptr;
+    for (int k = 0; k < toggle_count; ++k) {
+      if (!group || std::strcmp(group, toggles[k].group) != 0) {  // a new group: its name above it
+        if (column) {
+          ty += row_h + gap;
+          column = 0;
+        }
+        group = toggles[k].group;
+        group_heads.push_back({group, ty + 18});
+        ty += 28;
+      }
+      toggle_box[size_t(k)] = {content_x + float(column) * (col_w + 20), ty, col_w, row_h};
+      if (++column == 2) {
+        column = 0;
+        ty += row_h + gap;
+      }
+    }
+  }
   enum Page { kSourcePage, kEnhancePage };
   Page page = kSourcePage;
   float mx = -1, my = -1;
@@ -325,17 +384,17 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   bool result = false, running = true;
   const Uint64 t0 = SDL_GetTicks();
   // tests: AFU_PICKERSCAN=<path> checks that copy at once; AFU_LAUNCHERPAGE=2 opens the ENHANCEMENTS page;
+  // AFU_PICKERMOUSE=x,y puts the pointer there (in the launcher's 1280 x 960);
   // AFU_PICKERSHOT=<ms>,<file.bmp> saves the picture at that time and closes the launcher
   if (const char* s = SDL_getenv("AFU_PICKERSCAN")) start_scan(from_utf8(s));
   if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE"); s && std::atoi(s) == 2) page = kEnhancePage;
+  if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);  // tests: the pointer there
   int shot_ms = -1;
   std::string shot_file;
   if (const char* s = SDL_getenv("AFU_PICKERSHOT"); s && std::strchr(s, ',')) {
     shot_ms = std::atoi(s);
     shot_file = std::strchr(s, ',') + 1;
   }
-  const float fx = 24, cw = 176;
-  const float content_x = 236, content_w = 1004;
   while (running) {
     // ---- what the player did
     std::vector<Button> buttons;
@@ -355,9 +414,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       buttons.push_back({{content_x, choose_y, 320, 64}, kFolder});
       buttons.push_back({{content_x + 340, choose_y, 360, 64}, kImage});
     } else {
-      buttons.push_back({{content_x, 420, 300, 64}, kClassic});
-      if (gl_ok) buttons.push_back({{content_x + 320, 420, 300, 64}, kEnhanced});
-      buttons.push_back({{content_x + 640, 420, 220, 64}, kDefaults});
+      buttons.push_back({{content_x, 328, 300, 60}, kClassic});
+      if (gl_ok) buttons.push_back({{content_x + 320, 328, 300, 60}, kEnhanced});
+      buttons.push_back({{content_x + 640, 328, 220, 60}, kDefaults});
+      if (gl_ok && io.graphics.enhanced)
+        for (int k = 0; k < toggle_count; ++k) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
     }
     buttons.push_back({{846, 778, 180, 60}, kExit});
     buttons.push_back({{1046, 778, 210, 60}, kEngage});
@@ -369,6 +430,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       if (id == kClassic) { io.graphics.enhanced = false; return; }
       if (id == kEnhanced) { io.graphics.enhanced = gl_ok; return; }
       if (id == kDefaults) { io.graphics = GraphicsSettings{}; if (!gl_ok) io.graphics.enhanced = false; return; }
+      if (id >= kToggle && id < kToggle + toggle_count) { toggles[id - kToggle].next(); return; }
       if (busy) return;
       if (id == kEngage) {
         if (state == State::Found) { result = true; running = false; }
@@ -475,10 +537,24 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     } else {
       big.draw(renderer, "HOW SHOULD OPENAFU DRAW?", content_x, 146, kOrange);
       paragraph("Classic shows every picture exactly as the original game drew it. Enhanced lets your graphics "
-                "card draw the window, so that space combat, the star maps and the planets can be drawn sharp at "
-                "your screen's full resolution. The game itself and your saved games are the same either way.",
+                "card draw the 3D sharp at your screen's full resolution, with each improvement below switched on "
+                "or off. The game itself and your saved games are the same either way.",
                 196, kPeach);
-      small.draw(renderer, "DRAWING", content_x, 404, kLilac);
+      small.draw(renderer, "DRAWING", content_x, 318, kLilac);
+      for (const auto& [name, at] : group_heads)
+        small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
+      for (int k = 0; k < toggle_count; ++k) {  // the techniques (dimmed with Classic: they do not apply)
+        const SDL_FRect& b = toggle_box[size_t(k)];
+        const bool live = gl_ok && io.graphics.enhanced;
+        const std::string value = toggles[k].value();
+        const bool off = value == "OFF";
+        Colour c = off ? kLilac : kOrange;
+        if (!live) c = dimmed(c);
+        else if (inside(b, mx, my)) c = lighter(c);
+        p.pill(b.x, b.y, b.w, b.h, c);
+        body.draw(renderer, toggles[k].name, b.x + 34, b.y + b.h - 13, kBlack);
+        body.draw(renderer, value, b.x + b.w - 30 - body.width(value), b.y + b.h - 13, kBlack);
+      }
       std::string about;
       Colour about_c = kPeach;
       if (!gl_ok) {
@@ -486,15 +562,18 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                 gl_problem + "). Classic is used.";
         about_c = kRed;
       } else if (io.graphics.enhanced) {
-        about = "Your graphics card draws the window. In this version the pictures are still the same as Classic: "
-                "the sharper 3D comes in the next versions, each part with its own switch on this page.";
+        about = "Point at a setting to see what it does; click it to change it. Space combat is drawn this way "
+                "now; the star maps and the planets follow in the next versions.";
+        for (int k = 0; k < toggle_count; ++k)
+          if (inside(toggle_box[size_t(k)], mx, my)) about = toggles[k].about;
       } else {
         about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
       }
-      paragraph(about, 548, about_c, 4);
+      paragraph(about, 684, about_c, 2);
     }
 
     for (const auto& b : buttons) {
+      if (b.id >= kToggle) continue;  // (drawn with the ENHANCEMENTS page)
       const bool hover = inside(b.box, mx, my) && !(busy && b.id != kExit);
       Colour c = kOrange;
       std::string label;

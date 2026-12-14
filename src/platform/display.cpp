@@ -2,8 +2,13 @@
 // See display.h.
 #include "display.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
+#include "afu/space/gpu_capture.h"
 #include "gl_view.h"
 
 namespace afu::platform {
@@ -28,19 +33,39 @@ void ask_for_gl33() {
 
 }  // namespace
 
+namespace {
+const char* const kSettingKeys[] = {"graphics=", "resolution=", "antialiasing=", "subpixel=", "perspective="};
+}  // namespace
+
 bool GraphicsSettings::read_line(const std::string& line) {
-  if (starts_with(line, "graphics=")) {
-    enhanced = value_of(line, "graphics=") != "classic";
-    return true;
-  }
-  return false;
+  auto on = [&](const char* key) {
+    const std::string v = value_of(line, key);
+    return v != "off" && v != "no" && v != "0";
+  };
+  if (starts_with(line, "graphics=")) enhanced = value_of(line, "graphics=") != "classic";
+  else if (starts_with(line, "resolution=")) full_resolution = value_of(line, "resolution=") != "game";
+  else if (starts_with(line, "antialiasing=")) {
+    const std::string v = value_of(line, "antialiasing=");
+    antialiasing = v == "8" ? 8 : (v == "off" || v == "0" || v == "1") ? 0 : 4;
+  } else if (starts_with(line, "subpixel=")) subpixel = on("subpixel=");
+  else if (starts_with(line, "perspective=")) perspective = on("perspective=");
+  else return false;
+  return true;
 }
 
 std::vector<std::string> GraphicsSettings::lines() const {
-  return {std::string("graphics=") + (enhanced ? "enhanced" : "classic")};
+  return {std::string("graphics=") + (enhanced ? "enhanced" : "classic"),
+          std::string("resolution=") + (full_resolution ? "full" : "game"),
+          "antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")),
+          std::string("subpixel=") + (subpixel ? "on" : "off"),
+          std::string("perspective=") + (perspective ? "on" : "off")};
 }
 
-bool GraphicsSettings::is_setting(const std::string& line) { return starts_with(line, "graphics="); }
+bool GraphicsSettings::is_setting(const std::string& line) {
+  for (const char* k : kSettingKeys)
+    if (starts_with(line, k)) return true;
+  return false;
+}
 
 Display::Display() = default;
 Display::~Display() { close(); }
@@ -150,6 +175,133 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
   SDL_RenderPresent(renderer_);
 }
 
+void Display::present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene,
+                             const std::uint32_t* palette) {
+  if (!gl_ || !scene || scene->under.size() != 640 * 480) {
+    present(rgb, 640, 480);
+    return;
+  }
+  last_.assign(rgb, rgb + 640 * 480);
+  last_w_ = 640;
+  last_h_ = 480;
+  if (check_report_) check_scene(rgb, *scene, palette);
+  gl_->present_scene(rgb, *scene, palette, scene_options());
+}
+
+// The 3D drawn by the graphics card as the original draws it (whole-pixel corners, interpolation across
+// the screen, no anti-aliasing, 640 x 480) and compared with the classic picture: the polygons' edges and
+// rounding cannot match pixel for pixel, so this counts how many differ (AFU_GLCHECKDUMP=prefix also
+// saves frames N of AFU_GLCHECKAT: prefix_N_classic.bmp, _gpu.bmp, _diff.bmp, _enhanced.bmp, _polygons.txt).
+void Display::check_scene(const std::uint32_t* rgb, const afu::space::CapturedFrame& scene,
+                          const std::uint32_t* palette) {
+  SceneOptions o;
+  o.snap = true;
+  o.perspective = false;
+  o.samples = 1;
+  std::vector<std::uint32_t> out;
+  if (!gl_->capture_scene(rgb, scene, palette, o, 640, 480, out)) {
+    check_report_("glcheck3d: the off-screen picture could not be made");
+    return;
+  }
+  // noticeable: a differing pixel whose colour is nowhere among the other picture's 3 x 3 pixels around
+  // it, either way (not just an edge or a texel half a pixel along)
+  auto nearby = [](const std::uint32_t* p, int x, int y, std::uint32_t c) {
+    for (int j = -1; j <= 1; ++j)
+      for (int i = -1; i <= 1; ++i) {
+        const int xx = x + i, yy = y + j;
+        if (xx >= 0 && xx < 640 && yy >= 0 && yy < 480 && !((p[yy * 640 + xx] ^ c) & 0xffffff)) return true;
+      }
+    return false;
+  };
+  long bad = 0, mine = 0, noticed = 0;
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    mine += scene.mine[i];
+    if (!((out[i] ^ rgb[i]) & 0xffffff)) continue;
+    ++bad;
+    const int x = int(i % 640), y = int(i / 640);
+    if (!nearby(rgb, x, y, out[i]) && !nearby(out.data(), x, y, rgb[i])) ++noticed;
+  }
+  ++scene_checked_;
+  scene_pixels_ += mine;
+  scene_bad_ += bad;
+  scene_noticed_ += noticed;
+  scene_max_ = std::max(scene_max_, bad);
+  static const char* dump = SDL_getenv("AFU_GLCHECKDUMP");
+  static const std::vector<long> dump_at = [] {  // AFU_GLCHECKAT="n,n,...": which frames (20, 60 and 120)
+    std::vector<long> v;
+    const char* e = SDL_getenv("AFU_GLCHECKAT");
+    for (const char* p = e ? e : "20,60,120"; *p;) {
+      v.push_back(std::atol(p));
+      while (*p && *p != ',') ++p;
+      if (*p) ++p;
+    }
+    return v;
+  }();
+  if (dump && std::find(dump_at.begin(), dump_at.end(), scene_checked_) != dump_at.end()) {
+    auto save = [&](const std::vector<std::uint32_t>& px, int w, int h, const char* what) {
+      if (SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, const_cast<std::uint32_t*>(px.data()), w * 4)) {
+        SDL_SaveBMP(s, (std::string(dump) + "_" + std::to_string(scene_checked_) + "_" + what + ".bmp").c_str());
+        SDL_DestroySurface(s);
+      }
+    };
+    std::vector<std::uint32_t> classic(rgb, rgb + out.size()), diff(out.size());
+    for (std::size_t i = 0; i < out.size(); ++i)
+      diff[i] = ((out[i] ^ rgb[i]) & 0xffffff) ? 0xff0000u : (scene.mine[i] ? 0x404040u : (scene.over[i] ? 0x002040u : 0u));
+    if (std::FILE* t = std::fopen((std::string(dump) + "_" + std::to_string(scene_checked_) + "_polygons.txt").c_str(), "w")) {
+      for (const auto& v : scene.views)
+        std::fprintf(t, "view depth %g kx %g ky %g c %d,%d o %d,%d clip %d..%d %d..%d\n", v.depth_scale, v.kx, v.ky, v.cx, v.cy, v.ox, v.oy, v.x0,
+                     v.x1, v.y0, v.y1);
+      for (const auto& p : scene.polygons) {
+        std::fprintf(t, "poly view %d kind %d chosen %d depth %d tex %d(%d) shade %d fog %d skip %d transl %d (%#x) colour %d from_view %d:",
+                     p.view, p.kind, p.chosen, p.depth, p.tex, p.texture, p.shade, p.fog, p.zero_skip, p.translucent,
+                     unsigned(p.translucency), p.colour, p.from_view);
+        for (int k = 0; k < p.count; ++k) {
+          const auto& c = scene.corners[std::size_t(p.first + k)];
+          std::fprintf(t, " (%.1f %.1f %.1f l%d f%d u%d v%d)", c.x, c.y, c.z, c.light >> 12, c.fog >> 12, c.u >> 16, c.v >> 16);
+        }
+        std::fprintf(t, "\n");
+      }
+      std::fclose(t);
+    }
+    if (std::FILE* raw = std::fopen((std::string(dump) + "_" + std::to_string(scene_checked_) + "_raw.bin").c_str(), "wb")) {
+      // palette (256 x 4), light table (33 x 256), fog table (17 x 256), then each texture: w, h, pixels
+      std::fwrite(palette, 4, 256, raw);
+      std::fwrite(scene.shade.data(), 1, scene.shade.size(), raw);
+      std::fwrite(scene.fog.data(), 1, scene.fog.size(), raw);
+      for (const auto& t : scene.textures) {
+        std::fwrite(&t.width, 4, 1, raw);
+        std::fwrite(&t.height, 4, 1, raw);
+        std::fwrite(t.pixels.data(), 1, t.pixels.size(), raw);
+      }
+      std::fclose(raw);
+    }
+    for (std::size_t k = 0; k < scene.textures.size(); ++k) {
+      const auto& t = scene.textures[k];
+      std::vector<std::uint32_t> px(t.pixels.size());
+      for (std::size_t i = 0; i < px.size(); ++i) px[i] = palette[t.pixels[i]];
+      save(px, t.width, t.height, ("tex" + std::to_string(k)).c_str());
+    }
+    save(classic, 640, 480, "classic");
+    save(out, 640, 480, "gpu");
+    save(diff, 640, 480, "diff");
+    std::vector<std::uint32_t> big;
+    // as the window shows it with the chosen settings, at 1280 x 960
+    SceneOptions shown = scene_options();
+    const int bw = shown.full_resolution ? 1280 : 640, bh = shown.full_resolution ? 960 : 480;
+    if (gl_->capture_scene(rgb, scene, palette, shown, bw, bh, big)) save(big, bw, bh, "enhanced");
+  }
+  if (scene_checked_ % 100 == 0) report_check();
+}
+
+SceneOptions Display::scene_options() const {
+  SceneOptions o;
+  o.full_resolution = settings_.full_resolution;
+  o.samples = std::max(1, settings_.antialiasing);
+  o.snap = !settings_.subpixel;
+  o.perspective = settings_.perspective;
+  return o;
+}
+
 SDL_Surface* Display::read_pixels() {
   if (!gl_) return renderer_ ? SDL_RenderReadPixels(renderer_, nullptr) : nullptr;
   if (last_.empty()) return nullptr;
@@ -219,6 +371,11 @@ void Display::check(const std::uint32_t* rgb, int width, int height) {
 }
 
 void Display::report_check() {
+  if (check_report_ && scene_checked_)
+    check_report_("glcheck3d: " + std::to_string(scene_checked_) + " frames with 3D; per frame " +
+                  std::to_string(scene_pixels_ / scene_checked_) + " 3D pixels, " +
+                  std::to_string(scene_bad_ / scene_checked_) + " differ from classic (most " +
+                  std::to_string(scene_max_) + "), " + std::to_string(scene_noticed_ / scene_checked_) + " noticeably");
   if (!check_report_ || !checked_) return;
   check_report_("glcheck: " + std::to_string(checked_) + " pictures compared, " + std::to_string(check_bad_frames_) +
                 " differ (" + std::to_string(check_bad_pixels_) + " pixels)");

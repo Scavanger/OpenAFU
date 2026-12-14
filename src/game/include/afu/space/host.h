@@ -18,6 +18,7 @@
 #include "afu/records.h"
 #include "afu/script/condition.h"
 #include "afu/script/object.h"
+#include "afu/space/gpu_capture.h"
 #include "afu/space/mem.h"
 #include "afu/space/pipeline.h"
 
@@ -98,6 +99,8 @@ class CombatServices {
   virtual std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) = 0;
   // A finished frame: 640×480 palette indices and the 256-colour palette (6-bit VGA values).
   virtual void present(const std::uint8_t* pixels, const std::uint8_t* palette) = 0;
+  // Enhanced drawing (GpuCapture::active): the 3D of the frame that present() shows next.
+  virtual void scene(CapturedFrame&& frame) { (void)frame; }
   // Re-showing the current frame while waiting (quit box, fades: show_again).
   virtual void present_wait(const std::uint8_t* pixels, const std::uint8_t* palette) { present(pixels, palette); }
   // Debug text the original printed on its monochrome screen.

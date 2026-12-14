@@ -16,13 +16,22 @@
 #include <utility>
 #include <vector>
 
+namespace afu::space {
+struct CapturedFrame;
+}
+
 namespace afu::platform {
 
 class GlView;
 
-// The drawing settings (openafu.ini; chosen in the launcher's ENHANCEMENTS page).
+// The drawing settings (openafu.ini; chosen in the launcher's ENHANCEMENTS page). The techniques only
+// matter with enhanced drawing.
 struct GraphicsSettings {
-  bool enhanced = true;  // graphics=enhanced | classic
+  bool enhanced = true;         // graphics=enhanced | classic
+  bool full_resolution = true;  // resolution=full | game: 3D drawn at the window's resolution (else 640 x 480)
+  int antialiasing = 4;         // antialiasing=off | 4 | 8: samples per pixel at the 3D's edges
+  bool subpixel = true;         // subpixel=on | off: corners where they really are (else on whole game pixels)
+  bool perspective = true;      // perspective=on | off: textures, light and haze follow the perspective
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);
@@ -56,12 +65,17 @@ class Display {
   // Shows a whole picture (0x00RRGGBB, width x height), filling the 4:3 screen: the game's 640 x 480 or
   // a film's 320 x 200.
   void present(const std::uint32_t* rgb, int width, int height);
+  // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the
+  // frame's recorded 3D, drawn with `palette`), the 3D is drawn by the graphics card.
+  void present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene, const std::uint32_t* palette);
   // The last picture as the window shows it (tests' film pictures); null if there is none.
   SDL_Surface* read_pixels();
   // Window coordinates (as in mouse events) to the game's 640 x 480 screen, and the same for an event.
   void to_game(float wx, float wy, float& gx, float& gy) const;
   void convert_event(SDL_Event& e) const;
   void set_vsync(bool on);
+  // The techniques enhanced drawing uses (from the launcher).
+  void set_settings(const GraphicsSettings& s) { settings_ = s; }
   void close();
 
   // Tests (AFU_GLCHECK): each enhanced picture is also drawn at its own size off screen and compared
@@ -70,8 +84,10 @@ class Display {
 
  private:
   SDL_Texture* texture_for(int width, int height);
+  struct SceneOptions scene_options() const;
   void check(const std::uint32_t* rgb, int width, int height);
   void report_check();
+  void check_scene(const std::uint32_t* rgb, const afu::space::CapturedFrame& scene, const std::uint32_t* palette);
 
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;
@@ -79,10 +95,14 @@ class Display {
   std::unique_ptr<GlView> gl_;
   bool gl_window_ = false, gl_ok_ = false, started_ = false;
   std::string gl_problem_, description_;
+  GraphicsSettings settings_;
   std::vector<std::uint32_t> last_;
   int last_w_ = 0, last_h_ = 0;
   std::function<void(const std::string&)> check_report_;
   long checked_ = 0, check_bad_frames_ = 0, check_bad_pixels_ = 0;
+  // the 3D's check: frames compared, the 3D's own pixels, pixels that differ, the most in one frame
+  long scene_checked_ = 0, scene_max_ = 0;
+  long long scene_pixels_ = 0, scene_bad_ = 0, scene_noticed_ = 0;
 };
 
 }  // namespace afu::platform
