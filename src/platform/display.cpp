@@ -2,6 +2,7 @@
 // See display.h.
 #include "display.h"
 
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
