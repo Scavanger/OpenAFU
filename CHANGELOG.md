@@ -9,6 +9,7 @@
 - Enhanced drawing, space combat, full colour: light, distance haze and see-through parts worked out in millions of colours from the same rules the game's 256-colour tables were made with, so hulls are shaded without bands, with the light worked out for every point from the ships' own shapes and lights; textures smoothed up close and blended down with distance (no sparkle), sharp on slanted surfaces; shields and other see-through texture parts with soft edges. Each can be switched off on the ENHANCEMENTS page.
 - Astrogation: hold the left button on the star chart and drag to turn the view with the pointer (it also stops the automatic turning). A click without dragging picks a place exactly as before, now when the button comes up. Works in Classic and Enhanced drawing; saved games keep whole degrees, as the original.
 - Enhanced drawing, space combat: the stars are fine round points that glide smoothly between pixels as the view turns.
+- Enhanced drawing, astrogation: the galaxy and sector charts are drawn by the graphics card at your screen's resolution: fine smooth grid and course lines, round stars, smoothed pictures of stars, ships and stations, all exactly where they are. The mouse wheel zooms the chart (clicks pick what you see), the charts turn smoothly instead of a degree at a time, and far parts can fade (off by default). Each has its own switch in the new STAR MAPS group on the ENHANCEMENTS page; the game and saved games are unchanged.
 
 ## 0.1.2-alpha
 

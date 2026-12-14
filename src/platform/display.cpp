@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 
+#include "afu/astro/astro.h"
 #include "afu/space/gpu_capture.h"
 #include "gl_view.h"
 
@@ -36,7 +37,8 @@ void ask_for_gl33() {
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
                                     "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=",
-                                    "smoothlighting=", "cleancutouts=", "sharpstars="};
+                                    "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
+                                    "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -57,6 +59,12 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "smoothlighting=")) smooth_lighting = on("smoothlighting=");
   else if (starts_with(line, "cleancutouts=")) clean_cutouts = on("cleancutouts=");
   else if (starts_with(line, "sharpstars=")) sharp_stars = on("sharpstars=");
+  else if (starts_with(line, "starmaps=")) star_maps = on("starmaps=");
+  else if (starts_with(line, "smoothlines=")) smooth_lines = on("smoothlines=");
+  else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
+  else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
+  else if (starts_with(line, "wheelzoom=")) wheel_zoom = on("wheelzoom=");
+  else if (starts_with(line, "smoothturning=")) smooth_turning = on("smoothturning=");
   else return false;
   return true;
 }
@@ -72,7 +80,13 @@ std::vector<std::string> GraphicsSettings::lines() const {
           std::string("anisotropic=") + (anisotropic ? "on" : "off"),
           std::string("smoothlighting=") + (smooth_lighting ? "on" : "off"),
           std::string("cleancutouts=") + (clean_cutouts ? "on" : "off"),
-          std::string("sharpstars=") + (sharp_stars ? "on" : "off")};
+          std::string("sharpstars=") + (sharp_stars ? "on" : "off"),
+          std::string("starmaps=") + (star_maps ? "on" : "off"),
+          std::string("smoothlines=") + (smooth_lines ? "on" : "off"),
+          std::string("filteredpictures=") + (filtered_pictures ? "on" : "off"),
+          std::string("depthfade=") + (depth_fade ? "on" : "off"),
+          std::string("wheelzoom=") + (wheel_zoom ? "on" : "off"),
+          std::string("smoothturning=") + (smooth_turning ? "on" : "off")};
 }
 
 bool GraphicsSettings::is_setting(const std::string& line) {
@@ -200,6 +214,97 @@ void Display::present_combat(const std::uint32_t* rgb, const afu::space::Capture
   last_h_ = 480;
   if (check_report_) check_scene(rgb, *scene, palette);
   gl_->present_scene(rgb, *scene, palette, scene_options());
+}
+
+void Display::present_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart,
+                            const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+  if (!gl_ || !settings_.star_maps || !chart.valid) {
+    present(rgb, 640, 480);
+    return;
+  }
+  last_.assign(rgb, rgb + 640 * 480);
+  last_w_ = 640;
+  last_h_ = 480;
+  if (check_report_) check_chart(rgb, chart, over, palette);
+  gl_->present_chart(rgb, chart, over, palette, chart_options());
+}
+
+ChartOptions Display::chart_options() const {
+  ChartOptions o;
+  o.full_resolution = settings_.full_resolution;
+  o.samples = std::max(1, settings_.antialiasing);
+  o.smooth_lines = settings_.smooth_lines;
+  o.filtered = settings_.filtered_pictures;
+  o.depth_fade = settings_.depth_fade;
+  return o;
+}
+
+// The chart checked two ways: its kept parts drawn again by the original's own drawing must give the
+// classic chart (what they do not give is shown as it is, and counted here); and the card's drawing as
+// the original (whole pixels, one pixel wide, pictures unsmoothed, 640 x 480) compared with the classic
+// picture in the chart's window: lines' pixels cannot all match the original's line drawing, so this
+// counts how many differ, and how many noticeably (as the 3D's check).
+void Display::check_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart,
+                          const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+  ChartOptions o;
+  o.snap = true;
+  o.samples = 1;
+  o.full_resolution = false;
+  std::vector<std::uint32_t> out;
+  if (!gl_->capture_chart(rgb, chart, over, palette, o, 640, 480, out)) {
+    check_report_("glcheckmap: the off-screen picture could not be made");
+    return;
+  }
+  auto nearby = [](const std::uint32_t* p, int x, int y, std::uint32_t c) {
+    for (int j = -1; j <= 1; ++j)
+      for (int i = -1; i <= 1; ++i) {
+        const int xx = x + i, yy = y + j;
+        if (xx >= 0 && xx < 640 && yy >= 0 && yy < 480 && !((p[yy * 640 + xx] ^ c) & 0xffffff)) return true;
+      }
+    return false;
+  };
+  long bad = 0, noticed = 0, kept = 0;
+  for (int y = 0; y < 480; ++y)
+    for (int x = 0; x < 640; ++x) {
+      const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
+      if ((out[i] ^ rgb[i]) & 0xffffff) {
+        ++bad;
+        if (!nearby(rgb, x, y, out[i]) && !nearby(out.data(), x, y, rgb[i])) ++noticed;
+      }
+      if (x >= chart.x0 && x <= chart.x1 && y >= chart.y0 && y <= chart.y1 && chart.drawn[i] != 0x80) ++kept;
+    }
+  ++chart_checked_;
+  const long left = long(chart.leftover.size());
+  chart_left_ += left;
+  chart_left_max_ = std::max(chart_left_max_, left);
+  chart_bad_ += bad;
+  chart_noticed_ += noticed;
+  chart_pixels_ += kept;
+  chart_bad_max_ = std::max(chart_bad_max_, bad);
+  static const char* dump = SDL_getenv("AFU_GLCHECKDUMP");
+  static const long dump_every = [] {
+    const char* e = SDL_getenv("AFU_GLCHECKMAPEVERY");
+    return e ? std::max(1L, std::atol(e)) : 60L;
+  }();
+  if (dump && chart_checked_ % dump_every == 1) {
+    auto save = [&](const std::vector<std::uint32_t>& px, int w, int h, const char* what) {
+      if (SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, const_cast<std::uint32_t*>(px.data()), w * 4)) {
+        SDL_SaveBMP(s, (std::string(dump) + "_map" + std::to_string(chart_checked_) + "_" + what + ".bmp").c_str());
+        SDL_DestroySurface(s);
+      }
+    };
+    std::vector<std::uint32_t> classic(rgb, rgb + out.size()), diff(out.size());
+    for (std::size_t i = 0; i < out.size(); ++i) diff[i] = ((out[i] ^ rgb[i]) & 0xffffff) ? 0xff0000u : (rgb[i] & 0x3f3f3fu);
+    for (std::uint32_t i : chart.leftover) diff[i] = 0xffff00u;
+    save(classic, 640, 480, "classic");
+    save(out, 640, 480, "gpu");
+    save(diff, 640, 480, "diff");
+    std::vector<std::uint32_t> big;
+    const ChartOptions shown = chart_options();
+    const int bw = shown.full_resolution ? 1280 : 640, bh = shown.full_resolution ? 960 : 480;
+    if (gl_->capture_chart(rgb, chart, over, palette, shown, bw, bh, big)) save(big, bw, bh, "enhanced");
+  }
+  if (chart_checked_ % 100 == 0) report_check();
 }
 
 // The 3D drawn by the graphics card as the original draws it (whole-pixel corners, interpolation across
@@ -451,6 +556,12 @@ void Display::report_check() {
                   " beyond the 256 colours' rounding of the same shapes, " + std::to_string(colour_noticed_ / scene_checked_) +
                   " noticeably; per-pixel light: " + std::to_string(lit_wrong_) + " of " + std::to_string(lit_corners_) +
                   " corners not as the original");
+  if (check_report_ && chart_checked_)
+    check_report_("glcheckmap: " + std::to_string(chart_checked_) + " charts; drawn again from their kept parts: " +
+                  std::to_string(chart_left_) + " pixels not given (most " + std::to_string(chart_left_max_) +
+                  " in one); by the card as the original: per chart " + std::to_string(chart_pixels_ / chart_checked_) +
+                  " chart pixels, " + std::to_string(chart_bad_ / chart_checked_) + " differ (most " +
+                  std::to_string(chart_bad_max_) + "), " + std::to_string(chart_noticed_ / chart_checked_) + " noticeably");
   if (!check_report_ || !checked_) return;
   check_report_("glcheck: " + std::to_string(checked_) + " pictures compared, " + std::to_string(check_bad_frames_) +
                 " differ (" + std::to_string(check_bad_pixels_) + " pixels)");

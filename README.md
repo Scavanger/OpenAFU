@@ -27,7 +27,7 @@ Your original game files are never changed, and nothing is unpacked: CD images a
 | F12 | Saves a snapshot of the game for bug reports (`save/f12-….sav`) |
 | Esc | Pause menu (save, load, options, quit), as in the original |
 
-All other keys and the mouse work as in the original game, with one addition: in astrogation you can hold the left button on the star chart and drag to turn it (a click without dragging picks a place, as before).
+All other keys and the mouse work as in the original game, with two additions in astrogation: you can hold the left button on the star chart and drag to turn it (a click without dragging picks a place, as before), and with Enhanced drawing the mouse wheel brings the galaxy or sector chart nearer or takes it further away.
 
 ## Settings (`openafu.ini`)
 
@@ -45,6 +45,12 @@ All other keys and the mouse work as in the original game, with one addition: in
 | `smoothlighting=on` or `off` | Enhanced, full colour: light worked out for every point of a hull, light and haze without visible bands |
 | `cleancutouts=on` or `off` | Enhanced, full colour, smooth edges: soft edges on see-through texture parts (shields) |
 | `sharpstars=on` or `off` | Enhanced: combat's stars as fine points that glide between pixels |
+| `starmaps=on` or `off` | Enhanced: astrogation's galaxy and sector charts drawn by the graphics card at full resolution |
+| `smoothlines=on` or `off` | Star maps: lines and stars fine, smooth and exactly placed |
+| `filteredpictures=on` or `off` | Star maps: the charts' pictures smoothed and exactly placed |
+| `depthfade=on` or `off` | Star maps: far parts of the charts fade (off by default) |
+| `wheelzoom=on` or `off` | Star maps: the mouse wheel zooms the chart |
+| `smoothturning=on` or `off` | Star maps: the charts turn in parts of a degree, at the original's speed |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |

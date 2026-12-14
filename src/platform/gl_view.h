@@ -16,6 +16,10 @@
 #include "afu/dos/scene3d.h"
 #include "afu/space/gpu_capture.h"
 
+namespace afu::astro {
+struct ChartScene;
+}
+
 namespace afu::platform {
 
 // How the native combat's 3D (afu::space::CapturedFrame) is drawn.
@@ -34,6 +38,15 @@ struct SceneOptions {
   bool sharp_stars = false;
 };
 
+// How the star maps (astrogation's galaxy and sector charts, afu::astro::ChartScene) are drawn.
+struct ChartOptions {
+  bool snap = false;         // as the original: whole pixels, one pixel wide, pictures unsmoothed (the check)
+  int samples = 4;
+  bool full_resolution = true;
+  bool smooth_lines = true;  // (not snap) lines and dots anti-aliased, as thick as a game pixel at any size
+  bool filtered = true;      // (not snap) pictures smoothed (bilinear, mipmaps) where they are, not on whole pixels
+  bool depth_fade = false;   // (not snap) far lines, dots and pictures fade towards the background
+};
 class GlView {
  public:
   // Makes an OpenGL context for the window (created with SDL_WINDOW_OPENGL). False, with a
@@ -59,6 +72,13 @@ class GlView {
   bool capture_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
                      const SceneOptions& options, int out_w, int out_h, std::vector<uint32_t>& out);
 
+  // Astrogation with its galaxy or sector chart drawn by the graphics card: rgb is the game's classic
+  // picture; over lists the chart window's pixels to show as rgb has them (drawn over the chart).
+  void present_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
+                     const uint32_t palette[256], const ChartOptions& options);
+  bool capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
+                     const uint32_t palette[256], const ChartOptions& options, int out_w, int out_h,
+                     std::vector<uint32_t>& out);
   // Window coordinates (as in mouse events) to the game's 640 x 480 screen.
   void to_game(float wx, float wy, float& gx, float& gy) const;
 
@@ -68,8 +88,33 @@ class GlView {
   bool place(uint64_t key, int width, int height, const uint8_t* pixels, int& x, int& y);
   void draw_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
                   const SceneOptions& options, int w, int h);
+  void draw_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
+                  const uint32_t palette[256], const ChartOptions& options, int w, int h);
   // The off-screen picture the scene is drawn into (made again when its size or samples change).
   bool target(int w, int h, int samples);
+  // shows the off-screen picture (tw x th) in the window, and the same read back
+  void show_target(int tw, int th);
+  bool read_target(int w, int h, std::vector<uint32_t>& out);
+  // A picture of palette indices as a true-colour texture with mipmaps (`transparent`: the see-through
+  // index, or -1), cached by `key` (with the colours' key).
+  unsigned picture_texture(uint64_t key, const uint8_t* pixels, int w, int h, int transparent, uint64_t palette_key,
+                           const uint32_t palette[256]);
+  unsigned chart_prog_ = 0, chart_vao_ = 0, chart_vbo_ = 0;
+  uint64_t palette_key_ = 0;  // the chart's colours (for its pictures' textures)
+  struct ChartVertex {
+    float x, y;         // game pixels
+    float r, g, b, fade;
+    float lx, ly;       // the point's place from the line's start or the dot's middle (window pixels)
+    float u, v;         // texture
+    float mode, p0, p1; // 0 solid, 1 line (p0 half width, p1 length), 2 dot (p0 radius), 3 ring (p0 radius, p1 width), 4 texture
+  };
+  struct ChartRun {
+    int first, count;
+    unsigned texture;
+    bool filtered;
+  };
+  std::vector<ChartVertex> chart_vertices_;
+  std::vector<ChartRun> chart_runs_;
 
   SDL_Window* window_ = nullptr;
   SDL_GLContext context_ = nullptr;

@@ -5,6 +5,8 @@
 #endif
 #include "gl_view.h"
 
+#include "afu/astro/astro.h"
+
 #include <SDL3/SDL_opengl.h>
 
 #include <algorithm>
@@ -302,6 +304,52 @@ void main() {
   if (a <= 0.0) discard;
   colour = vec4(v_rgb, a);
 })";
+// The star maps: lines, dots and pictures in game pixels; anti-aliasing worked out in window pixels.
+const char* kChartVs = R"(#version 330 core
+layout(location = 0) in vec2 pos;
+layout(location = 1) in vec4 rgb_fade;
+layout(location = 2) in vec2 local;
+layout(location = 3) in vec2 uv;
+layout(location = 4) in vec3 mode_p;
+out vec4 v_rgb_fade;
+out vec2 v_local;
+out vec2 v_uv;
+flat out vec3 v_mode_p;
+void main() {
+  v_rgb_fade = rgb_fade;
+  v_local = local;
+  v_uv = uv;
+  v_mode_p = mode_p;
+  gl_Position = vec4(pos.x / 320.0 - 1.0, 1.0 - pos.y / 240.0, 0.0, 1.0);
+})";
+const char* kChartFs = R"(#version 330 core
+uniform sampler2D tex;
+uniform vec3 background;
+in vec4 v_rgb_fade;
+in vec2 v_local;
+in vec2 v_uv;
+flat in vec3 v_mode_p;
+out vec4 colour;
+void main() {
+  int mode = int(v_mode_p.x + 0.5);
+  float a = 1.0;
+  vec3 c = v_rgb_fade.rgb;
+  if (mode == 1) {         // a line with round ends: distance from the segment
+    float along = max(0.0, max(-v_local.y, v_local.y - v_mode_p.z));
+    a = clamp(v_mode_p.y + 0.5 - length(vec2(v_local.x, along)), 0.0, 1.0);
+  } else if (mode == 2) {  // a round dot
+    a = clamp(v_mode_p.y + 0.5 - length(v_local), 0.0, 1.0);
+  } else if (mode == 3) {  // a ring
+    a = clamp(v_mode_p.z * 0.5 + 0.5 - abs(length(v_local) - v_mode_p.y), 0.0, 1.0);
+  } else if (mode == 4) {  // a picture
+    vec4 t = texture(tex, v_uv);
+    c = t.rgb;
+    a = t.a;
+  }
+  if (a <= 0.0) discard;
+  colour = vec4(mix(c, background, v_rgb_fade.a), a);
+})";
+
 // What the game drew over the 3D: its own pixels where the alpha says so.
 const char* kOverFs = R"(#version 330 core
 uniform sampler2D screen;
@@ -391,6 +439,10 @@ bool GlView::init(SDL_Window* window) {
   if (gl.GetError() != GL_NO_ERROR) max_anisotropy_ = 0;
   over_prog_ = compile(kScreenVs, kOverFs, error_);
   star_prog_ = compile(kStarVs, kStarFs, error_);
+  chart_prog_ = compile(kChartVs, kChartFs, error_);
+  if (!chart_prog_) return false;
+  gl.UseProgram(chart_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(chart_prog_, "tex"), 5);
   if (!over_prog_) return false;
   gl.UseProgram(over_prog_);
   gl.Uniform1i(gl.GetUniformLocation(over_prog_, "screen"), 0);
@@ -464,6 +516,19 @@ bool GlView::init(SDL_Window* window) {
     gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, st, at(offsetof(StarVertex, lx)));
     gl.VertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, st, at(offsetof(StarVertex, r)));
     for (GLuint i = 0; i <= 2; ++i) gl.EnableVertexAttribArray(i);
+  }
+  gl.GenVertexArrays(1, &chart_vao_);
+  gl.BindVertexArray(chart_vao_);
+  gl.GenBuffers(1, &chart_vbo_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, chart_vbo_);
+  {
+    const GLsizei st = sizeof(ChartVertex);
+    gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, st, at(offsetof(ChartVertex, x)));
+    gl.VertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, st, at(offsetof(ChartVertex, r)));
+    gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, at(offsetof(ChartVertex, lx)));
+    gl.VertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, st, at(offsetof(ChartVertex, u)));
+    gl.VertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, st, at(offsetof(ChartVertex, mode)));
+    for (GLuint i = 0; i <= 4; ++i) gl.EnableVertexAttribArray(i);
   }
   gl.BindVertexArray(0);
   if (gl.GetError() != GL_NO_ERROR) {
@@ -642,19 +707,26 @@ bool GlView::capture(const uint32_t* rgb, int width, int height, const dos::GpuF
 // mipmaps do not bring in dark fringes.
 unsigned GlView::texture_for(const space::CapturedTexture& t, bool cutout, uint64_t palette_key,
                              const uint32_t palette[256]) {
-  const uint64_t key = t.hash ^ (palette_key * 0x9E3779B97F4A7C15ull) ^ (cutout ? 0x5bd1e9955bd1e995ull : 0);
+  if (t.width <= 0 || t.height <= 0 || t.pixels.size() != size_t(t.width) * size_t(t.height)) return 0;
+  return picture_texture(t.hash ^ (cutout ? 0x5bd1e9955bd1e995ull : 0), t.pixels.data(), t.width, t.height,
+                         cutout ? 0 : -1, palette_key, palette);
+}
+
+unsigned GlView::picture_texture(uint64_t picture_key, const uint8_t* pixels, int w, int h, int transparent,
+                                 uint64_t palette_key, const uint32_t palette[256]) {
+  const uint64_t key = picture_key ^ (palette_key * 0x9E3779B97F4A7C15ull);
   if (auto it = textures_.find(key); it != textures_.end()) {
     it->second.used = frame_no_;
     return it->second.id;
   }
-  const int w = t.width, h = t.height;
-  if (w <= 0 || h <= 0 || t.pixels.size() != size_t(w) * size_t(h)) return 0;
-  std::vector<uint32_t> px(t.pixels.size());
+  if (w <= 0 || h <= 0) return 0;
+  const bool cutout = transparent >= 0;
+  std::vector<uint32_t> px(size_t(w) * size_t(h));
   for (size_t i = 0; i < px.size(); ++i)
-    px[i] = (palette[t.pixels[i]] & 0xffffffu) | (cutout && t.pixels[i] == 0 ? 0u : 0xff000000u);
+    px[i] = (palette[pixels[i]] & 0xffffffu) | (cutout && pixels[i] == transparent ? 0u : 0xff000000u);
   if (cutout) {  // see-through texels take the average colour of the solid ones around them (a few rounds)
     std::vector<uint8_t> known(px.size());
-    for (size_t i = 0; i < px.size(); ++i) known[i] = t.pixels[i] != 0;
+    for (size_t i = 0; i < px.size(); ++i) known[i] = pixels[i] != transparent;
     for (int round = 0; round < 4; ++round) {
       std::vector<uint8_t> now = known;
       bool any = false;
@@ -1103,6 +1175,283 @@ bool GlView::capture_scene(const uint32_t* rgb, const space::CapturedFrame& scen
     std::memcpy(&out[size_t(r) * size_t(out_w)], &rows[size_t(out_h - 1 - r) * size_t(out_w)], size_t(out_w) * 4);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   return true;
+}
+
+// The galaxy or sector chart drawn again by the card over the game's picture, in the order the game
+// drew its parts: lines, dots and pictures where they really are (or, with snap, as the original
+// placed them), the texts' pixels as they are, then the pixels left over and what was drawn over it.
+void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const std::vector<uint32_t>& over,
+                        const uint32_t palette[256], const ChartOptions& o, int w, int h) {
+  ++frame_no_;
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_BLEND);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  // the game's picture
+  gl.ActiveTexture(GL_TEXTURE0);
+  if (!screen_tex_ || screen_w_ != 640 || screen_h_ != 480) {
+    if (screen_tex_) gl.DeleteTextures(1, &screen_tex_);
+    screen_tex_ = make_texture(GL_RGBA8, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
+    screen_w_ = 640;
+    screen_h_ = 480;
+  }
+  gl.BindTexture(GL_TEXTURE_2D, screen_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
+  gl.UseProgram(screen_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+
+  // the chart's window, cleared to its background
+  const float s = float(w) / 640.0f;  // window pixels per game pixel
+  auto wx = [&](int x) { return int(std::lround(double(x) * w / 640.0)); };
+  auto wy = [&](int y) { return int(std::lround(double(y) * h / 480.0)); };
+  gl.Enable(GL_SCISSOR_TEST);
+  gl.Scissor(wx(ch.x0), h - wy(ch.y1 + 1), wx(ch.x1 + 1) - wx(ch.x0), wy(ch.y1 + 1) - wy(ch.y0));
+  const uint32_t bg = palette[0x80];
+  const float bgr = float((bg >> 16) & 255) / 255.0f, bgg = float((bg >> 8) & 255) / 255.0f, bgb = float(bg & 255) / 255.0f;
+  gl.ClearColor(bgr, bgg, bgb, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+
+  chart_vertices_.clear();
+  chart_runs_.clear();
+  unsigned run_texture = 0;
+  bool run_filtered = false;
+  auto mark = [&](unsigned texture, bool filtered) {  // a new run when the texture changes
+    if (chart_runs_.empty() || texture != run_texture || filtered != run_filtered) {
+      chart_runs_.push_back({int(chart_vertices_.size()), 0, texture, filtered});
+      run_texture = texture;
+      run_filtered = filtered;
+    }
+  };
+  auto rgb_of = [](uint32_t c, float out[3]) {
+    out[0] = float((c >> 16) & 255) / 255.0f;
+    out[1] = float((c >> 8) & 255) / 255.0f;
+    out[2] = float(c & 255) / 255.0f;
+  };
+  // smooth: lines and dots where they really are, anti-aliased; pictures: where they really are, smoothed
+  const bool smooth = !o.snap && o.smooth_lines, smooth_pictures = !o.snap && o.filtered;
+  const float range = std::max(1.0f, ch.depth_range);
+  auto fade_at = [&](float d) {
+    return !o.snap && o.depth_fade ? 0.6f * std::clamp((d + range) / (2 * range), 0.0f, 1.0f) : 0.0f;
+  };
+  // a four-cornered shape: corners in game pixels, their local places, texture places
+  auto quad = [&](const float (&x)[4][2], const float (&l)[4][2], const float (&uv)[4][2], const float c[3],
+                  const float (&f)[4], float mode, float p0, float p1) {
+    static constexpr int kOrder[6] = {0, 1, 2, 0, 2, 3};
+    for (int k : kOrder)
+      chart_vertices_.push_back({x[k][0], x[k][1], c[0], c[1], c[2], f[k], l[k][0], l[k][1], uv[k][0], uv[k][1], mode, p0, p1});
+  };
+  static constexpr float kNoUv[4][2] = {};
+  auto square = [&](float x0, float y0, float x1, float y1, const float c[3]) {  // solid, game pixels
+    const float x[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+    const float f[4] = {};
+    quad(x, kNoUv, kNoUv, c, f, 0, 0, 0);
+  };
+  auto dot = [&](float cx, float cy, float radius, float width, bool ring, const float c[3], float fade) {
+    const float e = (radius + width * 0.5f + 1.0f) / s;  // half the square, game pixels
+    const float x[4][2] = {{cx - e, cy - e}, {cx + e, cy - e}, {cx + e, cy + e}, {cx - e, cy + e}};
+    const float le = e * s;
+    const float l[4][2] = {{-le, -le}, {le, -le}, {le, le}, {-le, le}};
+    const float f[4] = {fade, fade, fade, fade};
+    quad(x, l, kNoUv, c, f, ring ? 3.0f : 2.0f, radius, width);
+  };
+  for (const astro::ChartItem& it : ch.items) {
+    float c[3];
+    switch (it.kind) {
+      case astro::ChartItem::Line: {
+        mark(0, false);
+        rgb_of(palette[it.colour], c);
+        if (!smooth) {  // one pixel across the line's minor direction, half a pixel past the end pixels
+          const float x0 = float(it.ix0) + 0.5f, y0 = float(it.iy0) + 0.5f, x1 = float(it.ix1) + 0.5f, y1 = float(it.iy1) + 0.5f;
+          const float dx = x1 - x0, dy = y1 - y0;
+          const bool major_x = std::abs(dx) >= std::abs(dy);
+          const float len = std::max(std::abs(dx), std::abs(dy));
+          const float ux = len > 0 ? dx / len : 1.0f, uy = len > 0 ? dy / len : 0.0f;  // one step along the major axis
+          const float ox = major_x ? 0.0f : 0.5f, oy = major_x ? 0.5f : 0.0f;
+          const float ax = x0 - ux * 0.5f, ay = y0 - uy * 0.5f, bx = x1 + ux * 0.5f, by = y1 + uy * 0.5f;
+          const float x[4][2] = {{ax - ox, ay - oy}, {bx - ox, by - oy}, {bx + ox, by + oy}, {ax + ox, ay + oy}};
+          const float f[4] = {};
+          quad(x, kNoUv, kNoUv, c, f, 0, 0, 0);
+          break;
+        }
+        const float half = std::max(0.6f, 0.4f * s);  // window pixels: 0.8 of a game pixel thick
+        float dx = it.x1 - it.x0, dy = it.y1 - it.y0;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len > 1e-4f) dx /= len, dy /= len;
+        else dx = 1, dy = 0;
+        const float nx = -dy, ny = dx, e = (half + 1.0f) / s;
+        const float ax = it.x0 - dx * e, ay = it.y0 - dy * e, bx = it.x1 + dx * e, by = it.y1 + dy * e;
+        const float x[4][2] = {{ax - nx * e, ay - ny * e}, {bx - nx * e, by - ny * e}, {bx + nx * e, by + ny * e}, {ax + nx * e, ay + ny * e}};
+        const float le = e * s, L = len * s;
+        const float l[4][2] = {{-le, -le}, {-le, L + le}, {le, L + le}, {le, -le}};
+        const float fa = fade_at(it.d0), fb = fade_at(it.d1);
+        const float f[4] = {fa, fb, fb, fa};
+        quad(x, l, kNoUv, c, f, 1, half, L);
+        break;
+      }
+      case astro::ChartItem::Dot: {
+        mark(0, false);
+        rgb_of(palette[it.colour], c);
+        if (!smooth) {
+          auto px = [&](int dx, int dy) {
+            square(float(it.ix0 + dx), float(it.iy0 + dy), float(it.ix0 + dx + 1), float(it.iy0 + dy + 1), c);
+          };
+          if (it.shape == 0) px(0, 0);
+          else if (it.shape == 1) { px(0, -1); px(-1, 0); px(0, 0); px(1, 0); px(0, 1); }
+          else for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) if (dx || dy) px(dx, dy);
+          break;
+        }
+        const float fade = fade_at(it.d0);
+        if (it.shape == 0) dot(it.x0, it.y0, std::max(0.6f, 0.5f * s), 0, false, c, fade);
+        else if (it.shape == 1) dot(it.x0, it.y0, 1.3f * s, 0, false, c, fade);
+        else dot(it.x0, it.y0, 1.0f * s, std::max(1.0f, 0.9f * s), true, c, fade);
+        break;
+      }
+      case astro::ChartItem::Picture: {
+        if (!ch.pics || it.pic < 0 || size_t(it.pic) >= ch.pics->size()) break;
+        const IndexedBitmap& b = (*ch.pics)[size_t(it.pic)];
+        if (b.width == 0 || b.height == 0 || b.pixels.size() < size_t(b.width) * b.height) break;
+        const unsigned id = picture_texture(0x6a09e667f3bcc909ull ^ (uint64_t(it.pic) * 0x100000001b3ull) ^
+                                                (uint64_t(b.width) << 40) ^ (uint64_t(b.height) << 52),
+                                            b.pixels.data(), int(b.width), int(b.height), kBitmapTransparent, palette_key_,
+                                            palette);
+        if (!id) break;
+        mark(id, smooth_pictures);
+        const float x0 = smooth_pictures ? it.x0 : float(it.ix0), y0 = smooth_pictures ? it.y0 : float(it.iy0);
+        const float x1 = x0 + (smooth_pictures ? it.x1 : float(it.ix1)), y1 = y0 + (smooth_pictures ? it.y1 : float(it.iy1));
+        const float x[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const float fade = fade_at(it.d0);
+        const float f[4] = {fade, fade, fade, fade};
+        const float none[3] = {};
+        quad(x, kNoUv, uv, none, f, 4, 0, 0);
+        break;
+      }
+      case astro::ChartItem::Pixels:
+        mark(0, false);
+        for (int k = 0; k < it.ix1; ++k) {
+          const auto& [i, v] = ch.pixels[size_t(it.ix0 + k)];
+          rgb_of(palette[v], c);
+          square(float(i % 640), float(i / 640), float(i % 640 + 1), float(i / 640 + 1), c);
+        }
+        break;
+    }
+  }
+  mark(0, false);
+  float c[3];
+  for (const std::vector<uint32_t>* list : {&ch.leftover, &over})
+    for (uint32_t i : *list) {
+      if (i >= 640u * 480u) continue;
+      rgb_of(rgb[i], c);
+      square(float(i % 640), float(i / 640), float(i % 640 + 1), float(i / 640 + 1), c);
+    }
+  for (size_t k = 0; k < chart_runs_.size(); ++k)
+    chart_runs_[k].count = (k + 1 < chart_runs_.size() ? chart_runs_[k + 1].first : int(chart_vertices_.size())) - chart_runs_[k].first;
+
+  gl.UseProgram(chart_prog_);
+  gl.Uniform3f(gl.GetUniformLocation(chart_prog_, "background"), bgr, bgg, bgb);
+  gl.BindVertexArray(chart_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, chart_vbo_);
+  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(chart_vertices_.size() * sizeof(ChartVertex)), chart_vertices_.data(), GL_STREAM_DRAW);
+  gl.Enable(GL_BLEND);
+  gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  gl.ActiveTexture(GL_TEXTURE5);
+  for (const ChartRun& r : chart_runs_) {
+    if (r.count <= 0) continue;
+    if (r.texture) {
+      gl.BindTexture(GL_TEXTURE_2D, r.texture);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, r.filtered ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, r.filtered ? GL_LINEAR : GL_NEAREST);
+    }
+    gl.DrawArrays(GL_TRIANGLES, r.first, r.count);
+  }
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.Disable(GL_BLEND);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.BindVertexArray(0);
+}
+
+void GlView::show_target(int tw, int th) {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  int x, y, pw, ph;
+  fit(w, h, x, y, pw, ph);
+  unsigned from = target_fb_;
+  if (resolve_fb_) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fb_);
+    gl.BlitFramebuffer(0, 0, tw, th, 0, 0, tw, th, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    from = resolve_fb_;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.Viewport(0, 0, w, h);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  SDL_GL_SwapWindow(window_);
+}
+
+bool GlView::read_target(int out_w, int out_h, std::vector<uint32_t>& out) {
+  unsigned from = target_fb_;
+  if (resolve_fb_) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fb_);
+    gl.BlitFramebuffer(0, 0, out_w, out_h, 0, 0, out_w, out_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    from = resolve_fb_;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, from);
+  out.resize(size_t(out_w) * size_t(out_h));
+  std::vector<uint32_t> rows(out.size());
+  gl.ReadPixels(0, 0, out_w, out_h, GL_BGRA, GL_UNSIGNED_BYTE, rows.data());
+  for (int r = 0; r < out_h; ++r)  // OpenGL's rows go upwards
+    std::memcpy(&out[size_t(r) * size_t(out_w)], &rows[size_t(out_h - 1 - r) * size_t(out_w)], size_t(out_w) * 4);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  return true;
+}
+
+namespace {
+uint64_t palette_hash(const uint32_t palette[256]) {
+  uint64_t k = 0xcbf29ce484222325ull;
+  for (int i = 0; i < 256; ++i) k = (k ^ (palette[i] & 0xffffffu)) * 0x100000001b3ull;
+  return k;
+}
+}  // namespace
+
+void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
+                           const uint32_t palette[256], const ChartOptions& o) {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  int x, y, pw, ph;
+  fit(w, h, x, y, pw, ph);
+  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  bool ok = pw > 0 && ph > 0;
+  if (ok) {
+    int samples = std::max(1, o.samples);
+    while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
+  }
+  if (!ok) {
+    present(rgb, 640, 480, nullptr, palette);
+    return;
+  }
+  palette_key_ = palette_hash(palette);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_chart(rgb, chart, over, palette, o, tw, th);
+  show_target(tw, th);
+}
+
+bool GlView::capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
+                           const uint32_t palette[256], const ChartOptions& o, int out_w, int out_h,
+                           std::vector<uint32_t>& out) {
+  if (!target(out_w, out_h, std::max(1, o.samples))) return false;
+  palette_key_ = palette_hash(palette);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_chart(rgb, chart, over, palette, o, out_w, out_h);
+  return read_target(out_w, out_h, out);
 }
 
 void GlView::to_game(float wx, float wy, float& gx, float& gy) const {

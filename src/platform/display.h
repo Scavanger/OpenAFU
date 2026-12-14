@@ -19,6 +19,9 @@
 namespace afu::space {
 struct CapturedFrame;
 }
+namespace afu::astro {
+struct ChartScene;
+}
 
 namespace afu::platform {
 
@@ -38,6 +41,12 @@ struct GraphicsSettings {
   bool smooth_lighting = true;  // smoothlighting=on | off: (full colour) light and haze without steps
   bool clean_cutouts = true;    // cleancutouts=on | off: (full colour, smooth edges) soft see-through edges
   bool sharp_stars = true;      // sharpstars=on | off: combat's stars as fine dots placed between pixels
+  bool star_maps = true;        // starmaps=on | off: astrogation's galaxy and sector charts drawn by the card
+  bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
+  bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
+  bool depth_fade = false;      // depthfade=on | off: (star maps) far parts of the charts fade
+  bool wheel_zoom = true;       // wheelzoom=on | off: (star maps) the mouse wheel brings the charts nearer
+  bool smooth_turning = true;   // smoothturning=on | off: (star maps) the charts turn in parts of a degree
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);
@@ -74,6 +83,14 @@ class Display {
   // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the
   // frame's recorded 3D, drawn with `palette`), the 3D is drawn by the graphics card.
   void present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene, const std::uint32_t* palette);
+  // Shows astrogation (640 x 480 with the pointer); with enhanced drawing, star maps on and a chart
+  // kept (chart.valid), the chart is drawn by the graphics card. over: the chart window's pixels drawn
+  // after the chart (shown as rgb has them); palette: the colours rgb was made with.
+  void present_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart, const std::vector<std::uint32_t>& over,
+                     const std::uint32_t* palette);
+  // Whether astrogation's charts are drawn by the graphics card (the game then keeps them).
+  bool star_maps() const { return gl_ && settings_.star_maps; }
+  const GraphicsSettings& settings() const { return settings_; }
   // The last picture as the window shows it (tests' film pictures); null if there is none.
   SDL_Surface* read_pixels();
   // Window coordinates (as in mouse events) to the game's 640 x 480 screen, and the same for an event.
@@ -94,6 +111,12 @@ class Display {
   void check(const std::uint32_t* rgb, int width, int height);
   void report_check();
   void check_scene(const std::uint32_t* rgb, const afu::space::CapturedFrame& scene, const std::uint32_t* palette);
+  struct ChartOptions chart_options() const;
+  void check_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart, const std::vector<std::uint32_t>& over,
+                   const std::uint32_t* palette);
+  // the charts' check: charts compared, pixels the kept parts do not give, the card's differences
+  long chart_checked_ = 0, chart_left_max_ = 0, chart_bad_max_ = 0;
+  long long chart_left_ = 0, chart_bad_ = 0, chart_noticed_ = 0, chart_pixels_ = 0;
 
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;

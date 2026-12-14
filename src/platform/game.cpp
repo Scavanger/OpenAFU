@@ -706,6 +706,8 @@ static int session(int argc, char** argv) {
   } holo;
   // astrogation (astro/astro.cpp 0x4828f)
   afu::astro::Astro astro;
+  bool chart_shown = false;                // this frame's picture has a chart the card may draw
+  std::vector<std::uint32_t> chart_over;   // (its window's pixels drawn after it)
   afu::away::Room astro_stage;  // engine.spr (the COURSE tab's engine)
   int astro_engine_set = -1;
   bool astro_held = false;      // the button stays down (the speed buttons repeat)
@@ -2566,6 +2568,13 @@ static int session(int argc, char** argv) {
       }
     any_click(x, y);
   };
+  // the mouse wheel (enhanced star maps): the galaxy or sector chart nearer (up) or further (down)
+  auto wheel = [&](float notches) {
+    if (!ship || !astro.open || !g.display.star_maps() || !g.display.settings().wheel_zoom || astro.view == 2) return;
+    double& z = astro.enhance.zoom[astro.view == 0 ? 0 : 1];
+    z = std::clamp(z * std::pow(0.88, double(notches)), 0.3, 2.0);
+    if (std::abs(z - 1.0) < 0.03) z = 1.0;  // (back to the original's view)
+  };
   auto release = [&](int x, int y) {
     astro_held = false;
     if (astro.open) afu::astro::astro_release(astro, x, y);  // (a press on the chart: its click, or the end of a drag)
@@ -2783,7 +2792,9 @@ static int session(int argc, char** argv) {
           mouse_x = pl.x % 1000;
           mouse_y = pl.y;
         }
-        if (pl.x >= 4000) {  // tests: x + 4000 presses the button there, x + 5000 lets it go there
+        if (pl.x >= 6000) {  // tests: 6000 + n turns the mouse wheel by y - 100 notches
+          wheel(float(pl.y - 100));
+        } else if (pl.x >= 4000) {  // tests: x + 4000 presses the button there, x + 5000 lets it go there
           mouse_x = pl.x % 1000;
           mouse_y = pl.y;
           if (pl.x < 5000) press(mouse_x, mouse_y);
@@ -3225,6 +3236,9 @@ static int session(int argc, char** argv) {
           }
           break;
         }
+        case SDL_EVENT_MOUSE_WHEEL:
+          wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+          break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           float x = e.button.x, y = e.button.y;
@@ -3370,6 +3384,9 @@ static int session(int argc, char** argv) {
         }
       }
       if (ship && astro.open) {
+        astro.enhance.record = g.display.star_maps();
+        astro.enhance.smooth_turning = astro.enhance.record && g.display.settings().smooth_turning;
+        if (!astro.enhance.record || !g.display.settings().wheel_zoom) astro.enhance.zoom[0] = astro.enhance.zoom[1] = 1.0;
         afu::astro::astro_tick(astro, r.room.clock);
         if (astro_held) afu::astro::astro_hold(astro, mouse_x, mouse_y, r.room.clock);
         if (!astro_stage.actors.empty()) {
@@ -3878,7 +3895,10 @@ static int session(int argc, char** argv) {
     if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on && !end_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
     if (ship && astro.open && astro_loading_until) {
       if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, "ACCESSING ASTROGATION CHARTS");
-    } else if (ship && astro.open && art) afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
+    } else if (ship && astro.open && art) {
+      afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
+      chart_shown = astro.chart.valid;
+    }
     tp_drag_drawn = false;
     if (ship && tp.open && art && number_font) {
       if (mouse_x != tp_mouse_x || mouse_y != tp_mouse_y) {  // event 1: the pointer moved
@@ -4194,7 +4214,27 @@ static int session(int argc, char** argv) {
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
       else rgb[i] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
     }
-    g.display.present(rgb.data(), 640, 480);
+    if (chart_shown && astro.open && astro.chart.drawn.size() == canvas.pixels.size()) {
+      // the chart's window: what was drawn after the chart (the pointer, the panel's edge) shown over it
+      chart_over.clear();
+      for (int y = astro.chart.y0; y <= astro.chart.y1; ++y)
+        for (int x = astro.chart.x0; x <= astro.chart.x1; ++x) {
+          const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
+          if (canvas.pixels[i] != astro.chart.drawn[i]) chart_over.push_back(std::uint32_t(i));
+        }
+      std::array<std::uint32_t, 256> colours{};
+      const auto& pal = eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette;
+      auto full = [](int v) { return std::uint32_t(v | v >> 6); };
+      for (std::size_t k = 0; k < 256; ++k) {
+        const afu::Rgb& c = pal[k];
+        if (fade == 17) colours[k] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
+        else colours[k] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
+      }
+      g.display.present_chart(rgb.data(), astro.chart, chart_over, colours.data());
+    } else {
+      g.display.present(rgb.data(), 640, 480);
+    }
+    chart_shown = false;
     SDL_Delay(5);
   }
   if (SDL_getenv("AFU_TRACE")) {

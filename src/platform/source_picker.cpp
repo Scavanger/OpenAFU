@@ -379,6 +379,34 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
        "With smooth edges: see-through parts of textures, such as shields, get soft edges and fade properly "
        "with distance instead of breaking up.",
        [&] { return gs.true_colour && gs.antialiasing > 0; }},
+      {"STAR MAPS", "DRAWN BY CARD", [&] { return std::string(gs.star_maps ? "ON" : "OFF"); },
+       [&] { gs.star_maps = !gs.star_maps; },
+       "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "
+       "resolution. Needed by the other star map settings."},
+      {"STAR MAPS", "SMOOTH LINES", [&] { return std::string(gs.smooth_lines ? "ON" : "OFF"); },
+       [&] { gs.smooth_lines = !gs.smooth_lines; },
+       "Grid lines, course lines and stars are drawn fine and smooth, exactly where they are, instead of "
+       "in whole pixels.",
+       [&] { return gs.star_maps; }},
+      {"STAR MAPS", "SMOOTH PICTURES", [&] { return std::string(gs.filtered_pictures ? "ON" : "OFF"); },
+       [&] { gs.filtered_pictures = !gs.filtered_pictures; },
+       "The pictures of stars, ships and stations on the charts are smoothed when enlarged or shrunk, and "
+       "placed exactly, instead of looking blocky.",
+       [&] { return gs.star_maps; }},
+      {"STAR MAPS", "DEPTH FADE", [&] { return std::string(gs.depth_fade ? "ON" : "OFF"); },
+       [&] { gs.depth_fade = !gs.depth_fade; },
+       "Far parts of the charts fade towards the background, so near and far are easier to tell apart.",
+       [&] { return gs.star_maps; }},
+      {"STAR MAPS", "WHEEL ZOOM", [&] { return std::string(gs.wheel_zoom ? "ON" : "OFF"); },
+       [&] { gs.wheel_zoom = !gs.wheel_zoom; },
+       "The mouse wheel brings the galaxy or sector chart nearer or takes it further away. Clicks pick what "
+       "you see.",
+       [&] { return gs.star_maps; }},
+      {"STAR MAPS", "SMOOTH TURNING", [&] { return std::string(gs.smooth_turning ? "ON" : "OFF"); },
+       [&] { gs.smooth_turning = !gs.smooth_turning; },
+       "The charts turn gradually, in parts of a degree, at the original's speed, instead of jumping a "
+       "degree at a time.",
+       [&] { return gs.star_maps; }},
   };
   const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
   // where each toggle's button is: three columns, a heading above each group, the explanation below
@@ -387,7 +415,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   float about_y = 684;
   {
     constexpr int kColumns = 3;
-    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 44, gap = 8;
+    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 40, gap = 6;
     float ty = 404;  // the top of the next row
     int column = 0;
     const char* group = nullptr;
@@ -398,8 +426,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           column = 0;
         }
         group = toggles[k].group;
-        group_heads.push_back({group, ty + 18});
-        ty += 28;
+        group_heads.push_back({group, ty + 17});
+        ty += 26;
       }
       toggle_box[size_t(k)] = {content_x + float(column) * (col_w + space), ty, col_w, row_h};
       if (++column == kColumns) {
@@ -408,7 +436,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       }
     }
     if (column) ty += row_h + gap;
-    about_y = ty + 40;
+    about_y = ty + 34;
   }
   enum Page { kSourcePage, kEnhancePage };
   Page page = kSourcePage;
@@ -552,9 +580,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     small.draw(renderer, hint, kW - 24 - 52 - small.width(hint) - 10, 886 + 25 + small.cap() / 2, kLilac);
 
     // the words
-    auto paragraph = [&](const std::string& text, float at, Colour c, int max_lines = 6) {
+    auto paragraph = [&](const std::string& text, float at, Colour c, int max_lines = 6, float width = 0) {
       int n = 0;
-      for (const auto& line : body.wrap(text, content_w)) {
+      for (const auto& line : body.wrap(text, width > 0 ? width : content_w)) {
         if (++n > max_lines) break;
         body.draw(renderer, line, content_x, at, c);
         at += 36;
@@ -569,10 +597,24 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       if (!places.empty()) small.draw(renderer, "FOUND ON THIS COMPUTER", content_x, places_top + 22, kLilac);
     } else {
       big.draw(renderer, "HOW SHOULD OPENAFU DRAW?", content_x, 146, kOrange);
-      paragraph("Classic shows every picture exactly as the original game drew it. Enhanced lets your graphics "
-                "card draw the 3D sharp at your screen's full resolution, with each improvement below switched on "
-                "or off. The game itself and your saved games are the same either way.",
-                196, kPeach);
+      // the introduction; in its place, what the setting pointed at does, or why enhanced cannot be had
+      std::string intro =
+          "Classic shows every picture exactly as the original game drew it. Enhanced lets your graphics "
+          "card draw the 3D sharp at your screen's full resolution, with each improvement below switched on "
+          "or off. The game itself and your saved games are the same either way.";
+      Colour intro_c = kPeach;
+      if (!gl_ok) {
+        intro = "Enhanced drawing needs OpenGL 3.3, which this computer's graphics card or driver does not offer (" +
+                gl_problem + "). Classic is used.";
+        intro_c = kRed;
+      } else if (io.graphics.enhanced) {
+        for (int k = 0; k < toggle_count; ++k)
+          if (inside(toggle_box[size_t(k)], mx, my)) {
+            intro = std::string(toggles[k].name) + ": " + toggles[k].about;
+            intro_c = kOrange;
+          }
+      }
+      paragraph(intro, 196, intro_c, 3);
       small.draw(renderer, "DRAWING", content_x, 318, kLilac);
       for (const auto& [name, at] : group_heads)
         small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
@@ -588,21 +630,12 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         body.draw(renderer, toggles[k].name, b.x + 34, b.y + b.h - 13, kBlack);
         body.draw(renderer, value, b.x + b.w - 30 - body.width(value), b.y + b.h - 13, kBlack);
       }
+      // a short hint beside EXIT and ENGAGE
       std::string about;
-      Colour about_c = kPeach;
-      if (!gl_ok) {
-        about = "Enhanced drawing needs OpenGL 3.3, which this computer's graphics card or driver does not offer (" +
-                gl_problem + "). Classic is used.";
-        about_c = kRed;
-      } else if (io.graphics.enhanced) {
-        about = "Point at a setting to see what it does; click it to change it. Space combat is drawn this way "
-                "now; the star maps and the planets follow in the next versions.";
-        for (int k = 0; k < toggle_count; ++k)
-          if (inside(toggle_box[size_t(k)], mx, my)) about = toggles[k].about;
-      } else {
-        about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
-      }
-      paragraph(about, about_y, about_c, 2);
+      if (!gl_ok) about = "Classic: every picture as the original drew it.";
+      else if (io.graphics.enhanced) about = "Point at a setting to see what it does above; click it to change it.";
+      else about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
+      paragraph(about, about_y, kPeach, 2, 846 - content_x - 24);
     }
 
     for (const auto& b : buttons) {

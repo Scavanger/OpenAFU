@@ -56,8 +56,34 @@ void fill(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t v) {  
   for (int y = std::max(0, y0); y <= std::min(479, y1); ++y)
     for (int x = std::max(0, x0); x <= std::min(639, x1); ++x) c.pixels[std::size_t(y) * 640 + std::size_t(x)] = v;
 }
+// The chart being drawn, when it is kept for the graphics card (draw_panel sets it for the galaxy and
+// sector views).
+ChartScene* g_chart = nullptr;
+
 void text(sprite::Canvas& c, const Font* f, int x, int y, const std::string& s, std::uint8_t ink = 0) {
-  if (f) away::draw_text(c, *f, x, y, s, ink);
+  if (!f) return;
+  if (!g_chart) {
+    away::draw_text(c, *f, x, y, s, ink);
+    return;
+  }
+  // kept: the pixels the text changed (around where it goes), in their place among the chart's items
+  const int bx0 = std::max(0, x - 4), by0 = std::max(0, y - 4);
+  const int bx1 = std::min(639, x + away::text_width(*f, s) + 8), by1 = std::min(479, y + 40);
+  std::vector<std::uint8_t> before;
+  for (int yy = by0; yy <= by1; ++yy)
+    for (int xx = bx0; xx <= bx1; ++xx) before.push_back(c.pixels[std::size_t(yy) * 640 + std::size_t(xx)]);
+  away::draw_text(c, *f, x, y, s, ink);
+  ChartItem it;
+  it.kind = ChartItem::Pixels;
+  it.ix0 = int(g_chart->pixels.size());
+  std::size_t k = 0;
+  for (int yy = by0; yy <= by1; ++yy)
+    for (int xx = bx0; xx <= bx1; ++xx, ++k) {
+      const std::size_t i = std::size_t(yy) * 640 + std::size_t(xx);
+      if (c.pixels[i] != before[k]) g_chart->pixels.emplace_back(std::uint32_t(i), c.pixels[i]);
+    }
+  it.ix1 = int(g_chart->pixels.size()) - it.ix0;
+  if (it.ix1) g_chart->items.push_back(it);
 }
 int width(const Font* f, const std::string& s) { return f ? away::text_width(*f, s) : 0; }
 
@@ -496,6 +522,53 @@ bool entry_place(const Astro& a, const ViewEntry& e, std::int32_t& x, std::int32
 }
 
 // 0x52454: grids in three planes of an nx x ny x nz box of `step` from (x0, y0, z0)
+// A point as the original projects it (whole pixels) and exactly, with its depth.
+struct SP {
+  int x = 0, y = 0;
+  float fx = 0, fy = 0, d = 0;
+};
+SP pp(const Projection& p, std::int32_t x, std::int32_t y, std::int32_t z) {
+  SP r;
+  const auto s = p.point(x, y, z, r.d);
+  float d = 0;
+  const auto e = p.exact(x, y, z, d);
+  r.x = s[0], r.y = s[1], r.fx = e[0], r.fy = e[1];
+  return r;
+}
+// A line drawn (0x34e62) and kept.
+void line(sprite::Canvas& c, const SP& a, const SP& b, std::uint8_t colour) {
+  draw_line(c, a.x, a.y, b.x, b.y, colour);
+  if (!g_chart) return;
+  ChartItem it;
+  it.kind = ChartItem::Line;
+  it.colour = colour;
+  it.ix0 = a.x, it.iy0 = a.y, it.ix1 = b.x, it.iy1 = b.y;
+  it.x0 = a.fx, it.y0 = a.fy, it.x1 = b.fx, it.y1 = b.fy;
+  it.d0 = a.d, it.d1 = b.d;
+  g_chart->items.push_back(it);
+}
+void keep_dot(const SP& at, std::uint8_t colour, std::uint8_t shape) {
+  if (!g_chart) return;
+  ChartItem it;
+  it.kind = ChartItem::Dot;
+  it.colour = colour;
+  it.shape = shape;
+  it.ix0 = at.x, it.iy0 = at.y, it.x0 = at.fx, it.y0 = at.fy, it.d0 = at.d;
+  g_chart->items.push_back(it);
+}
+// a picture kept: its top left as drawn (whole pixels), its size there, and both exactly
+void keep_picture(int pic, int ix, int iy, int iw, int ih, float x, float y, float w, float h, float depth, int scale) {
+  if (!g_chart) return;
+  ChartItem it;
+  it.kind = ChartItem::Picture;
+  it.pic = pic;
+  it.scale = scale;
+  it.ix0 = ix, it.iy0 = iy, it.ix1 = iw, it.iy1 = ih;
+  it.x0 = x, it.y0 = y, it.x1 = w, it.y1 = h;
+  it.d0 = depth;
+  g_chart->items.push_back(it);
+}
+
 void draw_grid(sprite::Canvas& c, const Projection& p, int planes, int nx, int ny, int nz, int step, int x0, int y0, int z0) {
   struct P { std::int32_t x, y, z; };
   std::vector<P> pts;
@@ -521,12 +594,11 @@ void draw_grid(sprite::Canvas& c, const Projection& p, int planes, int nx, int n
                                [&](int j) { return P{std::uint16_t(x0 + nx * step), y0, z0 + j * step}; });
   const std::size_t g6 = group(nx, [&](int j) { return P{x0 + j * step, y0, z0}; },
                                [&](int j) { return P{x0 + j * step, y0, std::uint16_t(z0 + nz * step)}; });
-  std::vector<std::array<int, 2>> s(pts.size());
-  for (std::size_t k = 0; k < pts.size(); ++k) s[k] = p.point(pts[k].x, pts[k].y, pts[k].z);
+  std::vector<SP> s(pts.size());
+  for (std::size_t k = 0; k < pts.size(); ++k) s[k] = pp(p, pts[k].x, pts[k].y, pts[k].z);
   auto lines = [&](std::size_t start, int n) {
     const std::size_t half = std::size_t(n + 1);
-    for (std::size_t j = 0; j < half; ++j)
-      draw_line(c, s[start + j][0], s[start + j][1], s[start + j + half][0], s[start + j + half][1], 0x86);
+    for (std::size_t j = 0; j < half; ++j) line(c, s[start + j], s[start + j + half], 0x86);
   };
   if (planes & 1) { lines(g3, ny); lines(g4, nz); }
   if (planes & 2) { lines(g1, ny); lines(g2, nx); }
@@ -541,12 +613,21 @@ void blit_centred(sprite::Canvas& c, const Astro& a, int pic, int x, int y) {  /
 void blit(sprite::Canvas& c, const Astro& a, int pic, int x, int y) {  // 0x32b99
   if (pic >= 0 && std::size_t(pic) < a.pics.size()) away::blit(c, a.pics[std::size_t(pic)], x, y);
 }
+// kept: a picture drawn round its middle (as blit_centred)
+void keep_centred(const Astro& a, int pic, const SP& at) {
+  if (!g_chart || pic < 0 || std::size_t(pic) >= a.pics.size()) return;
+  const IndexedBitmap& b = a.pics[std::size_t(pic)];
+  const int w = int(b.width), h = int(b.height);
+  keep_picture(pic, at.x - w / 2, at.y - h / 2, w, h, at.fx - 0.5f - float(w / 2), at.fy - 0.5f - float(h / 2), float(w), float(h), at.d, 0x100);
+}
 
 // 0x5432e: the outer box's faces that face away (front = false) or towards the viewer, colour 0xad / 0x84
 void draw_box_faces(sprite::Canvas& c, const Projection& p, bool front) {
   const std::uint8_t col = front ? 0x84 : 0xad;
   std::array<std::array<int, 2>, 8> v = {p.point(0, 0, 0), p.point(0, 0xa0, 0), p.point(0xa0, 0xa0, 0), p.point(0xa0, 0, 0),
                                          p.point(0, 0, 0xa0), p.point(0, 0xa0, 0xa0), p.point(0xa0, 0xa0, 0xa0), p.point(0xa0, 0, 0xa0)};
+  const std::array<SP, 8> e = {pp(p, 0, 0, 0), pp(p, 0, 0xa0, 0), pp(p, 0xa0, 0xa0, 0), pp(p, 0xa0, 0, 0),
+                               pp(p, 0, 0, 0xa0), pp(p, 0, 0xa0, 0xa0), pp(p, 0xa0, 0xa0, 0xa0), pp(p, 0xa0, 0, 0xa0)};
   static constexpr int kFaces[6][4] = {{0, 1, 2, 3}, {7, 6, 5, 4}, {1, 5, 6, 2}, {0, 3, 7, 4}, {4, 5, 1, 0}, {3, 2, 6, 7}};
   for (const auto& f : kFaces) {
     for (auto& q : v) { q[0] = std::int16_t(q[0]); q[1] = std::int16_t(q[1]); }
@@ -559,9 +640,10 @@ void draw_box_faces(sprite::Canvas& c, const Projection& p, bool front) {
     else side = x0 > x1;
     if (side != front) continue;
     for (int k = 0; k < 4; ++k) {
-      const auto& a0 = v[std::size_t(f[k])];
-      const auto& a1 = v[std::size_t(f[(k + 1) % 4])];
-      draw_line(c, a0[0], a0[1], a1[0], a1[1], col);
+      SP a0 = e[std::size_t(f[k])], a1 = e[std::size_t(f[(k + 1) % 4])];
+      a0.x = v[std::size_t(f[k])][0], a0.y = v[std::size_t(f[k])][1];
+      a1.x = v[std::size_t(f[(k + 1) % 4])][0], a1.y = v[std::size_t(f[(k + 1) % 4])][1];
+      line(c, a0, a1, col);
     }
   }
 }
@@ -572,8 +654,7 @@ void draw_box_faces(sprite::Canvas& c, const Projection& p, bool front) {
 void draw_sel_grids(sprite::Canvas& c, const Projection& p, int sx, int sy, int sz) {
   const int X = sx * 20 + 10, Y = sy * 20 + 10, Z = sz * 20 + 10;
   auto L = [&](int x0, int y0, int z0, int x1, int y1, int z1, std::uint8_t col) {
-    const auto p0 = p.point(x0, y0, z0), p1 = p.point(x1, y1, z1);
-    draw_line(c, p0[0], p0[1], p1[0], p1[1], col);
+    line(c, pp(p, x0, y0, z0), pp(p, x1, y1, z1), col);
   };
   for (int j = 0; j <= 8; ++j) L(X, j * 20, 0, X, j * 20, 0xa0, 0x82);
   for (int j = 0; j <= 8; ++j) L(X, 0, j * 20, X, 0xa0, j * 20, 0x82);
@@ -584,19 +665,19 @@ void draw_sel_grids(sprite::Canvas& c, const Projection& p, int sx, int sy, int 
   draw_box_faces(c, p, false);
   // a tick set: point(k, t) is the k-th line's point at t (0, 6, 0x9a, 0xa0 along it)
   auto ticks = [&](auto pt, std::uint8_t col) {
-    std::array<std::array<std::array<int, 2>, 4>, 9> s;
+    std::array<std::array<SP, 4>, 9> s;
     static constexpr int kT[4] = {0, 6, 0x9a, 0xa0};
     for (int k = 0; k < 9; ++k)
       for (int t = 0; t < 4; ++t) {
         const auto q = pt(k * 20, kT[t]);
-        s[std::size_t(k)][std::size_t(t)] = p.point(q[0], q[1], q[2]);
+        s[std::size_t(k)][std::size_t(t)] = pp(p, q[0], q[1], q[2]);
       }
     for (std::size_t k = 1; k < 8; ++k) {
-      draw_line(c, s[k][0][0], s[k][0][1], s[k][1][0], s[k][1][1], col);
-      draw_line(c, s[k][2][0], s[k][2][1], s[k][3][0], s[k][3][1], col);
+      line(c, s[k][0], s[k][1], col);
+      line(c, s[k][2], s[k][3], col);
     }
-    draw_line(c, s[0][0][0], s[0][0][1], s[0][3][0], s[0][3][1], col);
-    draw_line(c, s[8][0][0], s[8][0][1], s[8][3][0], s[8][3][1], col);
+    line(c, s[0][0], s[0][3], col);
+    line(c, s[8][0], s[8][3], col);
   };
   using V = std::array<int, 3>;
   ticks([&](int k, int t) { return V{t, k, Z}; }, 0xc4);
@@ -610,15 +691,15 @@ void draw_sel_grids(sprite::Canvas& c, const Projection& p, int sx, int sy, int 
 // 0x4a388: the selected sector's cube and its coordinates
 void draw_selected_cube(sprite::Canvas& c, const Astro& a, const Projection& p, const AstroFonts& f) {
   const int X = std::int16_t(a.sx * 20), Y = std::int16_t(a.sy * 20), Z = std::int16_t(a.sz * 20);
-  const std::array<std::array<int, 2>, 8> q = {p.point(X, Y, Z), p.point(X + 20, Y, Z), p.point(X + 20, Y + 20, Z),
-                                               p.point(X, Y + 20, Z), p.point(X, Y, Z + 20), p.point(X + 20, Y, Z + 20),
-                                               p.point(X + 20, Y + 20, Z + 20), p.point(X, Y + 20, Z + 20)};
+  const std::array<SP, 8> q = {pp(p, X, Y, Z), pp(p, X + 20, Y, Z), pp(p, X + 20, Y + 20, Z),
+                               pp(p, X, Y + 20, Z), pp(p, X, Y, Z + 20), pp(p, X + 20, Y, Z + 20),
+                               pp(p, X + 20, Y + 20, Z + 20), pp(p, X, Y + 20, Z + 20)};
   int maxx = 0, maxy = 0;
-  for (const auto& v : q) { maxx = std::max(maxx, v[0]); maxy = std::max(maxy, v[1]); }
+  for (const auto& v : q) { maxx = std::max(maxx, v.x); maxy = std::max(maxy, v.y); }
   maxx += 2;
   maxy += 2;
   static constexpr int kEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-  for (const auto& e : kEdges) draw_line(c, q[std::size_t(e[0])][0], q[std::size_t(e[0])][1], q[std::size_t(e[1])][0], q[std::size_t(e[1])][1], 0x8a);
+  for (const auto& e : kEdges) line(c, q[std::size_t(e[0])], q[std::size_t(e[1])], 0x8a);
   if (maxx > 0x16b) maxx = 0x16b;
   text(c, f.f0, maxx, maxy, std::string(1, char('0' + a.sx)), 0xd3);
   text(c, f.f0, maxx + 8, maxy, std::string(1, char('0' + a.sy)), 0xcf);
@@ -628,9 +709,10 @@ void draw_selected_cube(sprite::Canvas& c, const Astro& a, const Projection& p, 
 // 0x4aa60: the ship, a line to the selection and how far it is
 void draw_ship_line(sprite::Canvas& c, const Astro& a, const Projection& p, const AstroFonts& f) {
   if (!a.state) return;
-  const auto ship = p.point(r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c));
-  const auto to = p.point(a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20);
-  draw_line(c, ship[0], ship[1], to[0], to[1], 0x90);
+  const SP ship_at = pp(p, r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c));
+  const SP to_at = pp(p, a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20);
+  const std::array<int, 2> ship = {ship_at.x, ship_at.y}, to = {to_at.x, to_at.y};
+  line(c, ship_at, to_at, 0x90);
   const double ly = std::trunc(a.distance * 1000.0) / 1000.0;  // 0xb6dca: the original chops
   char buf[64];
   std::snprintf(buf, sizeof buf, "%.3f LY", ly);
@@ -638,34 +720,62 @@ void draw_ship_line(sprite::Canvas& c, const Astro& a, const Projection& p, cons
   const int mx = (to[0] + ship[0]) / 2, my = (to[1] + ship[1]) / 2;
   if (dx * dy > 0) text(c, f.f0, mx - width(f.f0, buf) - 4, my, buf, 0x90);
   else text(c, f.f0, mx + 4, my + 8, buf, 0x90);
-  if (r32(*a.state, 0xc) == 0) blit_centred(c, a, 91, ship[0], ship[1]);
+  if (r32(*a.state, 0xc) == 0) {
+    blit_centred(c, a, 91, ship[0], ship[1]);
+    keep_centred(a, 91, ship_at);
+  }
+}
+
+// The angles the charts are drawn at: the whole ones and the drag's parts of a degree; with smooth
+// turning also the part of a degree the turning has gone since its last whole step, and the arrows'
+// last step gliding in over 12 ticks.
+std::array<double, 2> shown_angles(const Astro& a) {
+  double sa = a.angle_a + a.frac_a, sb = a.angle_b + a.frac_b;
+  if (a.enhance.smooth_turning) {
+    if (a.turning) {
+      const double f = std::max(0.0, std::fmod(double(a.clock - a.turn_clock) / double(0x13), 1.0));
+      if (a.turn_dir_a != 0) sa += a.turn_dir_a < 1 ? -f : f;
+      if (a.turn_dir_b != 0) sb += a.turn_dir_b < 1 ? -f : f;
+    }
+    const double t = double(a.clock - a.step_clock) / 12.0;
+    if (t >= 0 && t < 1) {
+      sa -= a.step_da * (1 - t);
+      sb -= a.step_db * (1 - t);
+    }
+  }
+  return {sa, sb};
+}
+std::int32_t zoomed(const Astro& a, std::int32_t distance) {
+  const double z = a.enhance.zoom[a.view == 0 ? 0 : 1];
+  return z == 1.0 ? distance : std::int32_t(std::lround(distance * z));
 }
 
 // 0x4d05f: the galaxy
 void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   Projection p;
-  p.set(a.angle_a + a.frac_a, a.angle_b + a.frac_b, 80, 80, 80, 0xc2, 0xb8, 0x780);
+  const auto ang = shown_angles(a);
+  p.set(ang[0], ang[1], 80, 80, 80, 0xc2, 0xb8, zoomed(a, 0x780));
   if (!(a.display & 2)) {
     // 0x4cecc: no stars: the grids through the selected sector (0x52fcc, DRAWSELGRIDS), its cube and
     // the line from the ship
     draw_sel_grids(c, p, a.sx, a.sy, a.sz);
     draw_selected_cube(c, a, p, f);
-    if (a.state) {
-      const auto ship = p.point(r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c));
-      const auto to = p.point(a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20);
-      draw_line(c, ship[0], ship[1], to[0], to[1], 0x90);
-    }
+    if (a.state)
+      line(c, pp(p, r32(*a.state, 0x14), r32(*a.state, 0x18), r32(*a.state, 0x1c)),
+           pp(p, a.lx + a.sx * 20, a.ly + a.sy * 20, a.lz + a.sz * 20), 0x90);
   } else {
     if (a.display & 1) draw_grid(c, p, 7, 8, 8, 8, 0x14, 0, 0, 0);
     for (ViewEntry& e : a.list) {
       std::int32_t x = 0, y = 0, z = 0;
       if (!entry_place(a, e, x, y, z)) continue;
-      const auto s = p.point(x, y, z);
-      e.x = std::int16_t(s[0]);
-      e.y = std::int16_t(s[1]);
+      SP at = pp(p, x, y, z);
+      e.x = std::int16_t(at.x);
+      e.y = std::int16_t(at.y);
+      at.x = e.x, at.y = e.y;
       const int kind = kind_of(a, e.s);
       if (kind != -1 && (kind & 0x90) == 0x90) {  // a travelling ship: pic 90 and its name in font 0
         blit_centred(c, a, 90, e.x, e.y);
+        keep_centred(a, 90, at);
         const Traveller* o = traveller_of(a, e.s);
         if (!o) continue;
         const int w = width(f.f0, o->name);
@@ -675,6 +785,7 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
       }
       const std::uint8_t col = std::uint8_t(e.colour);
       if (!(e.flags & 4)) {
+        keep_dot(at, col, (e.flags & 1) && (a.display & 4) ? 1 : 0);
         if ((e.flags & 1) && (a.display & 4)) {
           put(c, e.x, e.y - 1, col);
           put(c, e.x - 1, e.y, col);
@@ -685,8 +796,10 @@ void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
           put(c, e.x, e.y, col);
         }
       } else if (!(a.display & 8)) {
+        keep_dot(at, col, 0);
         put(c, e.x, e.y, col);
       } else {
+        keep_dot(at, 0x8d, 2);
         for (int dy = -1; dy <= 1; ++dy)
           for (int dx = -1; dx <= 1; ++dx)
             if (dx || dy) put(c, e.x + dx, e.y + dy, 0x8d);
@@ -719,12 +832,18 @@ void vline(sprite::Canvas& c, int x, int y0, int y1, std::uint8_t v) {  // 0x350
 void draw_place_marker(sprite::Canvas& c, const Astro& a, const Projection& p) {
   const int X = a.sx * 20 + a.lx, Y = a.sy * 20 + a.ly, Z = a.sz * 20 + a.lz;
   auto square = [&](std::array<std::array<int, 3>, 4> q, std::uint8_t colour, bool cross) {
-    std::array<std::array<int, 2>, 4> s;
-    for (int k = 0; k < 4; ++k) s[std::size_t(k)] = p.point(q[std::size_t(k)][0], q[std::size_t(k)][1], q[std::size_t(k)][2]);
-    for (int k = 0; k < 4; ++k) draw_line(c, s[std::size_t(k)][0], s[std::size_t(k)][1], s[std::size_t((k + 1) & 3)][0], s[std::size_t((k + 1) & 3)][1], colour);
+    std::array<SP, 4> s;
+    for (int k = 0; k < 4; ++k) s[std::size_t(k)] = pp(p, q[std::size_t(k)][0], q[std::size_t(k)][1], q[std::size_t(k)][2]);
+    for (int k = 0; k < 4; ++k) line(c, s[std::size_t(k)], s[std::size_t((k + 1) & 3)], colour);
     if (!cross) return;
-    draw_line(c, (s[1][0] + s[0][0]) >> 1, (s[1][1] + s[0][1]) >> 1, (s[3][0] + s[2][0]) >> 1, (s[3][1] + s[2][1]) >> 1, colour);
-    draw_line(c, (s[3][0] + s[0][0]) >> 1, (s[3][1] + s[0][1]) >> 1, (s[2][0] + s[1][0]) >> 1, (s[2][1] + s[1][1]) >> 1, colour);
+    auto mid = [](const SP& u, const SP& v) {
+      SP m;
+      m.x = (v.x + u.x) >> 1, m.y = (v.y + u.y) >> 1;
+      m.fx = (u.fx + v.fx) * 0.5f, m.fy = (u.fy + v.fy) * 0.5f, m.d = (u.d + v.d) * 0.5f;
+      return m;
+    };
+    line(c, mid(s[0], s[1]), mid(s[2], s[3]), colour);
+    line(c, mid(s[0], s[3]), mid(s[1], s[2]), colour);
   };
   square({{{X - 1, Y + 1, Z}, {X + 1, Y + 1, Z}, {X + 1, Y - 1, Z}, {X - 1, Y - 1, Z}}}, 0xae, false);
   square({{{X, Y + 1, Z - 1}, {X, Y + 1, Z + 1}, {X, Y - 1, Z + 1}, {X, Y - 1, Z - 1}}}, 0xa6, true);
@@ -736,7 +855,8 @@ void draw_place_marker(sprite::Canvas& c, const Astro& a, const Projection& p) {
 void draw_sector(sprite::Canvas& c, Astro& a) {
   Projection p;
   const int X = a.sx * 20, Y = a.sy * 20, Z = a.sz * 20;
-  p.set(a.angle_a + a.frac_a, a.angle_b + a.frac_b, X + 10, Y + 10, Z + 10, 0xc2, 0xb8, 0xd2);
+  const auto ang = shown_angles(a);
+  p.set(ang[0], ang[1], X + 10, Y + 10, Z + 10, 0xc2, 0xb8, zoomed(a, 0xd2));
   // is the floor seen from above? (then its grid goes under the pictures)
   const auto pa = p.point(X, Y, Z), pb = p.point(X + 20, Y, Z), pc = p.point(X + 20, Y, Z + 20);
   bool above;
@@ -748,8 +868,9 @@ void draw_sector(sprite::Canvas& c, Astro& a) {
   }
   const int planes = (a.display & 1) ? 4 : 0;
   if (planes && above) draw_grid(c, p, planes, 5, 5, 5, 4, X, Y, Z);
-  struct Item { int pic, x, y, fx, fy, scale, depth; };
+  struct Item { int pic, x, y, fx, fy, scale, depth; SP at, foot; };
   std::vector<Item> items;
+  std::vector<SP> exact(a.list.size());  // (each entry's place exactly, for the selection's box)
   const Sector& sec = a.u->sectors[std::size_t(a.sector_now)];
   for (ViewEntry& e : a.list) {
     int scale = 0x100, pic = -1;
@@ -765,17 +886,20 @@ void draw_sector(sprite::Canvas& c, Astro& a) {
       x = t->x; y = t->y; z = t->z;
       pic = int(t->kind) - 25;
     }
-    float depth = 0;
-    const auto s = p.point(x, y, z, depth);
-    e.x = std::int16_t(s[0]);
-    e.y = std::int16_t(s[1]);
-    Item it{pic, e.x, e.y, 0, 0, scale, int(depth)};
+    SP at = pp(p, x, y, z);
+    e.x = std::int16_t(at.x);
+    e.y = std::int16_t(at.y);
+    at.x = e.x, at.y = e.y;
+    exact[std::size_t(&e - a.list.data())] = at;
+    Item it{pic, e.x, e.y, 0, 0, scale, int(at.d), at, SP{}};
     if (a.display & 1) {
-      const auto f = p.point(x, Y, z);
-      e.bx = std::int16_t(f[0]);
-      e.by = std::int16_t(f[1]);
+      SP f = pp(p, x, Y, z);
+      e.bx = std::int16_t(f.x);
+      e.by = std::int16_t(f.y);
       it.fx = e.bx;
       it.fy = e.by;
+      f.x = e.bx, f.y = e.by;
+      it.foot = f;
     }
     if (kind_of(a, e.s) != 0x49) items.push_back(it);
   }
@@ -783,25 +907,34 @@ void draw_sector(sprite::Canvas& c, Astro& a) {
   if (a.state) {
     const std::int32_t x = r32(*a.state, 0x14), y = r32(*a.state, 0x18), z = r32(*a.state, 0x1c);
     if (x / 20 == a.sx && y / 20 == a.sy && z / 20 == a.sz) {
-      float depth = 0;
-      const auto s = p.point(x, y, z, depth);
-      Item it{46, s[0], s[1], 0, 0, 0x100, int(depth)};
+      const SP at = pp(p, x, y, z);
+      Item it{46, at.x, at.y, 0, 0, 0x100, int(at.d), at, SP{}};
       if (a.display & 1) {
-        const auto f = p.point(x, Y, z);
-        it.fx = f[0];
-        it.fy = f[1];
+        const SP f = pp(p, x, Y, z);
+        it.fx = f.x;
+        it.fy = f.y;
+        it.foot = f;
       }
       items.push_back(it);
     }
   }
   std::stable_sort(items.begin(), items.end(), [](const Item& l, const Item& r) { return l.depth > r.depth; });
   for (const Item& it : items) {
-    if (a.display & 1) draw_line(c, it.fx, it.fy, it.x, it.y, 0x86);
+    if (a.display & 1) line(c, it.foot, it.at, 0x86);
     if (it.scale == 0x100) {
       blit_centred(c, a, it.pic, it.x, it.y);
+      keep_centred(a, it.pic, it.at);
     } else {
       const int half = (it.scale * 0xe) >> 8;
       blit_scaled(c, a, it.pic, it.x - half, it.y - half, it.scale);
+      if (g_chart && it.pic >= 0 && std::size_t(it.pic) < a.pics.size()) {  // (0x32c44's size: w x scale / 256)
+        const IndexedBitmap& b = a.pics[std::size_t(it.pic)];
+        const int w = int(b.width), h = int(b.height);
+        keep_picture(it.pic, it.x - half, it.y - half, int(std::int16_t(std::uint32_t(w) * std::uint32_t(it.scale) / 256u)),
+                     int(std::int16_t(std::uint32_t(h) * std::uint32_t(it.scale) / 256u)), it.at.fx - 0.5f - float(half),
+                     it.at.fy - 0.5f - float(half), float(w) * float(it.scale) / 256.0f, float(h) * float(it.scale) / 256.0f,
+                     it.at.d, it.scale);
+      }
     }
   }
   const int k = a.list.empty() ? -1 : find_entry(a, a.sel);
@@ -813,6 +946,29 @@ void draw_sector(sprite::Canvas& c, Astro& a) {
     hline(c, y + 0x10, x - 0x10, x + 0x10, 0xac);
     vline(c, x - 0x10, y - 0x10, y + 0x10, 0xac);
     vline(c, x + 0x10, y - 0x10, y + 0x10, 0xac);
+    if (g_chart) {  // kept as four lines round the exact place
+      const SP& e = exact[std::size_t(k)];
+      auto corner = [&](int dx, int dy) {
+        SP q = e;
+        q.x = x + dx, q.y = y + dy, q.fx = e.fx + float(dx), q.fy = e.fy + float(dy);
+        return q;
+      };
+      ChartScene* keep = g_chart;
+      auto keep_line = [&](const SP& p0, const SP& p1) {
+        ChartItem it;
+        it.kind = ChartItem::Line;
+        it.colour = 0xac;
+        it.ix0 = p0.x, it.iy0 = p0.y, it.ix1 = p1.x, it.iy1 = p1.y;
+        it.x0 = p0.fx, it.y0 = p0.fy, it.x1 = p1.fx, it.y1 = p1.fy;
+        it.d0 = it.d1 = e.d;
+        it.shape = 1;  // (whole: both ends drawn, as hline / vline)
+        keep->items.push_back(it);
+      };
+      keep_line(corner(-0x10, -0x10), corner(0x10, -0x10));
+      keep_line(corner(-0x10, 0x10), corner(0x10, 0x10));
+      keep_line(corner(-0x10, -0x10), corner(-0x10, 0x10));
+      keep_line(corner(0x10, -0x10), corner(0x10, 0x10));
+    }
   }
   if (planes && !above) draw_grid(c, p, planes, 5, 5, 5, 4, X, Y, Z);
 }
@@ -1330,7 +1486,61 @@ void display_press(Astro& a, int item) {
   }
 }
 
+// The kept chart drawn again from its items with the original's drawing (the chart's check).
+void replay_chart(sprite::Canvas& c, const Astro& a) {
+  const ChartScene& ch = a.chart;
+  fill(c, 10, 0x13, 0x183, 0x155, 0x80);
+  for (const ChartItem& it : ch.items) {
+    switch (it.kind) {
+      case ChartItem::Line:
+        if (it.shape == 1) {
+          if (it.iy0 == it.iy1) hline(c, it.iy0, std::min(it.ix0, it.ix1), std::max(it.ix0, it.ix1), it.colour);
+          else vline(c, it.ix0, std::min(it.iy0, it.iy1), std::max(it.iy0, it.iy1), it.colour);
+        } else {
+          draw_line(c, it.ix0, it.iy0, it.ix1, it.iy1, it.colour);
+        }
+        break;
+      case ChartItem::Dot:
+        if (it.shape == 0) put(c, it.ix0, it.iy0, it.colour);
+        else if (it.shape == 1) {
+          put(c, it.ix0, it.iy0 - 1, it.colour);
+          put(c, it.ix0 - 1, it.iy0, it.colour);
+          put(c, it.ix0, it.iy0, it.colour);
+          put(c, it.ix0 + 1, it.iy0, it.colour);
+          put(c, it.ix0, it.iy0 + 1, it.colour);
+        } else {
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+              if (dx || dy) put(c, it.ix0 + dx, it.iy0 + dy, it.colour);
+        }
+        break;
+      case ChartItem::Picture:
+        if (it.scale == 0x100) blit(c, a, it.pic, it.ix0, it.iy0);
+        else blit_scaled(c, a, it.pic, it.ix0, it.iy0, it.scale);
+        break;
+      case ChartItem::Pixels:
+        for (int k = 0; k < it.ix1; ++k) {
+          const auto& [i, v] = ch.pixels[std::size_t(it.ix0 + k)];
+          c.pixels[i] = v;
+        }
+        break;
+    }
+  }
+}
+
 void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
+  // the galaxy and sector charts kept for the graphics card
+  a.chart.valid = false;
+  a.chart.items.clear();
+  std::vector<std::uint8_t> before;
+  a.chart.pixels.clear();
+  a.chart.leftover.clear();
+  if (a.enhance.record && a.view != 2) {
+    before = c.pixels;
+    a.chart.pics = &a.pics;
+    a.chart.depth_range = (a.view == 0 ? 80.0f : 10.0f) * 32.0f * 1.7320508f;
+    g_chart = &a.chart;
+  }
   // 0x4d80b: the title, the view, the angles
   fill(c, 10, 0x13, 0x183, 0x155, 0x80);
   fill(c, 0x61, 0, 0x183, 0x12, 0x80);
@@ -1354,6 +1564,19 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   if (a.view == 0) draw_galaxy(c, a, f);
   else if (a.view == 1) draw_sector(c, a);
   else draw_system(c, a, f);
+  a.chart.valid = g_chart != nullptr;
+  g_chart = nullptr;
+  if (a.chart.valid) {  // the kept items drawn again as the original draws them: what they do not give
+    sprite::Canvas r;
+    r.pixels = std::move(before);
+    replay_chart(r, a);
+    for (int y = a.chart.y0; y <= a.chart.y1; ++y)
+      for (int x = a.chart.x0; x <= a.chart.x1; ++x) {
+        const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
+        if (r.pixels[i] != c.pixels[i]) a.chart.leftover.push_back(std::uint32_t(i));
+      }
+    a.chart.drawn = c.pixels;
+  }
   // 0x4df8b: the selection's coordinates; 0x4e115: the ship's
   fill(c, 0xc1, 0x19d, 0x119, 0x1b2, 0x80);
   const std::array<int, 3> sel = a.view == 0 ? std::array<int, 3>{a.sx, a.sy, a.sz} : std::array<int, 3>{a.lx, a.ly, a.lz};
@@ -1432,6 +1655,17 @@ std::array<int, 2> Projection::point(std::int32_t x, std::int32_t y, std::int32_
   const float d = float(double(float(distance)) * 32.0 + focal + oz);
   const long double px = (long double)focal * ox / d, py = (long double)focal * oy / d;
   return {sx + int(std::int16_t(std::int32_t(px))), sy + int(std::int16_t(std::int32_t(py)))};  // chopped (0xb6dca)
+}
+
+std::array<float, 2> Projection::exact(std::int32_t x, std::int32_t y, std::int32_t z, float& depth) const {
+  const float vx = float((std::int16_t(x) - cx) * 0x20), vy = float((cy - std::int16_t(y)) * 0x20), vz = float((std::int16_t(z) - cz) * 0x20);
+  const float ox = float(double(vz) * m[6] + double(vx) * m[0] + double(vy) * m[3]);
+  const float oy = float(double(vz) * m[7] + double(vx) * m[1] + double(vy) * m[4]);
+  const float oz = float(double(vz) * m[8] + double(vx) * m[2] + double(vy) * m[5]);
+  depth = oz;
+  const double focal = 80.0 * 32.0;
+  const double d = double(float(distance)) * 32.0 + focal + double(oz);
+  return {float(sx + 0.5 + focal * ox / d), float(sy + 0.5 + focal * oy / d)};
 }
 
 std::array<int, 2> Projection::point(std::int32_t x, std::int32_t y, std::int32_t z) const {
@@ -1621,16 +1855,18 @@ int astro_press(Astro& a, int x, int y, int clock) {
     const bool twice = clock < a.last_arrow + 0x3c;
     a.sounds.push_back("softbop.mac");
     a.frac_a = a.frac_b = 0;  // (the arrows step from whole degrees, as the original)
+    a.step_da = a.step_db = 0;  // (smooth turning: a single step glides in; see shown_angles)
+    a.step_clock = clock;
     auto step = [](int& v, int d) {
       v += d;
       if (v > 0x167) v -= 0x168;
       if (v < 0) v += 0x168;
     };
     switch (k) {
-      case 0: if (twice) { a.turning = true; a.turn_dir_b = 3; } else { a.turning = false; step(a.angle_b, 3); a.turn_dir_b = 0; } break;
-      case 1: if (twice) { a.turning = true; a.turn_dir_b = -3; } else { a.turning = false; step(a.angle_b, -3); a.turn_dir_b = 0; } break;
-      case 2: if (twice) { a.turning = true; a.turn_dir_a = 3; } else { a.turning = false; step(a.angle_a, 3); a.turn_dir_a = 0; } break;
-      case 3: if (twice) { a.turning = true; a.turn_dir_a = -3; } else { a.turning = false; step(a.angle_a, -3); a.turn_dir_a = 0; } break;
+      case 0: if (twice) { a.turning = true; a.turn_dir_b = 3; } else { a.turning = false; step(a.angle_b, 3); a.turn_dir_b = 0; a.step_db = 3; } break;
+      case 1: if (twice) { a.turning = true; a.turn_dir_b = -3; } else { a.turning = false; step(a.angle_b, -3); a.turn_dir_b = 0; a.step_db = -3; } break;
+      case 2: if (twice) { a.turning = true; a.turn_dir_a = 3; } else { a.turning = false; step(a.angle_a, 3); a.turn_dir_a = 0; a.step_da = 3; } break;
+      case 3: if (twice) { a.turning = true; a.turn_dir_a = -3; } else { a.turning = false; step(a.angle_a, -3); a.turn_dir_a = 0; a.step_da = -3; } break;
       default:
         if (!a.turning) { a.angle_b = 6; a.angle_a = 3; }
         else { a.turning = false; a.turn_dir_a = 0; a.turn_dir_b = 0; }

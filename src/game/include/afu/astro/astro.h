@@ -49,6 +49,39 @@ struct Projection {
   std::array<int, 2> point(std::int32_t x, std::int32_t y, std::int32_t z) const;
   // 0x5402d: also the depth after turning
   std::array<int, 2> point(std::int32_t x, std::int32_t y, std::int32_t z, float& depth) const;
+  // (for drawing by the graphics card) where the point lands exactly, before the original chops it,
+  // in pixel-centre terms: the pixel (x, y) spans x..x + 1, so the original's pixel is within a pixel
+  std::array<float, 2> exact(std::int32_t x, std::int32_t y, std::int32_t z, float& depth) const;
+};
+
+// What the galaxy and sector charts drew (for drawing them again by the graphics card), in the order
+// drawn: positions both as the original drew them (whole pixels) and exactly, with the depth after
+// turning (greater is further) for the depth fade.
+struct ChartItem {
+  enum Kind : std::uint8_t { Line, Dot, Picture, Pixels } kind = Line;
+  std::uint8_t colour = 0;   // Line, Dot
+  std::uint8_t shape = 0;    // Dot: 0 one pixel, 1 a plus of five, 2 a ring of eight round it;
+                             // Line: 1 drawn as hline / vline (ends included, no clip test)
+  int pic = -1;              // Picture: index into the charts' pictures
+  int scale = 0x100;         // Picture: 0x100 drawn whole (0x32b99); else scaled (0x32c44)
+  // Line: its ends; Dot: its place; Picture: top left, width and height as drawn;
+  // Pixels: the first of ChartScene::pixels and how many
+  int ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+  // the same exactly (Picture: top left, width and height)
+  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+  float d0 = 0, d1 = 0;      // depths at the ends (Dot, Picture: d0)
+};
+struct ChartScene {
+  bool valid = false;
+  int x0 = 10, y0 = 0x13, x1 = 0x183, y1 = 0x155;  // the chart's window (cleared to colour 0x80)
+  float depth_range = 1;     // depths run from -depth_range (nearest) to +depth_range (furthest)
+  std::vector<ChartItem> items;
+  std::vector<std::pair<std::uint32_t, std::uint8_t>> pixels;  // texts' pixels (place y * 640 + x, colour)
+  const std::vector<IndexedBitmap>* pics = nullptr;
+  // the screen as the chart left it, and the pixels of the chart's window that drawing the kept items
+  // again does not give (none when everything the chart drew was kept; shown as they are)
+  std::vector<std::uint8_t> drawn;
+  std::vector<std::uint32_t> leftover;
 };
 
 // 0x34e62: a line, drawn only when both ends are inside the clip rectangle (the whole screen here)
@@ -126,6 +159,15 @@ struct Astro {
   int last_arrow = -100000;              // 0x210234: when an arrow was last pressed
   std::vector<std::string> sounds;       // sounds and voices to play (the caller empties it)
   sprite::Canvas screen;                 // what the original leaves on the screen between redraws
+  // Enhanced drawing (not in the original; the game itself is the same with or without them):
+  struct Enhance {
+    bool record = false;        // keep `chart` for the graphics card
+    bool smooth_turning = false;  // the turning and the arrows' steps shown in parts of a degree
+    double zoom[2] = {1.0, 1.0};  // the mouse wheel: the galaxy's and the sector's viewing distance times this
+  } enhance;
+  ChartScene chart;             // the galaxy or sector chart as last drawn (when enhance.record)
+  int step_da = 0, step_db = 0;      // smooth turning: the arrows' last step (degrees), shown gliding
+  int step_clock = -100000;          // smooth turning: when that step began
 };
 
 // 0x4828f up to the window loop, from the ship's state and an optional target.
