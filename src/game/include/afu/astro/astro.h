@@ -43,7 +43,8 @@ struct Projection {
   std::int32_t cx = 0, cy = 0, cz = 0;
   int sx = 0, sy = 0;
   std::int32_t distance = 0;
-  void set(int a, int b, std::int32_t x, std::int32_t y, std::int32_t z, int screen_x, int screen_y, std::int32_t dist);
+  // (a, b may have parts of a degree, from dragging; whole degrees give the original's numbers)
+  void set(double a, double b, std::int32_t x, std::int32_t y, std::int32_t z, int screen_x, int screen_y, std::int32_t dist);
   // 0x53f9c (the point's parts are taken as shorts, as the original passes them)
   std::array<int, 2> point(std::int32_t x, std::int32_t y, std::int32_t z) const;
   // 0x5402d: also the depth after turning
@@ -78,6 +79,15 @@ struct Astro {
   int info_tab = 0;             // 0x210259: 0 SEE INFO, 1 COURSE, 2 DISPLAY
   Selection sel;                // 0x2102f0
   int angle_a = 6, angle_b = 3; // 0x2102bc (turning, "A"), 0x2102be (elevation, "E")
+  // dragging the chart (not in the original): the angles' parts of a degree (shown and kept as whole
+  // degrees; the arrows and the turning start from the whole ones), and the drag under way
+  double frac_a = 0, frac_b = 0;
+  struct ChartDrag {
+    bool down = false;     // pressed on the chart, not released yet
+    bool turning = false;  // moved more than 4 pixels: the view turns with the pointer (no click)
+    int x0 = 0, y0 = 0;    // where it was pressed
+    double a0 = 0, b0 = 0; // the angles then
+  } drag;
   bool turning = true;          // 0x2102d2
   int turn_dir_a = -3, turn_dir_b = 0;  // 0x2102e6, 0x2102ea
   int turn_start_a = 6, turn_start_b = 3, turn_clock = 0;  // 0x2102e4, 0x2102e8, 0x2102e0
@@ -136,8 +146,11 @@ void astro_tick(Astro& a, int clock);
 void draw_astro(sprite::Canvas& out, Astro& a, const AstroFonts& fonts);
 // A press. Returns 0 nothing, 1 BRIDGE, 2 COMPUTER, 3 ENGINEERING, 4 ENGAGE done (back to the bridge).
 int astro_press(Astro& a, int x, int y, int clock);
-// The button still held at (x, y): the speed buttons repeat, faster and faster (0x45f25 / 0x4605a).
+// The button still held at (x, y): the speed buttons repeat, faster and faster (0x45f25 / 0x4605a);
+// pressed on the chart and moved more than 4 pixels, the view turns with the pointer.
 void astro_hold(Astro& a, int x, int y, int clock);
+// The button released: pressed on the chart and not dragged, the original's click there (0x443fd).
+void astro_release(Astro& a, int x, int y);
 
 // The ship on its way (0x4fe29, each tick on the bridge and in astrogation): moves it along its course
 // and arrives. Returns the trigger to set on arrival (8 at a starbase, 10 at a star system), else 0.

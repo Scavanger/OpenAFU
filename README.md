@@ -27,7 +27,7 @@ Your original game files are never changed, and nothing is unpacked: CD images a
 | F12 | Saves a snapshot of the game for bug reports (`save/f12-….sav`) |
 | Esc | Pause menu (save, load, options, quit), as in the original |
 
-All other keys and the mouse work as in the original game.
+All other keys and the mouse work as in the original game, with one addition: in astrogation you can hold the left button on the star chart and drag to turn it (a click without dragging picks a place, as before).
 
 ## Settings (`openafu.ini`)
 

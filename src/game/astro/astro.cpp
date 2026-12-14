@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -643,7 +644,7 @@ void draw_ship_line(sprite::Canvas& c, const Astro& a, const Projection& p, cons
 // 0x4d05f: the galaxy
 void draw_galaxy(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   Projection p;
-  p.set(a.angle_a, a.angle_b, 80, 80, 80, 0xc2, 0xb8, 0x780);
+  p.set(a.angle_a + a.frac_a, a.angle_b + a.frac_b, 80, 80, 80, 0xc2, 0xb8, 0x780);
   if (!(a.display & 2)) {
     // 0x4cecc: no stars: the grids through the selected sector (0x52fcc, DRAWSELGRIDS), its cube and
     // the line from the ship
@@ -735,7 +736,7 @@ void draw_place_marker(sprite::Canvas& c, const Astro& a, const Projection& p) {
 void draw_sector(sprite::Canvas& c, Astro& a) {
   Projection p;
   const int X = a.sx * 20, Y = a.sy * 20, Z = a.sz * 20;
-  p.set(a.angle_a, a.angle_b, X + 10, Y + 10, Z + 10, 0xc2, 0xb8, 0xd2);
+  p.set(a.angle_a + a.frac_a, a.angle_b + a.frac_b, X + 10, Y + 10, Z + 10, 0xc2, 0xb8, 0xd2);
   // is the floor seen from above? (then its grid goes under the pictures)
   const auto pa = p.point(X, Y, Z), pb = p.point(X + 20, Y, Z), pc = p.point(X + 20, Y, Z + 20);
   bool above;
@@ -1393,9 +1394,11 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
 
 }  // namespace
 
-void Projection::set(int a, int b, std::int32_t x, std::int32_t y, std::int32_t z, int screen_x, int screen_y, std::int32_t dist) {
-  // 0x53df1 / 0x5b20c: angles to 1/0x4000 of a turn; the third angle is 0
-  const int ua = int(std::uint16_t((a << 14) / 0x168)), ub = int(std::uint16_t((b << 14) / 0x168));
+void Projection::set(double a, double b, std::int32_t x, std::int32_t y, std::int32_t z, int screen_x, int screen_y,
+                     std::int32_t dist) {
+  // 0x53df1 / 0x5b20c: angles to 1/0x4000 of a turn, (deg << 14) / 360; the third angle is 0
+  const int ua = int(std::uint16_t(std::int32_t(std::trunc(a * 16384.0 / 360.0))));
+  const int ub = int(std::uint16_t(std::int32_t(std::trunc(b * 16384.0 / 360.0))));
   float sa, ca, sb, cb, sc, cc;
   sin_cos(ua, sa, ca);
   sin_cos(ub, sb, cb);
@@ -1583,6 +1586,8 @@ void astro_tick(Astro& a, int clock) {
   if (!a.open || !a.turning) return;
   // 0x437d3: the view turns 1 degree every 0x13 ticks
   const int n = ((clock - a.turn_clock) / 0x13) % 0x168;
+  if (a.turn_dir_a != 0) a.frac_a = 0;
+  if (a.turn_dir_b != 0) a.frac_b = 0;
   if (a.turn_dir_b != 0) {
     int v = a.turn_start_b + (a.turn_dir_b < 1 ? -n : n);
     if (v < 0) v += 0x168; else if (v > 0x167) v -= 0x168;
@@ -1615,6 +1620,7 @@ int astro_press(Astro& a, int x, int y, int clock) {
     if (!in(kArrows[k][0], kArrows[k][1], kArrows[k][0] + kArrows[k][2] - 1, kArrows[k][1] + kArrows[k][3] - 1)) continue;
     const bool twice = clock < a.last_arrow + 0x3c;
     a.sounds.push_back("softbop.mac");
+    a.frac_a = a.frac_b = 0;  // (the arrows step from whole degrees, as the original)
     auto step = [](int& v, int d) {
       v += d;
       if (v > 0x167) v -= 0x168;
@@ -1651,7 +1657,11 @@ int astro_press(Astro& a, int x, int y, int clock) {
     coordinates_changed(a);
     return 0;
   }
-  if (in(10, 0x13, 0x17f, 0x16e)) { chart_click(a, x, y); return 0; }
+  // the chart: the original's click (0x443fd) when the button comes up without dragging
+  if (in(10, 0x13, 0x17f, 0x16e)) {
+    a.drag = Astro::ChartDrag{true, false, x, y, a.angle_a + a.frac_a, a.angle_b + a.frac_b};
+    return 0;
+  }
   // the tabs (0x4465e SEE INFO, 0x4688e COURSE, 0x46d4d DISPLAY)
   if (in(0x185, 0x31, 0x1cc, 0x49)) { a.info_tab = 0; return 0; }
   if (in(0x1df, 0x31, 0x227, 0x49)) { a.info_tab = 1; ++a.engine_start; return 0; }
@@ -1789,9 +1799,38 @@ int travel_tick(std::vector<std::uint8_t>& s, int clock) {
 }
 
 void astro_hold(Astro& a, int x, int y, int clock) {
-  if (!a.open || a.info_tab != 1) return;
+  if (!a.open) return;
+  if (a.drag.down) {  // dragging the chart: half a degree a pixel, the side nearest following the pointer
+    const int dx = x - a.drag.x0, dy = y - a.drag.y0;
+    if (!a.drag.turning && (std::abs(dx) > 4 || std::abs(dy) > 4)) {
+      a.drag.turning = true;
+      a.turning = false;  // (as the centre button: the turning stops)
+      a.turn_dir_a = a.turn_dir_b = 0;
+    }
+    if (a.drag.turning) {
+      auto set = [](double v, int& whole, double& part) {
+        v = std::fmod(v, 360.0);
+        if (v < 0) v += 360.0;
+        whole = int(std::floor(v));
+        part = v - whole;
+        if (whole > 359) whole = 0, part = 0;
+      };
+      set(a.drag.a0 - 0.5 * dx, a.angle_a, a.frac_a);
+      set(a.drag.b0 + 0.5 * dy, a.angle_b, a.frac_b);
+    }
+    return;
+  }
+  if (a.info_tab != 1) return;
   if (x >= 0x1de && x <= 0x21d && y >= 0x5d && y <= 0x78) speed_step(a, true, clock);
   else if (x >= 0x1de && x <= 0x21d && y >= 0x79 && y <= 0x96) speed_step(a, false, clock);
+}
+
+void astro_release(Astro& a, int x, int y) {
+  if (!a.open || !a.drag.down) return;
+  astro_hold(a, x, y, a.clock);  // (the view as far as the pointer got)
+  const Astro::ChartDrag d = a.drag;
+  a.drag = {};
+  if (!d.turning) chart_click(a, d.x0, d.y0);
 }
 
 void close_astro(Astro& a) {

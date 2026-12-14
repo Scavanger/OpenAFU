@@ -2568,6 +2568,7 @@ static int session(int argc, char** argv) {
   };
   auto release = [&](int x, int y) {
     astro_held = false;
+    if (astro.open) afu::astro::astro_release(astro, x, y);  // (a press on the chart: its click, or the end of a drag)
     if (eng.open && !menu_open) {
       const int a = afu::engineering::mouse_up(eng, x, y);
       engine_voices();
