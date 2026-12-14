@@ -38,7 +38,8 @@ namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
                                     "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
-                                    "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning="};
+                                    "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
+                                    "planets=", "smoothsurface=", "smoothspin="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -65,6 +66,9 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
   else if (starts_with(line, "wheelzoom=")) wheel_zoom = on("wheelzoom=");
   else if (starts_with(line, "smoothturning=")) smooth_turning = on("smoothturning=");
+  else if (starts_with(line, "planets=")) planets = on("planets=");
+  else if (starts_with(line, "smoothsurface=")) smooth_surface = on("smoothsurface=");
+  else if (starts_with(line, "smoothspin=")) smooth_spin = on("smoothspin=");
   else return false;
   return true;
 }
@@ -86,7 +90,10 @@ std::vector<std::string> GraphicsSettings::lines() const {
           std::string("filteredpictures=") + (filtered_pictures ? "on" : "off"),
           std::string("depthfade=") + (depth_fade ? "on" : "off"),
           std::string("wheelzoom=") + (wheel_zoom ? "on" : "off"),
-          std::string("smoothturning=") + (smooth_turning ? "on" : "off")};
+          std::string("smoothturning=") + (smooth_turning ? "on" : "off"),
+          std::string("planets=") + (planets ? "on" : "off"),
+          std::string("smoothsurface=") + (smooth_surface ? "on" : "off"),
+          std::string("smoothspin=") + (smooth_spin ? "on" : "off")};
 }
 
 bool GraphicsSettings::is_setting(const std::string& line) {
@@ -227,6 +234,76 @@ void Display::present_chart(const std::uint32_t* rgb, const afu::astro::ChartSce
   last_h_ = 480;
   if (check_report_) check_chart(rgb, chart, over, palette);
   gl_->present_chart(rgb, chart, over, palette, chart_options());
+}
+
+void Display::present_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet,
+                             const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+  if (!gl_ || !settings_.planets || !planet.valid) {
+    present(rgb, 640, 480);
+    return;
+  }
+  last_.assign(rgb, rgb + 640 * 480);
+  last_w_ = 640;
+  last_h_ = 480;
+  if (check_report_) check_planet(rgb, planet, over, palette);
+  ChartOptions o = chart_options();
+  o.filtered = settings_.smooth_surface;
+  gl_->present_planet(rgb, planet, over, palette, o);
+}
+
+// The sphere drawn by the card as the original (whole pixels, its rounding, no smoothing, the whole-column
+// turn) at 640 x 480 against the classic picture in the planet's window. Pixels where the original's
+// picture has colour 13 are left out: the original does not draw those (0x32b99), so the screen keeps
+// what an earlier turn left there (trails); the card draws the planet's own colour.
+void Display::check_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet,
+                           const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+  ChartOptions o;
+  o.snap = true;
+  o.samples = 1;
+  o.full_resolution = false;
+  std::vector<std::uint32_t> out;
+  if (!planet.picture || !gl_->capture_planet(rgb, planet, over, palette, o, 640, 480, out)) {
+    check_report_("glcheckplanet: the off-screen picture could not be made");
+    return;
+  }
+  long bad = 0;
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 120; ++x) {
+      const std::size_t i = std::size_t(planet.y0 + y) * 640 + std::size_t(planet.x0 + x);
+      const double dx = x - 59.5, dy = y - 59.5;
+      if (dx * dx + dy * dy > 3600.0) continue;
+      ++planet_pixels_;
+      if (planet.picture->image.size() == 120 * 120 && planet.picture->image[std::size_t(y * 120 + x)] == 13) {
+        ++planet_trails_;
+        continue;
+      }
+      if ((out[i] ^ rgb[i]) & 0xffffff) ++bad;
+    }
+  ++planet_checked_;
+  planet_bad_ += bad;
+  planet_bad_max_ = std::max(planet_bad_max_, bad);
+  static const char* dump = SDL_getenv("AFU_GLCHECKDUMP");
+  static const long dump_every = [] {
+    const char* e = SDL_getenv("AFU_GLCHECKMAPEVERY");
+    return e ? std::max(1L, std::atol(e)) : 60L;
+  }();
+  if (dump && planet_checked_ % dump_every == 1) {
+    auto save = [&](const std::vector<std::uint32_t>& px, int w, int h, const char* what) {
+      if (SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, const_cast<std::uint32_t*>(px.data()), w * 4)) {
+        SDL_SaveBMP(s, (std::string(dump) + "_planet" + std::to_string(planet_checked_) + "_" + what + ".bmp").c_str());
+        SDL_DestroySurface(s);
+      }
+    };
+    std::vector<std::uint32_t> classic(rgb, rgb + out.size());
+    save(classic, 640, 480, "classic");
+    save(out, 640, 480, "gpu");
+    ChartOptions shown = chart_options();
+    shown.filtered = settings_.smooth_surface;
+    std::vector<std::uint32_t> big;
+    const int bw = shown.full_resolution ? 1280 : 640, bh = shown.full_resolution ? 960 : 480;
+    if (gl_->capture_planet(rgb, planet, over, palette, shown, bw, bh, big)) save(big, bw, bh, "enhanced");
+  }
+  if (planet_checked_ % 100 == 0) report_check();
 }
 
 ChartOptions Display::chart_options() const {
@@ -562,6 +639,11 @@ void Display::report_check() {
                   " in one); by the card as the original: per chart " + std::to_string(chart_pixels_ / chart_checked_) +
                   " chart pixels, " + std::to_string(chart_bad_ / chart_checked_) + " differ (most " +
                   std::to_string(chart_bad_max_) + "), " + std::to_string(chart_noticed_ / chart_checked_) + " noticeably");
+  if (check_report_ && planet_checked_)
+    check_report_("glcheckplanet: " + std::to_string(planet_checked_) + " pictures; by the card as the original: " +
+                  std::to_string(planet_bad_) + " of " + std::to_string(planet_pixels_) + " disc pixels differ (most " +
+                  std::to_string(planet_bad_max_) + " in one); " + std::to_string(planet_trails_) +
+                  " left out as the original's trails");
   if (!check_report_ || !checked_) return;
   check_report_("glcheck: " + std::to_string(checked_) + " pictures compared, " + std::to_string(check_bad_frames_) +
                 " differ (" + std::to_string(check_bad_pixels_) + " pixels)");

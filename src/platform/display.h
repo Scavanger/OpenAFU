@@ -21,6 +21,7 @@ struct CapturedFrame;
 }
 namespace afu::astro {
 struct ChartScene;
+struct PlanetScene;
 }
 
 namespace afu::platform {
@@ -47,6 +48,9 @@ struct GraphicsSettings {
   bool depth_fade = false;      // depthfade=on | off: (star maps) far parts of the charts fade
   bool wheel_zoom = true;       // wheelzoom=on | off: (star maps) the mouse wheel brings the charts nearer
   bool smooth_turning = true;   // smoothturning=on | off: (star maps) the charts turn in parts of a degree
+  bool planets = true;          // planets=on | off: astrogation's turning planet drawn by the card as a sphere
+  bool smooth_surface = true;   // smoothsurface=on | off: (planets) the surface smoothed, no sparkle at the rim
+  bool smooth_spin = true;      // smoothspin=on | off: (planets) the planet turns smoothly between the map's columns
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);
@@ -90,6 +94,10 @@ class Display {
                      const std::uint32_t* palette);
   // Whether astrogation's charts are drawn by the graphics card (the game then keeps them).
   bool star_maps() const { return gl_ && settings_.star_maps; }
+  // Shows astrogation's system view with its planet drawn by the graphics card as a sphere.
+  void present_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet, const std::vector<std::uint32_t>& over,
+                      const std::uint32_t* palette);
+  bool planets() const { return gl_ && settings_.planets; }
   const GraphicsSettings& settings() const { return settings_; }
   // The last picture as the window shows it (tests' film pictures); null if there is none.
   SDL_Surface* read_pixels();
@@ -117,6 +125,11 @@ class Display {
   // the charts' check: charts compared, pixels the kept parts do not give, the card's differences
   long chart_checked_ = 0, chart_left_max_ = 0, chart_bad_max_ = 0;
   long long chart_left_ = 0, chart_bad_ = 0, chart_noticed_ = 0, chart_pixels_ = 0;
+  void check_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet, const std::vector<std::uint32_t>& over,
+                    const std::uint32_t* palette);
+  // the planet's check: pictures compared, the disc's pixels, those that differ, the original's trails
+  long planet_checked_ = 0, planet_bad_max_ = 0;
+  long long planet_pixels_ = 0, planet_bad_ = 0, planet_trails_ = 0;
 
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;

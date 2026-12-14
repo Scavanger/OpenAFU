@@ -51,6 +51,9 @@ All other keys and the mouse work as in the original game, with two additions in
 | `depthfade=on` or `off` | Star maps: far parts of the charts fade (off by default) |
 | `wheelzoom=on` or `off` | Star maps: the mouse wheel zooms the chart |
 | `smoothturning=on` or `off` | Star maps: the charts turn in parts of a degree, at the original's speed |
+| `planets=on` or `off` | Enhanced: astrogation's turning planet drawn by the graphics card as a round sphere |
+| `smoothsurface=on` or `off` | Planets: the surface smoothed, calm towards the edge |
+| `smoothspin=on` or `off` | Planets: the planet turns gliding, at the original's speed |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |

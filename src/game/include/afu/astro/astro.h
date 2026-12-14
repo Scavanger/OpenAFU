@@ -84,6 +84,16 @@ struct ChartScene {
   std::vector<std::uint32_t> leftover;
 };
 
+// The system view's turning planet as last drawn (for drawing it by the graphics card as a sphere).
+struct PlanetScene {
+  bool valid = false;
+  int x0 = 0x8c, y0 = 0xb0;   // the 120 x 120 picture's top left
+  const PlanetPicture* picture = nullptr;  // its surface map (256 x 168, palette indices) and image
+  int turn = 0;               // the map columns turned, as the original draws it
+  double turn_exact = 0;      // the same between whole columns (smooth spin)
+  std::vector<std::uint8_t> drawn;  // the screen as the planet left it
+};
+
 // 0x34e62: a line, drawn only when both ends are inside the clip rectangle (the whole screen here)
 void draw_line(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t colour);
 
@@ -163,9 +173,12 @@ struct Astro {
   struct Enhance {
     bool record = false;        // keep `chart` for the graphics card
     bool smooth_turning = false;  // the turning and the arrows' steps shown in parts of a degree
+    bool planet = false;        // keep `planet_scene` for the graphics card
+    bool smooth_spin = false;   // the planet turned between whole map columns
     double zoom[2] = {1.0, 1.0};  // the mouse wheel: the galaxy's and the sector's viewing distance times this
   } enhance;
   ChartScene chart;             // the galaxy or sector chart as last drawn (when enhance.record)
+  PlanetScene planet_scene;     // the system view's planet as last drawn (when enhance.planet)
   int step_da = 0, step_db = 0;      // smooth turning: the arrows' last step (degrees), shown gliding
   int step_clock = -100000;          // smooth turning: when that step began
 };

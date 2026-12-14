@@ -707,6 +707,7 @@ static int session(int argc, char** argv) {
   // astrogation (astro/astro.cpp 0x4828f)
   afu::astro::Astro astro;
   bool chart_shown = false;                // this frame's picture has a chart the card may draw
+  bool planet_shown = false;               // ... or a planet
   std::vector<std::uint32_t> chart_over;   // (its window's pixels drawn after it)
   afu::away::Room astro_stage;  // engine.spr (the COURSE tab's engine)
   int astro_engine_set = -1;
@@ -3386,6 +3387,8 @@ static int session(int argc, char** argv) {
       if (ship && astro.open) {
         astro.enhance.record = g.display.star_maps();
         astro.enhance.smooth_turning = astro.enhance.record && g.display.settings().smooth_turning;
+        astro.enhance.planet = g.display.planets();
+        astro.enhance.smooth_spin = astro.enhance.planet && g.display.settings().smooth_spin;
         if (!astro.enhance.record || !g.display.settings().wheel_zoom) astro.enhance.zoom[0] = astro.enhance.zoom[1] = 1.0;
         afu::astro::astro_tick(astro, r.room.clock);
         if (astro_held) afu::astro::astro_hold(astro, mouse_x, mouse_y, r.room.clock);
@@ -3898,6 +3901,7 @@ static int session(int argc, char** argv) {
     } else if (ship && astro.open && art) {
       afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
       chart_shown = astro.chart.valid;
+      planet_shown = astro.planet_scene.valid;
     }
     tp_drag_drawn = false;
     if (ship && tp.open && art && number_font) {
@@ -4214,13 +4218,17 @@ static int session(int argc, char** argv) {
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
       else rgb[i] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
     }
-    if (chart_shown && astro.open && astro.chart.drawn.size() == canvas.pixels.size()) {
-      // the chart's window: what was drawn after the chart (the pointer, the panel's edge) shown over it
+    const bool planet_now = planet_shown && astro.open && astro.planet_scene.drawn.size() == canvas.pixels.size();
+    if ((chart_shown && astro.open && astro.chart.drawn.size() == canvas.pixels.size()) || planet_now) {
+      // the chart's or planet's window: what was drawn after it (the pointer, the panel's edge) shown over it
       chart_over.clear();
-      for (int y = astro.chart.y0; y <= astro.chart.y1; ++y)
-        for (int x = astro.chart.x0; x <= astro.chart.x1; ++x) {
+      const std::vector<std::uint8_t>& drawn = planet_now ? astro.planet_scene.drawn : astro.chart.drawn;
+      const int wx0 = planet_now ? astro.planet_scene.x0 : astro.chart.x0, wy0 = planet_now ? astro.planet_scene.y0 : astro.chart.y0;
+      const int wx1 = planet_now ? wx0 + 119 : astro.chart.x1, wy1 = planet_now ? wy0 + 119 : astro.chart.y1;
+      for (int y = wy0; y <= wy1; ++y)
+        for (int x = wx0; x <= wx1; ++x) {
           const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
-          if (canvas.pixels[i] != astro.chart.drawn[i]) chart_over.push_back(std::uint32_t(i));
+          if (canvas.pixels[i] != drawn[i]) chart_over.push_back(std::uint32_t(i));
         }
       std::array<std::uint32_t, 256> colours{};
       const auto& pal = eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette;
@@ -4230,11 +4238,12 @@ static int session(int argc, char** argv) {
         if (fade == 17) colours[k] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
         else colours[k] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
       }
-      g.display.present_chart(rgb.data(), astro.chart, chart_over, colours.data());
+      if (planet_now) g.display.present_planet(rgb.data(), astro.planet_scene, chart_over, colours.data());
+      else g.display.present_chart(rgb.data(), astro.chart, chart_over, colours.data());
     } else {
       g.display.present(rgb.data(), 640, 480);
     }
-    chart_shown = false;
+    chart_shown = planet_shown = false;
     SDL_Delay(5);
   }
   if (SDL_getenv("AFU_TRACE")) {

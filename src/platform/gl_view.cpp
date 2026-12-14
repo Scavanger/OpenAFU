@@ -85,6 +85,7 @@ struct Gl {
   AFU_GL(void, GetFloatv, (GLenum, GLfloat*))
   AFU_GL(void, Uniform1f, (GLint, GLfloat))
   AFU_GL(void, Uniform3f, (GLint, GLfloat, GLfloat, GLfloat))
+  AFU_GL(void, Uniform2f, (GLint, GLfloat, GLfloat))
   AFU_GL(void, Uniform3fv, (GLint, GLsizei, const GLfloat*))
 #undef AFU_GL
 };
@@ -107,7 +108,7 @@ bool load_gl(std::string& missing) {
   AFU_LOAD(GenRenderbuffers) AFU_LOAD(DeleteRenderbuffers) AFU_LOAD(BindRenderbuffer) AFU_LOAD(RenderbufferStorage)
   AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(CheckFramebufferStatus) AFU_LOAD(RenderbufferStorageMultisample)
   AFU_LOAD(BlitFramebuffer) AFU_LOAD(GenerateMipmap) AFU_LOAD(TexParameterf) AFU_LOAD(GetFloatv) AFU_LOAD(Uniform1f)
-  AFU_LOAD(Uniform3f) AFU_LOAD(Uniform3fv)
+  AFU_LOAD(Uniform3f) AFU_LOAD(Uniform3fv) AFU_LOAD(Uniform2f)
 #undef AFU_LOAD
   return true;
 }
@@ -350,6 +351,43 @@ void main() {
   colour = vec4(mix(c, background, v_rgb_fade.a), a);
 })";
 
+// The system view's planet: the original's sphere lookup (0x5a9ea) worked out for each point.
+const char* kPlanetVs = R"(#version 330 core
+layout(location = 0) in vec2 pos;
+out vec2 v_pos;
+void main() {
+  v_pos = pos;
+  gl_Position = vec4(pos.x / 320.0 - 1.0, 1.0 - pos.y / 240.0, 0.0, 1.0);
+})";
+const char* kPlanetFs = R"(#version 330 core
+uniform sampler2D tex;
+uniform vec2 centre;   // the disc's middle (game pixels)
+uniform float scale;   // window pixels per game pixel
+uniform float turn;    // map columns turned
+uniform bool snap;     // as the original: whole pixels, its rounding, no smoothing
+in vec2 v_pos;
+out vec4 colour;
+void main() {
+  vec2 p = v_pos - centre;
+  float r2 = dot(p, p), a = 1.0;
+  if (snap) {
+    if (r2 > 3600.0) discard;
+  } else {
+    a = clamp((60.0 - sqrt(r2)) * scale + 0.5, 0.0, 1.0);
+    if (a <= 0.0) discard;
+  }
+  float x = p.x, y = p.y;
+  float z = sqrt(max(0.0, 3600.0 - x * x - y * y));
+  float u = (degrees(atan(x, z)) + 90.0) * (256.0 / 360.0);
+  float v = (degrees(atan(y, sqrt(z * z + x * x))) + 90.0) * (168.0 / 180.0);
+  if (snap) {  // the upper half's rows as worked out, the lower half's mirrored from them
+    int row = y < 0.0 ? int(v) : 168 - int(168.0 - v);
+    colour = vec4(texelFetch(tex, ivec2((int(u) + int(turn)) & 255, clamp(row, 0, 167)), 0).rgb, 1.0);
+  } else {
+    colour = vec4(texture(tex, vec2((u + turn) / 256.0, clamp(v, 0.5, 167.5) / 168.0)).rgb, a);
+  }
+})";
+
 // What the game drew over the 3D: its own pixels where the alpha says so.
 const char* kOverFs = R"(#version 330 core
 uniform sampler2D screen;
@@ -441,6 +479,10 @@ bool GlView::init(SDL_Window* window) {
   star_prog_ = compile(kStarVs, kStarFs, error_);
   chart_prog_ = compile(kChartVs, kChartFs, error_);
   if (!chart_prog_) return false;
+  planet_prog_ = compile(kPlanetVs, kPlanetFs, error_);
+  if (!planet_prog_) return false;
+  gl.UseProgram(planet_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "tex"), 5);
   gl.UseProgram(chart_prog_);
   gl.Uniform1i(gl.GetUniformLocation(chart_prog_, "tex"), 5);
   if (!over_prog_) return false;
@@ -1451,6 +1493,126 @@ bool GlView::capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
   palette_key_ = palette_hash(palette);
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
   draw_chart(rgb, chart, over, palette, o, out_w, out_h);
+  return read_target(out_w, out_h, out);
+}
+
+void GlView::draw_screen(const uint32_t* rgb, int w, int h) {
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_BLEND);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  gl.ActiveTexture(GL_TEXTURE0);
+  if (!screen_tex_ || screen_w_ != 640 || screen_h_ != 480) {
+    if (screen_tex_) gl.DeleteTextures(1, &screen_tex_);
+    screen_tex_ = make_texture(GL_RGBA8, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
+    screen_w_ = 640;
+    screen_h_ = 480;
+  }
+  gl.BindTexture(GL_TEXTURE_2D, screen_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
+  gl.UseProgram(screen_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+void GlView::draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels) {
+  chart_vertices_.clear();
+  for (uint32_t i : pixels) {
+    if (i >= 640u * 480u) continue;
+    const float r = float((rgb[i] >> 16) & 255) / 255.0f, g = float((rgb[i] >> 8) & 255) / 255.0f, b = float(rgb[i] & 255) / 255.0f;
+    const float x0 = float(i % 640), y0 = float(i / 640), x1 = x0 + 1, y1 = y0 + 1;
+    const float c[6][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
+    for (const auto& v : c) chart_vertices_.push_back({v[0], v[1], r, g, b, 0, 0, 0, 0, 0, 0, 0, 0});
+  }
+  if (chart_vertices_.empty()) return;
+  gl.UseProgram(chart_prog_);
+  gl.BindVertexArray(chart_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, chart_vbo_);
+  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(chart_vertices_.size() * sizeof(ChartVertex)), chart_vertices_.data(), GL_STREAM_DRAW);
+  gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(chart_vertices_.size()));
+  gl.BindVertexArray(0);
+}
+
+// The planet as a sphere over the game's picture: its 120 x 120 window cleared to colour 0x80 (what
+// the original leaves round the disc), the sphere, then what was drawn over it (the pointer).
+void GlView::draw_planet(const uint32_t* rgb, const astro::PlanetScene& ps, const std::vector<uint32_t>& over,
+                         const uint32_t palette[256], const ChartOptions& o, int w, int h) {
+  ++frame_no_;
+  draw_screen(rgb, w, h);
+  const float s = float(w) / 640.0f;
+  auto wx = [&](int x) { return int(std::lround(double(x) * w / 640.0)); };
+  auto wy = [&](int y) { return int(std::lround(double(y) * h / 480.0)); };
+  gl.Enable(GL_SCISSOR_TEST);
+  gl.Scissor(wx(ps.x0), h - wy(ps.y0 + 120), wx(ps.x0 + 120) - wx(ps.x0), wy(ps.y0 + 120) - wy(ps.y0));
+  const uint32_t bg = palette[0x80];
+  gl.ClearColor(float((bg >> 16) & 255) / 255.0f, float((bg >> 8) & 255) / 255.0f, float(bg & 255) / 255.0f, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+  if (ps.picture && ps.picture->map.size() >= 256 * 168) {
+    const unsigned id = picture_texture(0x3c6ef372fe94f82bull ^ (uint64_t(uint32_t(ps.picture->type)) << 32) ^ uint64_t(uint32_t(ps.picture->seed)),
+                                        ps.picture->map.data(), 256, 168, -1, palette_key_, palette);
+    if (id) {
+      const bool smooth = !o.snap && o.filtered;
+      gl.ActiveTexture(GL_TEXTURE5);
+      gl.BindTexture(GL_TEXTURE_2D, id);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smooth ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, smooth ? GL_LINEAR : GL_NEAREST);
+      if (max_anisotropy_ > 0) gl.TexParameterf(GL_TEXTURE_2D, 0x84FE, smooth ? std::min(16.0f, max_anisotropy_) : 1.0f);
+      gl.ActiveTexture(GL_TEXTURE0);
+      gl.UseProgram(planet_prog_);
+      gl.Uniform2f(gl.GetUniformLocation(planet_prog_, "centre"), float(ps.x0 + 60), float(ps.y0 + 60));
+      gl.Uniform1f(gl.GetUniformLocation(planet_prog_, "scale"), s);
+      gl.Uniform1f(gl.GetUniformLocation(planet_prog_, "turn"), o.snap ? float(ps.turn & 255) : float(ps.turn_exact));
+      gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "snap"), o.snap ? 1 : 0);
+      chart_vertices_.clear();
+      const float x0 = float(ps.x0), y0 = float(ps.y0), x1 = x0 + 120, y1 = y0 + 120;
+      const float c[6][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}};
+      for (const auto& v : c) chart_vertices_.push_back({v[0], v[1], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+      gl.BindVertexArray(chart_vao_);
+      gl.BindBuffer(GL_ARRAY_BUFFER, chart_vbo_);
+      gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(chart_vertices_.size() * sizeof(ChartVertex)), chart_vertices_.data(), GL_STREAM_DRAW);
+      gl.Enable(GL_BLEND);
+      gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      gl.DrawArrays(GL_TRIANGLES, 0, 6);
+      gl.Disable(GL_BLEND);
+    }
+  }
+  draw_pixels(rgb, over);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.BindVertexArray(0);
+}
+
+void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
+                            const uint32_t palette[256], const ChartOptions& o) {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  int x, y, pw, ph;
+  fit(w, h, x, y, pw, ph);
+  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  bool ok = pw > 0 && ph > 0;
+  if (ok) {
+    int samples = std::max(1, o.samples);
+    while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
+  }
+  if (!ok) {
+    present(rgb, 640, 480, nullptr, palette);
+    return;
+  }
+  palette_key_ = palette_hash(palette);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_planet(rgb, planet, over, palette, o, tw, th);
+  show_target(tw, th);
+}
+
+bool GlView::capture_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
+                            const uint32_t palette[256], const ChartOptions& o, int out_w, int out_h,
+                            std::vector<uint32_t>& out) {
+  if (!target(out_w, out_h, std::max(1, o.samples))) return false;
+  palette_key_ = palette_hash(palette);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  draw_planet(rgb, planet, over, palette, o, out_w, out_h);
   return read_target(out_w, out_h, out);
 }
 

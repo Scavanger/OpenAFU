@@ -1074,6 +1074,14 @@ void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     if (a.planet.image[k] != 13) a.planet_screen[k] = a.planet.image[k];
   for (int y = 0; y < 120; ++y)
     for (int x = 0; x < 120; ++x) put(c, 0x8c + x, 0xb0 + y, a.planet_screen[std::size_t(y * 120 + x)]);
+  if (a.enhance.planet) {  // kept for the graphics card
+    PlanetScene& ps = a.planet_scene;
+    ps.valid = true;
+    ps.picture = &a.planet;
+    ps.turn = a.planet.turn;
+    ps.turn_exact = a.turn_override >= 0 || !a.enhance.smooth_spin ? double(a.planet.turn) : std::fmod(double(a.clock) / 16.0, 256.0);
+    ps.drawn = c.pixels;
+  }
 }
 
 // 0x5c901: a Federation unit (a special place)
@@ -1531,6 +1539,7 @@ void replay_chart(sprite::Canvas& c, const Astro& a) {
 void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   // the galaxy and sector charts kept for the graphics card
   a.chart.valid = false;
+  a.planet_scene.valid = false;
   a.chart.items.clear();
   std::vector<std::uint8_t> before;
   a.chart.pixels.clear();

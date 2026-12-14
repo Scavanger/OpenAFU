@@ -346,7 +346,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       {"GENERAL", "STEADY MOTION", [&] { return std::string(gs.subpixel ? "ON" : "OFF"); },
        [&] { gs.subpixel = !gs.subpixel; },
        "Shapes are placed exactly where they are, between pixels, so slow movement glides instead of stepping "
-       "a pixel at a time. Off: corners snap to whole pixels as in the original."},
+       "a pixel at a time. Off: corners on whole pixels, as the original."},
       {"GENERAL", "FULL COLOUR", [&] { return std::string(gs.true_colour ? "ON" : "OFF"); },
        [&] { gs.true_colour = !gs.true_colour; },
        "Light, haze and see-through parts of the 3D are worked out in millions of colours instead of the "
@@ -407,6 +407,19 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
        "The charts turn gradually, in parts of a degree, at the original's speed, instead of jumping a "
        "degree at a time.",
        [&] { return gs.star_maps; }},
+      {"PLANETS", "DRAWN BY CARD", [&] { return std::string(gs.planets ? "ON" : "OFF"); },
+       [&] { gs.planets = !gs.planets; },
+       "Astrogation's turning planet is drawn by the graphics card as a smooth round sphere of the "
+       "original's own surface. Needed by the other planet settings."},
+      {"PLANETS", "SMOOTH SURFACE", [&] { return std::string(gs.smooth_surface ? "ON" : "OFF"); },
+       [&] { gs.smooth_surface = !gs.smooth_surface; },
+       "The planet's surface is smoothed between its dots and calm towards the edge instead of blocky and "
+       "sparkling.",
+       [&] { return gs.planets; }},
+      {"PLANETS", "SMOOTH SPIN", [&] { return std::string(gs.smooth_spin ? "ON" : "OFF"); },
+       [&] { gs.smooth_spin = !gs.smooth_spin; },
+       "The planet turns gliding, at the original's speed, instead of in small jumps.",
+       [&] { return gs.planets; }},
   };
   const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
   // where each toggle's button is: three columns, a heading above each group, the explanation below
@@ -416,7 +429,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   {
     constexpr int kColumns = 3;
     const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 40, gap = 6;
-    float ty = 404;  // the top of the next row
+    float ty = 342;  // the top of the next row
     int column = 0;
     const char* group = nullptr;
     for (int k = 0; k < toggle_count; ++k) {
@@ -475,9 +488,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       buttons.push_back({{content_x, choose_y, 320, 64}, kFolder});
       buttons.push_back({{content_x + 340, choose_y, 360, 64}, kImage});
     } else {
-      buttons.push_back({{content_x, 328, 300, 60}, kClassic});
-      if (gl_ok) buttons.push_back({{content_x + 320, 328, 300, 60}, kEnhanced});
-      buttons.push_back({{content_x + 640, 328, 220, 60}, kDefaults});
+      buttons.push_back({{content_x, 278, 300, 52}, kClassic});
+      if (gl_ok) buttons.push_back({{content_x + 320, 278, 300, 52}, kEnhanced});
+      buttons.push_back({{content_x + 640, 278, 220, 52}, kDefaults});
       if (gl_ok && io.graphics.enhanced)
         for (int k = 0; k < toggle_count; ++k) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
     }
@@ -599,9 +612,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       big.draw(renderer, "HOW SHOULD OPENAFU DRAW?", content_x, 146, kOrange);
       // the introduction; in its place, what the setting pointed at does, or why enhanced cannot be had
       std::string intro =
-          "Classic shows every picture exactly as the original game drew it. Enhanced lets your graphics "
-          "card draw the 3D sharp at your screen's full resolution, with each improvement below switched on "
-          "or off. The game itself and your saved games are the same either way.";
+          "Classic shows every picture as the original drew it. Enhanced lets your graphics card draw it "
+          "sharp, with each improvement below on or off. The game and your saves are the same either way.";
       Colour intro_c = kPeach;
       if (!gl_ok) {
         intro = "Enhanced drawing needs OpenGL 3.3, which this computer's graphics card or driver does not offer (" +
@@ -614,8 +626,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
             intro_c = kOrange;
           }
       }
-      paragraph(intro, 196, intro_c, 3);
-      small.draw(renderer, "DRAWING", content_x, 318, kLilac);
+      paragraph(intro, 196, intro_c, 2);
+      small.draw(renderer, "DRAWING", content_x, 268, kLilac);
       for (const auto& [name, at] : group_heads)
         small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
       for (int k = 0; k < toggle_count; ++k) {  // the techniques (dimmed with Classic: they do not apply)
@@ -633,7 +645,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       // a short hint beside EXIT and ENGAGE
       std::string about;
       if (!gl_ok) about = "Classic: every picture as the original drew it.";
-      else if (io.graphics.enhanced) about = "Point at a setting to see what it does above; click it to change it.";
+      else if (io.graphics.enhanced) about = "Point at a setting to read about it; click it to change it.";
       else about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
       paragraph(about, about_y, kPeach, 2, 846 - content_x - 24);
     }

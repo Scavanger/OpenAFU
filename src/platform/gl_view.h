@@ -18,6 +18,7 @@
 
 namespace afu::astro {
 struct ChartScene;
+struct PlanetScene;
 }
 
 namespace afu::platform {
@@ -79,6 +80,13 @@ class GlView {
   bool capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
                      const uint32_t palette[256], const ChartOptions& options, int out_w, int out_h,
                      std::vector<uint32_t>& out);
+  // Astrogation's system view with its turning planet drawn by the graphics card as a sphere (options:
+  // snap, samples, full_resolution and filtered, as for the charts).
+  void present_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
+                      const uint32_t palette[256], const ChartOptions& options);
+  bool capture_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
+                      const uint32_t palette[256], const ChartOptions& options, int out_w, int out_h,
+                      std::vector<uint32_t>& out);
   // Window coordinates (as in mouse events) to the game's 640 x 480 screen.
   void to_game(float wx, float wy, float& gx, float& gy) const;
 
@@ -99,6 +107,13 @@ class GlView {
   // index, or -1), cached by `key` (with the colours' key).
   unsigned picture_texture(uint64_t key, const uint8_t* pixels, int w, int h, int transparent, uint64_t palette_key,
                            const uint32_t palette[256]);
+  void draw_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
+                   const uint32_t palette[256], const ChartOptions& options, int w, int h);
+  // draws the classic screen and returns the window's pixels per game pixel
+  void draw_screen(const uint32_t* rgb, int w, int h);
+  // solid squares over game pixels (over / leftover), drawn with the chart program
+  void draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels);
+  unsigned planet_prog_ = 0;
   unsigned chart_prog_ = 0, chart_vao_ = 0, chart_vbo_ = 0;
   uint64_t palette_key_ = 0;  // the chart's colours (for its pictures' textures)
   struct ChartVertex {
