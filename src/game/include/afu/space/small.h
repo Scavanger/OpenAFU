@@ -30,17 +30,6 @@ inline void weapon_buttons_full(Mem& m) {
   for (std::uint32_t i = 0x1f; i < 0x25; ++i) m.w32(m.r32(list + i * 0x54 + 0x20) + 4, 100);
   m.w8(m.g(0x210e04), 1);
 }
-// 0x96c73: every vertex of an object's model (+0x18 → +8: submeshes of 0x2c, each count at +0 and
-// vertices at +0xc) scaled by `scale`.
-inline void scale_model(Mem& m, std::uint32_t object, float scale) {
-  const std::uint32_t model = m.r32(m.r32(object + 0x18) + 8);
-  for (std::int32_t s = 0; s < std::int32_t(m.r32(model + 4)); ++s) {
-    const std::uint32_t sm = m.r32(model + 8) + std::uint32_t(s) * 0x2c;
-    for (std::int32_t v = 0; v < std::int32_t(m.r32(sm)); ++v) {
-      const std::uint32_t p = m.r32(sm + 0xc) + std::uint32_t(v) * 0xc;
-      for (std::uint32_t k = 0; k < 3; ++k) m.wf(p + 4 * k, float(double(m.rf(p + 4 * k)) * double(scale)));
-    }
-  }
-}
+// 0x96c73 (scale a model): space::scale_model in setup.h.
 
 }  // namespace afu::space
