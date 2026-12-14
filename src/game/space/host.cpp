@@ -19,6 +19,7 @@
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
+#include "afu/space/help.h"
 #include "afu/space/menu.h"
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
@@ -529,11 +530,22 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       return t - 2 + m_.r32(t + 4 * std::uint32_t(std::int32_t(std::int16_t(arg(1)))));
     }
     // --- stdio (the options file)
-    case 0xb0d1e: {
+    case 0xb0d1e: {  // fopen(name, mode): reading, or writing (kept until fclose writes it whole)
+      if (text(arg(1)).find('w') != std::string::npos) {
+        streams_.push_back({{}, 0, true, text(arg(0))});
+        return std::uint32_t(streams_.size());
+      }
       auto bytes = services_.save_file(text(arg(0)));
       if (!bytes) return 0;
       streams_.push_back({std::move(*bytes), 0});
       return std::uint32_t(streams_.size());
+    }
+    case 0xb1123: {  // fwrite(data, size, count, stream)
+      if (arg(3) == 0 || arg(3) > streams_.size() || !streams_[arg(3) - 1].writing) return 0;
+      Stream& s = streams_[arg(3) - 1];
+      const std::uint32_t n = arg(1) * arg(2);
+      for (std::uint32_t k = 0; k < n; ++k) s.bytes.push_back(m_.r8(arg(0) + k));
+      return arg(2);
     }
     case 0xb0dcd: {
       if (arg(3) == 0 || arg(3) > streams_.size()) return 0;
@@ -544,7 +556,14 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       s.pos += n;
       return arg(1) ? std::uint32_t(n / arg(1)) : 0;
     }
-    case 0xb0f7e: return 0;
+    case 0xb0f7e: {  // fclose
+      if (arg(0) != 0 && arg(0) <= streams_.size()) {
+        Stream& s = streams_[arg(0) - 1];
+        if (s.writing && !services_.write_save_file(s.name, s.bytes)) return 0xffffffff;
+        s = Stream{};
+      }
+      return 0;
+    }
     // --- screen library
     case 0x35064:
       for (std::uint32_t k = 0; k < 4; ++k) m_.w16(m_.g(0x159518) + 2 * k, std::uint16_t(m_.r32(arg(0) + 4 * k)));
@@ -1025,6 +1044,15 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       scene_->made.emplace_back(arg(0), away::make_actor(scene_->bank, file, std::int32_t(m_.r32(m_.g(0x159554)))));
       return arg(0);
     }
+    case 0x2421e:  // (record, x, y): the window's anchor
+      if (scene_)
+        if (away::Actor* a = scene_->find(arg(0))) away::move_to(*a, std::int32_t(arg(1)), std::int32_t(arg(2)));
+      return 0;
+    case 0x97e30: {  // F1: the options screen; the clock it puts back holds the battle still
+      run_native(a, args);
+      clock_base_ = m_.r32(m_.g(0x159554)) - std::uint32_t(std::uint64_t(services_.milliseconds()) * 728 / 10000) * 4;
+      return 0;
+    }
     case 0x124b8:  // (record, depth)
       if (scene_)
         if (away::Actor* a = scene_->find(arg(0))) a->depth = std::int32_t(arg(1));
@@ -1070,18 +1098,20 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       if (scene_->listed.empty()) scene_->have_background = false;
       return arg(0);
     }
-    default: {
-      if (!scratch_base_) scratch(4);
-      const std::uint32_t esp = native_stack_;
-      if (space_button(m_, *this, a, args.empty() ? 0 : args[0], esp)) return 0;
-      native_stack_ -= 0x2000;
-      const auto r = space_native(a, m_, *this, args, esp);
-      native_stack_ += 0x2000;
-      if (r) return std::uint32_t(*r);
-      if (on_missing) on_missing(a, args);
-      return 0;
-    }
+    default: return run_native(a, args);
   }
+}
+
+std::uint32_t CombatHost::run_native(std::uint32_t a, const std::vector<std::uint32_t>& args) {
+  if (!scratch_base_) scratch(4);
+  const std::uint32_t esp = native_stack_;
+  if (space_button(m_, *this, a, args.empty() ? 0 : args[0], esp)) return 0;
+  native_stack_ -= 0x2000;
+  const auto r = space_native(a, m_, *this, args, esp);
+  native_stack_ += 0x2000;
+  if (r) return std::uint32_t(*r);
+  if (on_missing) on_missing(a, args);
+  return 0;
 }
 
 }  // namespace afu::space

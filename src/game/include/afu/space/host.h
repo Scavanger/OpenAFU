@@ -97,6 +97,12 @@ class CombatServices {
   virtual std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) = 0;
   // A file in the player's save folder ("savegame\\options.dat"); nullopt if there is none.
   virtual std::optional<std::vector<std::uint8_t>> save_file(const std::string& name) = 0;
+  // A file of the save folder written whole (the options file, 0x9a277); false if it cannot be.
+  virtual bool write_save_file(const std::string& name, const std::vector<std::uint8_t>& bytes) {
+    (void)name;
+    (void)bytes;
+    return false;
+  }
   // A finished frame: 640×480 palette indices and the 256-colour palette (6-bit VGA values).
   virtual void present(const std::uint8_t* pixels, const std::uint8_t* palette) = 0;
   // Enhanced drawing (GpuCapture::active): the 3D of the frame that present() shows next.
@@ -170,6 +176,8 @@ class CombatHost final : public Fallback {
   CombatHost(ArenaMem& m, CombatServices& services);
   ~CombatHost();
   std::uint32_t call(std::uint32_t original, std::initializer_list<std::uint32_t> args) override;
+  // A native by its original address (the space natives, the panel buttons); 0 and on_missing if none.
+  std::uint32_t run_native(std::uint32_t original, const std::vector<std::uint32_t>& args);
 
   // The heap the host allocates from (zero-filled, never reused within a battle).
   std::uint32_t alloc(std::uint32_t size);
@@ -221,7 +229,7 @@ class CombatHost final : public Fallback {
   std::size_t file_pos_ = 0;
   bool file_open_ = false;
   // stdio files (0xb0d1e): handle → bytes and position.
-  struct Stream { std::vector<std::uint8_t> bytes; std::size_t pos = 0; };
+  struct Stream { std::vector<std::uint8_t> bytes; std::size_t pos = 0; bool writing = false; std::string name; };
   std::vector<Stream> streams_;
 };
 

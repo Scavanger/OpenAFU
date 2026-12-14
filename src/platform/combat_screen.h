@@ -120,8 +120,9 @@ class CombatSession {
   afu::space::MouseState mouse_;
   std::deque<std::uint32_t> keys_;
   // tests: AFU_COMBATCLICK="ms,x,y;..." clicks at those times of the battle; AFU_COMBATSHOTS="prefix:ms,..."
-  // saves prefix_<ms>.bmp then
-  std::vector<std::array<int, 3>> clicks_;
+  // saves prefix_<ms>.bmp then; AFU_COMBATKEYS="ms,scan,char;..." presses a key (hex scan code and
+  // character, as the keyboard gives them)
+  std::vector<std::array<int, 3>> clicks_, test_keys_;
   int up_at_ = -1;
   std::vector<int> shots_;
   std::string shots_prefix_;

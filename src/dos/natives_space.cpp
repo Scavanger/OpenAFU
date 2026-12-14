@@ -17,6 +17,7 @@
 #include "afu/space/damage.h"
 #include "afu/space/sensors.h"
 #include "afu/space/gfx.h"
+#include "afu/space/help.h"
 #include "afu/space/menu.h"
 #include "afu/space/lists.h"
 #include "afu/space/models.h"
@@ -2166,6 +2167,87 @@ uint64_t native_load_options(NativeCall& c) {  // 0x9a387
   GuestMem m(c);
   GuestFallback fallback(c);
   space::load_options(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_help_screen(NativeCall& c) {  // 0x97e30
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_screen(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_help_open(NativeCall& c) {  // 0x98042
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_open(m, fallback);
+  return 0;
+}
+uint64_t native_help_loop(NativeCall& c) {  // 0x98384
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_loop(m, fallback, c.esp);
+  return 0;
+}
+uint64_t native_help_close(NativeCall& c) {  // 0x996e9
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_close(m, fallback);
+  return 0;
+}
+uint64_t native_help_key_name(NativeCall& c) {  // 0x97fec
+  GuestMem m(c);
+  return space::help_key_name(m, c.arg(0));
+}
+uint64_t native_help_key_rows(NativeCall& c) {  // 0x98288
+  GuestMem m(c);
+  space::help_key_rows(m);
+  return 0;
+}
+uint64_t native_help_key_row(NativeCall& c) {  // 0x99555
+  GuestMem m(c);
+  space::help_key_row(m, int32_t(c.arg(0)), c.arg(1), c.arg(2), (c.arg(3) & 0xff) != 0);
+  return 0;
+}
+uint64_t native_help_key_row_error(NativeCall& c) {  // 0x99b33
+  GuestMem m(c);
+  space::help_key_row_error(m, int32_t(c.arg(0)));
+  return 0;
+}
+uint64_t native_help_duplicates(NativeCall& c) {  // 0x99a56
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::help_duplicates(m, fallback) ? 1 : 0;
+}
+uint64_t native_help_switch(NativeCall& c) {  // 0x99f74
+  GuestMem m(c);
+  space::help_switch(m, int32_t(c.arg(0)), int32_t(c.arg(1)), c.arg(2), c.arg(3), c.arg(4));
+  return 0;
+}
+uint64_t native_help_detail_lines(NativeCall& c) {  // 0x9a0cc
+  GuestMem m(c);
+  space::help_detail_lines(m);
+  return 0;
+}
+uint64_t native_help_sound(NativeCall& c) {  // 0x9a1f3
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_sound(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_help_switch_press(NativeCall& c) {  // 0x99c17
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_switch_press(m, fallback, c.arg(0));
+  return 0;
+}
+uint64_t native_help_button_press(NativeCall& c) {  // 0x9980f
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  return space::help_button_press(m, fallback, c.arg(0), c.esp) ? 1 : 0;
+}
+uint64_t native_help_save_options(NativeCall& c) {  // 0x9a277
+  GuestMem m(c);
+  GuestFallback fallback(c);
+  space::help_save_options(m, fallback, c.esp);
   return 0;
 }
 uint64_t native_release_bridge_sounds(NativeCall& c) {  // 0x6231d

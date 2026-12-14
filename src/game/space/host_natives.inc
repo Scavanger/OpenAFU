@@ -1698,6 +1698,93 @@
   space::load_options(m, fallback, esp);
   return 0;
     }
+    case 0x97e30: {  // native_help_screen
+  
+  
+  space::help_screen(m, fallback, esp);
+  return 0;
+    }
+    case 0x98042: {  // native_help_open
+  
+  
+  space::help_open(m, fallback);
+  return 0;
+    }
+    case 0x98384: {  // native_help_loop
+  
+  
+  space::help_loop(m, fallback, esp);
+  return 0;
+    }
+    case 0x996e9: {  // native_help_close
+  
+  
+  space::help_close(m, fallback);
+  return 0;
+    }
+    case 0x97fec: {  // native_help_key_name
+  
+  
+  return space::help_key_name(m, a(0));
+    }
+    case 0x98288: {  // native_help_key_rows
+  
+  
+  space::help_key_rows(m);
+  return 0;
+    }
+    case 0x99555: {  // native_help_key_row
+  
+  
+  space::help_key_row(m, int32_t(a(0)), a(1), a(2), (a(3) & 0xff) != 0);
+  return 0;
+    }
+    case 0x99b33: {  // native_help_key_row_error
+  
+  
+  space::help_key_row_error(m, int32_t(a(0)));
+  return 0;
+    }
+    case 0x99a56: {  // native_help_duplicates
+  
+  
+  return space::help_duplicates(m, fallback) ? 1 : 0;
+    }
+    case 0x99f74: {  // native_help_switch
+  
+  
+  space::help_switch(m, int32_t(a(0)), int32_t(a(1)), a(2), a(3), a(4));
+  return 0;
+    }
+    case 0x9a0cc: {  // native_help_detail_lines
+  
+  
+  space::help_detail_lines(m);
+  return 0;
+    }
+    case 0x9a1f3: {  // native_help_sound
+  
+  
+  space::help_sound(m, fallback, a(0));
+  return 0;
+    }
+    case 0x99c17: {  // native_help_switch_press
+  
+  
+  space::help_switch_press(m, fallback, a(0));
+  return 0;
+    }
+    case 0x9980f: {  // native_help_button_press
+  
+  
+  return space::help_button_press(m, fallback, a(0), esp) ? 1 : 0;
+    }
+    case 0x9a277: {  // native_help_save_options
+  
+  
+  space::help_save_options(m, fallback, esp);
+  return 0;
+    }
     case 0x6231d: {  // native_release_bridge_sounds
   
   

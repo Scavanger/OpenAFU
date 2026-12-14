@@ -125,6 +125,19 @@ class CombatSession::Services final : public afu::space::CombatServices {
     if (!in) return std::nullopt;
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
   }
+  bool write_save_file(const std::string& name, const std::vector<std::uint8_t>& bytes) override {
+    std::string rel = name;
+    if (rel.rfind(".\\", 0) == 0) rel = rel.substr(2);
+    std::replace(rel.begin(), rel.end(), '\\', '/');
+    const fs::path path = s_.io_.save_root / fs::u8path(rel);
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    if (s_.io_.log) s_.io_.log("combat: wrote " + rel);
+    return bool(out);
+  }
   void show_frame(const std::uint8_t* pixels, const std::uint8_t* palette, bool battle) {
     frame_.assign(pixels, pixels + 640 * 480);
     draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);  // colours 0x8f / 0x80 of the standard palette
@@ -254,6 +267,14 @@ CombatSession::CombatSession(CombatScreenIo io, afu::space::CombatState& state, 
     for (const char* p = c; *p;) {
       int ms = 0, x = 0, y = 0;
       if (std::sscanf(p, "%d,%d,%d", &ms, &x, &y) == 3) clicks_.push_back({ms, x, y});
+      const char* q = std::strchr(p, ';');
+      if (!q) break;
+      p = q + 1;
+    }
+  if (const char* c = SDL_getenv("AFU_COMBATKEYS"))
+    for (const char* p = c; *p;) {
+      int ms = 0, scan = 0, ch = 0;
+      if (std::sscanf(p, "%d,%x,%x", &ms, &scan, &ch) == 3) test_keys_.push_back({ms, scan, ch});
       const char* q = std::strchr(p, ';');
       if (!q) break;
       p = q + 1;
@@ -428,6 +449,11 @@ void CombatSession::test_input() {
     event(d);
     up_at_ = now + 100;
     c[0] = -1;
+  }
+  for (auto& k : test_keys_) {
+    if (k[0] < 0 || now < k[0]) continue;
+    if (keys_.size() < 16) keys_.push_back(std::uint32_t((k[1] & 0xff) << 8 | (k[2] & 0xff)) << 16);
+    k[0] = -1;
   }
   if (up_at_ >= 0 && now >= up_at_) {
     SDL_Event u{};

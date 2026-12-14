@@ -4,6 +4,6 @@ add_library(afu-game STATIC game.cpp script/condition.cpp script/alter.cpp scrip
   space/engineering.cpp space/fx.cpp space/ai.cpp space/weapons.cpp space/sensors.cpp space/panels.cpp space/scanner.cpp space/damage.cpp
   space/space_loop.cpp
   space/submesh_program.cpp space/gfx.cpp space/ui.cpp space/lists.cpp space/models.cpp space/release.cpp space/levels.cpp space/tactics.cpp
-    space/menu.cpp space/widgets.cpp space/host.cpp space/arena.cpp space/buttons.cpp space/warp.cpp space/viewport.cpp space/decode.cpp space/setup.cpp space/sound.cpp space/gpu_capture.cpp)
+    space/menu.cpp space/widgets.cpp space/host.cpp space/arena.cpp space/buttons.cpp space/warp.cpp space/help.cpp space/viewport.cpp space/decode.cpp space/setup.cpp space/sound.cpp space/gpu_capture.cpp)
 target_include_directories(afu-game PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(afu-game PUBLIC afu-formats)
