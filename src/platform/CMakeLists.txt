@@ -5,7 +5,7 @@ target_link_libraries(afu-glview PUBLIC afu-dos SDL3::SDL3)
 # The earlier version: the original program (STTNG.OVL) run in OpenAFU's own x86 emulator. Kept for
 # developers, to compare the game against the original; not part of the player downloads.
 add_executable(openafu-emu WIN32 emu_main.cpp)
-target_link_libraries(openafu-emu PRIVATE afu-glview)
+target_link_libraries(openafu-emu PRIVATE afu-dos SDL3::SDL3)  # the original picture only: no graphics-card drawing
 target_compile_definitions(openafu-emu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
 
 # Draws a saved 3D frame (dos_run "ms:g" with AFU_R3D) with OpenGL into a picture, for checking the

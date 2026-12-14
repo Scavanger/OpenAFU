@@ -10,8 +10,8 @@
 //                 while starting to choose again), and options: "skip_title=0" makes the title
 //                 card wait as in the original (by default any key or click ends it and the
 //                 Spectrum HoloByte logo follows), "cpu=<instructions per ms>" fixes the
-//                 emulated processor speed (default: adapts), "hires3d=0" leaves the space
-//                 combat's 3D to the game (original resolution) instead of the graphics card.
+//                 emulated processor speed (default: adapts).
+//                 The picture is always the original game's own, unchanged (no enhancements).
 //                 Developers can instead give
 //                 "program=<STTNG.OVL>" and "data=<folder>" lines.
 //   save/         the game's own settings file (sttng.ini) and saved games. The original
@@ -40,9 +40,7 @@
 #include <vector>
 
 #include "afu/dos/dos_machine.h"
-#include "afu/dos/scene3d.h"
 #include "afu/dos/shadow.h"
-#include "gl_view.h"
 
 namespace fs = std::filesystem;
 
@@ -61,7 +59,6 @@ bool g_cpu_auto = true;
 bool g_skip_title = true;  // any key or click ends the title card (openafu.ini skip_title=0: only Esc, as originally)
 // Native functions: "native=shadow|replace|off" for all, "native.<name>=..." for one (see shadow.h).
 std::map<std::string, afu::dos::Shadow::Mode> g_native_modes;
-int g_hires3d = -1;        // space combat 3D: -1 as sharp as the window, 0 original, n times the original resolution
 constexpr double kCpuMin = 30000, kCpuMax = 400000;
 
 // UTF-8 text <-> paths (folder names may contain any characters).
@@ -179,32 +176,15 @@ int main(int, char**) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return 1;
   }
-  // The picture is drawn with OpenGL (gl_view.h: the space combat's 3D on the graphics card, with
-  // smoothed edges); if the graphics driver cannot, with SDL's own renderer.
+  // The picture is the original game's own, unchanged: the emulator version shows the original only
+  // (OpenAFU's enhancements are in the native engine, openafu).
 #ifndef AFU_VERSION
 #define AFU_VERSION "development"
 #endif
   const char* title = "OpenAFU " AFU_VERSION " - Star Trek: The Next Generation, A Final Unity";
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-  SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
-  SDL_Window* window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
-  if (!window) {  // no smoothing then
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
-    window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
-  }
-  if (!window) window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE);
-  afu::platform::GlView glview;
-  std::string gl_problem;
-  const bool use_gl = window && !std::getenv("AFU_NO_GL") && glview.init(window);
-  if (!use_gl) gl_problem = glview.error();
-  if (use_gl) SDL_GL_SetSwapInterval(1);
-  SDL_Renderer* renderer = window && !use_gl ? SDL_CreateRenderer(window, nullptr) : nullptr;
-  if (!window || (!use_gl && !renderer)) {
+  SDL_Window* window = SDL_CreateWindow(title, kW * 2, kH * 2, SDL_WINDOW_RESIZABLE);
+  SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
+  if (!window || !renderer) {
     SDL_Log("window failed: %s", SDL_GetError());
     SDL_Quit();
     return 1;
@@ -250,10 +230,6 @@ int main(int, char**) {
                           : v == "shadow" ? afu::dos::Shadow::Mode::Shadow : afu::dos::Shadow::Mode::Off;
         if (key == "native") g_native_modes["*"] = mode;
         else if (key.rfind("native.", 0) == 0) g_native_modes[key.substr(7)] = mode;
-      } else if (line.rfind("hires3d=", 0) == 0) {
-        const std::string v = line.substr(8);
-        g_hires3d = v == "auto" ? -1 : std::clamp(std::atoi(v.c_str()), 0, 6);
-        if (g_hires3d == 1) g_hires3d = 0;
       }
     }
   }
@@ -315,8 +291,7 @@ int main(int, char**) {
     std::snprintf(buf, sizeof buf, "game program STTNG.OVL: %zu bytes, fingerprint %08x", prog.size(), h);
     log_line(buf);
   }
-  log_line(use_gl ? "drawing: OpenGL (space combat 3D on the graphics card)"
-                  : "drawing: SDL renderer (OpenGL not available: " + gl_problem + ")");
+  log_line("drawing: the original picture, unchanged");
 
   afu::dos::Config cfg;
   cfg.game = game;
@@ -337,7 +312,6 @@ int main(int, char**) {
     else std::snprintf(buf, sizeof buf, "game clock not found: waiting loops run in full");
     log_line(buf);
   }
-  // Space combat: the game's 3D views drawn natively at the window's resolution (scene3d.h).
   // Native code standing in for the original's functions, checked against it (shadow.h).
   afu::dos::Shadow shadow(machine);
   if (!g_native_modes.empty()) {
@@ -348,15 +322,6 @@ int main(int, char**) {
       log_line("native functions: off (they are written for the English 1.01a program)");
     }
   }
-  afu::dos::Scene3D scene(machine.memory(), afu::dos::DosMachine::kProgramShift);
-  if (g_hires3d != 0 && !scene.attach(machine.cpu(), true)) {
-    log_line("space combat 3D: left to the game (this game version is not the one OpenAFU knows)");
-    g_hires3d = 0;
-  }
-  SDL_Texture* layer_texture = nullptr;
-  int layer_w = 0, layer_h = 0;
-  std::vector<uint32_t> layer, padded;
-  afu::dos::GpuFrame gpu_frame;
   std::vector<uint8_t> indices;
   uint32_t palette[256];
   SDL_HideCursor();  // the game draws its own pointer
@@ -463,9 +428,7 @@ int main(int, char**) {
           break;
         }
         case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-          if (renderer) SDL_ConvertEventToRenderCoordinates(renderer, &e);
-          else if (e.type == SDL_EVENT_MOUSE_MOTION) glview.to_game(e.motion.x, e.motion.y, e.motion.x, e.motion.y);
-          else glview.to_game(e.button.x, e.button.y, e.button.x, e.button.y);
+          SDL_ConvertEventToRenderCoordinates(renderer, &e);
           if (e.type == SDL_EVENT_MOUSE_MOTION) { mx = e.motion.x; my = e.motion.y; }
           else {
             mx = e.button.x; my = e.button.y;
@@ -563,12 +526,6 @@ int main(int, char**) {
     }
     int fw = kW, fh = kH;
     machine.frame(rgb, fw, fh, &indices, palette);
-    if (use_gl) {
-      const bool three_d = g_hires3d != 0 && scene.active() && fw == kW && fh == kH && indices.size() == size_t(kW) * kH &&
-                           scene.build_gpu(scene.last_frame(), indices.data(), gpu_frame);
-      glview.present(rgb.data(), fw, fh, three_d ? &gpu_frame : nullptr, palette);
-      continue;
-    }
     if (fw != tex_w || fh != tex_h) {  // the films can use another video mode
       SDL_DestroyTexture(texture);
       texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, fw, fh);
@@ -580,35 +537,6 @@ int main(int, char**) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    if (g_hires3d != 0 && scene.active() && fw == kW && fh == kH && indices.size() == size_t(kW) * kH) {
-      int scale = g_hires3d;
-      if (scale < 0) {  // as many times the original as the window is high
-        int ow = 0, oh = 0;
-        SDL_GetRenderOutputSize(renderer, &ow, &oh);
-        scale = std::clamp((std::min(ow * kH, oh * kW) / kW + kH - 1) / kH, 2, 6);
-      }
-      int rect[4];
-      if (scene.render_layer(scene.last_frame(), scale, indices.data(), palette, layer, rect)) {
-        const int w = rect[2] * scale, h = rect[3] * scale;
-        // One see-through column and row more, so smoothing at the edges never picks up old pixels.
-        padded.assign(size_t(w + 1) * size_t(h + 1), 0);
-        for (int y = 0; y < h; ++y)
-          std::copy_n(layer.data() + size_t(y) * size_t(w), w, padded.data() + size_t(y) * size_t(w + 1));
-        if (!layer_texture || w + 1 > layer_w || h + 1 > layer_h) {
-          if (layer_texture) SDL_DestroyTexture(layer_texture);
-          layer_w = std::max(w + 1, layer_w);
-          layer_h = std::max(h + 1, layer_h);
-          layer_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, layer_w, layer_h);
-          SDL_SetTextureBlendMode(layer_texture, SDL_BLENDMODE_BLEND);
-          SDL_SetTextureScaleMode(layer_texture, SDL_SCALEMODE_LINEAR);
-        }
-        const SDL_Rect area{0, 0, w + 1, h + 1};
-        SDL_UpdateTexture(layer_texture, &area, padded.data(), (w + 1) * 4);
-        const SDL_FRect from{0, 0, float(w), float(h)};
-        const SDL_FRect to{float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3])};
-        SDL_RenderTexture(renderer, layer_texture, &from, &to);
-      }
-    }
     SDL_RenderPresent(renderer);
   }
   quitting = true;
@@ -619,9 +547,8 @@ int main(int, char**) {
     if (!r.empty()) log_line(r);
   }
   if (audio) SDL_DestroyAudioStream(audio);
-  if (layer_texture) SDL_DestroyTexture(layer_texture);
   if (texture) SDL_DestroyTexture(texture);
-  if (renderer) SDL_DestroyRenderer(renderer);
+  SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(window);
   SDL_Quit();
   return 0;

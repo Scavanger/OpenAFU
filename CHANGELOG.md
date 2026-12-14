@@ -2,7 +2,7 @@
 
 ## Next version (not released yet)
 
-- OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`.
+- OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`. It now always shows the original game exactly as it was, with no graphics-card drawing or other enhancements; those are in `openafu` only.
 - The launcher: shown on every start. Its GAME SOURCE page asks for the game's folder, CD drive or CD image, checks it at once and remembers it (CD images are read in place, as before); with a working copy remembered it opens ready, and ENGAGE or Enter starts the game. Holding Shift is no longer needed.
 - The launcher's ENHANCEMENTS page: Classic or Enhanced drawing. Enhanced draws the window with the graphics card (OpenGL 3.3). Without OpenGL 3.3 OpenAFU uses Classic by itself, and the log says which drawing is in use.
 - Enhanced drawing, space combat: the ships, beams and shields are drawn by the graphics card at your screen's resolution, with smooth edges (4× or 8×), shapes placed between pixels and perspective-correct textures, using the game's own models, textures, lighting and colours. The panels and text stay the original art on top. Each of these has its own switch on the ENHANCEMENTS page. The game, its timing and saved games are exactly the same as in Classic.

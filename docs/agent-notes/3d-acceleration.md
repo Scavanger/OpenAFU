@@ -3,6 +3,7 @@
 Goal (the maintainer, 2026-11-30): the public release ships only once combat is drawn by the graphics card. The maintainer rejected the first, CPU-drawn high-resolution layer as "not 3D accelerated".
 
 ## Status
+- **2026-12-14: removed from openafu-emu.** Rule (the maintainer): the emulator build stays purely original going forward. emu_main.cpp now draws only the original picture with SDL's renderer; no GlView, no Scene3D, no `hires3d=`. Scene3D and afu-gl-test remain as developer tools. The graphics-card drawing lives in the native engine (3d-rendering-plan.md).
 - The window now draws with **OpenGL 3.3** (`src/platform/gl_view.{h,cpp}`, commit after 0e43483). It is delivered to OpenAFU-test and waiting for the maintainer to test.
 - The game's screen is a texture. The combat 3D is real GPU triangles with a depth buffer and 4× MSAA.
 - The shader does the original fillers' lookups:
