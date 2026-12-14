@@ -5,6 +5,7 @@
 
 #include <initializer_list>
 
+#include "afu/space/gpu_capture.h"
 #include "afu/space/math3d.h"
 
 namespace afu::space {
@@ -26,7 +27,9 @@ void put_pixel(Mem& m, std::int32_t x, std::int32_t y, std::uint8_t colour) {
   const std::int16_t sx = std::int16_t(x), sy = std::int16_t(y);
   if (sx < std::int16_t(m.r16(m.g(0x159518))) || sx > std::int16_t(m.r16(m.g(0x15951c)))) return;
   if (sy < std::int16_t(m.r16(m.g(0x15951a))) || sy > std::int16_t(m.r16(m.g(0x15951e)))) return;
-  m.w8(m.r32(m.g(0x150350) + std::uint32_t(y) * 4) + std::uint32_t(x), colour);
+  const std::uint32_t at = m.r32(m.g(0x150350) + std::uint32_t(y) * 4) + std::uint32_t(x);
+  if (GpuCapture* c = GpuCapture::active; c && c->in_star()) c->star_pixel(x, y, m.r8(at), colour);
+  m.w8(at, colour);
 }
 
 void clear_rows(Mem& m, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t value) {
@@ -143,8 +146,15 @@ void move_stars(Mem& m, std::uint32_t star) {
       sx = truncate_to_int(double(sx) * double(scale) + double(cx));
       sy = truncate_to_int(double(sy) * double(scale) + double(cy));
     }
-    if (sx - 4 >= gi(m, 0x16838c) && sx + 4 <= gi(m, 0x168394) && sy - 4 >= gi(m, 0x168390) && sy + 4 <= gi(m, 0x168398))
+    if (sx - 4 >= gi(m, 0x16838c) && sx + 4 <= gi(m, 0x168394) && sy - 4 >= gi(m, 0x168390) && sy + 4 <= gi(m, 0x168398)) {
+      GpuCapture* const capture = GpuCapture::active;
+      if (capture) {  // (where the star is exactly, for drawing it between pixels)
+        const double s = unit ? 1.0 : double(scale);
+        capture->star_begins(float(double(m.rf(star + 4)) * s + cx), float(double(m.rf(star + 8)) * s + cy), sx, sy);
+      }
       draw_star(m, sx, sy, m.r32(star));
+      if (capture) capture->star_ends();
+    }
   }
 }
 

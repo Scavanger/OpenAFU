@@ -6,6 +6,8 @@
 - The launcher: shown on every start. Its GAME SOURCE page asks for the game's folder, CD drive or CD image, checks it at once and remembers it (CD images are read in place, as before); with a working copy remembered it opens ready, and ENGAGE or Enter starts the game. Holding Shift is no longer needed.
 - The launcher's ENHANCEMENTS page: Classic or Enhanced drawing. Enhanced draws the window with the graphics card (OpenGL 3.3). Without OpenGL 3.3 OpenAFU uses Classic by itself, and the log says which drawing is in use.
 - Enhanced drawing, space combat: the ships, beams and shields are drawn by the graphics card at your screen's resolution, with smooth edges (4× or 8×), shapes placed between pixels and perspective-correct textures, using the game's own models, textures, lighting and colours. The panels and text stay the original art on top. Each of these has its own switch on the ENHANCEMENTS page. The game, its timing and saved games are exactly the same as in Classic.
+- Enhanced drawing, space combat, full colour: light, distance haze and see-through parts worked out in millions of colours from the same rules the game's 256-colour tables were made with, so hulls are shaded without bands, with the light worked out for every point from the ships' own shapes and lights; textures smoothed up close and blended down with distance (no sparkle), sharp on slanted surfaces; shields and other see-through texture parts with soft edges. Each can be switched off on the ENHANCEMENTS page.
+- Enhanced drawing, space combat: the stars are fine round points that glide smoothly between pixels as the view turns.
 
 ## 0.1.2-alpha
 

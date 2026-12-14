@@ -21,6 +21,18 @@ struct CapturedCorner {
   float x = 0, y = 0, z = 0;          // view space
   std::int32_t fog = 0, light = 0;    // 0..0x10000 and 0..0x20000 (rows: (v + 0x800) >> 12)
   std::int32_t u = 0, v = 0;          // texel position, 16.16
+  // the direction the light was worked out for (emit.cpp: the corner's or the face's normal)
+  float nx = 0, ny = 0, nz = 0;
+  bool has_normal = false;
+};
+
+// The lights a corner's light was worked out with (emit.cpp light_level: 0x23707c count, 0x237088
+// ambient, directions at 0x236f64 + 0x1c i + 0x10): ambient + the sum of the positive dot products,
+// at most 2 (as 16.16, 0x10000 with no lights).
+struct CapturedLights {
+  float ambient = 0;
+  std::int32_t count = 0;
+  float direction[10][3] = {};
 };
 
 // One 3D view (0xbcd34 starts each): the projection sx = x * kx / z + cx (rounded), the view's place on
@@ -43,6 +55,7 @@ struct CapturedPolygon {
   std::uint8_t kind = 0;
   bool chosen = false, depth = true, tex = false, shade = false, fog = false, zero_skip = false, translucent = false;
   bool from_view = true;               // corners from the view positions (else rebuilt from the screen ones)
+  std::int32_t lights = -1;            // into lights, when the corners have normals
 };
 
 struct CapturedTexture {
@@ -53,6 +66,14 @@ struct CapturedTexture {
   std::vector<std::uint8_t> pixels;    // palette indices, width x height
 };
 
+// A pixel of a star (stars.cpp draw_star): where it is, the colour, what was there before, and how far
+// its star's exact position lies from the whole pixel the game drew it at.
+struct CapturedStarPixel {
+  std::int16_t x = 0, y = 0;
+  float dx = 0, dy = 0;
+  std::uint8_t colour = 0, before = 0;
+};
+
 struct CapturedFrame {
   std::vector<CapturedView> views;
   std::vector<CapturedCorner> corners;
@@ -60,6 +81,12 @@ struct CapturedFrame {
   std::vector<CapturedTexture> textures;
   std::vector<std::uint8_t> shade;     // 33 rows x 256 (0x24e384)
   std::vector<std::uint8_t> fog;       // 17 rows x 256 (0x23c784)
+  // What the tables were made from (setup.cpp build_shade_table / build_haze_table): light row k gives
+  // min(colour * k / 16, light colour), haze row k mixes the colour toward the haze colour by k / 16.
+  std::int32_t light_colour[3] = {255, 255, 255};  // 0x237098, 0x237094, 0x237090
+  std::uint8_t haze = 0;                           // the haze colour's palette index (0x260490)
+  std::vector<CapturedStarPixel> stars;            // in the order drawn (before the 3D)
+  std::vector<CapturedLights> lights;
   // Per screen pixel (640 x 480): 1 where a filler's value is still there at the flush (the 3D's own
   // pixel); the screen as it was before the 3D (where a filler wrote first: what it found; elsewhere:
   // when the first view began); 1 where something else drew after the 3D began (drawn over it).
@@ -84,6 +111,23 @@ class GpuCapture {
   // 0xbde24 / 0xbe0ac chose a filler for the polygon being drawn (known: false for one not native).
   void filler(bool known, std::uint8_t kind, bool depth, bool tex, bool shade, bool fog, bool zero_skip,
               bool translucent);
+  // emit.cpp: corner k of the polygon being emitted had its light worked out for this normal.
+  void corner_normal(std::uint32_t k, const float* n) {
+    if (k >= kMaxCorners) return;
+    normal_[k][0] = n[0], normal_[k][1] = n[1], normal_[k][2] = n[2];
+    normal_set_[k] = true;
+  }
+  // stars.cpp: a star is drawn, exactly at (x, y) on the screen, at whole pixels (sx, sy); its pixels follow.
+  void star_begins(float x, float y, std::int32_t sx, std::int32_t sy) {
+    in_star_ = true;
+    star_dx_ = x - float(sx);
+    star_dy_ = y - float(sy);
+  }
+  void star_ends() { in_star_ = false; }
+  bool in_star() const { return in_star_; }
+  void star_pixel(std::int32_t x, std::int32_t y, std::uint8_t old, std::uint8_t value) {
+    f_.stars.push_back({std::int16_t(x), std::int16_t(y), star_dx_, star_dy_, value, old});
+  }
   // A filler writes a pixel.
   void pixel(std::uint32_t address, std::uint8_t old, std::uint8_t value) {
     const std::uint32_t i = address - screen_;
@@ -106,6 +150,12 @@ class GpuCapture {
   CapturedFrame f_;
   std::uint32_t screen_ = 0;           // the back buffer's address
   bool started_ = false;
+  bool in_star_ = false;
+  static constexpr std::uint32_t kMaxCorners = 64;
+  float normal_[kMaxCorners][3] = {};
+  bool normal_set_[kMaxCorners] = {};
+  std::int32_t pending_lights_ = -1;
+  float star_dx_ = 0, star_dy_ = 0;
   std::vector<CapturedCorner> pending_;
   std::vector<std::uint8_t> start_, first_, written_;
   std::vector<std::uint32_t> stamp_;

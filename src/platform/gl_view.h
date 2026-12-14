@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "afu/dos/scene3d.h"
@@ -23,6 +24,14 @@ struct SceneOptions {
   bool perspective = false;  // texture, light and fog interpolated with perspective (else across the screen, as the original)
   int samples = 4;           // anti-aliasing samples per pixel (1: none)
   bool full_resolution = true;  // at the window's resolution (else at 640 x 480, enlarged)
+  // full colour: textures, light and haze worked out in true colour instead of through the 256-colour tables
+  bool true_colour = false;
+  bool smooth_textures = false;  // (true colour) bilinear between texels, mipmaps and trilinear between them
+  bool anisotropic = false;      // (true colour) sharp textures on surfaces seen at a slant
+  bool smooth_lighting = false;  // (true colour) light and haze as they are, not in 33 / 17 steps
+  bool clean_cutouts = false;    // (true colour, anti-aliasing) soft edges on see-through texture parts
+  // the stars drawn by the card: placed between pixels, as fine round dots (snap: whole pixels, squares)
+  bool sharp_stars = false;
 };
 
 class GlView {
@@ -85,6 +94,23 @@ class GlView {
   unsigned scene3_prog_[2] = {}, over_prog_ = 0;  // [0] across the screen, [1] with perspective
   unsigned fog_tex_ = 0, under_tex_ = 0, over_tex_ = 0;
   unsigned scene3_vao_ = 0, scene3_vbo_ = 0;
+  unsigned star_prog_ = 0, star_vao_ = 0, star_vbo_ = 0;
+  struct StarVertex {
+    float x, y;     // game pixels
+    float lx, ly;   // -1..1 across the dot
+    float r, g, b;  // colour
+  };
+  std::vector<StarVertex> star_vertices_;
+  // true-colour textures, by their pixels, the colours and whether texel 0 is see-through
+  struct CachedTexture {
+    unsigned id = 0;
+    int width = 0, height = 0;
+    long used = 0;
+  };
+  std::unordered_map<uint64_t, CachedTexture> textures_;
+  long frame_no_ = 0;
+  float max_anisotropy_ = 0;
+  unsigned texture_for(const space::CapturedTexture& t, bool cutout, uint64_t palette_key, const uint32_t palette[256]);
   unsigned target_fb_ = 0, target_rb_[2] = {}, resolve_fb_ = 0, resolve_rb_ = 0;
   int target_w_ = 0, target_h_ = 0, target_samples_ = 0;
   struct SceneVertex {
@@ -93,11 +119,15 @@ class GlView {
     float ax, ay, aw, ah;          // the texture's place in the atlas
     float alpha;
     float inv_z;                   // 1 / z (the depth)
-    int32_t flags, colour;         // 1 texture, 2 light, 4 fog, 8 texel 0 see-through; the one colour
+    float nx, ny, nz;              // the corner's normal (per-pixel light)
+    int32_t flags, colour;         // 1 texture, 2 light, 4 fog, 8 texel 0 see-through, 16 per-pixel light; the one colour
   };
   struct SceneRun {
     int first, count, view;
     bool depth, blend;
+    int lights;        // the lights for per-pixel light (-1: none)
+    unsigned texture;  // true colour: the polygons' texture
+    bool cutout;       // texel 0 see-through (soft edges by coverage)
   };
   std::vector<SceneVertex> scene_vertices_;
   std::vector<SceneRun> runs_;

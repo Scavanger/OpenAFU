@@ -2,6 +2,7 @@
 #include "afu/space/gpu_capture.h"
 #include "afu/space/emit.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "afu/space/math3d.h"
@@ -122,7 +123,12 @@ struct Emitter {
   std::int32_t vertex_light(std::int32_t idx) {
     float n[3];
     m.rfv(m.r32(m.g(0x2369cc)) + std::uint32_t(idx * 0xc), n, 3);
+    note_normal(n);
     return light_level(m, n);
+  }
+  // (for drawing by the graphics card: the normal this corner's light comes from)
+  void note_normal(const float* n) {
+    if (GpuCapture* c = GpuCapture::active) c->corner_normal((a - m.g(kListA)) / 0x1c, n);
   }
 };
 
@@ -159,11 +165,13 @@ void emit_polygons(Mem& m, EmitHost& host, std::uint32_t mesh) {
     e.a = m.g(kListA);
     e.b = m.g(kListB);
     float nn[3];
+    float face_normal[3];
     auto face_light = [&]() {
       float n[3];
       m.rfv(normal, n, 3);
       if (v == 2)
         for (float& x : n) x = -x;
+      std::copy(n, n + 3, face_normal);
       return light_level(m, n);
     };
     enum { Kind1, Kind3, Flat, FlatHi, After } go;
@@ -218,6 +226,7 @@ void emit_polygons(Mem& m, EmitHost& host, std::uint32_t mesh) {
             const std::int32_t idx = e.corner();
             if (!fixed) m.w32(e.a + 0xc, std::uint32_t(fog_level(m, e.view_distance(e.b))));
             e.tex(idx, w1, h1);
+            if (face) e.note_normal(face_normal);
             m.w32(e.a + 0x10, std::uint32_t(face ? light : e.vertex_light(idx)));
             e.next();
           }

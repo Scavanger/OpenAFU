@@ -3,6 +3,8 @@
 #include "afu/space/gpu_capture.h"
 
 #include <algorithm>
+#include <cstring>
+#include <iterator>
 
 #include "afu/space/mem.h"
 
@@ -16,7 +18,9 @@ std::int32_t i32(Mem& m, std::uint32_t a) { return std::int32_t(m.r32(a)); }
 
 void GpuCapture::start_frame(Mem& m) {
   started_ = true;
+  std::vector<CapturedStarPixel> stars = std::move(f_.stars);  // (the stars come before the 3D)
   f_ = CapturedFrame{};
+  f_.stars = std::move(stars);
   f_.valid = true;
   pending_.clear();
   screen_ = m.r32(m.g(0x10534c));
@@ -61,6 +65,7 @@ void GpuCapture::view_begins(Mem& m) {
 
 void GpuCapture::corners(Mem& m, std::uint32_t list_a, std::uint32_t list_b, std::int32_t count) {
   pending_.resize(count > 0 ? std::size_t(count) : 0);
+  bool normals = false;
   for (std::size_t k = 0; k < pending_.size(); ++k) {
     const std::uint32_t a = list_a + 0x1c * std::uint32_t(k), b = list_b + 0x10 * std::uint32_t(k);
     CapturedCorner& c = pending_[k];
@@ -71,6 +76,23 @@ void GpuCapture::corners(Mem& m, std::uint32_t list_a, std::uint32_t list_b, std
     c.light = i32(m, a + 0x10);
     c.u = i32(m, a + 0x14);
     c.v = i32(m, a + 0x18);
+    if (k < kMaxCorners && normal_set_[k]) {
+      c.nx = normal_[k][0], c.ny = normal_[k][1], c.nz = normal_[k][2];
+      c.has_normal = normals = true;
+    }
+  }
+  std::fill(std::begin(normal_set_), std::end(normal_set_), false);
+  pending_lights_ = -1;
+  if (normals) {  // the lights now (the same set as the last polygon's, usually)
+    CapturedLights l;
+    l.count = std::clamp(i32(m, m.g(0x23707c)), 0, 10);
+    l.ambient = m.rf(m.g(0x237088));
+    for (std::int32_t i = 0; i < l.count; ++i)
+      for (int j = 0; j < 3; ++j) l.direction[i][j] = m.rf(m.g(0x236f64) + 0x1c * std::uint32_t(i) + 0x10 + 4 * std::uint32_t(j));
+    const bool same = !f_.lights.empty() && f_.lights.back().count == l.count && f_.lights.back().ambient == l.ambient &&
+                      std::memcmp(f_.lights.back().direction, l.direction, sizeof l.direction) == 0;
+    if (!same) f_.lights.push_back(l);
+    pending_lights_ = std::int32_t(f_.lights.size()) - 1;
   }
 }
 
@@ -121,6 +143,7 @@ void GpuCapture::polygon(Mem& m, std::uint32_t list, std::int32_t count, std::ui
   if (!pending_.empty()) {
     f_.corners.insert(f_.corners.end(), pending_.begin(), pending_.end());
     p.count = std::int32_t(pending_.size());
+    p.lights = pending_lights_;
     pending_.clear();
   } else {
     // drawn without the emitter: the corners rebuilt from their screen positions and depths
@@ -170,7 +193,10 @@ void GpuCapture::filler(bool known, std::uint8_t kind, bool depth, bool tex, boo
 }
 
 bool GpuCapture::finish(Mem& m, CapturedFrame& out) {
-  if (!started_) return false;
+  if (!started_) {
+    f_.stars.clear();
+    return false;
+  }
   started_ = false;
   pending_.clear();
   f_.mine.assign(kPixels, 0);
@@ -189,6 +215,10 @@ bool GpuCapture::finish(Mem& m, CapturedFrame& out) {
   }
   f_.shade.resize(33 * 256);
   for (std::uint32_t k = 0; k < f_.shade.size(); ++k) f_.shade[k] = m.r8(m.g(0x24e384) + k);
+  f_.light_colour[0] = i32(m, m.g(0x237098));
+  f_.light_colour[1] = i32(m, m.g(0x237094));
+  f_.light_colour[2] = i32(m, m.g(0x237090));
+  f_.haze = std::uint8_t(m.r32(m.g(0x260490)));
   f_.fog.resize(17 * 256);
   for (std::uint32_t k = 0; k < f_.fog.size(); ++k) f_.fog[k] = m.r8(m.g(0x23c784) + k);
   const bool any = f_.valid && !f_.polygons.empty();

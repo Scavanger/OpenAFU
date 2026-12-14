@@ -34,7 +34,9 @@ void ask_for_gl33() {
 }  // namespace
 
 namespace {
-const char* const kSettingKeys[] = {"graphics=", "resolution=", "antialiasing=", "subpixel=", "perspective="};
+const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=",
+                                    "smoothlighting=", "cleancutouts=", "sharpstars="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -49,6 +51,12 @@ bool GraphicsSettings::read_line(const std::string& line) {
     antialiasing = v == "8" ? 8 : (v == "off" || v == "0" || v == "1") ? 0 : 4;
   } else if (starts_with(line, "subpixel=")) subpixel = on("subpixel=");
   else if (starts_with(line, "perspective=")) perspective = on("perspective=");
+  else if (starts_with(line, "truecolour=")) true_colour = on("truecolour=");
+  else if (starts_with(line, "smoothtextures=")) smooth_textures = on("smoothtextures=");
+  else if (starts_with(line, "anisotropic=")) anisotropic = on("anisotropic=");
+  else if (starts_with(line, "smoothlighting=")) smooth_lighting = on("smoothlighting=");
+  else if (starts_with(line, "cleancutouts=")) clean_cutouts = on("cleancutouts=");
+  else if (starts_with(line, "sharpstars=")) sharp_stars = on("sharpstars=");
   else return false;
   return true;
 }
@@ -58,7 +66,13 @@ std::vector<std::string> GraphicsSettings::lines() const {
           std::string("resolution=") + (full_resolution ? "full" : "game"),
           "antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")),
           std::string("subpixel=") + (subpixel ? "on" : "off"),
-          std::string("perspective=") + (perspective ? "on" : "off")};
+          std::string("perspective=") + (perspective ? "on" : "off"),
+          std::string("truecolour=") + (true_colour ? "on" : "off"),
+          std::string("smoothtextures=") + (smooth_textures ? "on" : "off"),
+          std::string("anisotropic=") + (anisotropic ? "on" : "off"),
+          std::string("smoothlighting=") + (smooth_lighting ? "on" : "off"),
+          std::string("cleancutouts=") + (clean_cutouts ? "on" : "off"),
+          std::string("sharpstars=") + (sharp_stars ? "on" : "off")};
 }
 
 bool GraphicsSettings::is_setting(const std::string& line) {
@@ -198,6 +212,7 @@ void Display::check_scene(const std::uint32_t* rgb, const afu::space::CapturedFr
   o.snap = true;
   o.perspective = false;
   o.samples = 1;
+  o.sharp_stars = true;  // (on whole pixels as squares: the stars' path checked too)
   std::vector<std::uint32_t> out;
   if (!gl_->capture_scene(rgb, scene, palette, o, 640, 480, out)) {
     check_report_("glcheck3d: the off-screen picture could not be made");
@@ -220,6 +235,55 @@ void Display::check_scene(const std::uint32_t* rgb, const afu::space::CapturedFr
     ++bad;
     const int x = int(i % 640), y = int(i / 640);
     if (!nearby(rgb, x, y, out[i]) && !nearby(out.data(), x, y, rgb[i])) ++noticed;
+  }
+  // Full colour with no smoothing: the same shapes as the graphics card's 256-colour picture just made,
+  // each colour as the 256-colour tables round it, so a pixel more than the rounding away (largest
+  // step in the tables: about 40) is counted, and noticeably when no pixel around it is that close.
+  SceneOptions tc = o;
+  tc.true_colour = true;
+  std::vector<std::uint32_t> full;
+  if (gl_->capture_scene(rgb, scene, palette, tc, 640, 480, full)) {
+    auto distance = [](std::uint32_t a, std::uint32_t b) {
+      int d = 0;
+      for (int s = 0; s < 24; s += 8) d = std::max(d, std::abs(int((a >> s) & 255) - int((b >> s) & 255)));
+      return d;
+    };
+    constexpr int kRounding = 40;
+    for (std::size_t i = 0; i < full.size(); ++i) {
+      if (distance(full[i], out[i]) <= kRounding) continue;
+      ++colour_off_;
+      const int x = int(i % 640), y = int(i / 640);
+      bool close = false;
+      for (int j = -1; j <= 1 && !close; ++j)
+        for (int k = -1; k <= 1 && !close; ++k) {
+          const int xx = x + k, yy = y + j;
+          close = xx >= 0 && xx < 640 && yy >= 0 && yy < 480 && distance(full[i], out[yy * 640 + xx]) <= kRounding;
+        }
+      if (!close) ++colour_noticed_;
+    }
+  }
+  // Per-pixel light starts from each corner's normal and the lights: worked out again for the
+  // corners, the light must be the one the original worked out (emit.cpp light_level).
+  for (const auto& p : scene.polygons) {
+    if (p.lights < 0 || std::size_t(p.lights) >= scene.lights.size()) continue;
+    const auto& l = scene.lights[std::size_t(p.lights)];
+    for (int k = 0; k < p.count; ++k) {
+      const auto& c = scene.corners[std::size_t(p.first + k)];
+      if (!c.has_normal) continue;
+      std::int32_t v = 0x10000;
+      if (l.count > 0) {
+        float sum = l.ambient;
+        for (int i = 0; i < l.count; ++i) {
+          const float* d = l.direction[i];
+          const float dot = float((double(d[1]) * double(c.ny) + double(d[0]) * double(c.nx)) + double(d[2]) * double(c.nz));
+          if (dot > 0.0f) sum = float(double(sum) + double(dot));
+        }
+        const double t = std::trunc(double(sum) * 65536.0);
+        v = t > 0x20000 ? 0x20000 : std::int32_t(t);
+      }
+      ++lit_corners_;
+      if (v != c.light) ++lit_wrong_;
+    }
   }
   ++scene_checked_;
   scene_pixels_ += mine;
@@ -282,6 +346,7 @@ void Display::check_scene(const std::uint32_t* rgb, const afu::space::CapturedFr
       save(px, t.width, t.height, ("tex" + std::to_string(k)).c_str());
     }
     save(classic, 640, 480, "classic");
+    if (!full.empty()) save(full, 640, 480, "fullcolour");
     save(out, 640, 480, "gpu");
     save(diff, 640, 480, "diff");
     std::vector<std::uint32_t> big;
@@ -299,6 +364,12 @@ SceneOptions Display::scene_options() const {
   o.samples = std::max(1, settings_.antialiasing);
   o.snap = !settings_.subpixel;
   o.perspective = settings_.perspective;
+  o.true_colour = settings_.true_colour;
+  o.smooth_textures = settings_.true_colour && settings_.smooth_textures;
+  o.anisotropic = o.smooth_textures && settings_.anisotropic;
+  o.smooth_lighting = settings_.true_colour && settings_.smooth_lighting;
+  o.clean_cutouts = settings_.true_colour && settings_.clean_cutouts;
+  o.sharp_stars = settings_.sharp_stars;
   return o;
 }
 
@@ -375,7 +446,11 @@ void Display::report_check() {
     check_report_("glcheck3d: " + std::to_string(scene_checked_) + " frames with 3D; per frame " +
                   std::to_string(scene_pixels_ / scene_checked_) + " 3D pixels, " +
                   std::to_string(scene_bad_ / scene_checked_) + " differ from classic (most " +
-                  std::to_string(scene_max_) + "), " + std::to_string(scene_noticed_ / scene_checked_) + " noticeably");
+                  std::to_string(scene_max_) + "), " + std::to_string(scene_noticed_ / scene_checked_) +
+                  " noticeably; full colour: " + std::to_string(colour_off_ / scene_checked_) +
+                  " beyond the 256 colours' rounding of the same shapes, " + std::to_string(colour_noticed_ / scene_checked_) +
+                  " noticeably; per-pixel light: " + std::to_string(lit_wrong_) + " of " + std::to_string(lit_corners_) +
+                  " corners not as the original");
   if (!check_report_ || !checked_) return;
   check_report_("glcheck: " + std::to_string(checked_) + " pictures compared, " + std::to_string(check_bad_frames_) +
                 " differ (" + std::to_string(check_bad_pixels_) + " pixels)");

@@ -331,6 +331,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     std::function<std::string()> value;
     std::function<void()> next;
     const char* about;
+    std::function<bool()> applies;  // (null: always) false: shown dimmed, it needs another setting
   };
   GraphicsSettings& gs = io.graphics;
   const Toggle toggles[] = {
@@ -346,17 +347,47 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
        [&] { gs.subpixel = !gs.subpixel; },
        "Shapes are placed exactly where they are, between pixels, so slow movement glides instead of stepping "
        "a pixel at a time. Off: corners snap to whole pixels as in the original."},
+      {"GENERAL", "FULL COLOUR", [&] { return std::string(gs.true_colour ? "ON" : "OFF"); },
+       [&] { gs.true_colour = !gs.true_colour; },
+       "Light, haze and see-through parts of the 3D are worked out in millions of colours instead of the "
+       "original's 256, so shading has no steps. Needed by the smoothing settings."},
       {"SPACE COMBAT", "PERSPECTIVE", [&] { return std::string(gs.perspective ? "ON" : "OFF"); },
        [&] { gs.perspective = !gs.perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
        "turn (the original's shortcut)."},
+      {"SPACE COMBAT", "SHARP STARS", [&] { return std::string(gs.sharp_stars ? "ON" : "OFF"); },
+       [&] { gs.sharp_stars = !gs.sharp_stars; },
+       "The stars behind a battle are fine round points that glide smoothly as the view turns, instead of "
+       "jumping from pixel to pixel."},
+      {"SPACE COMBAT", "SMOOTH TEXTURES", [&] { return std::string(gs.smooth_textures ? "ON" : "OFF"); },
+       [&] { gs.smooth_textures = !gs.smooth_textures; },
+       "Hull textures are smoothed between their dots up close and blended down for distant ships, so they "
+       "neither look blocky nor sparkle. Off: the crisp dots of the original.",
+       [&] { return gs.true_colour; }},
+      {"SPACE COMBAT", "SLANTED SURFACES", [&] { return std::string(gs.anisotropic ? "SHARP" : "SOFT"); },
+       [&] { gs.anisotropic = !gs.anisotropic; },
+       "With smooth textures: hull surfaces seen at a flat angle stay sharp instead of blurring "
+       "(anisotropic filtering).",
+       [&] { return gs.true_colour && gs.smooth_textures; }},
+      {"SPACE COMBAT", "SMOOTH LIGHTING", [&] { return std::string(gs.smooth_lighting ? "ON" : "OFF"); },
+       [&] { gs.smooth_lighting = !gs.smooth_lighting; },
+       "Light is worked out for every point of a hull from the shape's curves, and it and the distance haze "
+       "change gradually instead of in visible bands.",
+       [&] { return gs.true_colour; }},
+      {"SPACE COMBAT", "CLEAN CUT-OUTS", [&] { return std::string(gs.clean_cutouts ? "ON" : "OFF"); },
+       [&] { gs.clean_cutouts = !gs.clean_cutouts; },
+       "With smooth edges: see-through parts of textures, such as shields, get soft edges and fade properly "
+       "with distance instead of breaking up.",
+       [&] { return gs.true_colour && gs.antialiasing > 0; }},
   };
   const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
-  // where each toggle's button is: two columns, a heading above each group
+  // where each toggle's button is: three columns, a heading above each group, the explanation below
   std::vector<SDL_FRect> toggle_box(static_cast<size_t>(toggle_count));
   std::vector<std::pair<std::string, float>> group_heads;
+  float about_y = 684;
   {
-    const float col_w = 492, row_h = 50, gap = 12;
+    constexpr int kColumns = 3;
+    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 44, gap = 8;
     float ty = 404;  // the top of the next row
     int column = 0;
     const char* group = nullptr;
@@ -370,12 +401,14 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         group_heads.push_back({group, ty + 18});
         ty += 28;
       }
-      toggle_box[size_t(k)] = {content_x + float(column) * (col_w + 20), ty, col_w, row_h};
-      if (++column == 2) {
+      toggle_box[size_t(k)] = {content_x + float(column) * (col_w + space), ty, col_w, row_h};
+      if (++column == kColumns) {
         column = 0;
         ty += row_h + gap;
       }
     }
+    if (column) ty += row_h + gap;
+    about_y = ty + 40;
   }
   enum Page { kSourcePage, kEnhancePage };
   Page page = kSourcePage;
@@ -545,11 +578,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
       for (int k = 0; k < toggle_count; ++k) {  // the techniques (dimmed with Classic: they do not apply)
         const SDL_FRect& b = toggle_box[size_t(k)];
-        const bool live = gl_ok && io.graphics.enhanced;
+        const bool live = gl_ok && io.graphics.enhanced && (!toggles[k].applies || toggles[k].applies());
         const std::string value = toggles[k].value();
         const bool off = value == "OFF";
         Colour c = off ? kLilac : kOrange;
-        if (!live) c = dimmed(c);
+        if (!live) c = dimmed(dimmed(c));
         else if (inside(b, mx, my)) c = lighter(c);
         p.pill(b.x, b.y, b.w, b.h, c);
         body.draw(renderer, toggles[k].name, b.x + 34, b.y + b.h - 13, kBlack);
@@ -569,7 +602,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       } else {
         about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
       }
-      paragraph(about, 684, about_c, 2);
+      paragraph(about, about_y, about_c, 2);
     }
 
     for (const auto& b : buttons) {

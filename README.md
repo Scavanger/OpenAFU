@@ -39,6 +39,12 @@ All other keys and the mouse work as in the original game.
 | `antialiasing=4`, `8` or `off` | Enhanced: smoothing of the 3D's edges |
 | `subpixel=on` or `off` | Enhanced: 3D shapes placed between pixels (off: snapped to whole pixels as in the original) |
 | `perspective=on` or `off` | Enhanced: combat textures follow the perspective (off: the original's shortcut) |
+| `truecolour=on` or `off` | Enhanced: the 3D's light, haze and see-through parts in full colour (off: the original 256 colours) |
+| `smoothtextures=on` or `off` | Enhanced, full colour: textures smoothed up close and blended down far away |
+| `anisotropic=on` or `off` | Enhanced, smooth textures: surfaces seen at a slant stay sharp |
+| `smoothlighting=on` or `off` | Enhanced, full colour: light worked out for every point of a hull, light and haze without visible bands |
+| `cleancutouts=on` or `off` | Enhanced, full colour, smooth edges: soft edges on see-through texture parts (shields) |
+| `sharpstars=on` or `off` | Enhanced: combat's stars as fine points that glide between pixels |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |

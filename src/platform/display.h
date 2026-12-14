@@ -32,6 +32,12 @@ struct GraphicsSettings {
   int antialiasing = 4;         // antialiasing=off | 4 | 8: samples per pixel at the 3D's edges
   bool subpixel = true;         // subpixel=on | off: corners where they really are (else on whole game pixels)
   bool perspective = true;      // perspective=on | off: textures, light and haze follow the perspective
+  bool true_colour = true;      // truecolour=on | off: the 3D's colours in full colour (else the 256-colour tables)
+  bool smooth_textures = true;  // smoothtextures=on | off: (full colour) bilinear, mipmaps, trilinear
+  bool anisotropic = true;      // anisotropic=on | off: (smooth textures) sharp on slanted surfaces
+  bool smooth_lighting = true;  // smoothlighting=on | off: (full colour) light and haze without steps
+  bool clean_cutouts = true;    // cleancutouts=on | off: (full colour, smooth edges) soft see-through edges
+  bool sharp_stars = true;      // sharpstars=on | off: combat's stars as fine dots placed between pixels
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);
@@ -103,6 +109,8 @@ class Display {
   // the 3D's check: frames compared, the 3D's own pixels, pixels that differ, the most in one frame
   long scene_checked_ = 0, scene_max_ = 0;
   long long scene_pixels_ = 0, scene_bad_ = 0, scene_noticed_ = 0;
+  long long colour_off_ = 0, colour_noticed_ = 0;
+  long long lit_corners_ = 0, lit_wrong_ = 0;  // per-pixel light: corners worked out again from their normals  // full colour, unsmoothed: beyond the 256 colours' rounding
 };
 
 }  // namespace afu::platform
