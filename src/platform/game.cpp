@@ -52,6 +52,7 @@
 #include "watchdog.h"
 #include "combat_screen.h"
 #include "display.h"
+#include "options_menu.h"
 #include "source_picker.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
@@ -325,6 +326,26 @@ static void make_window(const std::string& title) {
 static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
 
+// The drawing settings (from the launcher or combat's F1 menu) into openafu.ini beside the program, after its
+// game= line; the file's other lines are kept.
+static void remember_graphics() {
+  const char* base_c = SDL_GetBasePath();
+  const fs::path ini = (base_c ? from_utf8(base_c) : fs::current_path()) / "openafu.ini";
+  std::vector<std::string> lines;
+  if (std::ifstream in(ini); in)
+    for (std::string line; std::getline(in, line);) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+      if (!afu::platform::GraphicsSettings::is_setting(line)) lines.push_back(line);
+    }
+  std::size_t at = 0;
+  for (std::size_t k = 0; k < lines.size(); ++k)
+    if (lines[k].rfind("game=", 0) == 0) at = k + 1;
+  const auto settings = g.graphics.lines();
+  lines.insert(lines.begin() + std::ptrdiff_t(at), settings.begin(), settings.end());
+  std::ofstream out(ini);
+  for (const auto& l : lines) out << l << "\n";
+}
+
 // Where the game's files come from, and how the game is drawn. Developers list folders in openafu.ini ("data="
 // lines, read by each session). Players pick their copy of the game (a folder, CD drive or CD image) and the
 // drawing (classic or enhanced) in the launcher, shown on every start; they are remembered as "game=" and
@@ -346,6 +367,7 @@ static bool choose_game() {
       g.graphics.read_line(line);
       lines.push_back(line);
     }
+  g.graphics.after_reading();
   if (developer) return true;
   std::string problem;
   if (!picked.empty()) {
@@ -1709,7 +1731,22 @@ static int session(int argc, char** argv) {
   std::function<void(int)> after_combat;
   std::unique_ptr<CombatSoundsOn> combat_sounds;
   std::unique_ptr<CombatSession> combat;
-  enum class CombatStep { Running, Engineering, Conversation } combat_step = CombatStep::Running;
+  enum class CombatStep { Running, Engineering, Conversation, Options } combat_step = CombatStep::Running;
+  // F1 in combat with enhanced drawing: OpenAFU's menu over the paused battle
+  afu::platform::OptionsMenu options_menu(g.graphics, combat_scan_code);
+  std::uint64_t menu_shown = ~0ull;  // the menu's picture last given to the display
+  // tests: AFU_MENUSHOTS="prefix:ms,..." saves the window (menu and battle) at those times while the menu is open
+  std::vector<int> menu_shots;
+  std::string menu_shots_prefix;
+  if (const char* c = SDL_getenv("AFU_MENUSHOTS"); c && std::strchr(c, ':')) {
+    menu_shots_prefix.assign(c, std::strchr(c, ':'));
+    for (const char* p = std::strchr(c, ':') + 1; *p;) {
+      menu_shots.push_back(std::atoi(p));
+      const char* q = std::strchr(p, ',');
+      if (!q) break;
+      p = q + 1;
+    }
+  }
   auto start_combat = [&] {
     if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
     if (g.program.empty())
@@ -2747,11 +2784,67 @@ static int session(int argc, char** argv) {
           host.ship_hold = false;
           view_talk(combat->talk_object(), combat->talk_text());
           break;
+        case CombatSession::Wait::Options:  // the F1 menu: shown below until it changes something or closes
+          options_menu.show(combat->options_info(), combat->options_settings());
+          combat->set_test_sink([&](const SDL_Event& e) { options_menu.event(e); });
+          combat_step = CombatStep::Options;
+          SDL_ShowCursor();
+          continue;
         case CombatSession::Wait::Done:
           finish_combat();
           if (!running) break;
           continue;
       }
+    }
+    if (combat && combat_step == CombatStep::Options) {  // the battle paused under the F1 menu
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT) running = false;
+        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        else {
+          g.display.convert_event(e);
+          options_menu.event(e);
+        }
+      }
+      combat->poll_tests();
+      if (!running) {
+        g.display.set_overlay(nullptr, 0, 0);
+        combat.reset();
+        break;
+      }
+      if (options_menu.graphics_changed()) {  // a drawing switch: shown at once, remembered
+        g.display.set_settings(g.graphics);
+        remember_graphics();
+        log_line("drawing: " + [] {
+          std::string t;
+          for (const auto& l : g.graphics.lines()) t += (t.empty() ? "" : ", ") + l;
+          return t;
+        }());
+      }
+      if (options_menu.changed() || !options_menu.open()) {  // combat applies it (and saves options.dat)
+        combat->options_settings() = options_menu.settings();
+        combat->set_options_open(options_menu.open());
+        if (!options_menu.open()) {
+          g.display.set_overlay(nullptr, 0, 0);
+          menu_shown = ~0ull;
+          combat->set_test_sink(nullptr);
+          SDL_HideCursor();
+        }
+        combat_step = CombatStep::Running;
+        combat_next_frame = 0;
+        continue;
+      }
+      if (const std::uint32_t* menu = options_menu.picture(); menu && options_menu.version() != menu_shown) {
+        g.display.set_overlay(menu, afu::platform::OptionsMenu::width(), afu::platform::OptionsMenu::height());
+        menu_shown = options_menu.version();
+      }
+      if (!menu_shots.empty() && g.test_start && int(test_ticks() - g.test_start) >= menu_shots.front()) {
+        g.display.save_next(menu_shots_prefix + "_" + std::to_string(menu_shots.front()) + ".bmp");
+        menu_shots.erase(menu_shots.begin());
+      }
+      g.display.present_combat(combat->frame().data(), combat->scene(), combat->palette());
+      SDL_Delay(15);
+      continue;
     }
     const int now_ms = int(test_ticks() - g.test_start);
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {

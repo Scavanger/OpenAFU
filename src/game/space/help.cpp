@@ -606,4 +606,80 @@ void help_screen(Mem& m, Fallback& fallback, std::uint32_t esp) {
   m.w32(m.g(0x159554), clock);
 }
 
+// ---- enhanced drawing's menu (OpenAFU's own; not in the original)
+
+namespace {
+std::string c_string(Mem& m, std::uint32_t at) {
+  std::string out;
+  for (std::uint32_t k = 0; k < 64 && at; ++k) {
+    const char c = char(m.r8(at + k));
+    if (!c) break;
+    out += c;
+  }
+  return out;
+}
+const std::uint32_t kDetail[3] = {0, 0x3000, 0x3800};
+}  // namespace
+
+CombatSettings read_combat_settings(Mem& m) {
+  CombatSettings s;
+  const std::uint32_t d = m.r32(m.g(0x211388));
+  s.detail = d == 0x3000 ? 1 : d == 0x3800 ? 2 : 0;
+  s.stars = m.r32(m.g(0x210e48)) == 0;
+  s.radar = m.r8(m.g(0x167f91)) != 0;
+  s.half_size = m.r32(m.g(0x210e08)) != 0;
+  for (std::uint32_t k = 0; k < 16; ++k) s.keys[k] = key_at(m, std::int32_t(k));
+  return s;
+}
+
+CombatOptionsInfo read_combat_options_info(Mem& m) {
+  CombatOptionsInfo info;
+  for (std::uint32_t k = 0; k < 16; ++k) {
+    info.actions[k] = c_string(m, action_name(m, std::int32_t(k)));
+    info.default_keys[k] = m.r32(m.g(0x1680f4) + 4 * k);
+  }
+  for (std::uint32_t k = 0; k < 0x4a; ++k)
+    info.keys.emplace_back(m.r32(m.g(0x1680f4) + 4 * k), c_string(m, m.r32(m.g(0x16821c) + 4 * k)));
+  return info;
+}
+
+void apply_combat_settings(Mem& m, Fallback& fallback, const CombatSettings& s, std::uint32_t esp) {
+  const std::uint32_t detail = kDetail[s.detail >= 0 && s.detail <= 2 ? s.detail : 0];
+  // the screen's own copies, which options.dat is written from (0x9a277)
+  m.w32(m.g(0x168388), std::uint32_t(s.detail));
+  m.w32(m.g(0x21148c), detail);
+  m.w32(m.g(0x168384), s.stars ? 1 : 0);
+  m.w32(m.g(0x211484), s.radar ? 1 : 0);
+  const bool resized = (m.r32(m.g(0x210e08)) != 0) != s.half_size;
+  m.w32(m.g(0x211488), s.half_size ? 1 : 0);
+  for (std::uint32_t k = 0; k < 16; ++k) m.w32(m.g(0x211404) + 4 * k, s.keys[k]);
+  // as USE (0x9980f)
+  every_detail(m, detail);
+  m.w32(m.g(0x210e08), m.r32(m.g(0x211488)));
+  m.w32(m.g(0x210e48), s.stars ? 0 : 1);
+  m.w32(m.g(0x211388), detail);
+  m.w8(m.g(0x167f91), s.radar ? 1 : 0);
+  if (resized) view_detail(m, m.r32(m.g(0x210e08)));  // (the original's screen does it on closing, 0x996e9)
+  help_save_options(m, fallback, esp);
+}
+
+void options_menu(Mem& m, Fallback& fallback, std::uint32_t esp, const OptionsFrame& frame) {
+  if (m.r8(m.g(0x210d95)) == 0) return;
+  const std::uint32_t clock = m.r32(m.g(0x159554));
+  play_sound(m, fallback, 0, 3, 8, 0, game_clock(m));  // every sound stopped, as 0x97e30
+  const CombatOptionsInfo info = read_combat_options_info(m);
+  CombatSettings now = read_combat_settings(m);
+  for (;;) {
+    CombatSettings want = now;
+    const bool open = frame(info, want);
+    if (!(want == now)) {
+      apply_combat_settings(m, fallback, want, esp - 0x20);
+      now = read_combat_settings(m);
+    }
+    if (!open) break;
+  }
+  play_sound(m, fallback, 0, 3, 8, 0, game_clock(m));
+  m.w32(m.g(0x159554), clock);
+}
+
 }  // namespace afu::space

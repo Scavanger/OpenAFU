@@ -19,6 +19,7 @@
 #include "afu/script/condition.h"
 #include "afu/script/object.h"
 #include "afu/space/gpu_capture.h"
+#include "afu/space/help.h"
 #include "afu/space/mem.h"
 #include "afu/space/pipeline.h"
 
@@ -101,6 +102,16 @@ class CombatServices {
   virtual bool write_save_file(const std::string& name, const std::vector<std::uint8_t>& bytes) {
     (void)name;
     (void)bytes;
+    return false;
+  }
+  // F1 in combat with enhanced drawing: OpenAFU's own options menu instead of the original's screen
+  // (space::options_menu). Called once per frame while it is open, the battle paused: shows the menu
+  // with `settings`, which it changes as the player does; false when the menu has closed. Not offered
+  // (classic drawing: the original's screen) when options_menu_offered() is false.
+  virtual bool options_menu_offered() { return false; }
+  virtual bool options_menu(const CombatOptionsInfo& info, CombatSettings& settings) {
+    (void)info;
+    (void)settings;
     return false;
   }
   // A finished frame: 640×480 palette indices and the 256-colour palette (6-bit VGA values).

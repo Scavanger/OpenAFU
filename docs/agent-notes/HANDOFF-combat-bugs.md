@@ -74,7 +74,7 @@ For each fix: reproduce with the harness where possible, fix, verify, commit loc
 
 ## 5. Known unfinished items (not from this playtest)
 
-- F1 combat options screen (0x97e30) is not ported; the log says "routine 97e30 not supplied".
+- F1 combat options screen (0x97e30): done 2026-12-14 (classic: the original's screen; enhanced: OpenAFU's menu). See combat-integration.md.
 - Shadow-harness checks of newly ported routines (buttons, warp, quit box) against the original are still to do.
 - The other viewer conversation routine (0x6372c) is not ported.
 - `combat-integration.md` does not yet mention the delegate and encounter fixes.

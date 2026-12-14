@@ -1049,7 +1049,17 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
         if (away::Actor* a = scene_->find(arg(0))) away::move_to(*a, std::int32_t(arg(1)), std::int32_t(arg(2)));
       return 0;
     case 0x97e30: {  // F1: the options screen; the clock it puts back holds the battle still
-      run_native(a, args);
+      if (services_.options_menu_offered()) {  // enhanced drawing: OpenAFU's menu
+        if (!scratch_base_) scratch(4);
+        const std::uint32_t esp = native_stack_;
+        native_stack_ -= 0x2000;
+        options_menu(m_, *this, esp, [this](const CombatOptionsInfo& info, CombatSettings& s) {
+          return services_.options_menu(info, s);
+        });
+        native_stack_ += 0x2000;
+      } else {
+        run_native(a, args);
+      }
       clock_base_ = m_.r32(m_.g(0x159554)) - std::uint32_t(std::uint64_t(services_.milliseconds()) * 728 / 10000) * 4;
       return 0;
     }

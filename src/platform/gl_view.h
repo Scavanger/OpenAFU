@@ -96,8 +96,21 @@ class GlView {
                       std::vector<uint32_t>& out);
   // Window coordinates (as in mouse events) to the game's 640 x 480 screen.
   void to_game(float wx, float wy, float& gx, float& gy) const;
+  // A picture shown over every picture from now on (0xAARRGGBB, width x height, see-through where
+  // alpha is low), stretched over the 4:3 area: OpenAFU's own menus. Null: none.
+  void set_overlay(const uint32_t* argb, int width, int height);
+  // Tests: the next picture shown is also kept (0x00RRGGBB, as the window shows it, top row first).
+  void keep_next() { keep_next_ = true; }
+  bool kept(std::vector<uint32_t>& out, int& width, int& height);
 
  private:
+  void draw_overlay(int x, int y, int w, int h);  // into the window's 4:3 area (OpenGL's y, from below)
+  std::vector<uint32_t> overlay_;
+  int overlay_w_ = 0, overlay_h_ = 0, overlay_tex_w_ = 0, overlay_tex_h_ = 0;
+  bool overlay_new_ = false, keep_next_ = false;
+  std::vector<uint32_t> kept_;
+  int kept_w_ = 0, kept_h_ = 0;
+  unsigned overlay_tex_ = 0, panel_prog_ = 0;
   void draw(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256],
             int vx, int vy, int vw, int vh, int total_w, int total_h);
   bool place(uint64_t key, int width, int height, const uint8_t* pixels, int& x, int& y);

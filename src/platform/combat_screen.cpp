@@ -65,6 +65,12 @@ std::uint8_t scan_code(SDL_Scancode s) {
   }
 }
 
+}  // namespace
+
+std::uint8_t combat_scan_code(SDL_Scancode s) { return scan_code(s); }
+
+namespace {
+
 // The character the BIOS gives with a key (0 for keys without one).
 std::uint8_t key_char(const SDL_KeyboardEvent& k) {
   const SDL_Scancode s = k.scancode;
@@ -137,6 +143,15 @@ class CombatSession::Services final : public afu::space::CombatServices {
     out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     if (s_.io_.log) s_.io_.log("combat: wrote " + rel);
     return bool(out);
+  }
+  bool options_menu_offered() override { return s_.io_.gpu; }
+  bool options_menu(const afu::space::CombatOptionsInfo& info, afu::space::CombatSettings& settings) override {
+    s_.options_info_ = info;
+    s_.options_settings_ = settings;
+    s_.options_open_ = true;
+    s_.yield(Wait::Options);
+    settings = s_.options_settings_;
+    return s_.options_open_;
   }
   void show_frame(const std::uint8_t* pixels, const std::uint8_t* palette, bool battle) {
     frame_.assign(pixels, pixels + 640 * 480);
@@ -438,6 +453,10 @@ void CombatSession::event(const SDL_Event& e) {
 
 void CombatSession::test_input() {
   const int now = int(io_.ticks() - start_);
+  auto deliver = [&](SDL_Event& e) {
+    if (test_sink_) test_sink_(e);
+    else event(e);
+  };
   for (auto& c : clicks_) {
     if (c[0] < 0 || now < c[0]) continue;
     SDL_Event d{};
@@ -446,22 +465,36 @@ void CombatSession::test_input() {
     d.button.down = true;
     d.button.x = float(c[1]);
     d.button.y = float(c[2]);
-    event(d);
+    deliver(d);
     up_at_ = now + 100;
+    up_x_ = c[1];
+    up_y_ = c[2];
     c[0] = -1;
   }
   for (auto& k : test_keys_) {
     if (k[0] < 0 || now < k[0]) continue;
-    if (keys_.size() < 16) keys_.push_back(std::uint32_t((k[1] & 0xff) << 8 | (k[2] & 0xff)) << 16);
     k[0] = -1;
+    if (!test_sink_) {
+      if (keys_.size() < 16) keys_.push_back(std::uint32_t((k[1] & 0xff) << 8 | (k[2] & 0xff)) << 16);
+      continue;
+    }
+    SDL_Event d{};  // the menu: SDL's key for the scan code
+    d.type = SDL_EVENT_KEY_DOWN;
+    d.key.down = true;
+    for (int sc = 1; sc < SDL_SCANCODE_COUNT; ++sc)
+      if (scan_code(SDL_Scancode(sc)) == (k[1] & 0xff)) {
+        d.key.scancode = SDL_Scancode(sc);
+        break;
+      }
+    deliver(d);
   }
   if (up_at_ >= 0 && now >= up_at_) {
     SDL_Event u{};
     u.type = SDL_EVENT_MOUSE_BUTTON_UP;
     u.button.button = SDL_BUTTON_LEFT;
-    u.button.x = float(mouse_.x);
-    u.button.y = float(mouse_.y);
-    event(u);
+    u.button.x = float(up_x_);
+    u.button.y = float(up_y_);
+    deliver(u);
     up_at_ = -1;
   }
 }

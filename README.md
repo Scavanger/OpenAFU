@@ -15,7 +15,7 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 
    OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** (or Enter) to begin. It remembers your choice: from then on the launcher opens ready, and Enter starts the game.
 
-   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3): space combat's 3D is then drawn sharp at your screen's resolution, with smooth edges; the star maps and the planets follow. Each improvement has its own switch on that page (point at one to see what it does). If your graphics card cannot do it, OpenAFU uses Classic by itself.
+   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3): space combat's 3D is then drawn sharp at your screen's resolution, with smooth edges; the star maps and the planets follow. Each improvement has its own switch on that page (point at one to see what it does), grouped in sections: GRAPHICS for now, with more sections to come for enhancements that are not about drawing. Every improvement is on until you turn it off; **DEFAULTS** turns them all back on. If your graphics card cannot do it, OpenAFU uses Classic by itself.
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
 
@@ -23,6 +23,7 @@ Your original game files are never changed, and nothing is unpacked: CD images a
 
 | Key | What it does |
 |---|---|
+| F1 (in space combat) | Options. Classic drawing: the original's options screen (keys, stars, resolution, radar, rendering detail), exactly as in the original. Enhanced drawing: OpenAFU's own options menu, with every enhancement switch, the original's battle settings that still change the picture (rendering detail, stars, radar, 3D resolution) and its key reassignment. Changes take effect at once and are saved. The battle is paused while either is open |
 | F11 | Borderless fullscreen on/off |
 | F12 | Saves a snapshot of the game for bug reports (`save/f12-….sav`) |
 | Esc | Pause menu (save, load, options, quit), as in the original |
@@ -34,7 +35,8 @@ All other keys and the mouse work as in the original game, with two additions in
 | Line | Effect |
 |---|---|
 | `game=<folder or CD image>` | Your game copy (written by the launcher) |
-| `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the next four) |
+| `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
+| `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
 | `resolution=full` or `game` | Enhanced: 3D at the window's resolution, or at the game's 640 × 480 |
 | `antialiasing=4`, `8` or `off` | Enhanced: smoothing of the 3D's edges |
 | `subpixel=on` or `off` | Enhanced: 3D shapes placed between pixels (off: snapped to whole pixels as in the original) |
@@ -48,17 +50,17 @@ All other keys and the mouse work as in the original game, with two additions in
 | `starmaps=on` or `off` | Enhanced: astrogation's galaxy and sector charts drawn by the graphics card at full resolution |
 | `smoothlines=on` or `off` | Star maps: lines and stars fine, smooth and exactly placed |
 | `filteredpictures=on` or `off` | Star maps: the charts' pictures smoothed and exactly placed |
-| `depthfade=on` or `off` | Star maps: far parts of the charts fade (off by default) |
+| `depthfade=on` or `off` | Star maps: far parts of the charts fade |
 | `wheelzoom=on` or `off` | Star maps: the mouse wheel zooms the chart |
 | `smoothturning=on` or `off` | Star maps: the charts turn in parts of a degree, at the original's speed |
 | `planets=on` or `off` | Enhanced: astrogation's turning planet drawn by the graphics card as a round sphere |
 | `smoothsurface=on` or `off` | Planets: the surface smoothed, calm towards the edge |
 | `smoothspin=on` or `off` | Planets: the planet turns gliding, at the original's speed |
-| `glow=on` or `off` | Not in the original (off by default): phasers, torpedoes, engines and explosions glow softly |
+| `glow=on` or `off` | Not in the original: phasers, torpedoes, engines and explosions glow softly |
 | `newtextures=on` or `off` | With full colour: hull pictures from the `textures` folder beside OpenAFU replace the game's (see below) |
-| `planetlight=on` or `off` | Not in the original (off by default): the planet lit by its star, with a night side |
+| `planetlight=on` or `off` | Not in the original: the planet lit by its star, with a night side |
 | `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
-| `planetair=on` or `off` | Not in the original (off by default): a glowing rim on planets with air |
+| `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |

@@ -45,25 +45,33 @@ struct GraphicsSettings {
   bool star_maps = true;        // starmaps=on | off: astrogation's galaxy and sector charts drawn by the card
   bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
-  bool depth_fade = false;      // depthfade=on | off: (star maps) far parts of the charts fade
+  bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
   bool wheel_zoom = true;       // wheelzoom=on | off: (star maps) the mouse wheel brings the charts nearer
   bool smooth_turning = true;   // smoothturning=on | off: (star maps) the charts turn in parts of a degree
   bool planets = true;          // planets=on | off: astrogation's turning planet drawn by the card as a sphere
   bool smooth_surface = true;   // smoothsurface=on | off: (planets) the surface smoothed, no sparkle at the rim
   bool smooth_spin = true;      // smoothspin=on | off: (planets) the planet turns smoothly between the map's columns
-  // optional polish (off by default)
-  bool glow = false;            // glow=on | off: combat's phasers, torpedoes and explosions glow softly
-  bool new_textures = false;    // newtextures=on | off: (full colour) hull textures from the textures folder
-  bool planet_light = false;    // planetlight=on | off: (planets) a day and a night side, lit by the star
-  bool planet_relief = false;   // planetrelief=on | off: (planet light) the surface's heights catch the light
-  bool planet_air = false;      // planetair=on | off: (planets) a glowing rim on worlds with air
+  // polish not in the original
+  bool glow = true;             // glow=on | off: combat's phasers, torpedoes and explosions glow softly
+  bool new_textures = true;     // newtextures=on | off: (full colour) hull textures from the textures folder
+  bool planet_light = true;     // planetlight=on | off: (planets) a day and a night side, lit by the star
+  bool planet_relief = true;    // planetrelief=on | off: (planet light) the surface's heights catch the light
+  bool planet_air = true;       // planetair=on | off: (planets) a glowing rim on worlds with air
+  // Every technique is on unless the player turned it off: openafu.ini keeps only the settings that
+  // differ from these defaults (with "settings=2"), so a technique nobody touched follows the defaults.
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
   bool read_line(const std::string& line);
-  // The lines to write to openafu.ini.
+  // After reading a file without "settings=2" (written by OpenAFU 0.1.2 or older, which wrote every
+  // setting, the ones nobody chose included): those that were off by default then are put to their
+  // default.
+  void after_reading();
+  // The lines to write to openafu.ini: graphics=, settings=2, and each setting that is not its default.
   std::vector<std::string> lines() const;
   // Whether a line of openafu.ini is one of these settings (replaced when the settings are written).
   static bool is_setting(const std::string& line);
+
+  bool current_file_ = false;  // (while reading) the file has settings=2
 };
 
 class Display {
@@ -113,6 +121,11 @@ class Display {
   void set_vsync(bool on);
   // The techniques enhanced drawing uses (from the launcher).
   void set_settings(const GraphicsSettings& s) { settings_ = s; }
+  // A picture shown over everything from now on (enhanced drawing only): OpenAFU's F1 menu in combat.
+  // 0xAARRGGBB, width x height, stretched over the 4:3 picture; null: none.
+  void set_overlay(const std::uint32_t* argb, int width, int height);
+  // Tests (enhanced): the next picture shown saved as a BMP file, at the window's size.
+  void save_next(const std::string& file) { save_next_ = file; }
   void close();
 
   // Tests (AFU_GLCHECK): each enhanced picture is also drawn at its own size off screen and compared
@@ -144,6 +157,8 @@ class Display {
   bool gl_window_ = false, gl_ok_ = false, started_ = false;
   std::string gl_problem_, description_;
   GraphicsSettings settings_;
+  std::string save_next_;
+  void save_kept();
   std::vector<std::uint32_t> last_;
   int last_w_ = 0, last_h_ = 0;
   std::function<void(const std::string&)> check_report_;

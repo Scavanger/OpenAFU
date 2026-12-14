@@ -22,18 +22,12 @@
 #include <windows.h>
 #endif
 
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_STATIC
-#include "third_party/stb_truetype.h"
-
-extern "C" {
-extern const unsigned char afu_font_antonio[];
-extern const unsigned int afu_font_antonio_size;
-}
+#include "lcars.h"
 
 namespace afu::platform {
 
 namespace fs = std::filesystem;
+using namespace lcars;
 
 namespace {
 
@@ -46,179 +40,6 @@ std::string lower(std::string s) {
   for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
   return s;
 }
-
-// ---- colours of the panel
-struct Colour { Uint8 r, g, b; };
-constexpr Colour kOrange{255, 153, 0}, kPeach{255, 204, 153}, kLilac{204, 153, 204}, kBlue{153, 153, 255},
-    kTan{204, 153, 102}, kRed{221, 102, 102}, kSky{153, 204, 255}, kBlack{0, 0, 0}, kGrey{90, 90, 110};
-
-Colour lighter(Colour c) { return {Uint8(c.r + (255 - c.r) / 3), Uint8(c.g + (255 - c.g) / 3), Uint8(c.b + (255 - c.b) / 3)}; }
-Colour dimmed(Colour c) { return {Uint8(c.r * 2 / 5), Uint8(c.g * 2 / 5), Uint8(c.b * 2 / 5)}; }
-
-// ---- shapes
-class Painter {
- public:
-  explicit Painter(SDL_Renderer* r) : r_(r) {}
-  void rect(float x, float y, float w, float h, Colour c) {
-    if (w <= 0 || h <= 0) return;
-    SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, 255);
-    const SDL_FRect f{x, y, w, h};
-    SDL_RenderFillRect(r_, &f);
-  }
-  // A filled piece of a circle from angle a0 to a1 (radians, y down).
-  void arc(float cx, float cy, float rad, float a0, float a1, Colour c) {
-    const int n = std::max(6, int(rad * std::fabs(a1 - a0) / 3.0f));
-    std::vector<SDL_Vertex> v;
-    std::vector<int> idx;
-    const SDL_FColor fc{c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1.0f};
-    v.push_back({{cx, cy}, fc, {0, 0}});
-    for (int k = 0; k <= n; ++k) {
-      const float a = a0 + (a1 - a0) * float(k) / float(n);
-      v.push_back({{cx + rad * std::cos(a), cy + rad * std::sin(a)}, fc, {0, 0}});
-      if (k > 0) { idx.push_back(0); idx.push_back(k); idx.push_back(k + 1); }
-    }
-    SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
-  }
-  void circle(float cx, float cy, float rad, Colour c) { arc(cx, cy, rad, 0, 6.2831853f, c); }
-  // A bar with round ends (left and/or right).
-  void pill(float x, float y, float w, float h, Colour c, bool round_left = true, bool round_right = true) {
-    const float r = h / 2;
-    const float l = round_left ? x + r : x, rr = round_right ? x + w - r : x + w;
-    rect(l, y, rr - l, h, c);
-    if (round_left) arc(x + r, y + r, r, 1.5707963f, 4.712389f, c);
-    if (round_right) arc(x + w - r, y + r, r, -1.5707963f, 1.5707963f, c);
-  }
-  // The frame's corner piece: a column `cw` wide joined to a bar `bh` high by an outer curve `ro` and an
-  // inner curve `ri`. At the top left (bar along the top) or, with `bottom`, the bottom left.
-  void elbow(float x, float y, float w, float h, float cw, float bh, float ro, float ri, Colour c, bool bottom) {
-    auto Y = [&](float yy, float hh) { return bottom ? (2 * y + h) - yy - hh : yy; };
-    rect(x, Y(y + ro, h - ro), cw, h - ro, c);            // the column below the curve
-    rect(x + ro, Y(y, ro), cw - ro, ro, c);               // beside the curve
-    rect(x + ro, Y(y, bh), w - ro, bh, c);                // the bar
-    arc(x + ro, bottom ? y + h - ro : y + ro, ro, bottom ? 1.5707963f : 3.1415926f, bottom ? 3.1415926f : 4.712389f, c);
-    rect(x + cw, Y(y + bh, ri), ri, ri, c);               // inner curve: filled, then the black cut
-    circle(x + cw + ri, bottom ? y + h - bh - ri : y + bh + ri, ri, kBlack);
-  }
-
- private:
-  SDL_Renderer* r_;
-};
-
-// ---- lettering
-class Font {
- public:
-  bool init(SDL_Renderer* r, float size) {
-    size_ = size;
-    constexpr int kAtlas = 1024;
-    std::vector<unsigned char> pixels(kAtlas * kAtlas);
-    stbtt_pack_context pc;
-    if (!stbtt_PackBegin(&pc, pixels.data(), kAtlas, kAtlas, 0, 2, nullptr)) return false;
-    stbtt_PackSetOversampling(&pc, 2, 2);
-    stbtt_pack_range ranges[2] = {};
-    ranges[0].font_size = STBTT_POINT_SIZE(size);
-    ranges[0].first_unicode_codepoint_in_range = 32;
-    ranges[0].num_chars = 95;
-    ranges[0].chardata_for_range = ascii_;
-    ranges[1].font_size = STBTT_POINT_SIZE(size);
-    ranges[1].first_unicode_codepoint_in_range = 160;
-    ranges[1].num_chars = 96;
-    ranges[1].chardata_for_range = latin_;
-    const int ok = stbtt_PackFontRanges(&pc, afu_font_antonio, 0, ranges, 2);
-    stbtt_PackEnd(&pc);
-    if (!ok) return false;
-    std::vector<Uint32> rgba(pixels.size());
-    for (size_t i = 0; i < pixels.size(); ++i) rgba[i] = 0x00ffffffu | Uint32(pixels[i]) << 24;
-    tex_ = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, kAtlas, kAtlas);
-    if (!tex_) return false;
-    SDL_UpdateTexture(tex_, nullptr, rgba.data(), kAtlas * 4);
-    SDL_SetTextureBlendMode(tex_, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_LINEAR);
-    stbtt_fontinfo info;
-    stbtt_InitFont(&info, afu_font_antonio, 0);
-    int x0, y0, x1, y1;
-    const float scale = stbtt_ScaleForMappingEmToPixels(&info, size);
-    stbtt_GetCodepointBox(&info, 'H', &x0, &y0, &x1, &y1);
-    cap_ = float(y1) * scale;
-    return true;
-  }
-  ~Font() { if (tex_) SDL_DestroyTexture(tex_); }
-  float cap() const { return cap_; }
-  float size() const { return size_; }
-
-  float width(const std::string& s) const {
-    float x = 0, y = 0;
-    for (char32_t c : decode(s)) {
-      stbtt_aligned_quad q;
-      stbtt_GetPackedQuad(chars(c), 1024, 1024, index(c), &x, &y, &q, 0);
-    }
-    return x;
-  }
-  // Draws `s` with its baseline at y.
-  void draw(SDL_Renderer* r, const std::string& s, float x, float y, Colour c) const {
-    SDL_SetTextureColorMod(tex_, c.r, c.g, c.b);
-    for (char32_t ch : decode(s)) {
-      stbtt_aligned_quad q;
-      stbtt_GetPackedQuad(chars(ch), 1024, 1024, index(ch), &x, &y, &q, 0);
-      const SDL_FRect src{q.s0 * 1024, q.t0 * 1024, (q.s1 - q.s0) * 1024, (q.t1 - q.t0) * 1024};
-      const SDL_FRect dst{q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0};
-      if (dst.w > 0 && dst.h > 0) SDL_RenderTexture(r, tex_, &src, &dst);
-    }
-  }
-  // Splits text into lines no wider than `w`.
-  std::vector<std::string> wrap(const std::string& text, float w) const {
-    std::vector<std::string> lines;
-    std::string line, word;
-    auto flush_word = [&] {
-      if (word.empty()) return;
-      const std::string trial = line.empty() ? word : line + " " + word;
-      if (!line.empty() && width(trial) > w) { lines.push_back(line); line = word; }
-      else line = trial;
-      while (width(line) > w && line.size() > 1) {  // a single over-long word (a path): break it
-        size_t cut = line.size() - 1;
-        while (cut > 1 && width(line.substr(0, cut)) > w) --cut;
-        lines.push_back(line.substr(0, cut));
-        line = line.substr(cut);
-      }
-      word.clear();
-    };
-    for (char ch : text) {
-      if (ch == ' ') flush_word();
-      else if (ch == '\n') { flush_word(); lines.push_back(line); line.clear(); }
-      else word += ch;
-    }
-    flush_word();
-    if (!line.empty()) lines.push_back(line);
-    return lines;
-  }
-
- private:
-  static std::u32string decode(const std::string& s) {
-    std::u32string out;
-    for (size_t i = 0; i < s.size();) {
-      const unsigned char c = static_cast<unsigned char>(s[i]);
-      char32_t cp = '?';
-      int n = 1;
-      if (c < 0x80) cp = c;
-      else if ((c >> 5) == 6 && i + 1 < s.size()) { cp = char32_t(c & 0x1f) << 6 | (s[i + 1] & 0x3f); n = 2; }
-      else if ((c >> 4) == 14 && i + 2 < s.size()) { cp = char32_t(c & 0x0f) << 12 | char32_t(s[i + 1] & 0x3f) << 6 | (s[i + 2] & 0x3f); n = 3; }
-      else if ((c >> 3) == 30) n = 4;
-      if (cp == 0x2013 || cp == 0x2014) cp = '-';
-      else if (cp == 0x2018 || cp == 0x2019) cp = '\'';
-      out.push_back(cp);
-      i += size_t(n);
-    }
-    return out;
-  }
-  const stbtt_packedchar* chars(char32_t c) const { return (c >= 160 && c < 256) ? latin_ : ascii_; }
-  int index(char32_t c) const {
-    if (c >= 160 && c < 256) return int(c - 160);
-    if (c >= 32 && c < 127) return int(c - 32);
-    return '?' - 32;
-  }
-  SDL_Texture* tex_ = nullptr;
-  stbtt_packedchar ascii_[95] = {}, latin_[96] = {};
-  float size_ = 0, cap_ = 0;
-};
 
 // Where a copy of the game is likely to be on this computer: CD drives holding the game's CD, and GOG or
 // Steam folders named after the game.
@@ -323,155 +144,24 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   const float fx = 24, cw = 176;
   const float content_x = 236, content_w = 1004;
   enum { kFolder = 1, kImage, kExit, kEngage, kPageSource, kPageEnhance, kClassic, kEnhanced, kDefaults, kPlace = 10,
-         kToggle = 100 };
+         kSection = 50, kToggle = 100 };
   // The techniques of enhanced drawing, as buttons that change at a click (grouped as in the plan).
-  struct Toggle {
-    const char* group;
-    const char* name;
-    std::function<std::string()> value;
-    std::function<void()> next;
-    const char* about;
-    std::function<bool()> applies;  // (null: always) false: shown dimmed, it needs another setting
-  };
   GraphicsSettings& gs = io.graphics;
-  const Toggle toggles[] = {
-      {"GENERAL", "3D RESOLUTION", [&] { return std::string(gs.full_resolution ? "FULL" : "640 X 480"); },
-       [&] { gs.full_resolution = !gs.full_resolution; },
-       "Full: the 3D is drawn at your screen's own resolution, sharp at any window size. 640 x 480: drawn at "
-       "the original's size and enlarged."},
-      {"GENERAL", "SMOOTH EDGES", [&] { return gs.antialiasing ? std::to_string(gs.antialiasing) + "X" : std::string("OFF"); },
-       [&] { gs.antialiasing = gs.antialiasing == 0 ? 4 : gs.antialiasing == 4 ? 8 : 0; },
-       "Smooths the stair-steps along the edges of ships and other 3D shapes (anti-aliasing). 8x is smoother "
-       "still and asks more of the graphics card."},
-      {"GENERAL", "STEADY MOTION", [&] { return std::string(gs.subpixel ? "ON" : "OFF"); },
-       [&] { gs.subpixel = !gs.subpixel; },
-       "Shapes are placed exactly where they are, between pixels, so slow movement glides instead of stepping "
-       "a pixel at a time. Off: corners on whole pixels, as the original."},
-      {"GENERAL", "FULL COLOUR", [&] { return std::string(gs.true_colour ? "ON" : "OFF"); },
-       [&] { gs.true_colour = !gs.true_colour; },
-       "Light, haze and see-through parts of the 3D are worked out in millions of colours instead of the "
-       "original's 256, so shading has no steps. Needed by the smoothing settings."},
-      {"SPACE COMBAT", "PERSPECTIVE", [&] { return std::string(gs.perspective ? "ON" : "OFF"); },
-       [&] { gs.perspective = !gs.perspective; },
-       "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
-       "turn (the original's shortcut)."},
-      {"SPACE COMBAT", "SHARP STARS", [&] { return std::string(gs.sharp_stars ? "ON" : "OFF"); },
-       [&] { gs.sharp_stars = !gs.sharp_stars; },
-       "The stars behind a battle are fine round points that glide smoothly as the view turns, instead of "
-       "jumping from pixel to pixel."},
-      {"SPACE COMBAT", "SMOOTH TEXTURES", [&] { return std::string(gs.smooth_textures ? "ON" : "OFF"); },
-       [&] { gs.smooth_textures = !gs.smooth_textures; },
-       "Hull textures are smoothed between their dots up close and blended down for distant ships, so they "
-       "neither look blocky nor sparkle. Off: the crisp dots of the original.",
-       [&] { return gs.true_colour; }},
-      {"SPACE COMBAT", "SLANTED SURFACES", [&] { return std::string(gs.anisotropic ? "SHARP" : "SOFT"); },
-       [&] { gs.anisotropic = !gs.anisotropic; },
-       "With smooth textures: hull surfaces seen at a flat angle stay sharp instead of blurring "
-       "(anisotropic filtering).",
-       [&] { return gs.true_colour && gs.smooth_textures; }},
-      {"SPACE COMBAT", "SMOOTH LIGHTING", [&] { return std::string(gs.smooth_lighting ? "ON" : "OFF"); },
-       [&] { gs.smooth_lighting = !gs.smooth_lighting; },
-       "Light is worked out for every point of a hull from the shape's curves, and it and the distance haze "
-       "change gradually instead of in visible bands.",
-       [&] { return gs.true_colour; }},
-      {"SPACE COMBAT", "CLEAN CUT-OUTS", [&] { return std::string(gs.clean_cutouts ? "ON" : "OFF"); },
-       [&] { gs.clean_cutouts = !gs.clean_cutouts; },
-       "With smooth edges: see-through parts of textures, such as shields, get soft edges and fade properly "
-       "with distance instead of breaking up.",
-       [&] { return gs.true_colour && gs.antialiasing > 0; }},
-      {"SPACE COMBAT", "GLOW", [&] { return std::string(gs.glow ? "ON" : "OFF"); },
-       [&] { gs.glow = !gs.glow; },
-       "Phasers, torpedoes, engines and explosions glow softly. Not in the original; off by default."},
-      {"SPACE COMBAT", "NEW TEXTURES", [&] { return std::string(gs.new_textures ? "ON" : "OFF"); },
-       [&] { gs.new_textures = !gs.new_textures; },
-       "With full colour: hull pictures from the textures folder beside OpenAFU replace the game's, if "
-       "you have any (none come with it). See the README.",
-       [&] { return gs.true_colour; }},
-      {"STAR MAPS", "DRAWN BY CARD", [&] { return std::string(gs.star_maps ? "ON" : "OFF"); },
-       [&] { gs.star_maps = !gs.star_maps; },
-       "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "
-       "resolution. Needed by the other star map settings."},
-      {"STAR MAPS", "SMOOTH LINES", [&] { return std::string(gs.smooth_lines ? "ON" : "OFF"); },
-       [&] { gs.smooth_lines = !gs.smooth_lines; },
-       "Grid lines, course lines and stars are drawn fine and smooth, exactly where they are, instead of "
-       "in whole pixels.",
-       [&] { return gs.star_maps; }},
-      {"STAR MAPS", "SMOOTH PICTURES", [&] { return std::string(gs.filtered_pictures ? "ON" : "OFF"); },
-       [&] { gs.filtered_pictures = !gs.filtered_pictures; },
-       "The pictures of stars, ships and stations on the charts are smoothed when enlarged or shrunk, and "
-       "placed exactly, instead of looking blocky.",
-       [&] { return gs.star_maps; }},
-      {"STAR MAPS", "DEPTH FADE", [&] { return std::string(gs.depth_fade ? "ON" : "OFF"); },
-       [&] { gs.depth_fade = !gs.depth_fade; },
-       "Far parts of the charts fade towards the background, so near and far are easier to tell apart.",
-       [&] { return gs.star_maps; }},
-      {"STAR MAPS", "WHEEL ZOOM", [&] { return std::string(gs.wheel_zoom ? "ON" : "OFF"); },
-       [&] { gs.wheel_zoom = !gs.wheel_zoom; },
-       "The mouse wheel brings the galaxy or sector chart nearer or takes it further away. Clicks pick what "
-       "you see.",
-       [&] { return gs.star_maps; }},
-      {"STAR MAPS", "SMOOTH TURNING", [&] { return std::string(gs.smooth_turning ? "ON" : "OFF"); },
-       [&] { gs.smooth_turning = !gs.smooth_turning; },
-       "The charts turn gradually, in parts of a degree, at the original's speed, instead of jumping a "
-       "degree at a time.",
-       [&] { return gs.star_maps; }},
-      {"PLANETS", "DRAWN BY CARD", [&] { return std::string(gs.planets ? "ON" : "OFF"); },
-       [&] { gs.planets = !gs.planets; },
-       "Astrogation's turning planet is drawn by the graphics card as a smooth round sphere of the "
-       "original's own surface. Needed by the other planet settings."},
-      {"PLANETS", "SMOOTH SURFACE", [&] { return std::string(gs.smooth_surface ? "ON" : "OFF"); },
-       [&] { gs.smooth_surface = !gs.smooth_surface; },
-       "The planet's surface is smoothed between its dots and calm towards the edge instead of blocky and "
-       "sparkling.",
-       [&] { return gs.planets; }},
-      {"PLANETS", "SMOOTH SPIN", [&] { return std::string(gs.smooth_spin ? "ON" : "OFF"); },
-       [&] { gs.smooth_spin = !gs.smooth_spin; },
-       "The planet turns gliding, at the original's speed, instead of in small jumps.",
-       [&] { return gs.planets; }},
-      {"PLANETS", "SUNLIGHT", [&] { return std::string(gs.planet_light ? "ON" : "OFF"); },
-       [&] { gs.planet_light = !gs.planet_light; },
-       "The planet is lit by its star, with a day side and a night side. Not in the original; off by "
-       "default.",
-       [&] { return gs.planets; }},
-      {"PLANETS", "RELIEF", [&] { return std::string(gs.planet_relief ? "ON" : "OFF"); },
-       [&] { gs.planet_relief = !gs.planet_relief; },
-       "With sunlight: the surface's light and dark parts stand out as heights that catch the light.",
-       [&] { return gs.planets && gs.planet_light; }},
-      {"PLANETS", "ATMOSPHERE", [&] { return std::string(gs.planet_air ? "ON" : "OFF"); },
-       [&] { gs.planet_air = !gs.planet_air; },
-       "Worlds with air get a thin glowing rim. Not in the original; off by default.",
-       [&] { return gs.planets; }},
+  const std::vector<lcars::Toggle> toggles = lcars::enhancement_toggles(gs);
+  const int toggle_count = int(toggles.size());
+  // the sections of the ENHANCEMENTS page (GRAPHICS, later others), each with its switches: three
+  // columns, a heading above each group, the explanation below
+  const std::vector<std::string> sections = lcars::toggle_sections(toggles);
+  struct SectionLayout {
+    std::vector<SDL_FRect> boxes;
+    std::vector<std::pair<std::string, float>> heads;
+    float about_y = 0;
   };
-  const int toggle_count = int(sizeof toggles / sizeof toggles[0]);
-  // where each toggle's button is: three columns, a heading above each group, the explanation below
-  std::vector<SDL_FRect> toggle_box(static_cast<size_t>(toggle_count));
-  std::vector<std::pair<std::string, float>> group_heads;
-  float about_y = 684;
-  {
-    constexpr int kColumns = 3;
-    const float space = 16, col_w = (1004 - space * (kColumns - 1)) / kColumns, row_h = 38, gap = 5;
-    float ty = 322;  // the top of the next row
-    int column = 0;
-    const char* group = nullptr;
-    for (int k = 0; k < toggle_count; ++k) {
-      if (!group || std::strcmp(group, toggles[k].group) != 0) {  // a new group: its name above it
-        if (column) {
-          ty += row_h + gap;
-          column = 0;
-        }
-        group = toggles[k].group;
-        group_heads.push_back({group, ty + 16});
-        ty += 24;
-      }
-      toggle_box[size_t(k)] = {content_x + float(column) * (col_w + space), ty, col_w, row_h};
-      if (++column == kColumns) {
-        column = 0;
-        ty += row_h + gap;
-      }
-    }
-    if (column) ty += row_h + gap;
-    about_y = ty + 34;
-  }
+  std::vector<SectionLayout> layouts(sections.size());
+  for (std::size_t i = 0; i < sections.size(); ++i)
+    layouts[i].about_y =
+        lcars::lay_out_toggles(toggles, sections[i], content_x, 322, content_w, 3, 38, layouts[i].boxes, layouts[i].heads) + 34;
+  std::size_t section = 0;
   enum Page { kSourcePage, kEnhancePage };
   Page page = kSourcePage;
   float mx = -1, my = -1;
@@ -498,6 +188,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     float choose_y = y;
     buttons.push_back({{fx, 286, cw, 84}, kPageSource});
     buttons.push_back({{fx, 382, cw, 84}, kPageEnhance});
+    for (std::size_t i = 0; i < sections.size(); ++i)  // the sections, below ENHANCEMENTS
+      buttons.push_back({{fx, 478 + 52.0f * float(i), cw, 44}, kSection + int(i)});
+    const std::vector<SDL_FRect>& toggle_box = layouts[section].boxes;
+    const bool graphics = sections[section] == lcars::kGraphics;
     if (page == kSourcePage) {
       if (!places.empty()) y += 36;
       for (size_t i = 0; i < places.size(); ++i) {
@@ -509,11 +203,14 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       buttons.push_back({{content_x, choose_y, 320, 64}, kFolder});
       buttons.push_back({{content_x + 340, choose_y, 360, 64}, kImage});
     } else {
-      buttons.push_back({{content_x, 262, 300, 48}, kClassic});
-      if (gl_ok) buttons.push_back({{content_x + 320, 262, 300, 48}, kEnhanced});
+      if (graphics) {
+        buttons.push_back({{content_x, 262, 300, 48}, kClassic});
+        if (gl_ok) buttons.push_back({{content_x + 320, 262, 300, 48}, kEnhanced});
+      }
       buttons.push_back({{content_x + 640, 262, 220, 48}, kDefaults});
-      if (gl_ok && io.graphics.enhanced)
-        for (int k = 0; k < toggle_count; ++k) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
+      if (!graphics || (gl_ok && io.graphics.enhanced))
+        for (int k = 0; k < toggle_count; ++k)
+          if (toggle_box[size_t(k)].w > 0) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
     }
     buttons.push_back({{846, 826, 180, 52}, kExit});
     buttons.push_back({{1046, 826, 210, 52}, kEngage});
@@ -522,9 +219,19 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       if (id == kExit) { running = false; return; }
       if (id == kPageSource) { page = kSourcePage; return; }
       if (id == kPageEnhance) { page = kEnhancePage; return; }
+      if (id >= kSection && id < kSection + int(sections.size())) {
+        page = kEnhancePage;
+        section = std::size_t(id - kSection);
+        return;
+      }
       if (id == kClassic) { io.graphics.enhanced = false; return; }
       if (id == kEnhanced) { io.graphics.enhanced = gl_ok; return; }
-      if (id == kDefaults) { io.graphics = GraphicsSettings{}; if (!gl_ok) io.graphics.enhanced = false; return; }
+      if (id == kDefaults) {  // every technique back to its default (classic or enhanced stays as chosen)
+        const bool enhanced = io.graphics.enhanced;
+        io.graphics = GraphicsSettings{};
+        io.graphics.enhanced = enhanced && gl_ok;
+        return;
+      }
       if (id >= kToggle && id < kToggle + toggle_count) { toggles[id - kToggle].next(); return; }
       if (busy) return;
       if (id == kEngage) {
@@ -564,7 +271,15 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         } else if (e.type == SDL_EVENT_KEY_DOWN) {
           if (e.key.key == SDLK_ESCAPE) running = false;
           else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) clicked(kEngage);
-          else if (e.key.key == SDLK_TAB) page = page == kSourcePage ? kEnhancePage : kSourcePage;
+          else if (e.key.key == SDLK_TAB) {  // GAME SOURCE, then each section of ENHANCEMENTS
+            if (page == kSourcePage) {
+              page = kEnhancePage;
+              section = 0;
+            } else if (++section >= sections.size()) {
+              page = kSourcePage;
+              section = 0;
+            }
+          }
           else if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
         }
       } while (running && SDL_PollEvent(&e));
@@ -601,8 +316,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     p.rect(fx + 830, 24, std::max(0.0f, kW - 24 - 44 - 26 - hw - (fx + 830)), 56, kTan);
     // left column: the two pages, then blocks with their numbers
     struct Block { float y, h; Colour c; const char* label; };
-    const Block blocks[] = {{478, 170, kBlue, "STTNG"}, {660, 44, kTan, "0174"}};
+    const float sections_end = 478 + 52.0f * float(sections.size());
+    const Block blocks[] = {{sections_end, 648 - sections_end, kBlue, "STTNG"}, {660, 44, kTan, "0174"}};
     for (const auto& b : blocks) {
+      if (b.h < 30) continue;
       p.rect(fx, b.y, cw, b.h, b.c);
       small.draw(renderer, b.label, fx + cw - 10 - small.width(b.label), b.y + b.h - 8, kBlack);
     }
@@ -630,13 +347,20 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                 "image (.cue, .iso, .bin, GOG's .gog). Nothing is installed or changed.", 196, kPeach);
       if (!places.empty()) small.draw(renderer, "FOUND ON THIS COMPUTER", content_x, places_top + 22, kLilac);
     } else {
-      big.draw(renderer, "HOW SHOULD OPENAFU DRAW?", content_x, 146, kOrange);
+      big.draw(renderer, lcars::section_heading(sections[section]), content_x, 146, kOrange);
       // the introduction; in its place, what the setting pointed at does, or why enhanced cannot be had
       std::string intro =
           "Classic shows every picture as the original drew it. Enhanced lets your graphics card draw it "
           "sharp, with each improvement below on or off. The game and your saves are the same either way.";
       Colour intro_c = kPeach;
-      if (!gl_ok) {
+      if (!graphics) {
+        intro = "Point at a setting to read about it; click it to change it.";
+        for (int k = 0; k < toggle_count; ++k)
+          if (inside(toggle_box[size_t(k)], mx, my)) {
+            intro = std::string(toggles[k].name) + ": " + toggles[k].about;
+            intro_c = kOrange;
+          }
+      } else if (!gl_ok) {
         intro = "Enhanced drawing needs OpenGL 3.3, which this computer's graphics card or driver does not offer (" +
                 gl_problem + "). Classic is used.";
         intro_c = kRed;
@@ -648,26 +372,28 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           }
       }
       paragraph(intro, 196, intro_c, 2);
-      for (const auto& [name, at] : group_heads)
-        small.draw(renderer, name, content_x, at, io.graphics.enhanced && gl_ok ? kLilac : dimmed(kLilac));
-      for (int k = 0; k < toggle_count; ++k) {  // the techniques (dimmed with Classic: they do not apply)
+      const bool section_live = !graphics || (io.graphics.enhanced && gl_ok);
+      for (const auto& [name, at] : layouts[section].heads)
+        small.draw(renderer, name, content_x, at, section_live ? kLilac : dimmed(kLilac));
+      for (int k = 0; k < toggle_count; ++k) {  // the switches (GRAPHICS' dimmed with Classic: they do not apply)
         const SDL_FRect& b = toggle_box[size_t(k)];
-        const bool live = gl_ok && io.graphics.enhanced && (!toggles[k].applies || toggles[k].applies());
+        if (b.w <= 0) continue;
+        const bool live = section_live && (!toggles[k].applies || toggles[k].applies());
         const std::string value = toggles[k].value();
         const bool off = value == "OFF";
         Colour c = off ? kLilac : kOrange;
         if (!live) c = dimmed(dimmed(c));
         else if (inside(b, mx, my)) c = lighter(c);
         p.pill(b.x, b.y, b.w, b.h, c);
-        body.draw(renderer, toggles[k].name, b.x + 34, b.y + b.h - 13, kBlack);
-        body.draw(renderer, value, b.x + b.w - 30 - body.width(value), b.y + b.h - 13, kBlack);
+        body.draw(renderer, toggles[k].name, b.x + 34, middle(body, b.y, b.h), kBlack);
+        body.draw(renderer, value, b.x + b.w - 30 - body.width(value), middle(body, b.y, b.h), kBlack);
       }
       // a short hint beside EXIT and ENGAGE
       std::string about;
-      if (!gl_ok) about = "Classic: every picture as the original drew it.";
-      else if (io.graphics.enhanced) about = "Point at a setting to read about it; click it to change it.";
+      if (!graphics || (gl_ok && io.graphics.enhanced)) about = "Point at a setting to read about it; click it to change it.";
+      else if (!gl_ok) about = "Classic: every picture as the original drew it.";
       else about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
-      paragraph(about, about_y, kPeach, 2, 846 - content_x - 24);
+      paragraph(about, layouts[section].about_y, kPeach, 2, 846 - content_x - 24);
     }
 
     for (const auto& b : buttons) {
@@ -685,14 +411,19 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       else if (b.id == kClassic) { c = !io.graphics.enhanced ? kOrange : kLilac; label = "CLASSIC"; }
       else if (b.id == kEnhanced) { c = io.graphics.enhanced ? kOrange : kLilac; label = "ENHANCED"; }
       else if (b.id == kDefaults) { c = kTan; label = "DEFAULTS"; }
-      else {
+      else if (b.id >= kSection && b.id < kSection + int(sections.size())) {
+        const bool on = page == kEnhancePage && section == std::size_t(b.id - kSection);
+        c = on ? kOrange : kTan;
+        label = sections[std::size_t(b.id - kSection)];
+        column = true;
+      } else {
         const auto& place = places[size_t(b.id - kPlace)];
         c = kBlue;
         label = place.first + "   " + to_utf8(place.second);
         left_only = true;
       }
       const bool page_button = b.id == kPageSource || b.id == kPageEnhance || b.id == kClassic || b.id == kEnhanced ||
-                               b.id == kDefaults;
+                               b.id == kDefaults || (b.id >= kSection && b.id < kToggle);
       if (busy && b.id != kExit && !page_button) c = dimmed(c);
       if (hover && !(b.id == kEngage && state != State::Found)) c = lighter(c);
       const Font& f = (b.id >= kPlace || column) ? small : body;
@@ -703,10 +434,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         p.pill(b.box.x, b.box.y, b.box.w, b.box.h, c, true, false);
         std::string shown = label;
         while (f.width(shown) > b.box.w - 60 && shown.size() > 4) shown = shown.substr(0, shown.size() - 4) + "...";
-        f.draw(renderer, shown, b.box.x + 34, b.box.y + b.box.h / 2 + f.cap() / 2, kBlack);
+        f.draw(renderer, shown, b.box.x + 34, middle(f, b.box.y, b.box.h), kBlack);
       } else {
         p.pill(b.box.x, b.box.y, b.box.w, b.box.h, c);
-        f.draw(renderer, label, b.box.x + b.box.w - 30 - f.width(label), b.box.y + b.box.h - 14, kBlack);
+        f.draw(renderer, label, b.box.x + b.box.w - 30 - f.width(label), middle(f, b.box.y, b.box.h), kBlack);
       }
     }
 

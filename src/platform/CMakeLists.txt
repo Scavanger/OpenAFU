@@ -20,7 +20,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
-add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp display.cpp
+add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp lcars.cpp options_menu.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview SDL3::SDL3)
 if(WIN32)

@@ -472,6 +472,13 @@ void main() {
   colour = vec4(c.rgb, 1.0);
 })";
 
+// OpenAFU's own menus over the picture: their colours with their own see-through.
+const char* kPanelFs = R"(#version 330 core
+uniform sampler2D screen;
+in vec2 v_uv;
+out vec4 colour;
+void main() { colour = texture(screen, v_uv); })";
+
 unsigned compile(const char* vs, const char* fs, std::string& error) {
   auto stage = [&](GLenum type, const char* src) -> GLuint {
     GLuint sh = gl.CreateShader(type);
@@ -549,6 +556,7 @@ bool GlView::init(SDL_Window* window) {
   gl.GetFloatv(0x84FF, &max_anisotropy_);  // GL_MAX_TEXTURE_MAX_ANISOTROPY (0 if the driver has none)
   if (gl.GetError() != GL_NO_ERROR) max_anisotropy_ = 0;
   over_prog_ = compile(kScreenVs, kOverFs, error_);
+  panel_prog_ = compile(kScreenVs, kPanelFs, error_);
   star_prog_ = compile(kStarVs, kStarFs, error_);
   chart_prog_ = compile(kChartVs, kChartFs, error_);
   if (!chart_prog_) return false;
@@ -565,7 +573,9 @@ bool GlView::init(SDL_Window* window) {
   gl.Uniform1i(gl.GetUniformLocation(planet_prog_, "tex"), 5);
   gl.UseProgram(chart_prog_);
   gl.Uniform1i(gl.GetUniformLocation(chart_prog_, "tex"), 5);
-  if (!over_prog_) return false;
+  if (!over_prog_ || !panel_prog_) return false;
+  gl.UseProgram(panel_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(panel_prog_, "screen"), 0);
   gl.UseProgram(over_prog_);
   gl.Uniform1i(gl.GetUniformLocation(over_prog_, "screen"), 0);
   gl.UseProgram(scene_prog_);
@@ -794,6 +804,7 @@ void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuF
   fit(w, h, x, y, pw, ph);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
+  draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }
 
@@ -1435,6 +1446,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }
 
@@ -1676,6 +1688,7 @@ void GlView::show_target(int tw, int th) {
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }
 
@@ -1735,6 +1748,72 @@ bool GlView::capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
   draw_chart(rgb, chart, over, palette, o, out_w, out_h);
   return read_target(out_w, out_h, out);
+}
+
+void GlView::set_overlay(const uint32_t* argb, int width, int height) {
+  if (!argb || width <= 0 || height <= 0) {
+    overlay_.clear();
+    overlay_w_ = overlay_h_ = 0;
+    return;
+  }
+  overlay_.assign(argb, argb + std::size_t(width) * std::size_t(height));
+  overlay_w_ = width;
+  overlay_h_ = height;
+  overlay_new_ = true;
+}
+
+bool GlView::kept(std::vector<uint32_t>& out, int& width, int& height) {
+  if (kept_.empty()) return false;
+  out.swap(kept_);
+  kept_.clear();
+  width = kept_w_;
+  height = kept_h_;
+  return true;
+}
+
+void GlView::draw_overlay(int x, int y, int w, int h) {
+  struct Keep {  // (tests) the window's picture as it will be shown
+    GlView& v;
+    ~Keep() {
+      if (!v.keep_next_) return;
+      v.keep_next_ = false;
+      int ww = 0, wh = 0;
+      SDL_GetWindowSizeInPixels(v.window_, &ww, &wh);
+      std::vector<uint32_t> rows(std::size_t(ww) * std::size_t(wh));
+      gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+      gl.ReadPixels(0, 0, ww, wh, GL_BGRA, GL_UNSIGNED_BYTE, rows.data());
+      v.kept_.resize(rows.size());
+      for (int r = 0; r < wh; ++r)
+        std::memcpy(&v.kept_[std::size_t(r) * std::size_t(ww)], &rows[std::size_t(wh - 1 - r) * std::size_t(ww)], std::size_t(ww) * 4);
+      v.kept_w_ = ww;
+      v.kept_h_ = wh;
+    }
+  } keep{*this};
+  if (overlay_.empty() || w <= 0 || h <= 0) return;
+  gl.ActiveTexture(GL_TEXTURE0);
+  if (!overlay_tex_ || overlay_tex_w_ != overlay_w_ || overlay_tex_h_ != overlay_h_) {
+    if (overlay_tex_) gl.DeleteTextures(1, &overlay_tex_);
+    overlay_tex_ = make_texture(GL_RGBA8, overlay_w_, overlay_h_, GL_BGRA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    overlay_tex_w_ = overlay_w_;
+    overlay_tex_h_ = overlay_h_;
+    overlay_new_ = true;
+  }
+  gl.BindTexture(GL_TEXTURE_2D, overlay_tex_);
+  if (overlay_new_) {
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, overlay_w_, overlay_h_, GL_BGRA, GL_UNSIGNED_BYTE, overlay_.data());
+    overlay_new_ = false;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.Viewport(x, y, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Enable(GL_BLEND);
+  gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  gl.UseProgram(panel_prog_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  gl.Disable(GL_BLEND);
+  gl.BindVertexArray(0);
 }
 
 void GlView::draw_screen(const uint32_t* rgb, int w, int h) {

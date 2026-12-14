@@ -21,6 +21,10 @@
 #include "afu/away/script_host.h"
 #include "afu/space/arena.h"
 #include "afu/space/gpu_capture.h"
+#include "afu/space/help.h"
+
+// The PC keyboard's scan code (set 1) for SDL's key position; 0 for keys the game does not know.
+std::uint8_t combat_scan_code(SDL_Scancode s);
 
 // The engine's sound mixer as combat uses it (lib/sounds.cpp): handles nonzero, volumes 0..0x7fff.
 class CombatSounds {
@@ -55,6 +59,8 @@ class CombatSession {
     Engineering,   // the engineering room (combat's ENGINEERING button); answer 0 bridge, 7 back, 0x1fe lost
     Conversation,  // talk on the viewer with talk_object() (0x63278); answer when it is over
     Film,          // the film film_name(); answer when it is over
+    Options,       // F1 with enhanced drawing: OpenAFU's menu over the paused battle (options_*); resume
+                   // after each change, and when it has closed (set_options_open(false))
     Done,          // combat left to room()
   };
 
@@ -81,6 +87,10 @@ class CombatSession {
   std::int32_t talk_object() const { return talk_object_; }
   const std::string& talk_text() const { return talk_text_; }  // "@95,conversation,situation"
   const std::string& film_name() const { return film_; }
+  // The F1 menu (Wait::Options): what it shows, and the battle's settings it changes.
+  const afu::space::CombatOptionsInfo& options_info() const { return options_info_; }
+  afu::space::CombatSettings& options_settings() { return options_settings_; }
+  void set_options_open(bool open) { options_open_ = open; }
   std::uint32_t clock() const;  // the game clock (0x159554) as combat has it
   int room() const { return room_; }  // after Done: 0 bridge, 9 engineering, ...; -1 stopped
   const std::string& error() const { return error_; }
@@ -111,6 +121,9 @@ class CombatSession {
   std::int32_t talk_object_ = -1;
   std::string talk_text_;
   std::string film_;
+  afu::space::CombatOptionsInfo options_info_;
+  afu::space::CombatSettings options_settings_;
+  bool options_open_ = false;
   std::vector<std::uint32_t> rgb_;
   std::uint32_t palette_[256] = {};
   std::unique_ptr<afu::space::GpuCapture> capture_;
@@ -123,10 +136,19 @@ class CombatSession {
   // saves prefix_<ms>.bmp then; AFU_COMBATKEYS="ms,scan,char;..." presses a key (hex scan code and
   // character, as the keyboard gives them)
   std::vector<std::array<int, 3>> clicks_, test_keys_;
-  int up_at_ = -1;
+  int up_at_ = -1, up_x_ = 0, up_y_ = 0;
   std::vector<int> shots_;
   std::string shots_prefix_;
   std::uint64_t start_ = 0;
   void test_input();
   void test_shots();
+
+ public:
+  // Tests (AFU_COMBATCLICK, AFU_COMBATKEYS): their events go to `sink` while one is set (the F1 menu)
+  // instead of to combat; poll_tests() delivers those that are due (resume() does too).
+  void set_test_sink(std::function<void(const SDL_Event&)> sink) { test_sink_ = std::move(sink); }
+  void poll_tests() { test_input(); }
+
+ private:
+  std::function<void(const SDL_Event&)> test_sink_;
 };

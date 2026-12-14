@@ -40,7 +40,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair="};
+                                    "planetlight=", "planetrelief=", "planetair=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -48,7 +48,8 @@ bool GraphicsSettings::read_line(const std::string& line) {
     const std::string v = value_of(line, key);
     return v != "off" && v != "no" && v != "0";
   };
-  if (starts_with(line, "graphics=")) enhanced = value_of(line, "graphics=") != "classic";
+  if (starts_with(line, "settings=")) current_file_ = value_of(line, "settings=") == "2";
+  else if (starts_with(line, "graphics=")) enhanced = value_of(line, "graphics=") != "classic";
   else if (starts_with(line, "resolution=")) full_resolution = value_of(line, "resolution=") != "game";
   else if (starts_with(line, "antialiasing=")) {
     const std::string v = value_of(line, "antialiasing=");
@@ -79,32 +80,49 @@ bool GraphicsSettings::read_line(const std::string& line) {
   return true;
 }
 
+void GraphicsSettings::after_reading() {
+  if (current_file_) return;
+  const GraphicsSettings d;
+  depth_fade = d.depth_fade;
+  glow = d.glow;
+  new_textures = d.new_textures;
+  planet_light = d.planet_light;
+  planet_relief = d.planet_relief;
+  planet_air = d.planet_air;
+}
+
 std::vector<std::string> GraphicsSettings::lines() const {
-  return {std::string("graphics=") + (enhanced ? "enhanced" : "classic"),
-          std::string("resolution=") + (full_resolution ? "full" : "game"),
-          "antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")),
-          std::string("subpixel=") + (subpixel ? "on" : "off"),
-          std::string("perspective=") + (perspective ? "on" : "off"),
-          std::string("truecolour=") + (true_colour ? "on" : "off"),
-          std::string("smoothtextures=") + (smooth_textures ? "on" : "off"),
-          std::string("anisotropic=") + (anisotropic ? "on" : "off"),
-          std::string("smoothlighting=") + (smooth_lighting ? "on" : "off"),
-          std::string("cleancutouts=") + (clean_cutouts ? "on" : "off"),
-          std::string("sharpstars=") + (sharp_stars ? "on" : "off"),
-          std::string("starmaps=") + (star_maps ? "on" : "off"),
-          std::string("smoothlines=") + (smooth_lines ? "on" : "off"),
-          std::string("filteredpictures=") + (filtered_pictures ? "on" : "off"),
-          std::string("depthfade=") + (depth_fade ? "on" : "off"),
-          std::string("wheelzoom=") + (wheel_zoom ? "on" : "off"),
-          std::string("smoothturning=") + (smooth_turning ? "on" : "off"),
-          std::string("planets=") + (planets ? "on" : "off"),
-          std::string("smoothsurface=") + (smooth_surface ? "on" : "off"),
-          std::string("smoothspin=") + (smooth_spin ? "on" : "off"),
-          std::string("glow=") + (glow ? "on" : "off"),
-          std::string("newtextures=") + (new_textures ? "on" : "off"),
-          std::string("planetlight=") + (planet_light ? "on" : "off"),
-          std::string("planetrelief=") + (planet_relief ? "on" : "off"),
-          std::string("planetair=") + (planet_air ? "on" : "off")};
+  const GraphicsSettings d;
+  std::vector<std::string> out = {std::string("graphics=") + (enhanced ? "enhanced" : "classic"), "settings=2"};
+  auto onoff = [&](const char* key, bool v, bool def) {
+    if (v != def) out.push_back(std::string(key) + (v ? "on" : "off"));
+  };
+  if (full_resolution != d.full_resolution) out.push_back(std::string("resolution=") + (full_resolution ? "full" : "game"));
+  if (antialiasing != d.antialiasing)
+    out.push_back("antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")));
+  onoff("subpixel=", subpixel, d.subpixel);
+  onoff("perspective=", perspective, d.perspective);
+  onoff("truecolour=", true_colour, d.true_colour);
+  onoff("smoothtextures=", smooth_textures, d.smooth_textures);
+  onoff("anisotropic=", anisotropic, d.anisotropic);
+  onoff("smoothlighting=", smooth_lighting, d.smooth_lighting);
+  onoff("cleancutouts=", clean_cutouts, d.clean_cutouts);
+  onoff("sharpstars=", sharp_stars, d.sharp_stars);
+  onoff("starmaps=", star_maps, d.star_maps);
+  onoff("smoothlines=", smooth_lines, d.smooth_lines);
+  onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
+  onoff("depthfade=", depth_fade, d.depth_fade);
+  onoff("wheelzoom=", wheel_zoom, d.wheel_zoom);
+  onoff("smoothturning=", smooth_turning, d.smooth_turning);
+  onoff("planets=", planets, d.planets);
+  onoff("smoothsurface=", smooth_surface, d.smooth_surface);
+  onoff("smoothspin=", smooth_spin, d.smooth_spin);
+  onoff("glow=", glow, d.glow);
+  onoff("newtextures=", new_textures, d.new_textures);
+  onoff("planetlight=", planet_light, d.planet_light);
+  onoff("planetrelief=", planet_relief, d.planet_relief);
+  onoff("planetair=", planet_air, d.planet_air);
+  return out;
 }
 
 bool GraphicsSettings::is_setting(const std::string& line) {
@@ -223,8 +241,10 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
 
 void Display::present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene,
                              const std::uint32_t* palette) {
+  if (gl_ && !save_next_.empty()) gl_->keep_next();
   if (!gl_ || !scene || scene->under.size() != 640 * 480) {
     present(rgb, 640, 480);
+    save_kept();
     return;
   }
   last_.assign(rgb, rgb + 640 * 480);
@@ -232,6 +252,19 @@ void Display::present_combat(const std::uint32_t* rgb, const afu::space::Capture
   last_h_ = 480;
   if (check_report_) check_scene(rgb, *scene, palette);
   gl_->present_scene(rgb, *scene, palette, scene_options());
+  save_kept();
+}
+
+void Display::save_kept() {
+  if (save_next_.empty() || !gl_) return;
+  std::vector<std::uint32_t> px;
+  int w = 0, h = 0;
+  if (!gl_->kept(px, w, h)) return;
+  if (SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, px.data(), w * 4)) {
+    SDL_SaveBMP(s, save_next_.c_str());
+    SDL_DestroySurface(s);
+  }
+  save_next_.clear();
 }
 
 void Display::present_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart,
@@ -321,6 +354,10 @@ void Display::check_planet(const std::uint32_t* rgb, const afu::astro::PlanetSce
     if (gl_->capture_planet(rgb, planet, over, palette, shown, bw, bh, big)) save(big, bw, bh, "enhanced");
   }
   if (planet_checked_ % 100 == 0) report_check();
+}
+
+void Display::set_overlay(const std::uint32_t* argb, int width, int height) {
+  if (gl_) gl_->set_overlay(argb, width, height);
 }
 
 ChartOptions Display::chart_options() const {

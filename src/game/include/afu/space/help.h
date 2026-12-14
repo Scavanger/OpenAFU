@@ -11,7 +11,11 @@
 // timers 0x2113e8. The game clock is put back when the screen closes, so the battle stands still.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
 
 #include "afu/space/mem.h"
 #include "afu/space/pipeline.h"
@@ -49,5 +53,32 @@ bool help_button_press(Mem& m, Fallback& fallback, std::uint32_t mouse, std::uin
 // 0x9a277: savegame\options.dat written (magic, 0x211488, 0x168384, 0x21148c, 0x211484, the keys,
 // magic); a failure is a MonoPrint.
 void help_save_options(Mem& m, Fallback& fallback, std::uint32_t esp);
+
+// Enhanced drawing's F1 (not in the original): OpenAFU's own options menu, drawn by the platform over
+// the paused battle, with the original screen's settings and keys. A change takes effect at once as
+// the original's USE does it, and is saved to savegame\options.dat (0x9a277).
+struct CombatSettings {
+  int detail = 0;  // the rendering detail: 0 High, 1 Medium, 2 Low (0x168388; 0 / 0x3000 / 0x3800)
+  bool stars = true;        // 0x168384 (0x210e48 = 0)
+  bool radar = true;        // 0x211484, 0x167f91
+  bool half_size = false;   // Resolution 2x: 0x211488, 0x210e08 (the 3D at half size, doubled)
+  std::array<std::uint32_t, 16> keys{};  // the flight keys, 0x211404 (key codes: scan code << 8)
+  bool operator==(const CombatSettings&) const = default;
+};
+// What the menu shows besides the settings, read from the program when it opens.
+struct CombatOptionsInfo {
+  std::array<std::string, 16> actions;  // "Pitch Down", ... (0x168344)
+  std::vector<std::pair<std::uint32_t, std::string>> keys;  // the keys that can be given (0x1680f4 / 0x16821c)
+  std::array<std::uint32_t, 16> default_keys{};  // DEFAULT's keys (the table's first sixteen)
+};
+CombatSettings read_combat_settings(Mem& m);
+CombatOptionsInfo read_combat_options_info(Mem& m);
+// The settings made the game's, as USE does (every ship's detail, the switches, the keys), and saved.
+void apply_combat_settings(Mem& m, Fallback& fallback, const CombatSettings& s, std::uint32_t esp);
+// The menu, in place of 0x97e30: every sound stopped (as the original's screen does), then `frame` once
+// per frame with the settings (it changes them as the player does; false when the menu closes), each
+// change applied; the clock put back at the end, so the battle stands still.
+using OptionsFrame = std::function<bool(const CombatOptionsInfo&, CombatSettings&)>;
+void options_menu(Mem& m, Fallback& fallback, std::uint32_t esp, const OptionsFrame& frame);
 
 }  // namespace afu::space
