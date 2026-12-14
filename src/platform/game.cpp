@@ -54,6 +54,7 @@
 #include "combat_screen.h"
 #include "display.h"
 #include "options_menu.h"
+#include "afu/space/program.h"
 #include "source_picker.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
@@ -1752,6 +1753,10 @@ static int session(int argc, char** argv) {
     if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
     if (g.program.empty())
       if (auto f = find_game_file(folders, "sttng.ovl")) g.program = std::move(*f);
+    if (static bool logged = false; !logged && !g.program.empty()) {  // which release combat works with
+      logged = true;
+      log_line("combat: game program " + afu::space::program_release(g.program));
+    }
     afu::space::CombatState& cs = g.combat;
     cs.ship = &*host.ship;
     if (const char* e = SDL_getenv("AFU_ENCOUNTER")) host.ship->encounter = std::atoi(e);  // tests: this encounter

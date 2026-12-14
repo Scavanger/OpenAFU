@@ -109,7 +109,10 @@ LeImage relocate_le(const std::vector<std::uint8_t>& d, std::uint32_t shift) {
         if (pos < 0 || std::uint64_t(pos) >= ob.size) continue;
         const std::size_t at = std::size_t(pos);
         switch (type) {
-          case 7: put32(ob.bytes, at, value); break;                                       // 32-bit offset
+          case 7:  // 32-bit offset
+            put32(ob.bytes, at, value);
+            img.pointers.push_back({ob.base + std::uint32_t(at), value});
+            break;
           case 8: put32(ob.bytes, at, value - (ob.base + std::uint32_t(at) + 4)); break;  // 32-bit self-relative
           case 5: put16(ob.bytes, at, std::uint16_t(value)); break;                        // 16-bit offset
           case 6:                                                                          // 16:32 pointer

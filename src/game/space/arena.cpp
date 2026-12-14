@@ -7,6 +7,7 @@
 #include <string>
 
 #include "afu/le_image.h"
+#include "afu/space/program.h"
 #include "afu/space/setup.h"
 
 namespace afu::space {
@@ -79,8 +80,9 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   engineering::ShipSystems& ship = *st.ship;
   m.shift = kShift;
 
-  // The program as loaded (the original's own globals, with their first values).
-  const LeImage img = relocate_le(program, kShift);
+  // The program as loaded (the original's own globals, with their first values), in 1.01a's layout
+  // whatever the release (program.h).
+  const LeImage img = combat_program(program, kShift);
   for (const LeObject& ob : img.objects) {
     m.map(ob.base, ob.size);
     m.write(ob.base, ob.bytes.data(), ob.bytes.size());

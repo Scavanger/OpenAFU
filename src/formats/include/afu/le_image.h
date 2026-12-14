@@ -17,8 +17,15 @@ struct LeObject {
   std::vector<std::uint8_t> bytes;  // `size` bytes, fixups applied
 };
 
+// A 32-bit address the loader wrote: where (flat, with the shift) and the address written there.
+struct LeFixup {
+  std::uint32_t site = 0;
+  std::uint32_t value = 0;
+};
+
 struct LeImage {
   std::vector<LeObject> objects;
+  std::vector<LeFixup> pointers;  // every 32-bit offset fixup applied
   std::uint32_t entry = 0;      // flat address of the program entry point
   std::uint32_t stack_top = 0;  // initial ESP
   std::size_t fixups = 0;

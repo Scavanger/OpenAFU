@@ -1,5 +1,8 @@
 # Changes
 
+## Next
+
+- Space combat works with the earlier English release of the game (the CD without STTNG.DIR, whose STTNG.OVL is 1,999,939 bytes). Before, combat ended the moment it began with "Combat stopped: memory fc56007c outside the arena (write)" (GitHub issue #3). The native combat keeps the original program's settings at the places the 1.01a release has them; the earlier release has them elsewhere, so OpenAFU now moves them into 1.01a's places when a battle starts. With a release OpenAFU does not know yet, combat says so plainly instead of a memory error, and the log names the game program's release when the first battle starts.
 ## 0.2.0-alpha
 
 - OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`. It now always shows the original game exactly as it was, with no graphics-card drawing or other enhancements; those are in `openafu` only.
