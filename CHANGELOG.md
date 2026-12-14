@@ -1,6 +1,6 @@
 # Changes
 
-## Next version (not released yet)
+## 0.2.0-alpha
 
 - OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`. It now always shows the original game exactly as it was, with no graphics-card drawing or other enhancements; those are in `openafu` only.
 - The launcher: shown on every start. Its GAME SOURCE page asks for the game's folder, CD drive or CD image, checks it at once and remembers it (CD images are read in place, as before); with a working copy remembered it opens ready, and ENGAGE or Enter starts the game. Holding Shift is no longer needed.

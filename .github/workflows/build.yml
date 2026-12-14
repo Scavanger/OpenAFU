@@ -39,13 +39,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "pkg/$env:NAME" | Out-Null
-          Copy-Item build/src/platform/Release/openafu.exe, README.md, LICENSE, CHANGELOG.md "pkg/$env:NAME/"
+          Copy-Item build/src/platform/Release/openafu.exe, README.md, LICENSE, CHANGELOG.md, src/platform/assets/Antonio-OFL.txt "pkg/$env:NAME/"
           Compress-Archive -Path "pkg/$env:NAME" -DestinationPath "$env:NAME.zip"
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           mkdir -p "pkg/$NAME"
-          cp build/src/platform/openafu README.md LICENSE CHANGELOG.md "pkg/$NAME/"
+          cp build/src/platform/openafu README.md LICENSE CHANGELOG.md src/platform/assets/Antonio-OFL.txt "pkg/$NAME/"
           strip "pkg/$NAME/openafu"
           tar -C pkg -czf "$NAME.tar.gz" "$NAME"
       - uses: actions/upload-artifact@v4
