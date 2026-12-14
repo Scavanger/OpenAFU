@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// See display.h.
+#include "display.h"
+
+#include <cstring>
+
+#include "gl_view.h"
+
+namespace afu::platform {
+
+namespace {
+
+bool starts_with(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
+
+std::string value_of(const std::string& line, const char* key) {
+  std::string v = line.substr(std::strlen(key));
+  while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
+  for (char& c : v) c = char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+  return v;
+}
+
+// The attributes of the OpenGL context enhanced drawing asks for.
+void ask_for_gl33() {
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+}
+
+}  // namespace
+
+bool GraphicsSettings::read_line(const std::string& line) {
+  if (starts_with(line, "graphics=")) {
+    enhanced = value_of(line, "graphics=") != "classic";
+    return true;
+  }
+  return false;
+}
+
+std::vector<std::string> GraphicsSettings::lines() const {
+  return {std::string("graphics=") + (enhanced ? "enhanced" : "classic")};
+}
+
+bool GraphicsSettings::is_setting(const std::string& line) { return starts_with(line, "graphics="); }
+
+Display::Display() = default;
+Display::~Display() { close(); }
+
+bool Display::open(const std::string& title) {
+  if (window_) return true;
+  // The window is made able to carry OpenGL (its pixel format cannot change later on Windows), with no
+  // anti-aliasing of its own: enhanced drawing renders its 3D into buffers of its own.
+  Uint32 hidden = SDL_getenv("AFU_HIDE_WINDOW") ? SDL_WINDOW_HIDDEN : 0;  // tests: no window on the screen
+  SDL_GL_ResetAttributes();
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+  if (!SDL_getenv("AFU_NO_GL")) {
+    window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | hidden);
+    gl_window_ = window_ != nullptr;
+    if (!window_) gl_problem_ = std::string("no OpenGL window: ") + SDL_GetError();
+  } else {
+    gl_problem_ = "AFU_NO_GL is set";
+  }
+  if (!window_) window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | hidden);
+  if (!window_) return false;
+
+  // Can this computer do OpenGL 3.3? (A context is made and put away again; the game's own comes in start().)
+  if (gl_window_) {
+    ask_for_gl33();
+    if (SDL_GLContext c = SDL_GL_CreateContext(window_)) {
+      gl_ok_ = true;
+      SDL_GL_MakeCurrent(window_, nullptr);
+      SDL_GL_DestroyContext(c);
+    } else {
+      gl_problem_ = std::string("no OpenGL 3.3: ") + SDL_GetError();
+    }
+  }
+  // The launcher's renderer: on an OpenGL window, SDL's OpenGL renderer (one drawing API per window).
+  if (gl_window_) {
+    SDL_GL_ResetAttributes();
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    renderer_ = SDL_CreateRenderer(window_, "opengl");
+  }
+  if (!renderer_) renderer_ = SDL_CreateRenderer(window_, nullptr);
+  if (!renderer_) return false;
+  SDL_SetRenderLogicalPresentation(renderer_, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  SDL_HideCursor();  // the game draws its own pointer
+  return true;
+}
+
+void Display::start(bool enhanced) {
+  if (started_) return;
+  started_ = true;
+  if (enhanced && gl_ok_) {
+    // The launcher's SDL renderer goes; the game's own OpenGL context takes the window.
+    for (auto& [size, t] : textures_) SDL_DestroyTexture(t);
+    textures_.clear();
+    SDL_DestroyRenderer(renderer_);
+    renderer_ = nullptr;
+    ask_for_gl33();
+    auto view = std::make_unique<GlView>();
+    if (view->init(window_)) {
+      gl_ = std::move(view);
+      SDL_GL_SetSwapInterval(0);  // as the classic renderer: no waiting for the monitor unless asked
+      const char* version = reinterpret_cast<const char*>(gl_->version());
+      description_ = std::string("enhanced (OpenGL ") + (version ? version : "?") + ")";
+      return;
+    }
+    gl_problem_ = view->error();
+    view.reset();
+    renderer_ = SDL_CreateRenderer(window_, "opengl");
+    if (!renderer_) renderer_ = SDL_CreateRenderer(window_, nullptr);
+    if (renderer_) SDL_SetRenderLogicalPresentation(renderer_, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+  }
+  if (enhanced) description_ = "classic (enhanced was chosen, but " + gl_problem_ + ")";
+  else description_ = "classic";
+  if (renderer_) {
+    const char* name = SDL_GetRendererName(renderer_);
+    description_ += std::string(", SDL renderer ") + (name ? name : "?");
+  }
+}
+
+SDL_Texture* Display::texture_for(int width, int height) {
+  auto& t = textures_[{width, height}];
+  if (!t) {
+    t = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+    if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+  }
+  return t;
+}
+
+void Display::present(const std::uint32_t* rgb, int width, int height) {
+  if (!started_) start(GraphicsSettings{}.enhanced);
+  last_.assign(rgb, rgb + std::size_t(width) * std::size_t(height));
+  last_w_ = width;
+  last_h_ = height;
+  if (gl_) {
+    if (check_report_) check(rgb, width, height);
+    static const std::uint32_t no_palette[256] = {};
+    gl_->present(rgb, width, height, nullptr, no_palette);
+    return;
+  }
+  if (!renderer_) return;
+  // classic: exactly as before (the picture fills the 640 x 480 logical screen, nearest pixels, letterboxed)
+  SDL_Texture* texture = texture_for(width, height);
+  SDL_UpdateTexture(texture, nullptr, rgb, width * 4);
+  SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+  SDL_RenderClear(renderer_);
+  SDL_RenderTexture(renderer_, texture, nullptr, nullptr);
+  SDL_RenderPresent(renderer_);
+}
+
+SDL_Surface* Display::read_pixels() {
+  if (!gl_) return renderer_ ? SDL_RenderReadPixels(renderer_, nullptr) : nullptr;
+  if (last_.empty()) return nullptr;
+  std::vector<std::uint32_t> out;
+  static const std::uint32_t no_palette[256] = {};
+  if (!gl_->capture(last_.data(), last_w_, last_h_, nullptr, no_palette, 640, 480, out)) return nullptr;
+  SDL_Surface* s = SDL_CreateSurface(640, 480, SDL_PIXELFORMAT_XRGB8888);
+  if (s)
+    for (int y = 0; y < 480; ++y)
+      std::memcpy(static_cast<std::uint8_t*>(s->pixels) + std::size_t(y) * std::size_t(s->pitch), &out[std::size_t(y) * 640], 640 * 4);
+  return s;
+}
+
+void Display::to_game(float wx, float wy, float& gx, float& gy) const {
+  if (gl_) {
+    gl_->to_game(wx, wy, gx, gy);
+    return;
+  }
+  gx = wx, gy = wy;
+  if (renderer_) SDL_RenderCoordinatesFromWindow(renderer_, wx, wy, &gx, &gy);
+}
+
+void Display::convert_event(SDL_Event& e) const {
+  if (!gl_) {
+    if (renderer_) SDL_ConvertEventToRenderCoordinates(renderer_, &e);
+    return;
+  }
+  switch (e.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+      gl_->to_game(e.motion.x, e.motion.y, e.motion.x, e.motion.y);
+      break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+      gl_->to_game(e.button.x, e.button.y, e.button.x, e.button.y);
+      break;
+    case SDL_EVENT_MOUSE_WHEEL:
+      gl_->to_game(e.wheel.mouse_x, e.wheel.mouse_y, e.wheel.mouse_x, e.wheel.mouse_y);
+      break;
+    default:
+      break;
+  }
+}
+
+void Display::set_vsync(bool on) {
+  if (gl_) SDL_GL_SetSwapInterval(on ? 1 : 0);
+  else if (renderer_) SDL_SetRenderVSync(renderer_, on ? 1 : 0);
+}
+
+void Display::set_check(std::function<void(const std::string&)> report) { check_report_ = std::move(report); }
+
+void Display::check(const std::uint32_t* rgb, int width, int height) {
+  std::vector<std::uint32_t> out;
+  static const std::uint32_t no_palette[256] = {};
+  if (!gl_->capture(rgb, width, height, nullptr, no_palette, width, height, out)) {
+    check_report_("glcheck: the off-screen picture could not be made");
+    return;
+  }
+  long bad = 0;
+  for (std::size_t i = 0; i < out.size(); ++i)
+    if ((out[i] ^ rgb[i]) & 0xffffff) ++bad;
+  ++checked_;
+  if (bad) {
+    ++check_bad_frames_;
+    check_bad_pixels_ += bad;
+  }
+  if (checked_ % 600 == 0) report_check();
+}
+
+void Display::report_check() {
+  if (!check_report_ || !checked_) return;
+  check_report_("glcheck: " + std::to_string(checked_) + " pictures compared, " + std::to_string(check_bad_frames_) +
+                " differ (" + std::to_string(check_bad_pixels_) + " pixels)");
+}
+
+void Display::close() {
+  report_check();
+  checked_ = 0;
+  gl_.reset();
+  for (auto& [size, t] : textures_) SDL_DestroyTexture(t);
+  textures_.clear();
+  if (renderer_) SDL_DestroyRenderer(renderer_);
+  renderer_ = nullptr;
+  if (window_) SDL_DestroyWindow(window_);
+  window_ = nullptr;
+}
+
+}  // namespace afu::platform

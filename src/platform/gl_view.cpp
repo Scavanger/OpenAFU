@@ -279,6 +279,8 @@ bool GlView::init(SDL_Window* window) {
   return true;
 }
 
+const unsigned char* GlView::version() const { return context_ && gl.GetString ? gl.GetString(GL_VERSION) : nullptr; }
+
 GlView::~GlView() {
   if (context_) SDL_GL_DestroyContext(context_);
 }

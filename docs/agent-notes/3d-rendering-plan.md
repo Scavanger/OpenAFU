@@ -1,0 +1,99 @@
+# Modern 3D rendering for astrogation and tactical — plan (2026-12-14)
+
+Goal (the maintainer, 2026-12-14): modern 3D rendering as an engine enhancement for the 3D planets in astrogation, the galaxy / sector 3D maps (draggable with the mouse) and the ships in 3D combat.
+
+## Where the engine stands today
+- The native game (`src/platform/game.cpp`) draws every screen on the CPU at 640×480 and stretches that picture to the window with SDL's renderer (nearest-pixel scaling). Nothing in the native game is drawn by the graphics card yet.
+- The graphics-card combat drawing from November (`src/platform/gl_view.*`, OpenGL 3.3, 4× MSAA; see 3d-acceleration.md) exists only in the developer build `openafu-emu`. It listens to the emulated original (`afu::dos::Scene3D` probes) and gets polygons that are already projected to the screen. The native combat (`src/game/space/render3d.cpp`, `pipeline.cpp`, `raster.cpp`) does not feed it.
+- Astrogation is native and pixel-exact (`src/game/astro/*`): the maps are projected points, one-pixel lines and scaled pictures; the planet is a 256×168 generated surface map shown through a 120×120 sphere lookup table, turned in whole steps of the game clock.
+
+## Rules for the whole plan
+1. **Classic stays.** The CPU drawing that matches the original pixel for pixel remains in the engine, selectable, and is the automatic fallback when the graphics card or driver cannot do OpenGL 3.3. Enhanced drawing changes pictures only, never game logic, timing, hit tests' results or save files.
+2. **One switch, plus single switches.** `graphics = classic | enhanced` in openafu.ini, and one setting per technique below so each can be turned off. The player sets them in the launcher (see "Launcher"), never by editing the file.
+3. **Same source data.** Enhanced drawing uses the game's own models, textures, lighting values and planet recipe. No new art is needed for anything in stages 1–4.
+4. **Measured, not eyeballed.** Each enhanced path has a test mode that draws at 640×480 with every enhancement off and is compared by program with the classic picture (as `afu-gl-test` did for combat).
+5. The 2D parts of the screens (panels, buttons, text) stay the original 640×480 art, drawn over or around the 3D.
+
+## Techniques to implement
+### All three areas
+| Technique | What the player sees | Notes |
+|---|---|---|
+| Drawing at the window's resolution | 3D is sharp at 1440p / 4K instead of 640×480 blown up | The largest single gain |
+| Anti-aliasing: MSAA 4× (8× optional) | Smooth edges on hulls, planet rims, grid lines | Scene is tiny (about 1000 polygons), so cost is negligible |
+| Sub-pixel positions | No wobble or "crawling" when things move slowly | Original snaps corners to whole pixels |
+| 24-bit depth buffer | No flicker where surfaces are close together | |
+| Smooth motion at the monitor's refresh rate, with VSync | Fluid turning of ships, maps and planets; no tearing | Combat's loop is already variable-step; maps and planet need in-between positions |
+| True-colour drawing of the 3D | Smooth shading and transparency instead of 256-colour steps | 2D art keeps its palette |
+
+### Ships and combat
+| Technique | What the player sees | Notes |
+|---|---|---|
+| Perspective-correct texturing | Hull textures stop sliding and bending as ships turn | Original is affine |
+| Texture smoothing (bilinear + trilinear) | No blocky texels up close | Needs textures converted from palette numbers to true colour first; switch for players who prefer the crisp look |
+| Mipmaps | No shimmer or sparkle on distant ships | One texture per image (texture array), not the current shared atlas, so mip levels do not bleed |
+| Anisotropic filtering 16× | Hull surfaces seen at a flat angle stay sharp | Free on any card from the last 15 years |
+| Smooth lighting | No bands in the shading; light follows the hull smoothly | Same lights, ambient and light colour the original sets (AddDirectionLight, SetAmbient, SetLightColour); per-pixel if the models carry corner normals — to check in LoadModel |
+| True-colour transparency | Shields, phasers, cloak and explosions blend smoothly | Replaces the palette blend table |
+| Clean edges on cut-out textures | No jagged or dark fringes on see-through texture parts | Alpha-to-coverage with MSAA; mode 11 texel 0 |
+| Distance haze in true colour | Same haze as the original, without banding | BuildHazeTable |
+| Sharp stars | Star field drawn as fine anti-aliased points | `stars.cpp` |
+| Every draw path at full resolution | Beams, torpedoes, target arrow, wireframe cube, sensor box all sharp | Paths 0xbceb8, 0xbdac4 and the cube were left at low resolution in November |
+| Optional: glow (bloom) | Phasers, torpedoes, engines and explosions glow softly | Off by default; subtle |
+| Optional: texture replacement folder | Lets the community supply high-resolution hull textures | A hook only; no art shipped |
+
+### Galaxy and sector maps
+| Technique | What the player sees | Notes |
+|---|---|---|
+| Maps as real 3D on the graphics card | Same layout and colours, sharp at any resolution | Same projection numbers (0x53df1) |
+| Anti-aliased lines with proper thickness | Grid, stalks, selection box and course line smooth instead of stair-stepped | Thickness scales with resolution |
+| Filtered star and unit pictures | Star pictures stay clean when scaled | Mipmaps for the small far ones |
+| Depth fade | Far stars and grid lines slightly dimmer, so the 3D shape reads at a glance | Optional switch |
+| Mouse drag to turn | Hold the left button on the chart and drag: the map turns with the hand | See below |
+| Mouse wheel zoom | Closer / further | Optional; limits set from the original's distances (0x780 galaxy, 0xd2 sector) |
+| Smooth turning | Arrow buttons turn fluidly instead of in 3° jumps | Same speed as the original |
+
+### Planets
+| Technique | What the player sees | Notes |
+|---|---|---|
+| Planet as a real textured sphere | Round, sharp planet at any resolution | Uses the same generated surface map, so every planet is the one the original shows |
+| Smooth rim (anti-aliasing) | No stair-steps on the edge | |
+| Filtered surface with mipmaps | Surface detail smooth, no sparkle | |
+| Continuous spin | Rotation glides instead of ticking | Fraction of the game clock |
+| Optional: sunlight side and shadow side | Day / night edge, darker rim | Light from the system's star |
+| Optional: surface relief | Mountains and craters catch the light | The planet recipe already makes heights (0x588fb, craters) |
+| Optional: atmosphere glow | Thin glowing rim on worlds with air | By planet class |
+| Optional: finer surface | More detail from the same recipe at a larger map size | Only if the large shapes stay identical; to be tested per kind |
+
+### Deliberately left out
+- FXAA / TAA: they blur or smear; MSAA does the job here.
+- Shadows, ambient occlusion, reflections, normal maps, physically based materials, motion blur, depth of field: they need new art or do not suit low-polygon ships in open space.
+- Widescreen 3D view: a layout change, not a rendering technique; separate decision.
+
+## Dragging the maps
+- Left button down on the chart, moved more than 4 pixels: turn. Horizontal movement changes angle A (0x2102bc), vertical changes angle E (0x2102be). Released without moving: the original's click (selection, hit test 0x4f6f4) exactly as now.
+- The angles become fractional in memory; the save block still stores whole degrees, so saves stay compatible with the original.
+- E keeps the original's limits (to be read from the arrow handler 0x43cf0 before coding).
+- The hit test uses the camera actually shown, so what is under the pointer is what gets selected.
+- Arrow buttons, the centre reset and auto-turning keep working and use the same camera.
+- Works in classic drawing too (the map is cheap to redraw), so dragging does not depend on the graphics card.
+
+## Launcher (the maintainer, 2026-12-14)
+- The launcher (`src/platform/source_picker.*`, today shown only on the first start or with Shift held; `game.cpp` line ~348) is shown on **every** start. With a working game copy already remembered it opens ready to go: ENGAGE starts the game at once, and Enter does the same.
+- It gains a second page, **ENHANCEMENTS**, in the same panel style: the master switch Classic / Enhanced, then one toggle per technique grouped as in the tables above (General, Combat, Star maps, Planets), with a "Defaults" button. Anti-aliasing is a choice (off / 4× / 8×), the rest are on / off.
+- Toggles for techniques that are not built yet are not shown; each appears with the stage that delivers it.
+- When the graphics card cannot do OpenGL 3.3 the page says so and shows Classic as the only choice.
+- Choices are written to openafu.ini with the other settings (the existing "keep the other settings" write at `game.cpp` ~368). The Shift check and the "Hold Shift while starting" hint (~521) go away.
+- Test and sweep runs need a way past the launcher without a person: a setting or environment variable that skips it (developers only, not in the README).
+
+## Stages
+1. **Foundation.** The launcher on every start with its ENHANCEMENTS page (master switch only at first). The native game's window moves onto OpenGL 3.3 (reusing `gl_view`), with the 640×480 screen as one layer and a full-resolution 3D layer inside a rectangle of it. Settings and the classic fallback. The log says which drawing is in use. No visible change yet except identical output.
+2. **Combat.** The native renderer hands its polygons to the graphics card before projection (positions in camera space, texture, light, mode) instead of the emulator probes. Then: full resolution, MSAA, perspective-correct textures, true-colour textures with mipmaps / trilinear / anisotropic, smooth lighting and transparency, haze, stars, remaining draw paths. The 2D panel is layered over the view properly (replaces the `hidden` mask guesswork).
+3. **Maps.** Dragging first (works in classic), then the galaxy and sector maps on the graphics card with smooth lines, filtered pictures, depth fade, wheel zoom, smooth turning.
+4. **Planets.** Sphere on the graphics card from the generated map, smooth rim, filtering, continuous spin; the same sphere for the viewer in orbit once that is native.
+5. **Optional polish.** Glow, planet sunlight / relief / atmosphere, finer planet surface, texture replacement folder.
+
+## To check in the original's code before coding — answered 2026-12-14
+- **Corner normals: yes.** Each submesh record (0x2c bytes, model file) has +0x20 a corner normal table (3 floats per vertex, object space) and +0x24 a face normal table; +0x28 face planes, +0x10 texture coordinates. The emitter (emit.cpp, from 0xc8xxx) lights each corner with its own normal (`vertex_light`) unless the material has flag 0x200 (one light per face, `face_light`, the normal negated for back faces drawn with v == 2). The lights are turned into the object's frame first (`lights_for_object`). Light = ambient [0x237088] + Σ max(0, dot(light dir, normal)) over the lights at 0x236f64 (0x1c each, direction at +0x10), ×65536, at most 0x20000 (math3d `light_level`); the filler's shade row is (light + 0x800) >> 12. So per-pixel lighting can interpolate the object-space corner normal and apply the same formula per pixel.
+- **Angle E has no limits** (0x43cf0 and 0x437d3 read in Study/build/fx/src/astro2.c): both A (0x2102bc) and E (0x2102be) wrap 0..359; arrows step ±3°; a second press within 0x3c ticks starts turning, 1° every 0x13 ticks from the angle at that moment; the centre button sets E 6 / A 3 or stops turning. Dragging therefore wraps E too.
+- **Palette in combat:** the 3D library's tables (shade table 0x24e384, colour cube, blend, fade, haze 0x23c784) are built once per battle by `set_3d_palette` (setup.cpp, 0xc04b8 + builders). After that only the shown colours (the DAC) change: screen fades 0x23940 scale the whole DAC by level/17 (the palette buffer 0x20f6e8 is kept); a hit on some ships flashes colours 0 and 0xac for a frame (fx.cpp / space_loop.cpp); the sensor display rewrites colours 0xf5..0xff (scanner.cpp, 0x20f9c7); a panel picture loads the lower half 0..0x7f (viewport.cpp). Red alert changes panel buttons only. → Keep the texel → shade-table step as indices and apply the current DAC each frame (as gl_view does); true-colour (filtered) textures are made from the current DAC and rebuilt when the colours they use change.
+- **Planet clouds can be their own layer.** 0x5a6e9 writes one map whose byte is g·8 + t: g = surface height >> 4 (16 shades), t = cloud map >> 5 (8 levels toward white), both with random dithering; the palette entry g·8+t is the shade colour of group g mixed toward white by t/7. Both parts come back exactly from the finished map (byte >> 3, byte & 7), so a sphere can draw surface and clouds as two layers and still give the original picture. In the original the clouds turn with the surface (one map, one turn).

@@ -23,6 +23,8 @@ class GlView {
   bool init(SDL_Window* window);
   ~GlView();
   const std::string& error() const { return error_; }
+  // The driver's OpenGL version text (after init).
+  const unsigned char* version() const;
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.

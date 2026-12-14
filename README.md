@@ -9,11 +9,13 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 1. Download the zip for your system from the [Releases](https://github.com/raistlen007/OpenAFU/releases) page.
 2. Unzip it into any folder you like. OpenAFU keeps everything it writes in that folder (settings, saved games, log). Nothing is installed.
 3. Start `openafu.exe` (on Linux: `openafu`).
-4. The first time, OpenAFU asks where your game is. You can choose:
+4. OpenAFU opens with its launcher. The first time, it asks where your game is. You can choose:
    - a **folder**: the folder where the game is installed (GOG or Steam), your CD drive, or a folder with the CD's files;
    - a **CD image**: `.cue`, `.bin`, `.iso`, or GOG's `.gog`/`.inst` files.
 
-   OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** to begin. It remembers your choice; **hold Shift while starting** to choose again.
+   OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** (or Enter) to begin. It remembers your choice: from then on the launcher opens ready, and Enter starts the game.
+
+   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3), which is where sharper 3D for space combat, the star maps and the planets is being added. If your graphics card cannot do it, OpenAFU uses Classic by itself.
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
 
@@ -31,7 +33,8 @@ All other keys and the mouse work as in the original game.
 
 | Line | Effect |
 |---|---|
-| `game=<folder or CD image>` | Your game copy (written by OpenAFU when you choose it) |
+| `game=<folder or CD image>` | Your game copy (written by the launcher) |
+| `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page) |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |

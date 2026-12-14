@@ -24,8 +24,11 @@ struct FilmOptions {
   std::function<bool()> skip_now;          // tests: true skips (as Esc)
 };
 
+// Shows one whole picture (0x00RRGGBB, width x height) filling the 4:3 screen.
+using ShowPicture = std::function<void(const std::uint32_t* rgb, int width, int height)>;
+
 // Blocks until the film ends, is skipped or the window closes (the original's loop does the same).
-FilmResult play_film(SDL_Window* window, SDL_Renderer* renderer, SDL_AudioDeviceID device, std::vector<std::uint8_t> file,
+FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDeviceID device, std::vector<std::uint8_t> file,
                      const FilmOptions& options = {});
 
 }  // namespace afu

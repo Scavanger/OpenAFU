@@ -5,15 +5,12 @@
 
 namespace afu {
 
-FilmResult play_film(SDL_Window* window, SDL_Renderer* renderer, SDL_AudioDeviceID device, std::vector<std::uint8_t> file,
+FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDeviceID device, std::vector<std::uint8_t> file,
                      const FilmOptions& options) {
   FilmResult result;
   FvfDecoder film;
   if (!film.open(std::move(file))) return result;
   result.played = true;
-  SDL_Texture* picture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 320, 200);
-  if (!picture) return result;
-  SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_NEAREST);
   SDL_AudioStream* sound = nullptr;
   if (device) {
     const SDL_AudioSpec spec{SDL_AUDIO_U8, 1, 22050};
@@ -46,12 +43,7 @@ FilmResult play_film(SDL_Window* window, SDL_Renderer* renderer, SDL_AudioDevice
       changed |= film.picture_changed();
     }
     if (changed || !shown_any) {
-      SDL_UpdateTexture(picture, nullptr, film.rgb().data(), 320 * 4);
-      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-      SDL_RenderClear(renderer);
-      const SDL_FRect whole{0, 0, 640, 480};  // the 320x200 film filled the 4:3 monitor
-      SDL_RenderTexture(renderer, picture, nullptr, &whole);
-      SDL_RenderPresent(renderer);
+      show(film.rgb().data(), 320, 200);  // the 320x200 film filled the 4:3 monitor
       shown_any = true;
       if (options.each_frame) options.each_frame();
     }
@@ -72,7 +64,6 @@ FilmResult play_film(SDL_Window* window, SDL_Renderer* renderer, SDL_AudioDevice
     }
   }
   if (sound) SDL_DestroyAudioStream(sound);
-  SDL_DestroyTexture(picture);
   result.ms = SDL_GetTicks() - start;
   return result;
 }

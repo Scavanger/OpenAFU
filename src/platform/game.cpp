@@ -51,6 +51,7 @@
 #include "film_player.h"
 #include "watchdog.h"
 #include "combat_screen.h"
+#include "display.h"
 #include "source_picker.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
@@ -273,8 +274,8 @@ std::int32_t r32o(const std::vector<std::uint8_t>& m, std::size_t at) {
 struct Shared {
   bool sdl = false;
   SDL_Window* window = nullptr;
-  SDL_Renderer* renderer = nullptr;
-  SDL_Texture* texture = nullptr;
+  afu::platform::Display display;            // the window's drawing: classic or enhanced (3d-rendering-plan.md)
+  afu::platform::GraphicsSettings graphics;  // graphics= in openafu.ini, chosen in the launcher
   SDL_AudioStream* voice = nullptr;
   SDL_AudioDeviceID sound_device = 0;
   fs::path next_save;     // the save the menu chose
@@ -314,62 +315,71 @@ class CombatSoundsOn final : public CombatSounds {
   SdlSounds& s_;
 };
 
-// The window (640 x 480 game pictures scaled into it); made once, by the game copy chooser or the first session.
+// The window (640 x 480 game pictures scaled into it); made once, by the launcher or the first session.
 static void make_window(const std::string& title) {
   if (g.window) return;
-  g.window = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE);
-  g.renderer = SDL_CreateRenderer(g.window, nullptr);
-  SDL_SetRenderLogicalPresentation(g.renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-  g.texture = SDL_CreateTexture(g.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
-  SDL_HideCursor();  // the game draws its own pointer
-  SDL_SetTextureScaleMode(g.texture, SDL_SCALEMODE_NEAREST);
+  g.display.open(title);
+  g.window = g.display.window();
 }
 
 static fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 static std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
 
-// Where the game's files come from. Developers list folders in openafu.ini ("data=" lines, read by each
-// session). Players pick their copy of the game (a folder, CD drive or CD image) in the chooser on the first
-// start, or when Shift is held while OpenAFU starts; it is remembered as "game=" in openafu.ini.
-// False if the player closed the chooser.
+// Where the game's files come from, and how the game is drawn. Developers list folders in openafu.ini ("data="
+// lines, read by each session). Players pick their copy of the game (a folder, CD drive or CD image) and the
+// drawing (classic or enhanced) in the launcher, shown on every start; they are remembered as "game=" and
+// "graphics=" in openafu.ini. Tests and sweeps pass the launcher with launcher=off or AFU_NO_LAUNCHER (when
+// the remembered copy works). False if the player closed the launcher.
 static bool choose_game() {
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? from_utf8(base_c) : fs::current_path();
   const fs::path ini = base / "openafu.ini";
   std::vector<std::string> lines;
   std::string picked;
+  bool developer = false, skip = SDL_getenv("AFU_NO_LAUNCHER") != nullptr;
   if (std::ifstream in(ini); in)
     for (std::string line; std::getline(in, line);) {
       while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-      if (line.rfind("data=", 0) == 0) return true;
+      if (line.rfind("data=", 0) == 0) developer = true;
       if (line.rfind("game=", 0) == 0) picked = line.substr(5);
+      if (line == "launcher=off") skip = true;
+      g.graphics.read_line(line);
       lines.push_back(line);
     }
-  const bool ask = afu::platform::shift_held();
+  if (developer) return true;
   std::string problem;
-  if (!picked.empty() && !ask) {
+  if (!picked.empty()) {
     std::string report;
     g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
     if (!g.game) problem = "The game copy used before (" + picked + ") could not be used: " + report;
   }
-  if (!g.game) {
+  if (!g.game || !skip) {
     if (!SDL_Init(SDL_INIT_VIDEO)) return false;
     make_window(std::string("OpenAFU ") + AFU_VERSION);
-    afu::platform::GameChoice choice;
-    if (!afu::platform::pick_game(g.window, g.renderer, problem, choice)) {
-      SDL_DestroyTexture(g.texture);
-      SDL_DestroyRenderer(g.renderer);
-      SDL_DestroyWindow(g.window);
-      g.texture = nullptr, g.renderer = nullptr, g.window = nullptr;
+    afu::platform::LauncherChoice choice;
+    choice.game = g.game;
+    choice.picked = from_utf8(picked);
+    choice.graphics = g.graphics;
+    const std::string gl_problem = g.display.gl_available() ? "" : g.display.gl_problem();
+    if (!g.window || !afu::platform::run_launcher(g.window, g.display.launcher_renderer(), problem, gl_problem, choice)) {
+      g.display.close();
+      g.window = nullptr;
       SDL_Quit();
       return false;
     }
+    // remember the choices, keeping the other settings (written only when something changed)
+    const bool new_copy = choice.game != g.game;
+    const bool new_graphics = choice.graphics.lines() != g.graphics.lines() ||
+                              std::none_of(lines.begin(), lines.end(), afu::platform::GraphicsSettings::is_setting);
     g.game = choice.game;
-    // remember it, keeping the other settings
-    std::ofstream out(ini);
-    out << "game=" << to_utf8(choice.picked) << "\n";
-    for (const auto& l : lines)
-      if (l.rfind("game=", 0) != 0) out << l << "\n";
+    if (g.display.gl_available() || !choice.graphics.enhanced) g.graphics = choice.graphics;
+    if (new_copy || new_graphics) {
+      std::ofstream out(ini);
+      out << "game=" << to_utf8(new_copy ? choice.picked : from_utf8(picked)) << "\n";
+      for (const auto& l : g.graphics.lines()) out << l << "\n";
+      for (const auto& l : lines)
+        if (l.rfind("game=", 0) != 0 && !afu::platform::GraphicsSettings::is_setting(l)) out << l << "\n";
+    }
   }
   std::shared_ptr<afu::dos::GameFiles> game = g.game;
   afu::away::set_game_file_source([game](const std::string& name) { return game->resource(name); });
@@ -518,7 +528,7 @@ static int session(int argc, char** argv) {
     // the original stops with its fatal-error routine when a world's files cannot be opened (ScreenLoadWorld,
     // e.g. a beam-down to a mission with no world: missions 1 and 9): said, logged, and the program ends
     std::string why = g.game ? "Could not read the game's files from " + g.game->description() +
-                                   ". Hold Shift while starting OpenAFU to choose your game copy again."
+                                   ". Choose your game copy again in the launcher when OpenAFU starts."
                              : "Could not find the game files (data= lines in openafu.ini).";
     if (g.sessions > 0)
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
@@ -770,9 +780,16 @@ static int session(int argc, char** argv) {
   };
 
   make_window(title());
+  if (!g.display.started()) {
+    g.display.start(g.graphics.enhanced);
+    if (g.log) std::fprintf(g.log, "drawing: %s\n", g.display.description().c_str());
+    if (SDL_getenv("AFU_GLCHECK"))  // tests: each enhanced picture compared with the classic one
+      g.display.set_check([](const std::string& t) {
+        if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
+        std::fprintf(stderr, "%s\n", t.c_str());
+      });
+  }
   SDL_Window* window = g.window;
-  SDL_Renderer* renderer = g.renderer;
-  SDL_Texture* texture = g.texture;
   SDL_SetWindowTitle(window, title().c_str());
 
   afu::sprite::Canvas canvas;
@@ -806,7 +823,7 @@ static int session(int argc, char** argv) {
     int shown = 0;
     if (shots) opt.each_frame = [&] {
       if (shown++ % 15) return;
-      if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) {
+      if (SDL_Surface* s = g.display.read_pixels()) {
         SDL_SaveBMP(s, (std::string(shots) + "_" + std::to_string(shown - 1) + ".bmp").c_str());
         SDL_DestroySurface(s);
       }
@@ -816,7 +833,7 @@ static int session(int argc, char** argv) {
     const Uint64 film_start = SDL_GetTicks();
     if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
     watchdog->hold(true);
-    const afu::FilmResult res = afu::play_film(window, renderer, sound_device, std::move(*f), opt);
+    const afu::FilmResult res = afu::play_film(window, [](const std::uint32_t* p, int w, int h) { g.display.present(p, w, h); }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
@@ -940,11 +957,7 @@ static int session(int argc, char** argv) {
           SDL_DestroySurface(sf);
           shot_at.erase(shot_at.begin());
         }
-        SDL_UpdateTexture(texture, nullptr, out.data(), 640 * 4);
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-        SDL_RenderClear(renderer);
-        SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-        SDL_RenderPresent(renderer);
+        g.display.present(out.data(), 640, 480);
         SDL_Delay(5);
       }
       std::uint32_t snd;
@@ -1042,11 +1055,7 @@ static int session(int argc, char** argv) {
         SDL_DestroySurface(sf);
         shot_at.erase(shot_at.begin());
       }
-      SDL_UpdateTexture(texture, nullptr, out.data(), 640 * 4);
-      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-      SDL_RenderClear(renderer);
-      SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-      SDL_RenderPresent(renderer);
+      g.display.present(out.data(), 640, 480);
       SDL_Delay(5);
     };
     auto fade_to = [&](bool in, const afu::sprite::Canvas& c) {  // 0x23940(1 or 2, 2): 17 steps, 2 clock units each
@@ -1731,7 +1740,7 @@ static int session(int argc, char** argv) {
     bridge.status.clear();
     if (sounds) sounds->set_bed("", 0, false);
     combat_next_frame = 0;
-    SDL_SetRenderVSync(renderer, 1);
+    g.display.set_vsync(true);
   };
   auto finish_combat = [&] {
     const int room = combat->room();
@@ -1746,7 +1755,7 @@ static int session(int argc, char** argv) {
       notice_until = std::int32_t(g.combat.clock) + 0x123 * 5;
     }
     combat.reset();
-    SDL_SetRenderVSync(renderer, 0);
+    g.display.set_vsync(false);
     if (g.combat.exit_object != -1) pending_bridge_object = g.combat.exit_object;
     // the game clock went on meanwhile
     r.room.clock = std::int32_t(g.combat.clock);
@@ -2672,7 +2681,7 @@ static int session(int argc, char** argv) {
           if (e.type == SDL_EVENT_QUIT) running = false;
           else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
           else {
-            SDL_ConvertEventToRenderCoordinates(renderer, &e);
+            g.display.convert_event(e);
             combat->event(e);
           }
         }
@@ -2688,11 +2697,7 @@ static int session(int argc, char** argv) {
       }
       switch (combat->resume()) {
         case CombatSession::Wait::Frame: {
-          SDL_UpdateTexture(texture, nullptr, combat->frame().data(), 640 * 4);
-          SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-          SDL_RenderClear(renderer);
-          SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-          SDL_RenderPresent(renderer);
+          g.display.present(combat->frame().data(), 640, 480);
           // Pace battle frames to ~20 FPS (original 1995 DOS speed where turn/steering step per frame),
           // while keeping UI/fade wait frames responsive at ~60 FPS.
           const Uint64 interval = combat->battle_frame() ? 50 : 16;
@@ -3090,7 +3095,7 @@ static int session(int argc, char** argv) {
             break;
           case SDL_EVENT_MOUSE_BUTTON_DOWN:
           case SDL_EVENT_MOUSE_BUTTON_UP:
-            SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
+            g.display.to_game(e.button.x, e.button.y, x, y);
             if (e.button.button != SDL_BUTTON_LEFT) break;
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
               menu_mouse_down = true;
@@ -3101,7 +3106,7 @@ static int session(int argc, char** argv) {
             }
             break;
           case SDL_EVENT_MOUSE_MOTION:
-            SDL_RenderCoordinatesFromWindow(renderer, e.motion.x, e.motion.y, &x, &y);
+            g.display.to_game(e.motion.x, e.motion.y, x, y);
             mouse_x = int(x);
             mouse_y = int(y);
             if (menu_mouse_down && menu.state == 4) set_volume_at(menu, mouse_x, mouse_y);
@@ -3213,7 +3218,7 @@ static int session(int argc, char** argv) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           float x = e.button.x, y = e.button.y;
-          SDL_RenderCoordinatesFromWindow(renderer, e.button.x, e.button.y, &x, &y);
+          g.display.to_game(e.button.x, e.button.y, x, y);
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
@@ -3236,7 +3241,7 @@ static int session(int argc, char** argv) {
         }
         case SDL_EVENT_MOUSE_MOTION: {
           float x = e.motion.x, y = e.motion.y;
-          SDL_RenderCoordinatesFromWindow(renderer, e.motion.x, e.motion.y, &x, &y);
+          g.display.to_game(e.motion.x, e.motion.y, x, y);
           mouse_x = int(x);
           mouse_y = int(y);
           break;
@@ -4179,11 +4184,7 @@ static int session(int argc, char** argv) {
       if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
       else rgb[i] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
     }
-    SDL_UpdateTexture(texture, nullptr, rgb.data(), 640 * 4);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderClear(renderer);
-    SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    SDL_RenderPresent(renderer);
+    g.display.present(rgb.data(), 640, 480);
     SDL_Delay(5);
   }
   if (SDL_getenv("AFU_TRACE")) {
@@ -4206,9 +4207,7 @@ int main(int argc, char** argv) {
   while (rc == kReload);
   if (g.sound_device) SDL_CloseAudioDevice(g.sound_device);
   if (g.voice) SDL_DestroyAudioStream(g.voice);
-  if (g.texture) SDL_DestroyTexture(g.texture);
-  if (g.renderer) SDL_DestroyRenderer(g.renderer);
-  if (g.window) SDL_DestroyWindow(g.window);
+  g.display.close();
   if (g.sdl) SDL_Quit();
   return rc;
 }

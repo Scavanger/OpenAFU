@@ -3,7 +3,8 @@
 ## Next version (not released yet)
 
 - OpenAFU now runs the game in its own engine instead of running the original program in an emulator. `openafu.exe` is this new engine. The emulator version is kept for developers as `openafu-emu`.
-- Choosing your game copy: on the first start (or with Shift held), a new GAME SOURCE screen asks for the game's folder, CD drive or CD image, checks it at once and remembers it. CD images are read in place, as before.
+- The launcher: shown on every start. Its GAME SOURCE page asks for the game's folder, CD drive or CD image, checks it at once and remembers it (CD images are read in place, as before); with a working copy remembered it opens ready, and ENGAGE or Enter starts the game. Holding Shift is no longer needed.
+- The launcher's ENHANCEMENTS page: Classic or Enhanced drawing. Enhanced draws the window with the graphics card (OpenGL 3.3); in this version its pictures are still exactly the Classic ones, as the base for sharper 3D in space combat, the star maps and the planets. Without OpenGL 3.3 OpenAFU uses Classic by itself, and the log says which drawing is in use.
 
 ## 0.1.2-alpha
 

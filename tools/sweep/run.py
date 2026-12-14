@@ -39,6 +39,7 @@ def prepare(name, exe):
     # the game copy (game= or data= lines) only (no away_save or films): tests say what they want through the environment
     lines = [l for l in INI.read_text().splitlines() if l.startswith(("game=", "data=", "program=", "native"))]
     lines.append("startup=off")
+    lines.append("launcher=off")  # (the launcher waits for a person on every start)
     lines.append("movies=off")
     (d / "openafu.ini").write_text("\n".join(lines) + "\n")
     (d / "save" / "savegame").mkdir(parents=True, exist_ok=True)
