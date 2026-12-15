@@ -859,6 +859,13 @@ void ScriptHost::place_list(std::size_t list, bool no_team, bool at_entrance, in
     const bool active = (o->m[script::obj::kFlags] & script::obj::kActive) != 0;
     if (no_team || !active) {
       if (list != 0xa4) o->m[script::obj::kScreen] = std::uint8_t(screen);
+      // a picture it still has (a team member's, carried from the screen before) stops walking and is
+      // hidden (0x24d94, 0x24090): on a close-up nobody of the team is seen
+      if (const std::int32_t h = r32(o->m, kSpriteField); h != 0)
+        if (Actor* a = actor(std::uint32_t(h))) {
+          cut_walk(*a);
+          hide(*a);
+        }
       continue;
     }
     if (list == 0xa4 && std::int8_t(o->m[script::obj::kScreen]) != screen) continue;  // (shown only on its screen)

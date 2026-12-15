@@ -3,6 +3,7 @@
 ## 0.2.1-alpha
 
 - Space combat works with the earlier English release of the game (the CD without STTNG.DIR, whose STTNG.OVL is 1,999,939 bytes). Before, combat ended the moment it began with "Combat stopped: memory fc56007c outside the arena (write)" (GitHub issue #3). The native combat keeps the original program's settings at the places the 1.01a release has them; the earlier release has them elsewhere, so OpenAFU now moves them into 1.01a's places when a battle starts. With a release OpenAFU does not know yet, combat says so plainly instead of a memory error, and the log names the game program's release when the first battle starts.
+- Away missions: on a close-up screen (for example the transporter console on Cymkoe IV) the away team no longer stays standing over the picture. As in the original, the team's pictures are hidden while a close-up is shown.
 
 ## 0.2.0-alpha
 
