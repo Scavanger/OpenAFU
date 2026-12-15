@@ -1,23 +1,16 @@
-**OpenAFU now has its own engine.**
-
-Until now OpenAFU ran the original game program in a built-in emulator. From this version on, `openafu.exe` is a new engine written from scratch that plays the original game's own data — rooms, scripts, conversations, voices, music and films — and aims to behave exactly like the original. It also brings optional modern graphics.
+**A bug-fix release for 0.2.0.**
 
 **You need your own copy of the game** (CD-ROM, CD image, GOG or Steam). This download contains no game files.
 
 ### Download
-- **Windows (64-bit):** `OpenAFU-v0.2.0-alpha-windows.zip`. Unzip it into a folder of its own, or over an older OpenAFU (your settings are kept).
-- **Linux (experimental, untested):** `OpenAFU-v0.2.0-alpha-linux.tar.gz`.
+- **Windows (64-bit):** `OpenAFU-v0.2.1-alpha-windows.zip`. Unzip it over your OpenAFU 0.2.0 (your settings and saved games are kept), or into a folder of its own.
+- **Linux (experimental, untested):** `OpenAFU-v0.2.1-alpha-linux.tar.gz`.
 
-### What's new
-- **The launcher** opens on every start: choose your game copy once (folder, CD drive or CD image), then just press ENGAGE or Enter.
-- **Classic or Enhanced drawing**, chosen on the launcher's ENHANCEMENTS page. Classic shows every picture exactly as the original. Enhanced lets your graphics card draw (OpenGL 3.3); without it OpenAFU falls back to Classic by itself.
-- **Space combat, enhanced:** ships, beams and shields drawn sharp at your screen's resolution, with smooth edges, perspective-correct and smoothed textures, light worked out for every point of a hull, full-colour shading and transparency, and fine gliding stars.
-- **Astrogation, enhanced:** sharp galaxy and sector charts with smooth lines, mouse-wheel zoom and smooth turning; the planet drawn as a real sphere with a gliding spin.
-- **Drag the star chart** with the mouse to turn it (Classic and Enhanced).
-- **Extras not in the original:** glow on phasers, torpedoes and explosions; planet sunlight, relief and atmosphere; and support for your own high-resolution hull textures.
-- **F1 in combat:** the original's options screen (Classic) — it was missing before — or OpenAFU's own options menu with every enhancement switch and key reassignment (Enhanced).
-- Every enhancement is on by default, and each one can be switched off. Your choices are remembered.
-- The game, its timing and your saved games are the same in Classic and Enhanced.
+### Fixed
+- **Space combat with the earlier CD release of the game.** With that release (the CD without STTNG.DIR), every battle ended the moment it began with "Combat stopped: memory fc56007c outside the arena (write)", so the first battle with Pentara and the Tactical station could not be used. Combat now works with that release too. Thanks to Ange1u5 and the Discord testers for the report and for checking the fix.
+- If your copy is a release OpenAFU does not know yet, combat now tells you so plainly instead of showing a memory error. Please let us know on Discord which copy you have, so it can be added.
+
+Everything new in 0.2.0 (the new engine, the launcher, Classic and Enhanced drawing) is unchanged; see the 0.2.0 release for the list.
 
 This is an **alpha**: please report anything that behaves differently from the original.
 
