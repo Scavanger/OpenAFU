@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.3-alpha
+
+- The face in the speech box talks: while a line is spoken, the speaker's head next to the text moves its mouth, and rests when the voice ends, as in the original. It used to show one still picture for the whole line. (The portrait in the away-team panel does not talk, in the original either.)
+
 ## 0.2.2-alpha
 
 - Astrogation, Enhanced drawing: zoomed in with the mouse wheel, stars, line ends and labels of the galaxy and sector charts no longer land on the panel around the chart, where they stayed and smeared into trails as the view turned. The original draws its charts with the whole screen open to them, which is harmless at its fixed viewing distance; zoomed in, what the chart draws outside its window is now taken off again. At the original's distance nothing changes.
