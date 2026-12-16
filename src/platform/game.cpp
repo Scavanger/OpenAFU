@@ -625,6 +625,7 @@ static int session(int argc, char** argv) {
   int status_slot = -1;                     // the item slot the pointer is in
   const bool& text_on = g.text_on;          // the pause menu's TEXT ON/OFF (0x102abc, on at the start)
   std::optional<Actor> head;                // the speaker's head in the speech box
+  bool head_plays = false;                  // it runs its picture sets (all but the viewscreen speaker's)
   std::vector<std::string> line_text;
   std::vector<std::array<int, 4>> menu_boxes;
   std::optional<Panel> panel = ship ? std::nullopt : load_panel(r);
@@ -3418,6 +3419,15 @@ static int session(int argc, char** argv) {
         afu::script::Object* cur = host.object_find(host.current_person());
         if (!cur || !(cur->m[4] & 0x20) || std::int8_t(cur->m[0x30]) != host.current_screen() || crew_down(host.current_person())) next_crew();  // also another screen
       }
+      if (head && head_plays) {  // the speech box's head steps like any sprite window (newest first)
+        Room scratch;
+        scratch.clock = r.room.clock;
+        scratch.rand_state = r.room.rand_state;  // its sets pick pictures from the game's one rand
+        scratch.actors.push_back(std::move(*head));
+        update(scratch, *r.bank);
+        head = std::move(scratch.actors[0]);
+        r.room.rand_state = scratch.rand_state;
+      }
       update(r.room, *r.bank);
       if (!ship && host.to_ship && !host.runner.busy() && running) {  // 0x3bcf1 ends, 0x12e8c, then the ship's room
         host.end_away_mission(away_sector);
@@ -3830,6 +3840,7 @@ static int session(int argc, char** argv) {
         line_shown_at = r.room.clock;
         line_spoken = false;
         head = make_portrait(r, line->speaker, kSpeechHeadX, kSpeechHeadY);
+        head_plays = false;
         if (ship && bridge.talk.on && line->speaker != -1 && line->speaker == bridge.talk.object) {
           // 0x1e3d0: the one on the viewscreen talks there (set 2 on their sprite, 0x102f64); the box's
           // head (their icon) gets no picture set: it keeps its first picture
@@ -3851,9 +3862,10 @@ static int session(int argc, char** argv) {
           update(scratch, *r.bank);
           head = std::move(scratch.actors[0]);
         }
-        if (head && !view_speaking) {  // 0x1e3d0: the head gets picture set 2 but its window is frozen (+0x15 |= 0x24):
-          start_animation(*r.bank, *head, 2);  // it keeps one picture of that set for the whole line
-          Room scratch;                         // (the set picks its mouth picture at random)
+        if (head && !view_speaking) {  // 0x1e3d0: the head plays picture set 2, its mouth moving, while the
+          start_animation(*r.bank, *head, 2);  // line is spoken (+0x15 |= 0x24 only tells the window manager
+          head_plays = true;                    // how to redraw it; checked in the emulated original)
+          Room scratch;
           scratch.clock = r.room.clock;
           scratch.rand_state = r.room.rand_state;
           scratch.actors.push_back(std::move(*head));
@@ -3879,11 +3891,12 @@ static int session(int argc, char** argv) {
       }
       // the line goes when its voice has been spoken, or after its time when it has none (0x1e3d0)
       // 0x1e310: when the voice has been spoken (or after its time without one) the voice is let go
-      // (0x1e0f6; the head's picture set 1 is not drawn: its window is frozen); with text on the line
-      // stays until dismissed
+      // (0x1e0f6: the head goes on with picture set 1, mouth still); with text on the line stays until
+      // dismissed
       const bool spoken = voice_playing ? SDL_GetAudioStreamQueued(voice) == 0 : r.room.clock - line_shown_at >= speech_time(line->text);
       if (spoken && !line_spoken) {
         line_spoken = true;
+        if (head && head_plays) start_animation(*r.bank, *head, 1);  // 0x1e0f6
         stop_view_speaking();
         stop_own_speaking();
         voice_playing = false;

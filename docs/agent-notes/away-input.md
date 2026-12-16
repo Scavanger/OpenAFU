@@ -28,7 +28,7 @@ Event kinds: 1 tick, 2 mouse move, 3 left press, 4 left release, 5 key, 6 mouse 
 
 ## Speech lines (lib/newwins.cpp 0x1e3d0, 0x1e310, 0x1e26d, 0x1e0f6)
 - TEXT ON/OFF (0x102abc, toggled only in the pause menu, 1 at the start, not saved). On: the box stays after the voice (or the time len/12*150 clock without one) until a left click anywhere or any key except backspace; that click/key does nothing else; it stops the voice. Right click does nothing. Backspace replays the voices when the voice has finished. Off: the box is placed off screen and the line ends with the voice. Native: on (no menu yet). Done.
-- Head: the speaker's icon.map sprite, picture set 2, but its window is frozen (+0x15 |= 0x24): it shows one picture for the whole line (set 2 picks the mouth picture at random, so it can differ from the original). Its frame (dialog.mrg 8) at x 158, y = box top + height/2 − 27; head 54 below. Done.
+- Head: the speaker's icon.map sprite plays picture set 2 (mouth moving) while the line is spoken and set 1 after (0x1e0f6). +0x15 |= 0x24 is only how the window manager redraws it (0x1b2e2, 0x1b787), not a freeze: checked in the emulated original (captain's log: seven different mouth pictures). The viewscreen speaker's line leaves the head alone. Its frame (dialog.mrg 8) at x 158, y = box top + height/2 − 27; head 54 below. Done.
 - The panel portrait talks instead only for the viewscreen speaker (0x102f68, bridge).
 
 ## Item slot press (0x3928c)
