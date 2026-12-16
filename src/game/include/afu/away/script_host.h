@@ -37,6 +37,10 @@ struct Speech {
   std::string text;
   std::int32_t voice[3] = {-1, -1, -1};
   std::string voice_file;     // the .vac file spoken with it (VoiceFileName 0xb04fb), empty: none
+  // 0x1e3d0's last two arguments: the picture sets the speaker's own sprite on the screen plays while
+  // the line is spoken (their mouth moving) and once it has been (0x1e0f6); -1: none. Conversation
+  // lines pass the step's (0x9ac1c: 2 and 1 on the bridge), descriptions 0x1e and 0x20 (0xafd5f).
+  std::int32_t talk_set = -1, done_set = -1;
 };
 
 // 0xb04fb: the voice file for a line. kind 0 (conversations), 'l' (descriptions), 't' (talk text),
@@ -302,6 +306,16 @@ class ScriptHost : public script::EventHost {
   void f24090(std::uint32_t sprite) override;
   void f20d30(std::uint32_t sprite) override;
   void f24492(std::uint32_t sprite, std::int32_t value) override;
+  // 0x1e3d0 / 0x1e0f6: the sprite that says a line of `who`'s on the screen (0 none): the
+  // conversation's speaker sprite (0x2114dc) when it shows `who` (< 0x10), else `who`'s own sprite when
+  // it is a screen sprite (+0xec == 1) whose script set flag bit 1 (sprite +0x3c)
+  std::uint32_t speaking_sprite(std::int32_t who);
+  // 0x61c20: a bridge crew member's sprite is theirs (object +0xe8, +0xec = 1, sprite +0xa4 = the
+  // object); 0x6231d(1): when the bridge goes, an object still showing it gets 0 and -1 back
+  void bind_sprite(std::int32_t object, int actor_index);
+  void unbind_sprite(std::int32_t object, int actor_index);
+  // 0x1e3d0 / 0x1e0f6: picture set `set` (when >= 0) on that sprite while it is shown (+0x38 bit 1)
+  void speaker_plays(std::uint32_t sprite, std::int32_t set);
   void wait_for_sprite(std::uint32_t sprite, std::int32_t anim) override;
   void talk(std::int32_t world, script::Object& self, std::int32_t speaker, const char* text, std::int32_t a, std::int32_t b, std::int32_t c) override;
   void faaf8e(std::int32_t who, script::Object& o) override;

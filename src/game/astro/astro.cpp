@@ -49,7 +49,7 @@ void sin_cos(int a, float& s, float& c) {
   else { s = cos_table(0x1000 - a); c = cos_table(a); }
 }
 
-void put(sprite::Canvas& c, int x, int y, std::uint8_t v) {  // 0x3508c (clip: the whole screen)
+void put(sprite::Canvas& c, int x, int y, std::uint8_t v) {  // 0x3508c (the charts' clip 0x159ec0: the whole screen)
   if (x >= 0 && x <= 639 && y >= 0 && y <= 479) c.pixels[std::size_t(y) * 640 + std::size_t(x)] = v;
 }
 void fill(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t v) {  // ClearRows
@@ -1571,9 +1571,24 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   fill(c, 0x165, 0x158, 0x17f, 0x16b, 0x80);
   std::snprintf(buf, sizeof buf, "@A: %03d", a.angle_a);
   text(c, f.f4, 0x145, 0x158, buf);
+  // The charts draw with the clip box 0x159ec0, which is the whole screen (0, 0, 639, 479): at the
+  // original's fixed viewing distances everything lands inside the chart's window. Zoomed in with the
+  // mouse wheel (an OpenAFU enhancement) stars, lines' ends, pictures and labels land outside it too,
+  // onto the panel around it, which is never drawn again, so they stay there and smear as the view
+  // turns. Zoomed, what the chart puts outside its window is taken back off.
+  const bool zoomed_in = a.view != 2 && a.enhance.zoom[a.view == 0 ? 0 : 1] != 1.0;
+  std::vector<std::uint8_t> around;
+  if (zoomed_in) around = c.pixels;
   if (a.view == 0) draw_galaxy(c, a, f);
   else if (a.view == 1) draw_sector(c, a);
   else draw_system(c, a, f);
+  if (zoomed_in)
+    for (int y = 0; y < 480; ++y)
+      for (int x = 0; x < 640; ++x)
+        if (x < a.chart.x0 || x > a.chart.x1 || y < a.chart.y0 || y > a.chart.y1) {
+          const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
+          c.pixels[i] = around[i];
+        }
   a.chart.valid = g_chart != nullptr;
   g_chart = nullptr;
   if (a.chart.valid) {  // the kept items drawn again as the original draws them: what they do not give

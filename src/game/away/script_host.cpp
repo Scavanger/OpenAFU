@@ -263,9 +263,11 @@ class ScriptHost::Conv : public ConversationHost {
     voice_file_ = defined ? voice_file_name(0, who, a, b, c) : std::string();
     return 0;
   }
-  int dialog_create(const std::string& text, int who, int, int, int) override {
+  int dialog_create(const std::string& text, int who, int, int anim_a, int anim_b) override {
     line_ = Speech{};
     line_.speaker = who;
+    line_.talk_set = anim_a;
+    line_.done_set = anim_b;
     line_.text = text;
     for (int k = 0; k < 3; ++k) line_.voice[k] = voice_[k];
     line_.voice_file = voice_file_;
@@ -1928,6 +1930,38 @@ void ScriptHost::owner_follows_sprite(Actor& a) {
   w32(o->m, script::obj::kWorldX, a.anim_x);
   w32(o->m, script::obj::kWorldY, a.anim_y);
 }
+std::uint32_t ScriptHost::speaking_sprite(std::int32_t who) {
+  if (who < 0x10 && conversations_.speaker.sprite != 0) {  // 0x20cec(0x2114dc): its object is `who`
+    const std::uint32_t s = std::uint32_t(conversations_.speaker.sprite);
+    if (Actor* a = actor(s); a && a->object == who) return s;
+  }
+  Object* o = object_find_loaded(who);  // (ObjectFind: a speaker with a sprite is on this screen)
+  if (!o) return 0;
+  const std::uint32_t s = std::uint32_t(r32(o->m, kSpriteField));
+  if (s == 0 || r32(o->m, 0xec) != 1) return 0;
+  Actor* a = actor(s);
+  return a && (r32(a->s, spr::kFlagBits) & 1) ? s : 0;  // 0x20d10: sprite +0x3c
+}
+void ScriptHost::bind_sprite(std::int32_t object, int actor_index) {
+  if (actor_index < 0 || std::size_t(actor_index) >= r_.room.actors.size()) return;
+  r_.room.actors[std::size_t(actor_index)].object = object;
+  if (Object* o = object_find(object)) {
+    w32(o->m, kSpriteField, std::int32_t(kSpriteTag | std::uint32_t(actor_index)));
+    w32(o->m, 0xec, 1);
+  }
+}
+void ScriptHost::unbind_sprite(std::int32_t object, int actor_index) {
+  if (actor_index < 0) return;
+  Object* o = object_find_loaded(object);
+  if (o && std::uint32_t(r32(o->m, kSpriteField)) == (kSpriteTag | std::uint32_t(actor_index))) {
+    w32(o->m, kSpriteField, 0);
+    w32(o->m, 0xec, -1);
+  }
+}
+void ScriptHost::speaker_plays(std::uint32_t sprite, std::int32_t set) {
+  Actor* a = sprite ? actor(sprite) : nullptr;
+  if (a && (a->s[spr::kFlags] & spr::kVisible) && set >= 0) f24492(sprite, set);  // GetField38 (+0x38) & 1
+}
 std::int32_t ScriptHost::f275d0(std::uint32_t sprite) { Actor* a = actor(sprite); return a ? r32(a->s, spr::kListIndex) : -1; }
 void ScriptHost::f24d94(std::uint32_t sprite) { if (Actor* a = actor(sprite)) cut_walk(*a); }
 
@@ -2058,7 +2092,12 @@ void ScriptHost::talk(std::int32_t world, Object& self, std::int32_t speaker, co
   Speech s;
   s.speaker = speaker;
   bool description = false;
-  if (!t.empty() && t[0] == '|') { t.erase(0, 1); description = true; }  // a description (0xaaf8e)
+  if (!t.empty() && t[0] == '|') {  // a description (0xaaf8e); 0xafd5f shows it with sets 0x1e and 0x20
+    t.erase(0, 1);
+    description = true;
+    s.talk_set = 0x1e;
+    s.done_set = 0x20;
+  }
   s.text = t;
   s.voice[0] = a;
   s.voice[1] = b;

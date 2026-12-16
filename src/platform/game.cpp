@@ -606,6 +606,8 @@ static int session(int argc, char** argv) {
   if (ship) {
     const afu::bridge::ShipState state = save ? afu::bridge::parse_ship_state(save->blocks[1]) : afu::bridge::ShipState{};
     afu::bridge::open_bridge(bridge, r, state, save ? afu::bridge::parse_sensor_records(save->blocks[5]) : std::vector<afu::bridge::SensorRecord>{});
+    for (int k = 0; k < 5; ++k)  // 0x61c20: each crew member's object gets their bridge sprite
+      if (const int a = bridge.crew_actor[k]; a >= 0) host.bind_sprite(r.room.actors[std::size_t(a)].object, a);
     // (the first time, the bed waits for the start: the logo and the films come before the bridge)
     if (sounds && g.started) sounds->set_bed("bridgamb.rac", 0x3fff, true);
   }
@@ -614,6 +616,8 @@ static int session(int argc, char** argv) {
   std::optional<SpeechArt> art = load_speech_art(r);
   std::int32_t line_shown_at = -1;          // clock when the current line appeared
   bool view_speaking = false;               // the one on the viewscreen is saying the line (set 2 on their sprite)
+  bool own_speaking = false;                // a speaker's own sprite on the screen is saying the line (0x1e3d0)
+  std::int32_t own_speaker = -1, own_done_set = -1;  // who, and the set 0x1e0f6 gives their sprite after it
   bool line_spoken = false;                 // its voice (or time) is over
   int status_mouse_x = -1, status_mouse_y = -1;  // where the pointer was when the status was worked out
   std::int32_t status_object = -1;          // the object the status was made for (0x1597d0)
@@ -1741,7 +1745,7 @@ static int session(int argc, char** argv) {
   std::vector<int> menu_shots;
   std::string menu_shots_prefix;
   if (const char* c = SDL_getenv("AFU_MENUSHOTS"); c && std::strchr(c, ':')) {
-    menu_shots_prefix.assign(c, std::strchr(c, ':'));
+    menu_shots_prefix.assign(c, static_cast<const char*>(std::strchr(c, ':')));
     for (const char* p = std::strchr(c, ':') + 1; *p;) {
       menu_shots.push_back(std::atoi(p));
       const char* q = std::strchr(p, ',');
@@ -1927,6 +1931,8 @@ static int session(int argc, char** argv) {
     // (the transporter room stays on the screen until the away screen replaces it: 0x1319a goes
     // straight on to 0x3bcf1, the bridge is not drawn in between)
     host.ship_hold = false;
+    for (int k = 0; k < 5; ++k)  // 0x6231d(1): the bridge goes; its sprites are no one's any more
+      if (const int a = bridge.crew_actor[k]; a >= 0) host.unbind_sprite(r.room.actors[std::size_t(a)].object, a);
     const auto bytes = host.save_file();
     std::error_code ec;
     const fs::path p = fs::temp_directory_path(ec) / ("openafu-beamdown-" + std::to_string(process_id()) + ".sav");
@@ -3814,6 +3820,11 @@ static int session(int argc, char** argv) {
       view_speaking = false;
       if (bridge.talk.on && bridge.talk.target >= 0) start_animation(*r.bank, r.room.actors[std::size_t(bridge.talk.target)], 1);
     };
+    auto stop_own_speaking = [&] {  // 0x1e0f6: the speaker's sprite (looked for again) gets the line's second set
+      if (!own_speaking) return;
+      own_speaking = false;
+      host.speaker_plays(host.speaking_sprite(own_speaker), own_done_set);
+    };
     if (const Speech* line = host.runner.line()) {
       if (line_shown_at < 0) {  // a new line
         line_shown_at = r.room.clock;
@@ -3824,6 +3835,14 @@ static int session(int argc, char** argv) {
           // head (their icon) gets no picture set: it keeps its first picture
           if (bridge.talk.target >= 0) start_animation(*r.bank, r.room.actors[std::size_t(bridge.talk.target)], 2);
           view_speaking = true;
+        } else {
+          // 0x1e3d0: anyone else talks with their own sprite on the screen (the crew on the bridge, the
+          // away team, people met): the line's first set (their mouth moving), the second when spoken
+          own_speaker = line->speaker;
+          own_done_set = line->done_set;
+          const std::uint32_t s = host.speaking_sprite(line->speaker);
+          own_speaking = s != 0;
+          host.speaker_plays(s, line->talk_set);
         }
         if (head && view_speaking) {  // its first picture, as the communicator's icon gets
           Room scratch;
@@ -3866,12 +3885,14 @@ static int session(int argc, char** argv) {
       if (spoken && !line_spoken) {
         line_spoken = true;
         stop_view_speaking();
+        stop_own_speaking();
         voice_playing = false;
         if (!text_on) end_line();
       }
     } else {
       line_shown_at = -1;
       stop_view_speaking();
+      stop_own_speaking();
     }
     // the viewer's pictures (0x634ee's, 0x5f5b1's) are drawn onto the screen and stay there: their later
     // pictures only hold what changes (the first holds the whole view, e.g. Mertens Station with its
