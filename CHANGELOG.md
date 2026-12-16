@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.2-alpha
+
+- Astrogation, Enhanced drawing: zoomed in with the mouse wheel, stars, line ends and labels of the galaxy and sector charts no longer land on the panel around the chart, where they stayed and smeared into trails as the view turned. The original draws its charts with the whole screen open to them, which is harmless at its fixed viewing distance; zoomed in, what the chart draws outside its window is now taken off again. At the original's distance nothing changes.
+- People talk with their mouths again: while a line is spoken, the speaker's figure on the screen plays its talking pictures and goes back to rest when the voice ends, as in the original (the bridge crew, and anyone else on the screen who speaks). The bridge crew are now tied to their figures on the bridge as in the original, and let go when the bridge is left.
+
 ## 0.2.1-alpha
 
 - Space combat works with the earlier English release of the game (the CD without STTNG.DIR, whose STTNG.OVL is 1,999,939 bytes). Before, combat ended the moment it began with "Combat stopped: memory fc56007c outside the arena (write)" (GitHub issue #3). The native combat keeps the original program's settings at the places the 1.01a release has them; the earlier release has them elsewhere, so OpenAFU now moves them into 1.01a's places when a battle starts. With a release OpenAFU does not know yet, combat says so plainly instead of a memory error, and the log names the game program's release when the first battle starts.
