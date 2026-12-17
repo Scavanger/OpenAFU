@@ -65,7 +65,7 @@ class GlView {
   const std::string& error() const { return error_; }
   // The driver's OpenGL version text (after init).
   const unsigned char* version() const;
-  void present_layers(const sprite::Layers& layers, const uint32_t* palette);
+  void present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from = 0, int tw = 0, int th = 0);
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
@@ -77,7 +77,7 @@ class GlView {
   // Space combat with its 3D drawn by the graphics card: rgb is the game's classic picture (640 x 480,
   // with the pointer), scene what lay under the 3D, the 3D itself and what was drawn over it.
   void present_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
-                     const SceneOptions& options);
+                     const SceneOptions& options, const sprite::Layers* station = nullptr);
   // The same into an image of out_w x out_h pixels (for tests).
   bool capture_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
                      const SceneOptions& options, int out_w, int out_h, std::vector<uint32_t>& out);
@@ -85,14 +85,14 @@ class GlView {
   // Astrogation with its galaxy or sector chart drawn by the graphics card: rgb is the game's classic
   // picture; over lists the chart window's pixels to show as rgb has them (drawn over the chart).
   void present_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
-                     const uint32_t palette[256], const ChartOptions& options);
+                     const uint32_t palette[256], const ChartOptions& options, const sprite::Layers* station = nullptr);
   bool capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
                      const uint32_t palette[256], const ChartOptions& options, int out_w, int out_h,
                      std::vector<uint32_t>& out);
   // Astrogation's system view with its turning planet drawn by the graphics card as a sphere (options:
   // snap, samples, full_resolution and filtered, as for the charts).
   void present_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
-                      const uint32_t palette[256], const ChartOptions& options);
+                      const uint32_t palette[256], const ChartOptions& options, const sprite::Layers* station = nullptr);
   bool capture_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
                       const uint32_t palette[256], const ChartOptions& options, int out_w, int out_h,
                       std::vector<uint32_t>& out);
@@ -123,7 +123,7 @@ class GlView {
   // The off-screen picture the scene is drawn into (made again when its size or samples change).
   bool target(int w, int h, int samples);
   // shows the off-screen picture (tw x th) in the window, and the same read back
-  void show_target(int tw, int th);
+  void show_target(int tw, int th, const sprite::Layers* station, const uint32_t* palette);
   bool read_target(int w, int h, std::vector<uint32_t>& out);
   // A picture of palette indices as a true-colour texture with mipmaps (`transparent`: the see-through
   // index, or -1), cached by `key` (with the colours' key).
@@ -160,7 +160,9 @@ class GlView {
   SDL_GLContext context_ = nullptr;
   std::string error_;
   unsigned layers_prog_ = 0, layers_tex_[4] = {};
-  int side_width_ = 0;
+  unsigned preview_tex_ = 0;
+  unsigned sprite_tex_ = 0;
+  int side_width_ = 0, side_height_ = 0;
   int ui_width_ = 0;
   unsigned screen_prog_ = 0, scene_prog_ = 0;
   unsigned screen_tex_ = 0, atlas_ = 0, shade_tex_ = 0, palette_tex_ = 0, hidden_tex_ = 0;

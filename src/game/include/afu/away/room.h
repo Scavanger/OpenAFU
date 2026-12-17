@@ -108,6 +108,29 @@ struct Actor {
   // transporter dissolve); empty: the sprite's own picture
   std::vector<std::uint8_t> custom;
   int custom_w = 0, custom_h = 0;
+  // Keep the game's sparkle animation ticking as the timing source, even when invisible.
+  bool timing_only = false;
+  struct Transport {
+    int start, fade_start;
+    bool out;
+    bool has_sound = false;
+    int reference_height = 0;
+    sprite::ScaledPicture::Beam sample(int now, int seed) const {
+      const auto smooth = [](float x) {
+        x = std::clamp(x, 0.f, 1.f);
+        return x*x*(3.f-2.f*x);
+      };
+      // Both directions start with a descending curtain. Use some of the
+      // existing sound wait for the shimmer, without delaying the script.
+      // With no audio the original seven 60-tick steps are all we have.
+      const float seconds = float(now-start)/291.f;
+      const float settle = fade_start < 0 ? 0.f :
+          std::clamp(float(now-fade_start)/(has_sound ? 700.f : 420.f), 0.f, 1.f);
+      const float progress = .18f*smooth((seconds-.42f)/.80f) + .82f*smooth(settle/.86f);
+      return {seconds, out ? 1.f-progress : progress, settle, float(seed), reference_height};
+    }
+  };
+  std::optional<Transport> transport;
   // 0x1ae45 / 0x1b787: BSON is on unless STAT or MASK clears it; non-BSON sprites (e.g. vwlabwrl.spr,
   // vwlabfin.spr, vwstarba.spr, viewpin1/2.spr) keep earlier frames on screen under delta COMP frames.
   bool bson = true;

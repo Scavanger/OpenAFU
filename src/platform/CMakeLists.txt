@@ -1,6 +1,9 @@
-add_library(afu-glview STATIC gl_view.cpp)
+add_library(afu-glview STATIC gl_view.cpp window_state.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
 target_link_libraries(afu-glview PUBLIC afu-dos SDL3::SDL3)
+if(WIN32)
+  target_link_libraries(afu-glview PRIVATE dwmapi)
+endif()
 
 # The earlier version: the original program (STTNG.OVL) run in OpenAFU's own x86 emulator. Kept for
 # developers, to compare the game against the original; not part of the player downloads.
@@ -20,7 +23,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
-add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp lcars.cpp options_menu.cpp display.cpp
+add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp launcher_fx.cpp lcars.cpp options_menu.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview SDL3::SDL3)
 if(WIN32)

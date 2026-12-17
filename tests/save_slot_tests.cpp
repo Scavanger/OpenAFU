@@ -73,6 +73,17 @@ int main() {
   restored = read_extras(path, save);
   CHECK(restored && restored->inventory == order && bytes(path) == save);
   SideControls sides;
+  const auto side = afu::sprite::AwayView::Area::Side;
+  sides.press_item(1, {side, 87, 90});
+  sides.update_drag({side, 89, 91}, order, -1);
+  CHECK(sides.dragging == -1);
+  sides.update_drag({side, 87, 115}, order, -1);
+  CHECK(sides.dragging == 41);
+  sides.cancel();
+  sides.press_item(1, {side, 87, 90});
+  sides.update_drag({side, 87, 115}, order, 59);
+  CHECK(sides.dragging == -1);  // already using another item on this one
+  sides.cancel();
   sides.arrange(false, order);
   sides.scroll(20);
   CHECK(sides.top == 12 && sides.limit == 12);

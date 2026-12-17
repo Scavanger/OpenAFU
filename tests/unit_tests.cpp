@@ -22,6 +22,76 @@ static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
 int main() {
+  {
+    using namespace afu::sprite;
+    using Transport = afu::away::Actor::Transport;
+    Transport in{100,300,false}, out{100,300,true};
+    CHECK(in.sample(100,1).settle == 0 && in.sample(100,1).opacity == 0);
+    CHECK(out.sample(100,1).opacity == 1 && in.sample(720,1).opacity == 1);
+    CHECK(out.sample(720,1).opacity == 0 && out.sample(720,1).settle == 1);
+    CHECK(in.sample(510,1).settle == .5f);
+    CHECK((Transport{100,-1,false}.sample(210,1).opacity == 0));
+    Transport audible{100,450,false,true};
+    CHECK(audible.sample(800,1).settle == .5f);
+    CHECK(audible.sample(1080,1).opacity == 1 && audible.sample(1080,1).settle < 1);
+    CHECK(audible.sample(1150,1).settle == 1);
+    int steps = 0;
+    for (int tick=301; tick<=720; ++tick) {
+      float a = in.sample(tick,1).opacity, b = in.sample(tick-1,1).opacity;
+      CHECK(a >= b && a-b < .005f);
+      CHECK(out.sample(tick,1).opacity == 1.f-a);
+      if (a > b) ++steps;
+    }
+    CHECK(steps > 300);
+    ScaledPicture person{{34,118,{}},303*512,140*512,256,0,0,640,480,in.sample(490,1)};
+    for (int width : {1920,2560}) {
+      auto view = Layout::fit(width,1080);
+      auto pads = ShipView::fit(view,true);
+      SpriteProjection box(person,view,{},pads);
+      CHECK(box.y.end+ pads.top <= pads.edge_y(289));
+      CHECK(box.x.first < pads.width/2 && box.x.end > pads.width/2);
+      const int centre = (pads.width/2-box.x.first)*box.x.step + box.x.offset;
+      CHECK(std::abs(centre-17*box.x.pitch) <= box.x.step);
+    }
+  }
+
+  {
+    using namespace afu::sprite;
+    // Cargo uses crew speed, but its beam only covers the sprite plus
+    // the local glow. A different speed reference must not move the beam.
+    auto view = Layout::fit(3440,1412);
+    auto away = AwayView::fit(view);
+    ScaledPicture cargo{{120,36,{}},250*512,269*512,256,0,0,640,480};
+    SpriteProjection plain(cargo,view,away);
+    afu::away::Actor::Transport fx{0,-1,false,false,144};
+    cargo.beam = fx.sample(90,1);
+    SpriteProjection beam(cargo,view,away);
+    CHECK(cargo.beam.reference_height == 144);
+    CHECK(beam.y.first < plain.y.first && beam.y.first >= (269-8)*away.height/400);
+    cargo.beam.reference_height = 0;
+    SpriteProjection local(cargo,view,away);
+    CHECK(beam.y.first == local.y.first && beam.y.end == local.y.end);
+    CHECK(beam.y.end > plain.y.end && beam.y.end <= away.height);
+    CHECK(beam.y.offset+(plain.y.first-beam.y.first)*beam.y.step == plain.y.offset);
+    CHECK(beam.x.offset+(plain.x.first-beam.x.first)*beam.x.step == plain.x.offset);
+    CHECK(cargo.beam.seconds == (afu::away::Actor::Transport{0,-1,false}.sample(90,1).seconds));
+
+    // Panel messages use the room transform, unlike the pointer and dialogue.
+    afu::away::Room room;
+    afu::away::SpriteBank bank(std::vector<std::filesystem::path>{});
+    Canvas canvas;
+    Layers layers;
+    room.background.resize(640*480);
+    room.screen_text.assign(640*480,-1);
+    room.screen_text[100*640+175] = 0x8f;
+    layers.begin(canvas,view,room.background,true);
+    afu::away::draw(room,bank,canvas,&layers);
+    CHECK(layers.actors[100*640+175] == 0x90);
+    CHECK(layers.ui[100*layers.width()+view.pad+175] == 0);
+    canvas.put(175,100,5);
+    CHECK(layers.ui[100*layers.width()+view.pad+175] == 6);
+  }
+
   // SHA-256 of "abc"
   const std::uint8_t abc[3] = {'a', 'b', 'c'};
   CHECK(sha::sha256_hex(abc, 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -88,6 +158,74 @@ int main() {
     layers.begin(canvas, Layout{}, canvas.pixels);
     layers.interface(canvas);
     CHECK(layers.width() == 640 && canvas.pad == 0);
+  }
+
+  {
+    using namespace afu::sprite;
+    Canvas original, enhanced;
+    Layers layers;
+    const auto view = Layout::fit(3440,1440);
+    layers.begin(enhanced,view,enhanced.pixels,true);
+    Picture p{4,4,{3,4,13,6, 7,8,9,10, 0,1,2,3, 4,5,6,255}};
+    auto paint = [&](Canvas& c) {
+      c.put(0,0,255);
+      draw_scaled(c,p,0,0,128);
+      c.put(1,0,0);  // foreground with the same colour as the background
+      draw_scaled(c,p,1,0,128);
+      c.put(2,1,255);
+    };
+    paint(original);
+    paint(enhanced);
+    CHECK(original.pixels == enhanced.pixels);
+    CHECK(layers.scaled.size() == 2 && layers.scaled.front().image.pixels == p.pixels);
+    CHECK(layers.actors[0] == 256 && layers.actors[1] == 257 && layers.actors[642] == 768);
+    SpriteProjection full(layers.scaled.front(),view,AwayView::fit(view));
+    CHECK(full.x.first == 0 && full.x.end == 8 && full.y.end == 8);
+    CHECK(full.x.pitch > full.x.step && full.y.pitch > full.y.step);
+    SpriteProjection small(layers.scaled.front(),Layout{},{});
+    CHECK(small.x.pitch*2 == small.x.step && small.y.end == 2);
+    layers.interface(enhanced);
+    enhanced.put(0,0,255);
+    CHECK(layers.ui[view.pad] == 256 && !enhanced.scaled);
+    layers.replace(enhanced);
+    CHECK(layers.scaled.empty());
+    layers.begin(enhanced,view,original.pixels,true);
+    enhanced.clip_left = 1;
+    enhanced.clip_bottom = 1;
+    draw_scaled(enhanced,p,0,0,128);
+    SpriteProjection clipped(layers.scaled.front(),view,{});
+    CHECK(clipped.x.first == 3 && clipped.y.end == 3);
+    layers.begin(enhanced,Layout{},original.pixels);
+    enhanced.clip_left = 0;
+    enhanced.clip_bottom = 479;
+    draw_scaled(enhanced,p,0,0,128);
+    CHECK(layers.scaled.empty() && layers.actors[0] == 4);
+
+    // Body and secondary animation use their own bottom-centre anchors.
+    struct Frames : PictureSource {
+      Picture main{7,9,std::vector<std::uint8_t>(63,1)};
+      Picture part{5,5,std::vector<std::uint8_t>(25,2)};
+      const Picture* picture(std::uint32_t id) override { return id == 1 ? &main : &part; }
+    } frames;
+    std::vector<std::uint8_t> state(spr::kSize);
+    state[spr::kFlags] = spr::kVisible | spr::kScaled | spr::kSecondary;
+    state[spr::kScale] = 192;
+    state[spr::kFrame] = 2;
+    state[spr::kMarkFrame] = 1;
+    state[spr::kFrameW] = 7;
+    state[spr::kFrameH] = 9;
+    state[spr::kShownW] = 5;
+    state[spr::kShownH] = 7;
+    state[spr::kSecW] = state[spr::kSecH] = 5;
+    state[spr::kX] = 42;
+    state[spr::kY] = 50;
+    state[spr::kSecX] = 41;
+    state[spr::kSecY] = 48;
+    layers.begin(enhanced,view,original.pixels,true);
+    CHECK(draw_sprite(enhanced,state,frames));
+    CHECK(layers.scaled.size() == 2);
+    CHECK(layers.scaled[0].x == 42*512-7*192 && layers.scaled[0].y == 50*512-9*384);
+    CHECK(layers.scaled[1].x == 41*512-5*192 && layers.scaled[1].y == 48*512-5*384);
   }
 
   {

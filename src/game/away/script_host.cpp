@@ -235,6 +235,11 @@ class ScriptHost::Conv : public ConversationHost {
     Actor* a = h_.actor(std::uint32_t(sprite));
     return a && (a->s[spr::kFlags] & spr::kVisible) ? 1 : 0;
   }
+  std::uint32_t sprite_state_flags(int sprite) override {
+    // 0x20d10: SETF/UNSE select the responder's pose after a line (e.g. Aelont's set 1).
+    Actor* a = h_.actor(std::uint32_t(sprite));
+    return a ? std::uint32_t(r32(a->s, spr::kFlagBits)) : 0;
+  }
   ConvSpriteInfo sprite_info(int sprite) override {
     Actor* a = h_.actor(std::uint32_t(sprite));
     if (!a) return {};
@@ -1467,6 +1472,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
   // 0x62be4 (bridge/energize.cpp): the transporter effect. A sparkle sprite (teffect.spr, or
   // chodbeam.spr for kind 1) stands on each person; its animation 0 runs, then animation 1 while
   // the people dissolve in (or out) over 7 steps of 0x3c ticks, re-randomised every tick.
+  const bool enhanced = tng_transporter && !kind;
   const char* file_name = kind ? "CHODBEAM.SPR" : "TEFFECT.SPR";
   const char* sound_name = kind ? "acid.rac" : out ? "beamout.rac" : "beamin.rac";
   const int file = r_.bank->load(file_name);
@@ -1522,6 +1528,17 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
       for (int x = 0; x < one.w; ++x)
         if (x0 + x >= 0 && x0 + x < cap.width && y0 + y >= 0 && y0 + y < cap.height)
           one.picture[std::size_t(y * one.w + x)] = cap.pixels[std::size_t((y0 + y) * cap.width + x0 + x)];
+    if (enhanced && one.w > 0 && one.h > 0) {
+      a->transport = Actor::Transport{r_.room.clock, -1, out != 0};
+      // For horizontal objects the original uses the room scale at the
+      // target's feet. TEFFECT.SPR has a 176-row column at full scale.
+      if (one.w > one.h)
+        a->transport->reference_height = 176 * (size > 0 && size < 256 ? size : 256) / 256;
+      a->custom = std::move(one.picture);
+      a->custom_w = one.w;
+      a->custom_h = one.h;
+      fx.timing_only = true;
+    }
     if (!out) hide(*a);
     r_.room.actors.push_back(std::move(fx));  // (may move the actors: look them up again)
     one.fx = r_.room.actors.size() - 1;
@@ -1541,7 +1558,13 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
     Actor& fx = r_.room.actors[p.fx];
     start_animation(*r_.bank, fx, 1);
     fx.s[spr::kFlags] = std::uint8_t((fx.s[spr::kFlags] & ~0x24) | spr::kVisible);
-    if (Actor* a = actor(p.person)) a->s[spr::kFlags] |= spr::kVisible;
+    if (Actor* a = actor(p.person)) {
+      a->s[spr::kFlags] |= spr::kVisible;
+      if (a->transport) {
+        a->transport->fade_start = r_.room.clock;
+        a->transport->has_sound = sound && r_.room.sounds->playing(sound);
+      }
+    }
   }
   int level = out ? 6 : 0;
   const int step = out ? -1 : 1;
@@ -1551,6 +1574,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
       for (const One& p : people)
         if (p.person)
           if (Actor* a = actor(p.person)) {
+            if (a->transport) continue;
             dissolve(a->custom, p.picture, p.w, p.h, level, beam_rand_);
             a->custom_w = p.w;
             a->custom_h = p.h;
@@ -1565,6 +1589,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
   for (const One& p : people) {
     if (!p.person) continue;
     if (Actor* a = actor(p.person)) {
+      a->transport.reset();
       a->custom.clear();
       // dissolved in: shown; dissolved out: gone (they do not stand there again for a picture before
       // the next screen)

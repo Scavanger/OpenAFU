@@ -109,9 +109,7 @@ void OptionsMenu::click(int id) {
   }
   if (id == kDefaults) {
     if (page_ == Page::Section) {  // every enhancement back to its default (enhanced drawing stays)
-      const bool enhanced = graphics_.enhanced;
-      graphics_ = GraphicsSettings{};
-      graphics_.enhanced = enhanced;
+      graphics_.reset_enhancements();
       graphics_changed_ = true;
     } else {  // as the original's DEFAULT (0x9980f)
       settings_.detail = 0;

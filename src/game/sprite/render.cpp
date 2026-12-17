@@ -68,7 +68,7 @@ void draw(Canvas& c, const Picture& p, int x, int y) {
   }
 }
 
-void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale) {
+static void draw_scaled_at(Canvas& c, const Picture& p, int x, int y, int scale, int x512, int y512) {
   const int w = p.width, h = p.height;
   if (w <= 0 || h <= 0) return;
   // 0x32cfc: sizes on screen (unsigned 32-bit products / 256, kept as 16-bit)
@@ -91,6 +91,16 @@ void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale) {
     y = c.clip_top;
   }
   if (y + sh > c.clip_bottom) sh = c.clip_bottom - y;
+  // Keep the indexed composite for scripts, transitions and hit testing, but
+  // don't bake this reduced copy into the Enhanced actor plane. Later writes
+  // (scenery, masks, phasers) retain priority even when colours match.
+  const auto plane = c.plane;
+  if (c.scaled && scale > 0 && scale < 256 && sw > 0 && sh > 0 &&
+      c.scaled->size() < 254 && p.pixels.size() >= std::size_t(w)*h) {
+    c.scaled->push_back({p,x512,y512,scale,c.clip_left,c.clip_top,c.clip_right+1,c.clip_bottom});
+    c.plane = {};
+    c.plane_base += 256;
+  }
   const std::vector<int> cols = steps(w, sw0, skip_x, sw, 1);
   const std::vector<int> rows = steps(h, sh0, skip_y, sh, w);
   // 0x32f3b: column by column, top to bottom
@@ -103,6 +113,11 @@ void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale) {
       if (v != kTransparent) c.put(tx, ty, v);
     }
   }
+  c.plane = plane;
+}
+
+void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale) {
+  draw_scaled_at(c,p,x,y,scale,x*512,y*512);
 }
 
 bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, const std::int16_t* box) {
@@ -133,7 +148,13 @@ bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, 
       if (p) draw(c, *p, x, y);
       else draw_direct(c, pictures, x, y, w, h, data);
     } else if (r16(s, spr::kFrameH) * r16(s, spr::kFrameW) + 4 > 8) {
-      if (p) draw_scaled(c, *p, x, y, r32(s, spr::kScale));
+      if (p) {
+        const int scale = r32(s, spr::kScale);
+        if (c.scaled && scale > 0 && scale < 256 && !(s[spr::kWinFlags2] & 1))
+          draw_scaled_at(c,*p,x,y,scale,r16(s,spr::kX)*512-p->width*scale,
+                         r16(s,spr::kY)*512-p->height*scale*2);
+        else draw_scaled(c,*p,x,y,scale);
+      }
     }
   }
   if (secondary) {
@@ -146,7 +167,10 @@ bool draw_sprite(Canvas& c, std::span<std::uint8_t> s, PictureSource& pictures, 
     const Picture* p = pictures.picture(std::uint32_t(r32(s, spr::kFrame)));
     const int scale = r32(s, spr::kScale);
     const int sx = (r16(s, spr::kSecW) * scale + 0x80) >> 8, sy = (r16(s, spr::kSecH) * scale + 0x80) >> 8;
-    if (p && sx > 2 && sy > 2) draw_scaled(c, *p, r16(s, spr::kSecX) - sx / 2, r16(s, spr::kSecY) - sy, scale);
+    if (p && sx > 2 && sy > 2) {
+      const int cx = r16(s,spr::kSecX), cy = r16(s,spr::kSecY);
+      draw_scaled_at(c,*p,cx-sx/2,cy-sy,scale,cx*512-p->width*scale,cy*512-p->height*scale*2);
+    }
     flags &= 0x7f;
   }
   return true;

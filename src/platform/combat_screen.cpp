@@ -93,14 +93,17 @@ std::uint8_t key_char(const SDL_KeyboardEvent& k) {
 }
 
 // The game's own pointer: a white arrow with a black outline.
-void draw_pointer(std::vector<std::uint8_t>& frame, int mx, int my, std::uint8_t white, std::uint8_t black) {
+void draw_pointer(std::vector<std::uint8_t>& frame, int mx, int my, std::uint8_t white, std::uint8_t black,
+                  afu::sprite::Canvas* wide=nullptr) {
   static const char* kArrow[16] = {"WW", "WBW", "WBBW", "WBBBW", "WBBBBW", "WBBBBBW", "WBBBBBBW", "WBBBBBBBW",
                                    "WBBBBBBBBW", "WBBBBBWWWWW", "WBBWBBW", "WBW.WBBW", "WW..WBBW", ".....WBBW",
                                    ".....WBBW", "......WWW"};
   for (int y = 0; y < 16; ++y)
     for (int x = 0; kArrow[y][x]; ++x) {
       const int px = mx + x, py = my + y;
-      if (kArrow[y][x] == '.' || px < 0 || py < 0 || px >= 640 || py >= 480) continue;
+      if (kArrow[y][x] == '.') continue;
+      if (wide) { wide->put(px,py,kArrow[y][x]=='W'?white:black); continue; }
+      if (px < 0 || py < 0 || px >= 640 || py >= 480) continue;
       frame[std::size_t(py * 640 + px)] = kArrow[y][x] == 'W' ? white : black;
     }
 }
@@ -155,7 +158,8 @@ class CombatSession::Services final : public afu::space::CombatServices {
   }
   void show_frame(const std::uint8_t* pixels, const std::uint8_t* palette, bool battle) {
     frame_.assign(pixels, pixels + 640 * 480);
-    draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);  // colours 0x8f / 0x80 of the standard palette
+    if (s_.wide && battle) s_.indexed_ = frame_;
+    else draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);
     s_.rgb_.resize(640 * 480);
     auto full = [](int v) { return std::uint32_t(v * 4 + v / 16); };  // the DAC's 6-bit levels at full range
     for (int k = 0; k < 256; ++k) {
@@ -408,6 +412,15 @@ CombatSession::Wait CombatSession::resume() {
 }
 
 std::uint32_t CombatSession::clock() const { return arena_->r32(arena_->g(0x159554)); }
+
+void CombatSession::pointer(afu::sprite::Canvas& c,int x,int y) const {
+  draw_pointer(c.pixels,x,y,0x8f,0x80,&c);
+}
+
+int CombatSession::station_page() const {
+  const auto screen = arena_->r32(arena_->g(0x1896a4));
+  return int(arena_->r32(arena_->g(0x210e18))) | (screen && !arena_->r8(screen+0x74) ? 8 : 0);
+}
 
 void CombatSession::event(const SDL_Event& e) {
   switch (e.type) {

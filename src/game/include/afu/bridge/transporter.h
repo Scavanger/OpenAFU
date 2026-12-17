@@ -103,6 +103,10 @@ void transporter_press(Transporter& t, away::LoadedRoom& r, int x, int y, const 
 bool transporter_lit_pointer(const Transporter& t, int x, int y);
 void transporter_move(Transporter& t, away::LoadedRoom& r, int x, int y, bool held);
 void transporter_release(Transporter& t, away::LoadedRoom& r, int x, int y);
+// Direct choices in the wide console use the room's own list and pad operations.
+bool transporter_ready(const Transporter& t);
+void transporter_assign(Transporter& t, away::LoadedRoom& r, int pad, int id);
+void transporter_transfer(Transporter& t, away::LoadedRoom& r, bool take, int id);
 // The door's menu was answered (0 Bridge, 9 Engineering, 10 Holodeck; -2 none).
 void transporter_menu_done(Transporter& t, away::LoadedRoom& r, int value);
 // 0x696db after the loop: who goes back to the lists (world +0x74 crew, +0x84 equipment; on energize

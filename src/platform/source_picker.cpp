@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The launcher; see source_picker.h. Drawn with SDL's renderer at 1280 x 960 in the manner of a
+// The launcher; see source_picker.h. Drawn with SDL's renderer at a variable width in the manner of a
 // Starfleet computer panel: rounded frame bars, pill-shaped buttons, condensed capitals. The lettering is
 // Antonio (SIL Open Font License, assets/Antonio-OFL.txt), built into the program.
 #include "source_picker.h"
+#include "window_state.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +24,7 @@
 #endif
 
 #include "lcars.h"
+#include "launcher_fx.h"
 
 namespace afu::platform {
 
@@ -31,10 +33,11 @@ using namespace lcars;
 
 namespace {
 
-constexpr float kW = 1280, kH = 960;
-
 fs::path from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
-std::string to_utf8(const fs::path& p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
+std::string to_utf8(const fs::path& p) {
+  auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
 
 std::string lower(std::string s) {
   for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -62,11 +65,11 @@ std::vector<std::pair<std::string, fs::path>> likely_places() {
   for (const wchar_t* d = drives; n && n < 256 && *d; d += wcslen(d) + 1)
     if (GetDriveTypeW(d) == DRIVE_CDROM) {
       const fs::path p(d);
-      if (fs::exists(p / "STTNG.ZIP", ec) || fs::exists(p / "sttng.zip", ec))
-        out.emplace_back("CD DRIVE", p);
+      if (fs::exists(p / "STTNG.ZIP", ec) || fs::exists(p / "sttng.zip", ec)) out.emplace_back("CD DRIVE", p);
     }
-  for (const char* root : {"C:\\GOG Games", "C:\\Program Files (x86)\\GOG Galaxy\\Games", "C:\\Program Files (x86)\\GOG.com",
-                           "C:\\Program Files (x86)\\Steam\\steamapps\\common", "C:\\Program Files\\Steam\\steamapps\\common"})
+  for (const char* root :
+       {"C:\\GOG Games", "C:\\Program Files (x86)\\GOG Galaxy\\Games", "C:\\Program Files (x86)\\GOG.com",
+        "C:\\Program Files (x86)\\Steam\\steamapps\\common", "C:\\Program Files\\Steam\\steamapps\\common"})
     look_in(root, std::strstr(root, "Steam") ? "STEAM" : "GOG");
 #else
   if (const char* home = SDL_getenv("HOME")) {
@@ -99,13 +102,12 @@ bool inside(const SDL_FRect& b, float x, float y) { return x >= b.x && y >= b.y 
 
 }  // namespace
 
-
 bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string& problem, const std::string& gl_problem,
                   LauncherChoice& io) {
-  SDL_SetRenderLogicalPresentation(renderer, int(kW), int(kH), SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_ShowCursor();
-  Font title, big, body, small;
-  if (!title.init(renderer, 50) || !big.init(renderer, 40) || !body.init(renderer, 27) || !small.init(renderer, 21)) {
+  Font hero, title, big, body, small;
+  if (!hero.init(renderer, 100) || !title.init(renderer, 50) || !big.init(renderer, 40) || !body.init(renderer, 27) ||
+      !small.init(renderer, 21)) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "The launcher could not be drawn.", window);
     return false;
   }
@@ -141,149 +143,116 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     });
   };
 
-  const float fx = 24, cw = 176;
-  const float content_x = 236, content_w = 1004;
-  enum { kFolder = 1, kImage, kExit, kEngage, kPageSource, kPageEnhance, kClassic, kEnhanced, kDefaults, kPlace = 10,
-         kSection = 50, kToggle = 100 };
-  // The techniques of enhanced drawing, as buttons that change at a click (grouped as in the plan).
   GraphicsSettings& gs = io.graphics;
-  const std::vector<lcars::Toggle> toggles = lcars::enhancement_toggles(gs);
-  const int toggle_count = int(toggles.size());
-  // the sections of the ENHANCEMENTS page (GRAPHICS and GAMEPLAY), each with its switches: three
-  // columns, a heading above each group, the explanation below
-  const std::vector<std::string> sections = lcars::toggle_sections(toggles);
-  struct SectionLayout {
-    std::vector<SDL_FRect> boxes;
-    std::vector<std::pair<std::string, float>> heads;
-    float about_y = 0;
+  const auto toggles = enhancement_toggles(gs);
+  const char* pages[] = {"GAME SOURCE", "DISPLAY", "SPACE COMBAT", "STAR MAPS", "PLANETS", "GAMEPLAY"};
+  constexpr int page_count = int(std::size(pages));
+  enum {
+    kFolder = 1,
+    kImage,
+    kExit,
+    kEngage,
+    kClassic,
+    kEnhanced,
+    kDefaults,
+    kSound,
+    kMotion,
+    kPlace = 10,
+    kPage = 20,
+    kToggle = 100
   };
-  std::vector<SectionLayout> layouts(sections.size());
-  for (std::size_t i = 0; i < sections.size(); ++i)
-    layouts[i].about_y =
-        lcars::lay_out_toggles(toggles, sections[i], content_x, 322, content_w, 3, 38, layouts[i].boxes, layouts[i].heads) + 34;
-  std::size_t section = 0;
-  enum Page { kSourcePage, kEnhancePage };
-  Page page = kSourcePage;
+  int page = 0, pressed = 0;
   float mx = -1, my = -1;
-  int pressed = 0;
   bool result = false, running = true;
-  const Uint64 t0 = SDL_GetTicks();
-  // tests: AFU_PICKERSCAN=<path> checks that copy at once; AFU_LAUNCHERPAGE=2 opens the ENHANCEMENTS page;
-  // AFU_PICKERMOUSE=x,y puts the pointer there (in the launcher's 1280 x 960);
-  // AFU_PICKERSHOT=<ms>,<file.bmp> saves the picture at that time and closes the launcher
+  OrbitalDisplay globe(renderer);
+  ConsoleAudio audio;
+  auto tone = [&](ConsoleAudio::Cue cue) {
+    if (gs.launcher_sound) audio.play(cue);
+  };
+  Uint64 t0 = SDL_GetTicks(), changed = t0, engaging = 0;
+  auto go = [&](int to) {
+    if (page != to) {
+      page = to;
+      changed = SDL_GetTicks();
+      tone(ConsoleAudio::Page);
+    }
+  };
+  auto live = [&](int i) { return gs.enhanced && (!toggles[i].applies || toggles[i].applies()); };
+  auto click = [&](int id) {
+    if (engaging || dialog_open) return;
+    if (id == kExit) {
+      running = false;
+      return;
+    }
+    if (id >= kPage && id < kPage + page_count) {
+      go(id - kPage);
+      return;
+    }
+    if (id == kSound) {
+      gs.launcher_sound = !gs.launcher_sound;
+      if (!gs.launcher_sound) audio.silence();
+      tone(ConsoleAudio::Select);
+      return;
+    }
+    if (id == kMotion) {
+      gs.launcher_motion = !gs.launcher_motion;
+      tone(gs.launcher_motion ? ConsoleAudio::Select : ConsoleAudio::Deselect);
+      return;
+    }
+    if (id == kClassic || id == kEnhanced) {
+      gs.enhanced = gl_ok && id == kEnhanced;
+      tone(gs.enhanced ? ConsoleAudio::Select : ConsoleAudio::Deselect);
+      return;
+    }
+    if (id == kDefaults) {
+      gs.reset_enhancements();
+      tone(ConsoleAudio::Found);
+      return;
+    }
+    if (id >= kToggle) {
+      int i = id - kToggle;
+      if (live(i)) {
+        toggles[i].next();
+        tone(toggles[i].value() == "OFF" ? ConsoleAudio::Deselect : ConsoleAudio::Select);
+      }
+      return;
+    }
+    if (state == State::Scanning) return;
+    if (id == kEngage) {
+      if (state != State::Found) {
+        go(0);
+        return;
+      }
+      tone(ConsoleAudio::Engage);
+      engaging = SDL_GetTicks() + (gs.launcher_sound ? 210 : gs.launcher_motion ? 140 : 0);
+    } else if (id == kFolder || id == kImage) {
+      tone(ConsoleAudio::Select);
+      dialog_open = true;
+      dialog.done = false;
+      dialog.path.clear();
+      static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
+      if (id == kFolder)
+        SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
+      else
+        SDL_ShowOpenFileDialog(dialog_done, &dialog, window, filters, 2, nullptr, false);
+    } else if (id >= kPlace && id < kPlace + int(places.size())) {
+      start_scan(places[id - kPlace].second);
+    }
+  };
+
+  // Hidden smoke tests use the same layout, buttons and actions as the visible launcher.
   if (const char* s = SDL_getenv("AFU_PICKERSCAN")) start_scan(from_utf8(s));
-  if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE"); s && std::atoi(s) == 2) page = kEnhancePage;
-  if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);  // tests: the pointer there
+  if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE")) page = std::clamp(std::atoi(s) - 1, 0, page_count - 1);
+  if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);
   int shot_ms = -1;
   std::string shot_file;
   if (const char* s = SDL_getenv("AFU_PICKERSHOT"); s && std::strchr(s, ',')) {
     shot_ms = std::atoi(s);
     shot_file = std::strchr(s, ',') + 1;
   }
+  const char* clicks = SDL_getenv("AFU_PICKERCLICK");  // ms,x,y;... in logical coordinates
+  int logical_width = 0;
   while (running) {
-    // ---- what the player did
-    std::vector<Button> buttons;
-    float y = 318;
-    const float places_top = y;
-    float choose_y = y;
-    buttons.push_back({{fx, 286, cw, 84}, kPageSource});
-    buttons.push_back({{fx, 382, cw, 84}, kPageEnhance});
-    for (std::size_t i = 0; i < sections.size(); ++i)  // the sections, below ENHANCEMENTS
-      buttons.push_back({{fx, 478 + 52.0f * float(i), cw, 44}, kSection + int(i)});
-    const std::vector<SDL_FRect>& toggle_box = layouts[section].boxes;
-    const bool graphics = sections[section] == lcars::kGraphics;
-    if (page == kSourcePage) {
-      if (!places.empty()) y += 36;
-      for (size_t i = 0; i < places.size(); ++i) {
-        buttons.push_back({{content_x, y, content_w, 46}, kPlace + int(i)});
-        y += 58;
-      }
-      if (!places.empty()) y += 14;
-      choose_y = y;
-      buttons.push_back({{content_x, choose_y, 320, 64}, kFolder});
-      buttons.push_back({{content_x + 340, choose_y, 360, 64}, kImage});
-    } else {
-      if (graphics) {
-        buttons.push_back({{content_x, 262, 300, 48}, kClassic});
-        if (gl_ok) buttons.push_back({{content_x + 320, 262, 300, 48}, kEnhanced});
-      }
-      buttons.push_back({{content_x + 640, 262, 220, 48}, kDefaults});
-      if (gl_ok && io.graphics.enhanced)
-        for (int k = 0; k < toggle_count; ++k)
-          if (toggle_box[size_t(k)].w > 0) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
-    }
-    buttons.push_back({{846, 826, 180, 52}, kExit});
-    buttons.push_back({{1046, 826, 210, 52}, kEngage});
-    const bool busy = state == State::Scanning || dialog_open;
-    auto clicked = [&](int id) {
-      if (id == kExit) { running = false; return; }
-      if (id == kPageSource) { page = kSourcePage; return; }
-      if (id == kPageEnhance) { page = kEnhancePage; return; }
-      if (id >= kSection && id < kSection + int(sections.size())) {
-        page = kEnhancePage;
-        section = std::size_t(id - kSection);
-        return;
-      }
-      if (id == kClassic) { io.graphics.enhanced = false; return; }
-      if (id == kEnhanced) { io.graphics.enhanced = gl_ok; return; }
-      if (id == kDefaults) {  // every technique back to its default (classic or enhanced stays as chosen)
-        const bool enhanced = io.graphics.enhanced;
-        io.graphics = GraphicsSettings{};
-        io.graphics.enhanced = enhanced && gl_ok;
-        return;
-      }
-      if (id >= kToggle && id < kToggle + toggle_count) { toggles[id - kToggle].next(); return; }
-      if (busy) return;
-      if (id == kEngage) {
-        if (state == State::Found) { result = true; running = false; }
-        else page = kSourcePage;  // (show what is missing)
-        return;
-      }
-      if (id == kFolder) {
-        dialog_open = true;
-        dialog.done = false;
-        dialog.path.clear();
-        SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
-      } else if (id == kImage) {
-        static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
-        dialog_open = true;
-        dialog.done = false;
-        dialog.path.clear();
-        SDL_ShowOpenFileDialog(dialog_done, &dialog, window, filters, 2, nullptr, false);
-      } else if (id >= kPlace && id < kPlace + int(places.size())) {
-        start_scan(places[size_t(id - kPlace)].second);
-      }
-    };
-
-    SDL_Event e;
-    if (SDL_WaitEventTimeout(&e, 40)) {
-      do {
-        SDL_ConvertEventToRenderCoordinates(renderer, &e);
-        if (e.type == SDL_EVENT_QUIT) running = false;
-        else if (e.type == SDL_EVENT_MOUSE_MOTION) { mx = e.motion.x; my = e.motion.y; }
-        else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
-          pressed = 0;
-          for (const auto& b : buttons) if (inside(b.box, e.button.x, e.button.y)) pressed = b.id;
-        } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
-          for (const auto& b : buttons)
-            if (b.id == pressed && inside(b.box, e.button.x, e.button.y)) clicked(b.id);
-          pressed = 0;
-        } else if (e.type == SDL_EVENT_KEY_DOWN) {
-          if (e.key.key == SDLK_ESCAPE) running = false;
-          else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) clicked(kEngage);
-          else if (e.key.key == SDLK_TAB) {  // GAME SOURCE, then each section of ENHANCEMENTS
-            if (page == kSourcePage) {
-              page = kEnhancePage;
-              section = 0;
-            } else if (++section >= sections.size()) {
-              page = kSourcePage;
-              section = 0;
-            }
-          }
-          else if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-        }
-      } while (running && SDL_PollEvent(&e));
-    }
     if (dialog_open && dialog.done) {
       dialog_open = false;
       if (!dialog.path.empty()) start_scan(from_utf8(dialog.path));
@@ -294,190 +263,294 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         state = State::Found;
         io.game = scanned;
         io.picked = scan_path;
-        detail = scan_report;
+        detail = io.game->description();
+        tone(ConsoleAudio::Found);
       } else {
         state = State::Failed;
-        detail = "Not found in " + to_utf8(scan_path) + ": " + scan_report;
+        detail = scan_report + "   " + to_utf8(scan_path);
+        tone(ConsoleAudio::Failed);
       }
     }
-    if (!running) break;
-
-    // ---- the panel
+    const Uint64 now = SDL_GetTicks();
+    if (engaging && now >= engaging) {
+      result = true;
+      break;
+    }
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(renderer, &w, &h);
+    w = visible_width(window, w);
+    const int width = std::clamp(int(std::lround(960.0 * w / std::max(h, 1))), 1280, 3840);
+    if (logical_width != width) {
+      logical_width = width;
+      SDL_SetRenderLogicalPresentation(renderer, width, 960, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+      pressed = 0;
+    }
+    const float right = float(width) - 28, left = 278 + std::max(0.f, (width - 1750) * .13f);
+    const float space = right - left - 24;
+    const float field = std::min(page ? 1060.f : 850.f, space * (page ? .58f : .54f));
+    const float aside = left + field + 48, span = right - 24 - aside;
+    const float time = gs.launcher_motion ? float(now - t0) / 1000 : 0;
+    const float sweep = gs.launcher_motion ? std::min(1.f, float(now - changed) / 300) : 1;
+    const bool ready = state == State::Found, busy = dialog_open || state == State::Scanning;
+    std::vector<Button> buttons;
+    auto label = [&](const Font& f, const std::string& s, float x, float y, Colour c) { f.draw(renderer, s, x, y, c); };
+    auto right_label = [&](const Font& f, const std::string& s, float x, float y, Colour c) {
+      label(f, s, x - f.width(s), y, c);
+    };
+    auto text = [&](const Font& f, const std::string& s, float x, float y, float width, Colour c, int count) {
+      auto lines = f.wrap(s, width);
+      for (int i = 0; i < int(lines.size()) && i < count; ++i) {
+        std::string line = lines[i];
+        if (i == count - 1 && int(lines.size()) > count) {
+          while (!line.empty() && f.width(line + "...") > width) line.pop_back();
+          line += "...";
+        }
+        label(f, line, x, y, c);
+        y += f.size() + 8;
+      }
+    };
+    auto control = [&](int id, SDL_FRect b, Colour c, bool enabled = true) {
+      if (!enabled) return dimmed(c);
+      buttons.push_back({b, id});
+      return pressed == id ? kSky : inside(b, mx, my) ? lighter(c) : c;
+    };
+    auto pill = [&](int id, const std::string& s, SDL_FRect b, Colour c, bool enabled = true) {
+      p.pill(b.x, b.y, b.w, b.h, control(id, b, c, enabled));
+      const auto& f = id == kEngage ? big : body;
+      label(f, s, b.x + (b.w - f.width(s)) / 2, middle(f, b.y, b.h), kBlack);
+    };
+    auto stripe = [&](float x, float y, float length, Colour c) {
+      p.rect(x, y, length, 6, dimmed(c));
+      p.rect(x, y, length * sweep, 6, c);
+    };
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
-    // top: corner, bar, title
-    p.elbow(fx, 24, 700, 250, cw, 56, 72, 30, kOrange, false);
-    p.rect(fx + 712, 24, 70, 56, kLilac);
-    p.rect(fx + 794, 24, 24, 56, kPeach);
-    const std::string heading = page == kSourcePage ? "GAME SOURCE" : "ENHANCEMENTS";
-    const float hw = title.width(heading);
-    p.pill(kW - 24 - 44, 24, 44, 56, kOrange, false, true);
-    title.draw(renderer, heading, kW - 24 - 44 - 14 - hw, 24 + 28 + title.cap() / 2, kOrange);
-    p.rect(fx + 830, 24, std::max(0.0f, kW - 24 - 44 - 26 - hw - (fx + 830)), 56, kTan);
-    // left column: the two pages, then blocks with their numbers
-    struct Block { float y, h; Colour c; const char* label; };
-    const float sections_end = 478 + 52.0f * float(sections.size());
-    const Block blocks[] = {{sections_end, 648 - sections_end, kBlue, "STTNG"}, {660, 44, kTan, "0174"}};
-    for (const auto& b : blocks) {
-      if (b.h < 30) continue;
-      p.rect(fx, b.y, cw, b.h, b.c);
-      small.draw(renderer, b.label, fx + cw - 10 - small.width(b.label), b.y + b.h - 8, kBlack);
-    }
-    // bottom: corner and bar with the keys
-    p.elbow(fx, 716, kW - 48 - 44, 220, cw, 50, 72, 30, kLilac, true);
-    p.pill(kW - 24 - 44, 936 - 50, 44, 50, kLilac, false, true);
-    const std::string hint = "ENTER  ENGAGE     TAB  NEXT PAGE     F11  FULL SCREEN     ESC  EXIT";
-    p.rect(kW - 24 - 52 - small.width(hint) - 28, 886, small.width(hint) + 36, 50, kBlack);
-    small.draw(renderer, hint, kW - 24 - 52 - small.width(hint) - 10, 886 + 25 + small.cap() / 2, kLilac);
 
-    // the words
-    auto paragraph = [&](const std::string& text, float at, Colour c, int max_lines = 6, float width = 0) {
-      int n = 0;
-      for (const auto& line : body.wrap(text, width > 0 ? width : content_w)) {
-        if (++n > max_lines) break;
-        body.draw(renderer, line, content_x, at, c);
-        at += 36;
-      }
-      return at;
+    // One continuous LCARS frame. Its straight runs take up the extra width.
+    p.elbow(28, 24, 450, 152, 208, 54, 72, 32, kOrange, false);
+    p.rect(488, 24, 86, 54, kLilac);
+    p.rect(584, 24, 32, 54, kPeach);
+    const std::string version = AFU_VERSION;
+    p.rect(626, 24, right - 926 - small.width(version), 54, kTan);
+    right_label(small, version, right - 277, 61, kPeach);
+    right_label(title, "OPENAFU", right - 60, 71, kOrange);
+    p.pill(right - 44, 24, 44, 54, kOrange, false, true);
+    right_label(body, "NCC-1701-D", 221, 157, kBlack);
+
+    for (int i = 0; i < page_count; ++i) {
+      const float y = i == 0 ? 188 : 318 + 76.f * (i - 1);
+      const float height = i == 0 ? 78 : 66;
+      Colour c = page == i ? kOrange : i == 0 ? kPeach : i == 5 ? kLilac : kBlue;
+      p.rect(28, y, 208, height, control(kPage + i, {28, y, 208, height}, c));
+      if (page == i) p.rect(28, y + 10, 7, height - 20, kBlack);
+      right_label(body, pages[i], 221, y + height - 14, kBlack);
+    }
+    right_label(small, "ENHANCEMENTS", 229, 301, kPeach);
+    p.rect(28, 698, 208, 30, kTan);
+    p.elbow(28, 740, right - 87, 196, 208, 46, 72, 32, kLilac, true);
+    p.pill(right - 48, 890, 48, 46, kLilac, false, true);
+    const std::string keys = "TAB   NEXT PAGE       F11   FULL SCREEN       ESC   EXIT       ENTER   ENGAGE";
+    p.rect(right - 66 - small.width(keys) - 14, 890, small.width(keys) + 28, 46, kBlack);
+    right_label(small, keys, right - 66, 921, kLilac);
+    const float footer = 796;
+    pill(kSound, gs.launcher_sound ? "UI SOUND   ON" : "UI SOUND   OFF", {left, footer, 168, 58},
+         gs.launcher_sound ? kSky : kLilac);
+    pill(kMotion, gs.launcher_motion ? "MOTION   ON" : "MOTION   OFF", {left + 182, footer, 180, 58},
+         gs.launcher_motion ? kSky : kLilac);
+    pill(kExit, "EXIT", {right - 429, footer, 146, 58}, kRed);
+    pill(kEngage, "ENGAGE", {right - 266, footer - 6, 266, 70}, engaging ? kSky : kOrange, ready && !busy);
+    float bar = right - 455 - (left + 389);
+    for (int i = 0; i < 8; ++i)
+      p.rect(left + 389 + i * bar / 8, footer + 19, bar / 8 - 5, 20,
+             engaging || (gs.launcher_motion && int(time * 4) % 14 == i) ? kPeach : dimmed(kTan));
+
+    auto mode = [&](float y) {
+      const float bw = std::min(214.f, (field - 155) / 2);
+      label(body, "RENDERER", left, middle(body, y, 52), kPeach);
+      pill(kClassic, "CLASSIC", {left + 136, y, bw, 52}, gs.enhanced ? kLilac : kOrange);
+      pill(kEnhanced, "ENHANCED", {left + 150 + bw, y, bw, 52}, gs.enhanced ? kOrange : kLilac, gl_ok);
     };
-    if (page == kSourcePage) {
-      big.draw(renderer, "WHERE IS YOUR GAME?", content_x, 146, kOrange);
-      paragraph("OpenAFU plays your own copy of Star Trek: The Next Generation - A Final Unity. "
-                "Choose the folder where the game is installed (GOG or Steam), your CD drive, or a CD "
-                "image (.cue, .iso, .bin, GOG's .gog). Nothing is installed or changed.", 196, kPeach);
-      if (!places.empty()) small.draw(renderer, "FOUND ON THIS COMPUTER", content_x, places_top + 22, kLilac);
+    if (!page) {
+      const float radius = std::min(223.f, span / 3.56f);
+      globe.draw(aside + span / 2, 421, radius, time);
+      label(body, "STAR TREK    /    THE NEXT GENERATION", left, 184, kSky);
+      label(hero, "A FINAL UNITY", left, 287, kPeach);
+      stripe(left, 322, field, kBlue);
+      const Colour status = ready ? kSky : state == State::Failed ? kRed : kPeach;
+      const std::string message = ready                      ? "READY TO ENGAGE"
+                                  : state == State::Scanning ? "SCANNING"
+                                  : state == State::Failed   ? "GAME NOT FOUND"
+                                                             : "LOCATE YOUR GAME";
+      p.circle(left + 10, 382, 10, status);
+      label(big, message, left + 36, middle(big, 358, 48), status);
+      if (state == State::Scanning && gs.launcher_motion) {
+        float position = std::fmod(time, 1.4f) / 1.4f;
+        p.rect(left + position * (field - 76), 322, 76, 6, kPeach);
+      }
+      text(body,
+           state == State::Waiting ? "Choose your installed game folder, CD drive or disc image (.cue, .iso, .bin or .gog)."
+                                   : detail,
+           left, 444, field, state == State::Failed ? kRed : kPeach, 3);
+      const float bw = std::min(324.f, (field - 16) / 2);
+      pill(kFolder, "CHOOSE FOLDER", {left, 550, bw, 58}, kLilac, !busy);
+      pill(kImage, "CHOOSE CD IMAGE", {left + bw + 16, 550, bw, 58}, kBlue, !busy);
+      if (ready || places.empty()) {
+        mode(668);
+        if (!gl_ok) text(small, "Enhanced requires OpenGL 3.3. " + gl_problem, left, 753, field, kRed, 1);
+      } else {
+        label(small, "DETECTED LOCATIONS", left, 645, kSky);
+        for (int i = 0; i < int(places.size()); ++i) {
+          const auto& [source, path] = places[i];
+          float y = 657.f + i * 55;
+          p.pill(left, y, field, 46, control(kPlace + i, {left, y, field, 46}, kSky, !busy), true, false);
+          text(small, source + "   " + to_utf8(path), left + 26, y + 31, field - 48, kBlack, 1);
+        }
+      }
     } else {
-      big.draw(renderer, lcars::section_heading(sections[section]), content_x, 146, kOrange);
-      // the introduction; in its place, what the setting pointed at does, or why enhanced cannot be had
-      std::string intro =
-          "Classic shows every picture as the original drew it. Enhanced lets your graphics card draw it "
-          "sharp, with each improvement below on or off. Classic uses the original nine save slots.";
-      Colour intro_c = kPeach;
-      if (!graphics) {
-        intro = "Gameplay improvements apply in Enhanced mode. Point at a setting for details.";
-        for (int k = 0; k < toggle_count; ++k)
-          if (inside(toggle_box[size_t(k)], mx, my)) {
-            intro = std::string(toggles[k].name) + ": " + toggles[k].about;
-            intro_c = kOrange;
-          }
-      } else if (!gl_ok) {
-        intro = "Enhanced drawing needs OpenGL 3.3, which this computer's graphics card or driver does not offer (" +
-                gl_problem + "). Classic is used.";
-        intro_c = kRed;
-      } else if (io.graphics.enhanced) {
-        for (int k = 0; k < toggle_count; ++k)
-          if (inside(toggle_box[size_t(k)], mx, my)) {
-            intro = std::string(toggles[k].name) + ": " + toggles[k].about;
-            intro_c = kOrange;
-          }
+      // Group by the screen the player wants to change. Keep dependencies
+      // visible for inspection, but don't let dimmed switches accept clicks.
+      label(title, pages[page], left, 171, kOrange);
+      pill(kDefaults, "RESET ALL", {left + field - 170, 124, 170, 48}, kTan);
+      stripe(left, 200, field, kBlue);
+      mode(232);
+      std::string about = "Point at a setting to see its effect. Click to change it.";
+      std::string subject = "ENHANCED";
+      if (!gl_ok) {
+        subject = "CLASSIC";
+        about = "Enhanced requires OpenGL 3.3. " + gl_problem;
+      } else if (!gs.enhanced) {
+        subject = "CLASSIC";
+        about =
+            "The original 640 x 480 picture and nine save slots are active. Select Enhanced to use the settings on this "
+            "page.";
       }
-      paragraph(intro, 196, intro_c, 2);
-      const bool section_live = io.graphics.enhanced && gl_ok;
-      for (const auto& [name, at] : layouts[section].heads)
-        small.draw(renderer, name, content_x, at, section_live ? kLilac : dimmed(kLilac));
-      for (int k = 0; k < toggle_count; ++k) {  // the switches (GRAPHICS' dimmed with Classic: they do not apply)
-        const SDL_FRect& b = toggle_box[size_t(k)];
-        if (b.w <= 0) continue;
-        const bool live = section_live && (!toggles[k].applies || toggles[k].applies());
-        const std::string value = toggles[k].value();
-        const bool off = value == "OFF";
-        Colour c = off ? kLilac : kOrange;
-        if (!live) c = dimmed(dimmed(c));
-        else if (inside(b, mx, my)) c = lighter(c);
-        p.pill(b.x, b.y, b.w, b.h, c);
-        body.draw(renderer, toggles[k].name, b.x + 34, middle(body, b.y, b.h), kBlack);
-        body.draw(renderer, value, b.x + b.w - 30 - body.width(value), middle(body, b.y, b.h), kBlack);
+      if (inside({left + field - 170, 124, 170, 48}, mx, my)) {
+        subject = "RESET ALL";
+        about =
+            "Restore all five pages of enhancements to their defaults. Your renderer, game source and launcher preferences "
+            "stay as selected.";
       }
-      // a short hint beside EXIT and ENGAGE
-      std::string about;
-      if (section_live) about = "Point at a setting for details. Click it to change it.";
-      else if (!graphics) about = "Choose Enhanced under Graphics to enable these options.";
-      else if (!gl_ok) about = "Classic: every picture as the original drew it.";
-      else about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
-      paragraph(about, layouts[section].about_y, kPeach, 2, 846 - content_x - 24);
+      int count = 0;
+      float y = 339;
+      std::string group;
+      for (int i = 0; i < int(toggles.size()); ++i) {
+        const auto& option = toggles[i];
+        const std::string name = option.group;
+        if (page == 5 ? std::string(option.section) != pages[5] : name != (page == 1 ? "GENERAL" : pages[page])) continue;
+        if (name != group) {
+          if (page == 5) {
+            if (count % 2) y += 73;
+            if (!group.empty()) y += 24;
+            label(small, name, left, y, kSky);
+            p.rect(left + small.width(name) + 18, y - 9, field - small.width(name) - 18, 3, dimmed(kBlue));
+            y += 14;
+          }
+          group = name;
+          count = 0;
+        }
+        const float bw = (field - 16) / 2;
+        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, page == 5 ? 52.f : 68.f};
+        const std::string value = option.value();
+        const bool enabled = live(i);
+        Colour base = value == "OFF" ? kLilac : kPeach;
+        Colour c = control(kToggle + i, b, base, enabled);
+        const auto& f = bw < 340 ? small : body;
+        p.pill(b.x, b.y, b.w, b.h, c, false, true);
+        p.rect(b.x, b.y, 9, b.h, enabled ? (value == "OFF" ? kBlue : kOrange) : kGrey);
+        label(f, option.name, b.x + 20, middle(f, b.y, b.h), kBlack);
+        right_label(f, value, b.x + b.w - 21, middle(f, b.y, b.h), kBlack);
+        if (inside(b, mx, my) && gs.enhanced) {
+          subject = option.name;
+          about = option.about;
+          if (!enabled) {
+            const std::string n = option.name;
+            if (name == "SPACE COMBAT") {
+              if (!gs.true_colour)
+                about = "Enable Full Colour under Display. " + about;
+              else if (n == "SLANTED SURFACES")
+                about = "Enable Smooth Textures first. " + about;
+              else
+                about = "Enable Smooth Edges under Display. " + about;
+            } else if (name == "SCREEN")
+              about = "Enable Wide Canvas first. " + about;
+            else if (name == "PLANETS" && gs.planets)
+              about = "Enable Sunlight first. " + about;
+            else
+              about = "Enable Drawn by Card first. " + about;
+          }
+        }
+        if (++count % 2 == 0) y += page == 5 ? 73 : 91;
+      }
+      globe.draw(aside + span / 2, 295, std::min(112.f, span / 3.66f), time);
+      stripe(aside, 490, span, kBlue);
+      label(body, subject, aside, 546, kSky);
+      text(span < 515 ? small : body, about, aside, 590, span, kPeach, 6);
     }
 
-    for (const auto& b : buttons) {
-      if (b.id >= kToggle) continue;  // (drawn with the ENHANCEMENTS page)
-      const bool hover = inside(b.box, mx, my) && !(busy && b.id != kExit);
-      Colour c = kOrange;
-      std::string label;
-      bool left_only = false, column = false;
-      if (b.id == kFolder) { c = kOrange; label = "CHOOSE FOLDER"; }
-      else if (b.id == kImage) { c = kLilac; label = "CHOOSE CD IMAGE"; }
-      else if (b.id == kExit) { c = kRed; label = "EXIT"; }
-      else if (b.id == kEngage) { c = state == State::Found ? kOrange : dimmed(kOrange); label = "ENGAGE"; }
-      else if (b.id == kPageSource) { c = page == kSourcePage ? kOrange : kLilac; label = "GAME SOURCE"; column = true; }
-      else if (b.id == kPageEnhance) { c = page == kEnhancePage ? kOrange : kPeach; label = "ENHANCEMENTS"; column = true; }
-      else if (b.id == kClassic) { c = !io.graphics.enhanced ? kOrange : kLilac; label = "CLASSIC"; }
-      else if (b.id == kEnhanced) { c = io.graphics.enhanced ? kOrange : kLilac; label = "ENHANCED"; }
-      else if (b.id == kDefaults) { c = kTan; label = "DEFAULTS"; }
-      else if (b.id >= kSection && b.id < kSection + int(sections.size())) {
-        const bool on = page == kEnhancePage && section == std::size_t(b.id - kSection);
-        c = on ? kOrange : kTan;
-        label = sections[std::size_t(b.id - kSection)];
-        column = true;
-      } else {
-        const auto& place = places[size_t(b.id - kPlace)];
-        c = kBlue;
-        label = place.first + "   " + to_utf8(place.second);
-        left_only = true;
+    auto hit = [&](float x, float y) {
+      for (const auto& b : buttons)
+        if (inside(b.box, x, y)) return b.id;
+      return 0;
+    };
+    if (shot_ms >= 0 && now - t0 >= Uint64(shot_ms)) {
+      if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) {
+        SDL_SaveBMP(s, shot_file.c_str());
+        SDL_DestroySurface(s);
       }
-      const bool page_button = b.id == kPageSource || b.id == kPageEnhance || b.id == kClassic || b.id == kEnhanced ||
-                               b.id == kDefaults || (b.id >= kSection && b.id < kToggle);
-      if (busy && b.id != kExit && !page_button) c = dimmed(c);
-      if (hover && !(b.id == kEngage && state != State::Found)) c = lighter(c);
-      const Font& f = (b.id >= kPlace || column) ? small : body;
-      if (column) {  // a block of the left column, its name at the bottom right as the numbers
-        p.rect(b.box.x, b.box.y, b.box.w, b.box.h, c);
-        f.draw(renderer, label, b.box.x + b.box.w - 10 - f.width(label), b.box.y + b.box.h - 8, kBlack);
-      } else if (left_only) {
-        p.pill(b.box.x, b.box.y, b.box.w, b.box.h, c, true, false);
-        std::string shown = label;
-        while (f.width(shown) > b.box.w - 60 && shown.size() > 4) shown = shown.substr(0, shown.size() - 4) + "...";
-        f.draw(renderer, shown, b.box.x + 34, middle(f, b.box.y, b.box.h), kBlack);
-      } else {
-        p.pill(b.box.x, b.box.y, b.box.w, b.box.h, c);
-        f.draw(renderer, label, b.box.x + b.box.w - 30 - f.width(label), middle(f, b.box.y, b.box.h), kBlack);
-      }
-    }
-
-    if (page == kSourcePage) {  // status
-      const float sy = choose_y + 104;
-      p.pill(content_x, sy, 26, 40, kTan, true, false);
-      p.rect(content_x + 32, sy, 110, 40, kTan);
-      small.draw(renderer, "STATUS", content_x + 32 + 110 - 10 - small.width("STATUS"), sy + 20 + small.cap() / 2, kBlack);
-      std::string word;
-      Colour wc = kPeach;
-      switch (state) {
-        case State::Waiting: word = "STANDING BY"; wc = kPeach; break;
-        case State::Scanning: word = "SCANNING"; wc = kSky; break;
-        case State::Found: word = "GAME FOUND"; wc = kSky; break;
-        case State::Failed: word = "NOT FOUND"; wc = kRed; break;
-      }
-      if (state == State::Scanning) {  // a sweep along the bar while it looks
-        const int dots = int((SDL_GetTicks() - t0) / 250 % 4);
-        word += std::string(size_t(dots), '.');
-      }
-      big.draw(renderer, word, content_x + 162, sy + 20 + big.cap() / 2, wc);
-      const float bar_x = content_x + 162 + big.width("STANDING BY....") + 20;
-      p.rect(bar_x, sy + 14, content_x + content_w - bar_x, 12, state == State::Scanning ? dimmed(kSky) : kGrey);
-      if (state == State::Scanning) {
-        const float span = content_x + content_w - bar_x - 120;
-        const float at = std::fmod(float(SDL_GetTicks() - t0) / 1600.0f, 1.0f) * span;
-        p.rect(bar_x + at, sy + 14, 120, 12, kSky);
-      }
-      std::string shown_detail = detail;
-      if (state == State::Waiting) shown_detail = "Choose a folder, a CD drive or a CD image.";
-      if (state == State::Found) shown_detail = "Found: " + detail + ". Press ENGAGE to begin.";
-      paragraph(shown_detail, sy + 82, state == State::Failed ? kRed : kPeach, 3);
-    }
-    if (shot_ms >= 0 && SDL_GetTicks() - t0 >= Uint64(shot_ms)) {
-      if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) { SDL_SaveBMP(s, shot_file.c_str()); SDL_DestroySurface(s); }
       running = false;
-      result = SDL_getenv("AFU_PICKERGO") != nullptr && state == State::Found;  // tests: go on into the game
+      result = SDL_getenv("AFU_PICKERGO") != nullptr && ready;
     }
     SDL_RenderPresent(renderer);
+    if (!running) break;
+    if (clicks) {
+      int ms = 0;
+      float x, y;
+      if (std::sscanf(clicks, "%d,%f,%f", &ms, &x, &y) == 3 && int(now - t0) >= ms) {
+        mx = x;
+        my = y;
+        click(hit(x, y));
+        clicks = std::strchr(clicks, ';');
+        if (clicks) ++clicks;
+        continue;
+      }
+    }
+    SDL_Event e;
+    if (SDL_WaitEventTimeout(&e, gs.launcher_motion || engaging ? 25 : 80)) {
+      do {
+        SDL_ConvertEventToRenderCoordinates(renderer, &e);
+        if (e.type == SDL_EVENT_QUIT)
+          running = false;
+        else if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+          pressed = 0;
+          break;
+        } else if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+          pressed = 0;
+          mx = my = -1;
+        } else if (e.type == SDL_EVENT_MOUSE_MOTION) {
+          mx = e.motion.x;
+          my = e.motion.y;
+        } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT)
+          pressed = hit(e.button.x, e.button.y);
+        else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
+          if (pressed && pressed == hit(e.button.x, e.button.y)) click(pressed);
+          pressed = 0;
+          break;
+        } else if (e.type == SDL_EVENT_KEY_DOWN && !dialog_open && !e.key.repeat) {
+          if (e.key.key == SDLK_ESCAPE)
+            running = false;
+          else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER)
+            click(kEngage);
+          else if (e.key.key == SDLK_TAB) {
+            int direction = e.key.mod & SDL_KMOD_SHIFT ? -1 : 1;
+            go((page + direction + page_count) % page_count);
+            break;
+          } else if (e.key.key == SDLK_F11) {
+            afu::platform::toggle_borderless(window, e.key.repeat);
+            break;
+          }
+        }
+      } while (running && SDL_PollEvent(&e));
+    }
   }
   if (scan.joinable()) scan.join();
   SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);

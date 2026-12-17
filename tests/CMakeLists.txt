@@ -5,6 +5,12 @@ add_test(NAME unit COMMAND afu-unit-tests)
 add_executable(afu-save-slot-tests save_slot_tests.cpp)
 target_link_libraries(afu-save-slot-tests PRIVATE afu-game)
 add_test(NAME save_slots COMMAND afu-save-slot-tests)
+if(AFU_BUILD_PLATFORM)
+  add_executable(afu-window-tests window_tests.cpp)
+  target_link_libraries(afu-window-tests PRIVATE afu-glview)
+  add_test(NAME window_state COMMAND afu-window-tests)
+  set_tests_properties(window_state PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+endif()
 
 add_executable(afu-golden-tests golden_test.cpp)
 target_link_libraries(afu-golden-tests PRIVATE afu-formats)
@@ -22,6 +28,10 @@ add_test(NAME formats COMMAND afu-format-tests ${CMAKE_CURRENT_SOURCE_DIR}/vecto
 add_executable(afu-store-tests store_tests.cpp)
 target_link_libraries(afu-store-tests PRIVATE afu-game)
 add_test(NAME store COMMAND afu-store-tests ${CMAKE_CURRENT_SOURCE_DIR}/vectors)
+
+add_executable(afu-ship-console-tests ship_console_tests.cpp)
+target_link_libraries(afu-ship-console-tests PRIVATE afu-game)
+add_test(NAME ship-console COMMAND afu-ship-console-tests)
 
 add_executable(afu-step-tests step_tests.cpp)
 target_link_libraries(afu-step-tests PRIVATE afu-game)

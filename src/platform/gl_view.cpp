@@ -4,6 +4,7 @@
 #define NOMINMAX
 #endif
 #include "gl_view.h"
+#include "window_state.h"
 
 #include "afu/astro/astro.h"
 
@@ -133,12 +134,159 @@ void main() { colour = vec4(texture(screen, v_uv).rgb, 1.0); })";
 const char* kLayersFs = R"(#version 330 core
 uniform usampler2D background, actors, ui, sides;
 uniform vec3 away;
+uniform vec2 shipOrigin, shipSize;
+uniform sampler2D preview;
+uniform vec2 previewAt;
+uniform int interfaceOnly;
+uniform int spriteOrder;
+uniform vec3 transport; // elapsed seconds (-1 for normal sprites), opacity, settling progress
+uniform vec2 transportShape; // seed, reference height in source texels
+uniform vec2 spriteOrigin, spriteOffset, spriteStep, spritePitch;
 uniform sampler2D palette;
 uniform vec2 origin, sizePx;
 out vec4 colour;
 vec4 resolve(uint v) {
   if (v == 0u) return vec4(0);
   return vec4(texelFetch(palette, ivec2(int(v - 1u),0),0).rgb, 1);
+}
+// 'background' holds the full source picture during a sprite pass. Point
+// sampling keeps enlarged texels sharp. When reducing, integrate the exact
+// area in each texel, including transparency in the denominator.
+vec4 spritePixel(ivec2 at) {
+  ivec2 stepPx = ivec2(spriteStep), pitch = ivec2(spritePitch);
+  ivec2 start = at*stepPx + ivec2(spriteOffset);
+  ivec2 span = stepPx;
+  for (int i = 0; i < 2; ++i) {
+    if (pitch[i] >= stepPx[i]) {
+      start[i] += stepPx[i]/2;
+      span[i] = 1;
+    }
+  }
+  ivec2 stop = start + span;
+  ivec2 lo = max(start,ivec2(0))/pitch;
+  ivec2 hi = min((stop+pitch-1)/pitch,textureSize(background,0));
+  vec4 sum = vec4(0);
+  for (int j = lo.y; j < hi.y; ++j) {
+    for (int i = lo.x; i < hi.x; ++i) {
+      ivec2 texel = ivec2(i,j);
+      uint index = texelFetch(background,texel,0).r;
+      if (index == 13u) continue;
+      ivec2 edge = texel*pitch;
+      vec2 weight = vec2(min(stop,edge+pitch)-max(start,edge))/vec2(span);
+      sum += resolve(index+1u)*weight.x*weight.y;
+    }
+  }
+  // Quantize colour and coverage together before the eight-bit window blend.
+  return floor(sum*255.0+0.5)/255.0;
+}
+// A moving curtain of straight filaments gives way to a separate exposure
+// of glitter through the sprite matte. Coordinates stay local to the actor.
+float grain(vec2 cell) {
+  vec3 p = fract(cell.xyx*vec3(.1031,.1030,.0973));
+  p += dot(p,p.yzx+33.33);
+  return fract((p.x+p.y)*p.z);
+}
+float mist(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f*f*(3.-2.*f);
+  return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),
+             mix(grain(i+vec2(0,1)),grain(i+1.),f.x),f.y);
+}
+float glints(vec2 p, float t, float size) {
+  vec2 cell = floor(p);
+  float n = grain(cell);
+  vec2 d = fract(p)-.15-.70*vec2(grain(cell+31.),grain(cell+73.));
+  float pulse = .5+.5*sin(t*(9.+18.*n)+39.*n);
+  float r = dot(d,d)/(size*size);
+  return (exp(-r)+.11*exp(-.24*r))*pulse*pulse*(.5+1.6*n);
+}
+vec4 energize(vec4 body, ivec2 at) {
+  float t = transport.x, settle = transport.z;
+  vec4 result = body*transport.y;
+  if (settle >= 1. || t <= 0.) return result;
+
+  vec2 dim = vec2(textureSize(background,0));
+  vec2 texel = ((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch;
+  vec2 uv = (texel-vec2(dim.x*.5,0))/dim.y;
+  float seed = transportShape.x*.137;
+  float pixel = spriteStep.y/(dim.y*spritePitch.y);
+
+  // The first pass draws the filaments. Two more sets of glints chase
+  // it down the same strands while the exposed lines stay in place.
+  if (t < 1.6) {
+    // Start at the sprite's top. Measure travel in crew heights so a
+    // short object gets a shorter pass at the same speed and spacing.
+    float height = max(dim.y,transportShape.y);
+    float width = max(.145,.5*dim.x/height);
+    float x = (texel.x-dim.x*.5)/(height*width);
+    float y = texel.y/height;
+    // Cover wide cargo with more strands at crew spacing instead of
+    // stretching each filament and its glow across the object's width.
+    int halfCount = transportShape.y > 0. ? int(clamp(round(7.*width/.17),7.,24.)) : 7;
+    float density = float(halfCount)/7.;
+    float strandWidth = width/density;
+    float columnPixel = spriteStep.y/(height*spritePitch.y);
+    float depth = smoothstep(-.155,-.075,uv.y)*(1.-smoothstep(.982,1.025,uv.y));
+    float crown = 1.-smoothstep(.70,1.2,abs(x));
+    // Briefly hold each exposure, then advance. Only the travelling
+    // lights use this cadence, independent of the display refresh rate.
+    float frame = 24.*(t-.055-.045*grain(vec2(seed,19.)));
+    const float advance = .13;
+    float front = (floor(frame)+smoothstep(.48,1.,fract(frame)))*advance-.14;
+    float trail = smoothstep(-.13,.09,front-y)*(1.-smoothstep(.79,1.23,t-.29*uv.y));
+    float rays = 0., tips = 0.;
+    for (int i=0; i<=2*halfCount; ++i) {
+      float id = float(i);
+      float n = grain(vec2(id,seed));
+      float strand = (float(i-halfCount)*.13+.115*(n-.5))/density;
+      float dist = (x-strand)*density;
+      // Offset the exposure clock itself so neighboring filaments
+      // can pause and advance independently of their brightness.
+      float delay = 1.4*strand*strand+2.6*(grain(vec2(id+21.,seed))-.5);
+      float localFrame = frame-delay;
+      float stepTime = floor(localFrame)+smoothstep(.48,1.,fract(localFrame));
+      float dy = stepTime*advance-.14-y+.105*(n-.5);
+      float flicker = .73+.27*sin(t*13.+id*4.+seed);
+      float core = dist/max(.017+(.015*n),.45*columnPixel/strandWidth);
+      float ray = .42*exp(-core*core)+.14*exp(-dist*dist*105.);
+      rays += ray*(.48+.85*n)*flicker*smoothstep(-.045,.022,dy)
+            * (1.-smoothstep(.74,1.12,t-.28*uv.y-.16*n));
+      // Only the nearest pass contributes at this pixel. The glints
+      // return roughly every five exposures on each strand.
+      float spacing = advance*(5.+.85*(n-.5));
+      float pass = clamp(floor(dy/spacing+.5),0.,2.);
+      float offset = dy-pass*spacing;
+      float tip = dist*dist*strandWidth*strandWidth+offset*offset;
+      tips += (.63*exp(-tip*11700.)+.19*exp(-tip*1720.))*(.17+n)*(1.-.12*pass);
+    }
+    float veil = crown*depth*smoothstep(0.,.13,t);
+    float shine = veil*(.32*trail+.90*rays+.13*exp(-90.*(front-y)*(front-y)));
+    float cover = min(.65,.64*shine);
+    result = result*(1.-cover)+vec4(vec3(.74,.77,1.)*shine+vec3(.94,.96,1.)*tips*veil,cover);
+  }
+
+  // The second exposure is silver, with cool shadows. The empty spaces
+  // between the arms and legs show the room. The last flecks sit on the chest.
+  if (body.a > 0. && t > .51) {
+    vec2 p = uv+vec2(seed,0.);
+    float cloud = mist(p*13.+vec2(.51*t,-1.7*t));
+    float fine = mist(p*47.+vec2(-.9*t,2.6*t));
+    float mottling = .22+.96*cloud+.53*fine;
+    float dist = length(vec2(uv.x*1.24,uv.y-(dim.x<dim.y ? .31 : .5)));
+    float radius = mix(.96,.018,smoothstep(.28,.94,settle));
+    float mask = 1.-smoothstep(radius-.17,radius+.18,dist+.115*(fine-.5));
+    mask = max(mask,1.-smoothstep(.36,.83,settle));
+    float exposure = smoothstep(.51,.94,t-.21*uv.y)*(1.-smoothstep(.76,1.,settle))*mask*body.a;
+    float size = clamp(pixel*27.,.155,.22);
+    float flecks = glints(p*74.+vec2(0.,1.83*t),t,size)
+                 + .78*glints(p*106.-vec2(.46*t,2.54*t),t,size)
+                 + .65*glints(p*34.+vec2(.35*t,1.1*t),t,.135);
+    float frost = (.14+.24*fine+.14*cloud)*mottling;
+    float cover = exposure*.46;
+    vec3 silver = vec3(.69,.73,1.)*frost+vec3(.87,.9,1.)*flecks*mottling;
+    result = result*(1.-cover)+vec4(silver*exposure,cover);
+  }
+  return result;
 }
 void main() {
   // Exact pixel centres. A floating-point reciprocal can round a texel
@@ -150,7 +298,21 @@ void main() {
   ivec2 q = p + ivec2((textureSize(ui,0).x - 640) / 2, 0);
   bool room = p.x >= 0 && p.x < 640;
   vec3 base = vec3(0);
-  if (away.z > 0) {
+  if (shipSize.x > 0) {
+    room = false;
+    ivec2 at = pos - ivec2(shipOrigin);
+    if (all(greaterThanEqual(at,ivec2(0))) && all(lessThan(at,ivec2(shipSize)))) {
+      ivec2 uv = (at*2+1)*textureSize(sides,0)/(2*ivec2(shipSize));
+      base = resolve(texelFetch(sides,uv,0).r+1u).rgb;
+      if (spriteOrder != 0) {
+        p = uv-ivec2((textureSize(sides,0).x-640)/2,0);
+        room = p.x >= 0 && p.x < 640 && p.y < 289;
+      }
+      ivec2 thumb = pos - ivec2(previewAt);
+      if (previewAt.y >= 0 && all(greaterThanEqual(thumb,ivec2(0))) && all(lessThan(thumb,textureSize(preview,0))))
+        base = texelFetch(preview, thumb, 0).rgb;
+    }
+  } else if (away.z > 0) {
     int x = pos.x - int(away.x), w = int(away.y), s = int(away.z);
     room = x >= 0 && x < w;
     if (room) p = ivec2((2*x+1)*320/w, (2*pos.y+1)*200/int(sizePx.y));
@@ -161,10 +323,18 @@ void main() {
       base = resolve(texelFetch(sides,ivec2(u,v),0).r+1u).rgb;
     }
   }
-  if (room) base = resolve(texelFetch(background,p,0).r+1u).rgb;
-  vec4 actor = room ? resolve(texelFetch(actors,p,0).r) : vec4(0);
+  if (room && spriteOrder == 0) base = resolve(texelFetch(background,p,0).r+1u).rgb;
+  uint actor = room ? texelFetch(actors,p,0).r : 0u;
   vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x) ? resolve(texelFetch(ui,q,0).r) : vec4(0);
-  vec3 world = mix(base, actor.rgb, actor.a);
+  if (spriteOrder != 0) {
+    if (!room || overlay.a != 0 || actor > uint(spriteOrder)*256u) discard;
+    ivec2 at = pos-ivec2(spriteOrigin);
+    colour = spritePixel(at);
+    if (transport.x >= 0.) colour = energize(colour,at);
+    return;
+  }
+  if (interfaceOnly != 0 && overlay.a == 0) discard;
+  vec3 world = actor == 0u ? base : resolve(((actor-1u)&255u)+1u).rgb;
   colour = vec4(mix(world, overlay.rgb, overlay.a), 1);
 })";
 
@@ -589,6 +759,7 @@ bool GlView::init(SDL_Window* window) {
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "ui"), 2);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "palette"), 3);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "sides"), 4);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "preview"), 5);
   for (int k = 0; k < 2; ++k) {
     const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
     const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
@@ -846,9 +1017,9 @@ void fit(int w, int h, int& x, int& y, int& pw, int& ph) {
 }
 }  // namespace
 
-void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette) {
+void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   if (w < 2 || h < 2) return;
   const auto view = sprite::Layout::fit(w, h);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -862,15 +1033,31 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "origin"), float(view.x), float(h - view.y));
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "sizePx"), float(view.w), float(view.h));
   const auto& av = layers.away;
+  const auto& sv = layers.ship;
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "shipOrigin"), float(sv.left-view.x), float(sv.top));
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "shipSize"), float(sv.width), float(sv.height));
+  const int interface_only = gl.GetUniformLocation(layers_prog_, "interfaceOnly");
+  gl.Uniform1i(interface_only,0);
+  const int sprite_order = gl.GetUniformLocation(layers_prog_, "spriteOrder");
+  gl.Uniform1i(sprite_order,0);
+  const auto& thumb = layers.preview;
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "previewAt"),float(thumb.x-view.x),thumb.w ? float(thumb.y) : -1.f);
+  gl.ActiveTexture(GL_TEXTURE5);
+  if (thumb.w) {
+    if (!preview_tex_) preview_tex_ = make_texture(GL_RGBA8,thumb.w,thumb.h,GL_BGRA,GL_UNSIGNED_BYTE,GL_NEAREST);
+    gl.BindTexture(GL_TEXTURE_2D,preview_tex_);
+    gl.TexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,thumb.w,thumb.h,0,GL_BGRA,GL_UNSIGNED_BYTE,thumb.pixels.data());
+  } else gl.BindTexture(GL_TEXTURE_2D,palette_tex_);
   gl.Uniform3f(gl.GetUniformLocation(layers_prog_, "away"), float(av.left - view.x), float(av.width), float(av.strip));
   gl.ActiveTexture(GL_TEXTURE4);
-  if (av && side_width_ != layers.sides.width) {
+  if ((av || sv) && (side_width_ != layers.sides.width || side_height_ != layers.sides.height)) {
     if (layers_tex_[3]) gl.DeleteTextures(1, &layers_tex_[3]);
     side_width_ = layers.sides.width;
-    layers_tex_[3] = make_texture(GL_R8UI, side_width_, av.rows, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
+    side_height_ = layers.sides.height;
+    layers_tex_[3] = make_texture(GL_R8UI, side_width_, side_height_, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
   }
-  gl.BindTexture(GL_TEXTURE_2D, av ? layers_tex_[3] : layers_tex_[0]);
-  if (av) gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, side_width_, av.rows, GL_RED_INTEGER, GL_UNSIGNED_BYTE, layers.sides.pixels.data());
+  gl.BindTexture(GL_TEXTURE_2D, av || sv ? layers_tex_[3] : layers_tex_[0]);
+  if (av || sv) gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, side_width_, side_height_, GL_RED_INTEGER, GL_UNSIGNED_BYTE, layers.sides.pixels.data());
 
   gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, layers_tex_[0]);
@@ -892,6 +1079,55 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.ActiveTexture(GL_TEXTURE0);
   gl.BindVertexArray(quad_vao_);
   gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  if (!layers.scaled.empty()) {
+    if (!sprite_tex_) sprite_tex_ = make_texture(GL_R8UI,1,1,GL_RED_INTEGER,GL_UNSIGNED_BYTE,GL_NEAREST);
+    gl.BindTexture(GL_TEXTURE_2D,sprite_tex_);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    const int left = sv ? sv.left : av ? av.left : view.x;
+    const int top = sv ? sv.top : 0;
+    const int transport = gl.GetUniformLocation(layers_prog_, "transport");
+    const int shape = gl.GetUniformLocation(layers_prog_, "transportShape");
+    const int origin = gl.GetUniformLocation(layers_prog_, "spriteOrigin");
+    const int offset = gl.GetUniformLocation(layers_prog_, "spriteOffset");
+    const int step = gl.GetUniformLocation(layers_prog_, "spriteStep");
+    const int pitch = gl.GetUniformLocation(layers_prog_, "spritePitch");
+    int order = 0;
+    for (const auto& s : layers.scaled) {
+      ++order;
+      const auto [x,y] = sprite::SpriteProjection(s,view,av,sv);
+      if (x.first >= x.end || y.first >= y.end) continue;
+      gl.Viewport(left+x.first,h-view.y-top-y.end,x.end-x.first,y.end-y.first);
+      gl.Uniform3f(transport,s.beam.seconds,s.beam.opacity,s.beam.settle);
+      if (s.beam) gl.Uniform2f(shape,s.beam.seed,s.beam.reference_height*256.f/s.scale);
+      gl.Uniform1i(sprite_order,order);
+      gl.Uniform2f(origin,float(left-view.x+x.first),float(top+y.first));
+      gl.Uniform2f(offset,float(x.offset),float(y.offset));
+      gl.Uniform2f(step,float(x.step),float(y.step));
+      gl.Uniform2f(pitch,float(x.pitch),float(y.pitch));
+      gl.TexImage2D(GL_TEXTURE_2D,0,GL_R8UI,s.image.width,s.image.height,0,GL_RED_INTEGER,GL_UNSIGNED_BYTE,s.image.pixels.data());
+      gl.DrawArrays(GL_TRIANGLES,0,6);
+    }
+    gl.Disable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    gl.Uniform1i(sprite_order,0);
+    gl.BindTexture(GL_TEXTURE_2D,layers_tex_[0]);
+    gl.Viewport(0,h-view.y-view.h,w,view.h);
+  }
+  if (from && sv) {
+    // Reuse the enhanced scene, including MSAA, without reading it back or
+    // reducing it to the indexed deck. UI and pointer stay above the scene.
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,from);
+    auto x = [&](int i) { return (i*tw+320)/640; };
+    auto y = [&](int j) { return th-(j*th+240)/480; };
+    for (const auto& p : layers.scenes)
+      gl.BlitFramebuffer(x(p.sx),y(p.sy+p.sh),x(p.sx+p.sw),y(p.sy),
+                         sv.edge_x(p.x),h-view.y-sv.edge_y(p.y+p.h),sv.edge_x(p.x+p.w),h-view.y-sv.edge_y(p.y),
+                         GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER,0);
+    gl.Uniform1i(interface_only,1);
+    gl.DrawArrays(GL_TRIANGLES,0,6);
+  }
   draw_overlay(view.x, h - view.y - view.h, view.w, view.h);
   SDL_GL_SwapWindow(window_);
 }
@@ -899,7 +1135,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
                      const uint32_t palette[256]) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1514,9 +1750,9 @@ void GlView::glow(const space::CapturedFrame& f, int w, int h) {
 }
 
 void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
-                           const SceneOptions& o) {
+                           const SceneOptions& o, const sprite::Layers* station) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
@@ -1526,6 +1762,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
     while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
   }
   if (!ok) {
+    if (station) return present_layers(*station,palette);
     present(rgb, 640, 480, nullptr, palette);
     return;
   }
@@ -1544,6 +1781,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  if (station) return present_layers(*station,palette,from,tw,th);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   draw_overlay(x, h - y - ph, pw, ph);
@@ -1768,9 +2006,9 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
   gl.BindVertexArray(0);
 }
 
-void GlView::show_target(int tw, int th) {
+void GlView::show_target(int tw, int th, const sprite::Layers* station, const uint32_t* palette) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   unsigned from = target_fb_;
@@ -1786,6 +2024,7 @@ void GlView::show_target(int tw, int th) {
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  if (station) return present_layers(*station,palette,from,tw,th);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   draw_overlay(x, h - y - ph, pw, ph);
@@ -1819,9 +2058,9 @@ uint64_t palette_hash(const uint32_t palette[256]) {
 }  // namespace
 
 void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
-                           const uint32_t palette[256], const ChartOptions& o) {
+                           const uint32_t palette[256], const ChartOptions& o, const sprite::Layers* station) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
@@ -1831,13 +2070,47 @@ void GlView::present_chart(const uint32_t* rgb, const astro::ChartScene& chart, 
     while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
   }
   if (!ok) {
+    if (station) return present_layers(*station,palette);
     present(rgb, 640, 480, nullptr, palette);
     return;
   }
   palette_key_ = palette_hash(palette);
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
-  draw_chart(rgb, chart, over, palette, o, tw, th);
-  show_target(tw, th);
+  if (station && !station->scenes.empty() && station->scenes[0].sw > chart.x1-chart.x0+1) {
+    // Reposition sector symbols, preserving their sizes and text. The same
+    // transform is inverted by the station's input map.
+    astro::ChartScene wide;
+    wide.x1=chart.x0+station->scenes[0].sw-1;
+    wide.depth_range=chart.depth_range;
+    wide.pics=chart.pics;
+    wide.items=chart.items;
+    wide.pixels=chart.pixels;
+    const float scale=float(station->scenes[0].sw)/float(chart.x1-chart.x0+1);
+    auto project=[&](float x){return chart.x0+(x-chart.x0)*scale;};
+    using Item=astro::ChartItem;
+    for(auto& item:wide.items) {
+      if(item.kind==Item::Pixels) {
+        if(!item.ix1) continue;
+        int x=int(wide.pixels[item.ix0].first%640);
+        int dx=int(std::round(project(float(x))))-x;
+        for(int k=0;k<item.ix1;++k) {
+          auto& idx=wide.pixels[item.ix0+k].first;
+          int dest=int(idx%640)+dx;
+          idx=idx/640*640+std::clamp(dest,0,639);
+        }
+        continue;
+      }
+      float half=item.kind==Item::Picture?item.x1*.5f:0;
+      item.x0=project(item.x0+half)-half;
+      item.ix0=int(std::round(project(float(item.ix0)+half)-half));
+      if(item.kind==Item::Line) {
+        item.x1=project(item.x1);
+        item.ix1=int(std::round(project(float(item.ix1))));
+      }
+    }
+    draw_chart(rgb,wide,{},palette,o,tw,th);
+  } else draw_chart(rgb, chart, over, palette, o, tw, th);
+  show_target(tw, th,station,palette);
 }
 
 bool GlView::capture_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
@@ -1878,7 +2151,7 @@ void GlView::draw_overlay(int x, int y, int w, int h) {
       if (!v.keep_next_) return;
       v.keep_next_ = false;
       int ww = 0, wh = 0;
-      SDL_GetWindowSizeInPixels(v.window_, &ww, &wh);
+      drawable_size(v.window_, ww, wh);
       std::vector<uint32_t> rows(std::size_t(ww) * std::size_t(wh));
       gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
       gl.ReadPixels(0, 0, ww, wh, GL_BGRA, GL_UNSIGNED_BYTE, rows.data());
@@ -2011,9 +2284,9 @@ void GlView::draw_planet(const uint32_t* rgb, const astro::PlanetScene& ps, cons
 }
 
 void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
-                            const uint32_t palette[256], const ChartOptions& o) {
+                            const uint32_t palette[256], const ChartOptions& o, const sprite::Layers* station) {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
@@ -2023,13 +2296,14 @@ void GlView::present_planet(const uint32_t* rgb, const astro::PlanetScene& plane
     while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
   }
   if (!ok) {
+    if (station) return present_layers(*station,palette);
     present(rgb, 640, 480, nullptr, palette);
     return;
   }
   palette_key_ = palette_hash(palette);
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
   draw_planet(rgb, planet, over, palette, o, tw, th);
-  show_target(tw, th);
+  show_target(tw, th,station,palette);
 }
 
 bool GlView::capture_planet(const uint32_t* rgb, const astro::PlanetScene& planet, const std::vector<uint32_t>& over,
@@ -2047,7 +2321,7 @@ void GlView::to_game(float wx, float wy, float& gx, float& gy) const {
   SDL_GetWindowSize(window_, &w, &h);
   int pw = 0, ph = 0;
   SDL_GetWindowSizeInPixels(window_, &pw, &ph);
-  const auto view = sprite::Layout::fit(pw, ph);
+  const auto view = sprite::Layout::fit(visible_width(window_, pw), ph);
   gx = w > 0 ? view.game_x(wx * float(pw) / float(w)) : 0;
   gy = h > 0 ? view.game_y(wy * float(ph) / float(h)) : 0;
 }

@@ -3,8 +3,7 @@
 // original game. Its pages:
 //  - GAME SOURCE: the player's copy of the game (a folder, CD drive or CD image); OpenAFU checks it at
 //    once and says what it found. With a working copy remembered it opens ready: ENGAGE (or Enter) plays.
-//  - ENHANCEMENTS: classic or enhanced drawing (docs/agent-notes/3d-rendering-plan.md), and later one
-//    switch per technique as each is built.
+//  - Display, space combat, star maps, planets and gameplay share their settings with combat's F1 menu.
 #pragma once
 
 #include <SDL3/SDL.h>

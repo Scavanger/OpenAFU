@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "film_player.h"
+#include "window_state.h"
 
 #include "afu/fvf.h"
 
@@ -29,7 +30,7 @@ FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDevic
       if (e.type == SDL_EVENT_QUIT) { result.quit = true; more = false; }
       if (e.type == SDL_EVENT_KEY_DOWN) {
         if (e.key.key == SDLK_ESCAPE) { result.skipped = true; more = false; }  // 0x1a1c6: GetKeyAscii() == 0x1b
-        if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        if (e.key.key == SDLK_F11) afu::platform::toggle_borderless(window, e.key.repeat);
       }
     }
     if (options.skip_now && options.skip_now()) { result.skipped = true; more = false; }
@@ -58,6 +59,7 @@ FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDevic
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) result.quit = true;
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) result.skipped = true;
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) afu::platform::toggle_borderless(window, e.key.repeat);
       }
       if (result.quit || result.skipped) break;
       SDL_Delay(5);

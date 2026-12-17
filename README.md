@@ -15,21 +15,47 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 
    OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** (or Enter) to begin. It remembers your choice: from then on the launcher opens ready, and Enter starts the game.
 
-   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3): space combat's 3D is then drawn sharp at your screen's resolution, with smooth edges; the star maps and the planets follow. Each improvement has its own switch on that page (point at one to see what it does), grouped under GRAPHICS and GAMEPLAY. Every improvement is on until you turn it off; **DEFAULTS** turns them all back on. If your graphics card cannot do it, OpenAFU uses Classic by itself.
+   The launcher fits your display, including widescreen and ultrawide. Resize the window or press **F11** for full screen. Use **Tab** and **Shift+Tab** to step through the pages. **UI Sound** toggles the launcher's short synthesized tones. **Motion** controls the rotating globe, orbit and panel animations. Both choices are remembered when you engage and leave in-game effects alone.
+
+   The launcher and game each remember their window size and whether you left them windowed, maximized or fullscreen. The game starts with the launcher's settings the first time. After that you can keep the launcher in a window and play fullscreen. Press **F11** to return to your last window size.
+
+   Choose **Classic** for the original picture or **Enhanced** for hardware rendering and gameplay improvements. OpenAFU selects Classic if OpenGL 3.3 is unavailable. Under **Enhancements**, select **Display**, **Space Combat**, **Star Maps**, **Planets** or **Gameplay**. Point at a switch for details, including what it needs if it is dimmed. **Reset All** restores the defaults on all five pages and keeps your renderer and launcher preferences.
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
 
 ## Widescreen
 
-In Enhanced mode, resize the window or press F11 to use your display. You can drag a dialogue box by its frame to either side. Click the box there to continue, or click a choice to select it. Empty space beside the room ignores clicks. The bridge and films stay centred at 4:3.
+In Enhanced mode, resize the window or press F11 to use your display. You can drag a dialogue box by its frame to either side. Click the box there to continue, or click a choice to select it. Empty space beside the room ignores clicks. Films stay centred at 4:3.
 
 The **Wide Canvas** switch under **Enhancements → Gameplay** controls this feature. OpenAFU remembers wide speech and choice positions in the companion file when you save. The original game still gets positions that work in its 640 × 480 picture.
 
+## Ship controls
+
+Press **F11** to fill the current monitor with a borderless desktop window. Press it again to restore the window or return to maximized mode. The launcher and the game remember their display settings separately.
+
+With **Wide Canvas** and **Side Controls** enabled, the bridge and viewscreen use a compact lower console at 16:9 and fixed side consoles on ultrawide displays. Click **Previous Destinations** to open the full list. Scroll with the wheel or arrows, then click an entry. On ultrawide, click the thumbnail or its label to change views.
+
+In the transporter room, click a portrait, an empty slot or a pad to choose the away team. Select a pad in the picker and click an officer to assign them. Choosing an officer already on another pad swaps the two positions. Click the equipment tray to move items between the ship and the away kit. Close either picker with **Done** or **Esc**. The beam-down map and energize sliders stay visible.
+
+The same widescreen settings apply to incoming hails and the ship's stations.
+
+- **Tactical** switches between **Full** and **Split** with the upper-right button or **Insert**.
+- **Astrogation** shows one chart at a time. Use **Galaxy**, **Sector** or **System** to change charts.
+- **Library** wraps articles to the available width. Use the mouse wheel over the article or topic list to scroll. Ultrawide keeps the primary core alongside an open branch.
+- **Engineering** shows one system tab at a time. Drag a gauge to adjust it.
+- **Holodeck** lists films you've seen. Select a title, then click **Play** or press **Enter**. The wheel and scrollbar browse the list without changing the selection. The arrow keys, **Page Up**, **Page Down**, **Home** and **End** change the selection.
+
 ## Away missions
+
+**Enhancements → Display → TNG Transporter** starts standard beam-ins and beam-outs with descending shafts of light. A silver shimmer follows each silhouette as the sprite fades in or out. The switch defaults to on in Enhanced mode. Turn it off to restore the pixel dissolve. Classic mode and Chodak transports keep their original effects.
+
+**Enhancements → Display → Sprite Scaling** keeps distant characters and objects sharp. Enhanced mode draws from the full sprite at the size it appears on your monitor. When several source pixels fit inside a single screen pixel, their colours are averaged. This works in 4:3, widescreen and ultrawide. Turn it off for the original scaling.
 
 With Wide Canvas and **Side Controls** on, the room fills the height of a widescreen window. Click a portrait on the left to select a crew member or press **Space** to cycle through the team. The action buttons, computer and communicator are below the portraits. The phaser settings appear on the left at 16:9 and below the inventory on ultrawide displays.
 
-The right panel shows 12 slots at 16:9 or 24 at 21:9. Drag an item into an empty slot to move it. Drop it on another item or a room object to use it there. When the inventory overflows, use the wheel over the panel, the arrow buttons, **↑** and **↓**, or **Page Up** and **Page Down**. Hold a dragged item over a scroll button to reach more slots.
+The right panel shows 12 slots at 16:9 or 24 at 21:9. Right-click an item to switch between the eye (**Look**) and the hand (**Use**), then left-click to perform the action. You can also choose Look or Use on the left or press **L** or **U**.
+
+Drag an item into an empty slot to move it. Drop it on another item or a room object to use it there. When the inventory overflows, use the wheel over the panel, the arrow buttons, **↑** and **↓**, or **Page Up** and **Page Down**. Hold a dragged item over a scroll button to reach more slots.
 
 Enhanced saves remember the layout, including empty spaces, when item memory is enabled. Narrow windows, Classic mode and **Enhancements → Gameplay → Side Controls** switched off use the original bottom panel.
 
@@ -64,10 +90,16 @@ All other keys and the mouse work as in the original game, with two additions in
 | Line | Effect |
 |---|---|
 | `game=<folder or CD image>` | Your game copy (written by the launcher) |
-| `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
+| `graphics=enhanced` or `classic` | Renderer selected in the launcher |
+| `launchermotion=on` or `off` | Animate the launcher |
+| `launchersound=on` or `off` | Play console tones in the launcher |
+| `launcherwindow=1280x720,windowed` | Launcher size and mode, saved on Engage or exit |
+| `gamewindow=1600x900,fullscreen` | Game size and mode, saved on exit. Both windows accept `windowed`, `maximized` and `fullscreen` |
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
 | `widecanvas=on` or `off` | Enhanced mode draws the background, actors and interface in layers and allows dialogue boxes in the side areas. |
 | `sidecontrols=on` or `off` | Move away mission controls to the sides on wide displays. Requires Wide Canvas. |
+| `tngtransporter=on` or `off` | Smooth fades and procedural transporter light in Enhanced mode. On by default. |
+| `spritescaling=on` or `off` | Draw scaled away mission sprites directly from the original artwork at display resolution. Enabled by default in Enhanced mode. |
 | `expandedchoices=on` or `off` | Fit dialogue replies to the available space and enable numbered shortcuts and wheel scrolling. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |

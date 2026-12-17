@@ -32,6 +32,8 @@ class GlView;
 // The drawing settings (openafu.ini; chosen in the launcher's ENHANCEMENTS page). The techniques only
 // matter with enhanced drawing.
 struct GraphicsSettings {
+  bool launcher_motion = true;
+  bool launcher_sound = true;
   bool enhanced = true;         // graphics=enhanced | classic
   bool full_resolution = true;  // resolution=full | game: 3D drawn at the window's resolution (else 640 x 480)
   int antialiasing = 4;         // antialiasing=off | 4 | 8: samples per pixel at the 3D's edges
@@ -48,6 +50,8 @@ struct GraphicsSettings {
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
   bool wide_canvas = true;
+  bool sprite_scaling = true;
+  bool tng_transporter = true;
   bool side_controls = true;
   bool expanded_choices = true;
   bool extra_slots = true;
@@ -64,7 +68,7 @@ struct GraphicsSettings {
   bool planet_light = true;     // planetlight=on | off: (planets) a day and a night side, lit by the star
   bool planet_relief = true;    // planetrelief=on | off: (planet light) the surface's heights catch the light
   bool planet_air = true;       // planetair=on | off: (planets) a glowing rim on worlds with air
-  // Every technique is on unless the player turned it off: openafu.ini keeps only the settings that
+  // The transporter is opt-in. Other techniques default to on. openafu.ini keeps only the settings that
   // differ from these defaults (with "settings=2"), so a technique nobody touched follows the defaults.
 
   // Reads the setting lines it knows (others are left alone); true if the line was one of them.
@@ -73,6 +77,8 @@ struct GraphicsSettings {
   // setting, the ones nobody chose included): those that were off by default then are put to their
   // default.
   void after_reading();
+  // Reset game enhancements without changing renderer or launcher preferences.
+  void reset_enhancements();
   // The lines to write to openafu.ini: graphics=, settings=2, and each setting that is not its default.
   std::vector<std::string> lines() const;
   // Whether a line of openafu.ini is one of these settings (replaced when the settings are written).
@@ -109,17 +115,17 @@ class Display {
   void present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb);
   // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the
   // frame's recorded 3D, drawn with `palette`), the 3D is drawn by the graphics card.
-  void present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene, const std::uint32_t* palette);
+  void present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene, const std::uint32_t* palette, const sprite::Layers* station = nullptr);
   // Shows astrogation (640 x 480 with the pointer); with enhanced drawing, star maps on and a chart
   // kept (chart.valid), the chart is drawn by the graphics card. over: the chart window's pixels drawn
   // after the chart (shown as rgb has them); palette: the colours rgb was made with.
   void present_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart, const std::vector<std::uint32_t>& over,
-                     const std::uint32_t* palette);
+                     const std::uint32_t* palette, const sprite::Layers* station = nullptr);
   // Whether astrogation's charts are drawn by the graphics card (the game then keeps them).
   bool star_maps() const { return gl_ && settings_.star_maps; }
   // Shows astrogation's system view with its planet drawn by the graphics card as a sphere.
   void present_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet, const std::vector<std::uint32_t>& over,
-                      const std::uint32_t* palette);
+                      const std::uint32_t* palette, const sprite::Layers* station = nullptr);
   bool planets() const { return gl_ && settings_.planets; }
   const GraphicsSettings& settings() const { return settings_; }
   // The last picture as the window shows it (tests' film pictures); null if there is none.

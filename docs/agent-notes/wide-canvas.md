@@ -4,15 +4,15 @@ The original 640 × 480 room starts at (0, 0). Left of it, x is negative. Right 
 
 ## Adding a screen
 
-Use `sprite::Layout::bounds` to choose Room, Canvas, Left or Right. Bounds have an inclusive start and an exclusive end. Use the same placed rectangle for drawing and hit testing. A screen that wants a control in a margin must route its click before the room fallback in `game.cpp`. The current margins accept floating boxes and their scroll buttons. Fixed panels, pause screens and room scripts use their original coordinates.
+Use `sprite::Layout::bounds` to choose Room, Canvas, Left or Right. Bounds have an inclusive start and an exclusive end. Use the same placed rectangle for drawing and hit testing. A screen that wants a control in a margin must route its click before the room fallback in `game.cpp`. The margins accept floating boxes and their scroll buttons. Use `AwayView` and `ShipView` to map wide controls and room clicks back to game coordinates.
 
 ## Rendering
 
-The enhanced path copies the original room background, records the sorted sprite and effects pass, then records screen text, panels, windows and the pointer on the interface plane. Use `Canvas::put` for writes. A direct assignment to `pixels` alone bypasses the layer. A covered pixel stores its palette index plus one, so transparent pixels and opaque index zero are distinct. This also preserves coverage where a character matches the colour underneath.
+The enhanced path copies the original room background and records the sorted sprite and effects pass. Scripted screen text stays in the room plane so it lines up with instruments in the 400-row away view. Dialogue, windows and the pointer use the 480-row interface plane. Use `Canvas::put` for writes. A direct assignment to `pixels` alone bypasses the layer. A covered pixel stores its palette index plus one, so transparent pixels and opaque index zero are distinct. This also preserves coverage where a character matches the colour underneath.
 
-The 640-wide CPU picture is still produced for transitions and reference tests. Engineering, the library computer and frozen transitions supply complete pictures through `Layers::replace`. Astrogation, tactical and films retain their dedicated presentation paths. Classic and Enhanced with Wide Canvas off have no recording planes.
+The 640-wide CPU picture is still produced for transitions and reference tests. Wide stations compose their panels in `Layers::sides`. During wide transitions the displayed frame can remain on screen while scripts run. Classic uses the original canvas. Enhanced sprite scaling and transport effects can use layers even with Wide Canvas off.
 
-The OpenGL shader resolves each plane against the current faded palette and combines them in RGB at drawable resolution. The initial layers keep the original pixel grid. A later character scaling pass can replace the actor sampling without changing layout or game coordinates. Preserve depth ordering and the overlay insertion point in `room.cpp`.
+The OpenGL shader resolves each plane against the current faded palette and combines them in RGB at drawable resolution. `SpriteProjection` maps full-resolution actors and their beam margins into each view. The beam uses the local sprite height for its travel distance and the room scale for speed on low objects. Preserve depth ordering and the overlay insertion point in `room.cpp`.
 
 ## Expanded conversation choices
 

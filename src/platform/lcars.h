@@ -89,7 +89,8 @@ class Font {
     std::vector<unsigned char> pixels(kAtlas * kAtlas);
     stbtt_pack_context pc;
     if (!stbtt_PackBegin(&pc, pixels.data(), kAtlas, kAtlas, 0, 2, nullptr)) return false;
-    stbtt_PackSetOversampling(&pc, 2, 2);
+    const int samples = size > 50 ? 1 : 2;
+    stbtt_PackSetOversampling(&pc, samples, samples);
     stbtt_pack_range ranges[2] = {};
     ranges[0].font_size = STBTT_POINT_SIZE(size);
     ranges[0].first_unicode_codepoint_in_range = 32;

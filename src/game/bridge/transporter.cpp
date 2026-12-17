@@ -960,6 +960,55 @@ void transporter_release(Transporter& t, away::LoadedRoom& r, int x, int y) {  /
   (void)r;
 }
 
+bool transporter_ready(const Transporter& t) {
+  if (!t.open || busy(t) || t.auto_energize || !t.walk_queue.empty()) return false;
+  for (const auto& p : t.pads)
+    if (p.walking_in || p.leaving != -1 || (p.actor >= 0 && walking(t.stage.actors[p.actor]))) return false;
+  return true;
+}
+
+void transporter_assign(Transporter& t, away::LoadedRoom& r, int pad, int id) {
+  if (!transporter_ready(t) || pad < 0 || pad >= 4) return;
+  auto& selected = t.pads[pad];
+  if (id < 0) {
+    if (selected.on >= 0) pad_to_crew(t,pad);
+    return;
+  }
+  if (selected.on == id) return;
+  for (int k = 0; k < 4; ++k) {
+    if (t.pads[k].on != id) continue;
+    // Swapping positions doesn't change the team or Crusher's medical equipment.
+    std::swap(selected,t.pads[k]);
+    for (int i : {pad,k}) {
+      if (t.pads[i].actor < 0) continue;
+      auto& actor = t.stage.actors[t.pads[i].actor];
+      away::move_to(actor,kPads[i].sx,kPads[i].sy);
+      away::set_size(actor,kPads[i].size);
+      actor.depth = -kPads[i].sy;
+    }
+    return;
+  }
+  for (int i = 0; i < int(t.crew.size()); ++i) {
+    if (t.crew[i].id != id) continue;
+    if (selected.on >= 0) pad_to_crew(t,pad);
+    crew_to_pad(t,r,i,pad);
+    sound(t,r,"beep14.mac");
+    return;
+  }
+}
+
+void transporter_transfer(Transporter& t, away::LoadedRoom& r, bool take, int id) {
+  if (!transporter_ready(t)) return;
+  const auto& source = take ? t.equip : t.kit;
+  for (int i = 0; i < int(source.size()); ++i) {
+    if (source[i].id != id) continue;
+    if (take) equip_to_kit(t,i,true);
+    else kit_to_equip(t,i,true);
+    sound(t,r,"beep14.mac");
+    return;
+  }
+}
+
 void transporter_menu_done(Transporter& t, away::LoadedRoom& r, int value) {  // 0x68036 after the menu
   if (value == -3) value = -2;
   close_door(t, r);

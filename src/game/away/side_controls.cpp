@@ -64,6 +64,15 @@ void SideControls::arrange(bool wide, const Order& order) {
   scroll(0);
 }
 
+void SideControls::update_drag(Point point, const Order& order, int held) {
+  if (source < 0 || dragging >= 0) return;
+  const int item = at(order, source);
+  if (item < 0 || (held >= 0 && held != item)) return;
+  // A steady click should keep the action cursor and item visible until release.
+  const int dx = point.x - origin.x, dy = point.y - origin.y;
+  if (point.area != origin.area || dx * dx + dy * dy >= 36) dragging = item;
+}
+
 bool SideControls::move(Order& order, int from, int to) {
   if (at(order, from) < 0 || to < 0 || at(order, to) >= 0) return false;
   if (to >= int(order.size())) order.resize(to + 1, -1);

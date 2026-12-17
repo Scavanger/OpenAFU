@@ -1,0 +1,12 @@
+# AFU_SAVE = a copy of slot 2 (world 5, screen 9, field still active).
+# Run the panel's release script, then ask about Aelont's health and leave.
+# Each (Aelont) animation 2 must return to 1. Set 0 shows him back in stasis.
+# In both shots he should stand on the walkway at (506,255).
+useself 50915
+wait 2
+shot aelont-released.bmp
+answer 0 3
+talk 5090a
+wait 1
+shot aelont-after-talk.bmp
+end

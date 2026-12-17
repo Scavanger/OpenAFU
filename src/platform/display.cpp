@@ -12,6 +12,7 @@
 #include "afu/astro/astro.h"
 #include "afu/space/gpu_capture.h"
 #include "gl_view.h"
+#include "window_state.h"
 
 namespace afu::platform {
 
@@ -37,12 +38,12 @@ void ask_for_gl33() {
 
 namespace {
 const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialiasing=",  "subpixel=",
-                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=",
+                                    "perspective=", "truecolour=",     "smoothtextures=", "anisotropic=", "spritescaling=", "tngtransporter=",
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
                                     "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "sidecontrols=", "expandedchoices=",
-                                    "extraslots=", "remembercrew=", "rememberitems=", "settings="};
+                                    "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -69,7 +70,11 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
+  else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
+  else if (starts_with(line, "launchermotion=")) launcher_motion = on("launchermotion=");
+  else if (starts_with(line, "launchersound=")) launcher_sound = on("launchersound=");
   else if (starts_with(line, "expandedchoices=")) expanded_choices = on("expandedchoices=");
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
@@ -99,6 +104,14 @@ void GraphicsSettings::after_reading() {
   planet_air = d.planet_air;
 }
 
+void GraphicsSettings::reset_enhancements() {
+  GraphicsSettings defaults;
+  defaults.enhanced = enhanced;
+  defaults.launcher_motion = launcher_motion;
+  defaults.launcher_sound = launcher_sound;
+  *this = defaults;
+}
+
 std::vector<std::string> GraphicsSettings::lines() const {
   const GraphicsSettings d;
   std::vector<std::string> out = {std::string("graphics=") + (enhanced ? "enhanced" : "classic"), "settings=2"};
@@ -121,7 +134,11 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
   onoff("depthfade=", depth_fade, d.depth_fade);
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
+  onoff("tngtransporter=", tng_transporter, d.tng_transporter);
+  onoff("spritescaling=", sprite_scaling, d.sprite_scaling);
   onoff("sidecontrols=", side_controls, d.side_controls);
+  onoff("launchermotion=", launcher_motion, d.launcher_motion);
+  onoff("launchersound=", launcher_sound, d.launcher_sound);
   onoff("expandedchoices=", expanded_choices, d.expanded_choices);
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);
@@ -255,9 +272,47 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
 
 sprite::Layout Display::layout() const {
   int w = 0, h = 0;
-  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  drawable_size(window_, w, h);
   return sprite::Layout::fit(w, h, gl_ && settings_.wide_canvas);
 }
+
+namespace {
+// Independent integer reference for AFU_GLCHECK. Blend over the next visible
+// object, never over the colour associated with the transparent index.
+std::uint32_t check_sprite(const sprite::Picture& image, const sprite::SpriteProjection& box,
+                           int x, int y, const std::uint32_t* palette, std::uint32_t under) {
+  using I = std::int64_t;
+  struct Range { I start, end, pitch; };
+  auto range = [](const sprite::SpriteAxis& axis, int pixel) {
+    I start = I(pixel-axis.first)*axis.step + axis.offset;
+    const bool magnify = axis.pitch >= axis.step;
+    if (magnify) start += axis.step/2;
+    return Range{start,start+(magnify ? 1 : axis.step),axis.pitch};
+  };
+  const auto u = range(box.x,x), v = range(box.y,y);
+  const I total = (u.end-u.start)*(v.end-v.start);
+  I remaining = total, sum[3]{};
+  for (I j = std::max<I>(0,v.start/v.pitch); j < image.height && j*v.pitch < v.end; ++j) {
+    const I dy = std::min(v.end,(j+1)*v.pitch)-std::max(v.start,j*v.pitch);
+    for (I i = std::max<I>(0,u.start/u.pitch); i < image.width && i*u.pitch < u.end; ++i) {
+      const auto index = image.pixels[j*image.width+i];
+      if (index == 13) continue;
+      const I weight = dy*(std::min(u.end,(i+1)*u.pitch)-std::max(u.start,i*u.pitch));
+      remaining -= weight;
+      for (int k=0;k<3;++k) sum[k] += weight*((palette[index]>>(k*8))&255);
+    }
+  }
+  // The window's eight-bit blend unit quantizes the premultiplied source
+  // and coverage separately before adding the destination contribution.
+  const I inverse_alpha = (remaining*255+total/2)/total;
+  std::uint32_t result = 0;
+  for (int k=0;k<3;++k) {
+    const I value = (sum[k]+total/2)/total + (inverse_alpha*((under>>(k*8))&255)+127)/255;
+    result |= std::uint32_t(std::min<I>(value,255)) << (k*8);
+  }
+  return result;
+}
+}  // namespace
 
 void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb) {
   last_.assign(rgb, rgb + 640 * 480);
@@ -273,26 +328,70 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
   if (!gl_->kept(pixels, w, h)) return;
   if (!save_next_.empty()) save_capture(pixels, w, h);
   const auto view = sprite::Layout::fit(w, h);
+  std::vector<sprite::SpriteProjection> boxes;
+  for (const auto& s : layers.scaled) boxes.emplace_back(s,view,layers.away,layers.ship);
+  const int room_left = layers.away ? layers.away.left : view.x;
   long bad = 0;
   for (int y = 0; y < h; ++y) {
     const int sy = int(std::floor(view.game_y(float(y) + .5f)));
     for (int x = 0; x < w; ++x) {
       const int sx = int(std::floor(view.game_x(float(x) + .5f)));
       std::uint32_t expected = 0;
-      if (layers.away) {
+      int cell = -1;
+      bool filtered = false;
+      if (layers.ship) {
+        const auto pt = layers.ship.pixel(x,y-view.y);
+        if (pt.x >= 0) expected = palette[layers.sides.pixels[pt.y * layers.sides.width + pt.x]];
+        const auto& thumb = layers.preview;
+        const int tx = x-thumb.x, ty = y-view.y-thumb.y;
+        if (tx >= 0 && tx < thumb.w && ty >= 0 && ty < thumb.h) expected = thumb.pixels[ty*thumb.w+tx];
+      } else if (layers.away) {
         const auto pt = layers.away.pixel(x, y);
         if (pt.area == sprite::AwayView::Area::Side)
           expected = palette[layers.sides.pixels[pt.y * layers.sides.width + pt.x]];
-        if (pt.area == sprite::AwayView::Area::Room) {
-          const int k = pt.y * 640 + pt.x;
-          expected = palette[layers.actors[k] ? layers.actors[k] - 1 : layers.background[k]];
+        if (pt.area == sprite::AwayView::Area::Room) cell = pt.y * 640 + pt.x;
+      } else if (sprite::Layout::room(sx, sy)) {
+        if (boxes.empty()) expected = rgb[sy * 640 + sx];
+        else cell = sy * 640 + sx;
+      }
+      // The reference only models palette sprites. Keep checking scenery
+      // and the UI outside the procedural beam's projected rectangle.
+      bool procedural = false;
+      if (layers.ship) {
+        for (std::size_t i=0; i<boxes.size(); ++i) {
+          const auto& b = boxes[i];
+          const int px = x-layers.ship.left, py = y-view.y-layers.ship.top;
+          if (layers.scaled[i].beam && px>=b.x.first && px<b.x.end && py>=b.y.first && py<b.y.end)
+            procedural = true;
         }
-      } else if (sprite::Layout::room(sx, sy)) expected = rgb[sy * 640 + sx];
+      }
+      if (cell >= 0) {
+        const int actor = layers.actors[cell];
+        expected = palette[actor ? (actor-1)&255 : layers.background[cell]];
+        const int px = x-room_left, py = y-view.y;
+        for (std::size_t i = actor ? (actor-1)/256 : 0; i < boxes.size(); ++i) {
+          const auto& b = boxes[i];
+          if (px < b.x.first || px >= b.x.end || py < b.y.first || py >= b.y.end) continue;
+          if (layers.scaled[i].beam) { procedural = true; break; }
+          expected = check_sprite(layers.scaled[i].image,b,px,py,palette,expected);
+          filtered |= b.x.pitch < b.x.step || b.y.pitch < b.y.step;
+        }
+      }
       if (sy >= 0 && sy < 480 && sx >= -layers.pad && sx < 640 + layers.pad) {
         const auto v = layers.ui[std::size_t(sy * layers.width() + sx + layers.pad)];
-        if (v) expected = palette[v - 1];
+        if (v) { expected = palette[v - 1]; filtered = false; procedural = false; }
       }
-      if ((pixels[std::size_t(y) * w + x] ^ expected) & 0xffffff) ++bad;
+      if (procedural) continue;
+      const auto actual = pixels[std::size_t(y) * w + x];
+      if (!((actual ^ expected) & 0xffffff)) continue;
+      // Fixed-function alpha blending may round once per channel.
+      auto diff = [&](int shift) { return std::abs(int((actual>>shift)&255)-int((expected>>shift)&255)); };
+      if (!filtered || std::max({diff(0),diff(8),diff(16)}) > 1) {
+        if (!check_bad_frames_ && bad < 5)
+          std::fprintf(stderr, "glcheck: (%d,%d) got %06x expected %06x, filtered=%d\n",
+                       x,y,actual&0xffffff,expected&0xffffff,int(filtered));
+        ++bad;
+      }
     }
   }
   ++checked_;
@@ -301,9 +400,10 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
 }
 
 void Display::present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene,
-                             const std::uint32_t* palette) {
+                             const std::uint32_t* palette, const sprite::Layers* station) {
   if (gl_ && !save_next_.empty()) gl_->keep_next();
   if (!gl_ || !scene || scene->under.size() != 640 * 480) {
+    if (gl_ && station) return present_layers(*station,palette,rgb);
     present(rgb, 640, 480);
     save_kept();
     return;
@@ -312,7 +412,7 @@ void Display::present_combat(const std::uint32_t* rgb, const afu::space::Capture
   last_w_ = 640;
   last_h_ = 480;
   if (check_report_) check_scene(rgb, *scene, palette);
-  gl_->present_scene(rgb, *scene, palette, scene_options());
+  gl_->present_scene(rgb, *scene, palette, scene_options(),station);
   save_kept();
 }
 
@@ -332,8 +432,9 @@ void Display::save_capture(std::vector<std::uint32_t>& px, int w, int h) {
 }
 
 void Display::present_chart(const std::uint32_t* rgb, const afu::astro::ChartScene& chart,
-                            const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+                            const std::vector<std::uint32_t>& over, const std::uint32_t* palette, const sprite::Layers* station) {
   if (!gl_ || !settings_.star_maps || !chart.valid) {
+    if (gl_ && station) return present_layers(*station,palette,rgb);
     present(rgb, 640, 480);
     return;
   }
@@ -341,12 +442,15 @@ void Display::present_chart(const std::uint32_t* rgb, const afu::astro::ChartSce
   last_w_ = 640;
   last_h_ = 480;
   if (check_report_) check_chart(rgb, chart, over, palette);
-  gl_->present_chart(rgb, chart, over, palette, chart_options());
+  if (!save_next_.empty()) gl_->keep_next();
+  gl_->present_chart(rgb, chart, over, palette, chart_options(),station);
+  save_kept();
 }
 
 void Display::present_planet(const std::uint32_t* rgb, const afu::astro::PlanetScene& planet,
-                             const std::vector<std::uint32_t>& over, const std::uint32_t* palette) {
+                             const std::vector<std::uint32_t>& over, const std::uint32_t* palette, const sprite::Layers* station) {
   if (!gl_ || !settings_.planets || !planet.valid) {
+    if (gl_ && station) return present_layers(*station,palette,rgb);
     present(rgb, 640, 480);
     return;
   }
@@ -359,7 +463,9 @@ void Display::present_planet(const std::uint32_t* rgb, const afu::astro::PlanetS
   o.planet_light = settings_.planet_light;
   o.planet_relief = settings_.planet_relief;
   o.planet_air = settings_.planet_air;
-  gl_->present_planet(rgb, planet, over, palette, o);
+  if (!save_next_.empty()) gl_->keep_next();
+  gl_->present_planet(rgb, planet, over, palette, o,station);
+  save_kept();
 }
 
 // The sphere drawn by the card as the original (whole pixels, its rounding, no smoothing, the whole-column

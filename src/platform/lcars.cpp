@@ -25,7 +25,13 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"GENERAL", "FULL COLOUR", [g] { return std::string(g->true_colour ? "ON" : "OFF"); },
        [g] { g->true_colour = !g->true_colour; },
        "Light, haze and see-through parts of the 3D are worked out in millions of colours instead of the "
-       "original's 256, so shading has no steps. Needed by the smoothing setting->"},
+       "original's 256. Enables texture smoothing and smooth lighting."},
+      {"GENERAL", "SPRITE SCALING", [g] { return std::string(g->sprite_scaling ? "ON" : "OFF"); },
+       [g] { g->sprite_scaling = !g->sprite_scaling; },
+       "Keep distant characters and objects sharp on away missions by drawing the original sprites at your display resolution."},
+      {"GENERAL", "TNG TRANSPORTER", [g] { return std::string(g->tng_transporter ? "ON" : "OFF"); },
+       [g] { g->tng_transporter = !g->tng_transporter; },
+       "Fine rays sweep down and dissolve into a silver shimmer that follows each figure as it fades. Off restores the original pixel dissolve."},
       {"SPACE COMBAT", "PERSPECTIVE", [g] { return std::string(g->perspective ? "ON" : "OFF"); },
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
@@ -65,7 +71,7 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"STAR MAPS", "DRAWN BY CARD", [g] { return std::string(g->star_maps ? "ON" : "OFF"); },
        [g] { g->star_maps = !g->star_maps; },
        "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "
-       "resolution. Needed by the other star map setting->"},
+       "resolution. Enables the other star map settings."},
       {"STAR MAPS", "SMOOTH LINES", [g] { return std::string(g->smooth_lines ? "ON" : "OFF"); },
        [g] { g->smooth_lines = !g->smooth_lines; },
        "Grid lines, course lines and stars are drawn fine and smooth, exactly where they are, instead of "
@@ -93,7 +99,7 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"PLANETS", "DRAWN BY CARD", [g] { return std::string(g->planets ? "ON" : "OFF"); },
        [g] { g->planets = !g->planets; },
        "Astrogation's turning planet is drawn by the graphics card as a smooth round sphere of the "
-       "original's own surface. Needed by the other planet setting->"},
+       "original's own surface. Enables the other planet settings."},
       {"PLANETS", "SMOOTH SURFACE", [g] { return std::string(g->smooth_surface ? "ON" : "OFF"); },
        [g] { g->smooth_surface = !g->smooth_surface; },
        "The planet's surface is smoothed between its dots and calm towards the edge instead of blocky and "

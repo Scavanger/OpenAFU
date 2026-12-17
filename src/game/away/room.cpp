@@ -581,13 +581,37 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas, sprite::Layers* 
       room.overlay(canvas);
       overlay_done = true;
     }
+    if (layers && a->timing_only) continue;
+    if (layers && a->transport && layers->scaled.size() < 254) {
+      const int x = r16(a->s, spr::kX), y = r16(a->s, spr::kY);
+      const int w = a->custom_w, h = a->custom_h;
+      // Queue the intact sprite in depth order. Prefer its full artwork if
+      // scaling is enabled, with the captured composite for multipart actors.
+      sprite::ScaledPicture s{{w,h,a->custom}, (x-w/2)*512, (y-h)*512, 256,
+                              0,0,640,480, a->transport->sample(room.clock, x+3*y)};
+      const auto flags = a->s[spr::kFlags];
+      const int scale = r32(a->s, spr::kScale);
+      if (canvas.scaled && (flags & spr::kScaled) && !(flags & spr::kSecondary) && scale > 0 && scale < 256) {
+        if (const auto* image = bank.picture(r32(a->s, spr::kFrame))) {
+          s.image = *image;
+          s.scale = scale;
+          s.x = x*512-image->width*scale;
+          s.y = y*512-image->height*scale*2;
+        }
+      }
+      layers->scaled.push_back(std::move(s));
+      canvas.plane_base += 256;
+      continue;
+    }
     draw_actor(canvas, *a, bank);
   }
   if (!overlay_done) room.overlay(canvas);
-  if (layers) layers->interface(canvas);
+  // Scripted text is painted onto the room's instruments. Keep it above
+  // the actors but in their 640x400 away view, before the 480-line UI.
   if (room.screen_text.size() == canvas.pixels.size())
     for (std::size_t i = 0; i < canvas.pixels.size(); ++i)
       if (room.screen_text[i] >= 0) canvas.put(int(i) % canvas.width, int(i) / canvas.width, std::uint8_t(room.screen_text[i]));
+  if (layers) layers->interface(canvas);
 }
 
 }  // namespace afu::away

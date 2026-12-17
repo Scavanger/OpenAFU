@@ -6,6 +6,7 @@
 // frame, gathers the mouse and keys, or runs that room or conversation with its own code, and
 // carries on. Combat's script calls go to the away engine's ScriptHost (on combat's turn).
 #pragma once
+#include "afu/sprite/render.h"
 
 #include <SDL3/SDL.h>
 
@@ -77,6 +78,10 @@ class CombatSession {
 
   // The main loop's input, between turns: mouse (in 640×480 coordinates) and keys.
   void event(const SDL_Event& e);
+  bool wide = false;
+  int station_page() const;
+  void pointer(afu::sprite::Canvas& c, int x, int y) const;
+  const std::vector<std::uint8_t>& indexed() const { return indexed_; }
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
   bool battle_frame() const { return battle_frame_; }
@@ -125,6 +130,7 @@ class CombatSession {
   afu::space::CombatSettings options_settings_;
   bool options_open_ = false;
   std::vector<std::uint32_t> rgb_;
+  std::vector<std::uint8_t> indexed_;
   std::uint32_t palette_[256] = {};
   std::unique_ptr<afu::space::GpuCapture> capture_;
   afu::space::CapturedFrame scene_, pending_scene_;

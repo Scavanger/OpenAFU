@@ -21,7 +21,14 @@ struct SideControls {
 
   int top = 0, limit = 0, columns = 1;
   int source = -1, dragging = -1;
+  Point origin{};
   std::int32_t next_scroll = 0;
+  void press_item(int slot, Point point) {
+    source = slot;
+    origin = point;
+    dragging = -1;
+  }
+  void update_drag(Point point, const Order& order, int held);
   void cancel() {
     source = dragging = -1;
     next_scroll = 0;

@@ -75,18 +75,108 @@ struct AwayView {
   }
 };
 
+// A fixed ship console uses one native indexed picture under the 480-line
+// dialogue and pointer layer. Scale the whole picture uniformly, even on 32:9.
+struct ShipView {
+  int left = 0, top = 0, width = 0, height = 0, cols = 0, rows = 0;
+  bool ultra = false;
+  explicit operator bool() const { return width > 0; }
+  static ShipView fit(const Layout& l, bool transporter) {
+    if (l.pad < 100 || l.h < 2) return {};
+    const bool u = l.pad >= 200;
+    const int cols = !u ? 752 : transporter ? 966 : 850;
+    const int rows = !u ? 423 : transporter ? 414 : 364;
+    return panel(l,cols,rows);
+  }
+  static ShipView panel(const Layout& l, int cols, int rows) {
+    if (l.pad < 100 || l.h < 2) return {};
+    const bool u = l.pad >= 200;
+    const int available = 2*l.x + l.w;
+    const int w = std::min(available, l.h*cols/rows);
+    const int h = std::min(l.h, available*rows/cols);
+    return {(available-w)/2, (l.h-h)/2, w,h,cols,rows,u};
+  }
+  struct Point { int x, y; };
+  // First screen pixel whose centre falls in this logical cell.
+  int edge_x(int x) const { return left+(2*x*width+cols-1)/(2*cols); }
+  int edge_y(int y) const { return top+(2*y*height+rows-1)/(2*rows); }
+  Point pixel(int x, int y) const {
+    x -= left;
+    y -= top;
+    if (x < 0 || x >= width || y < 0 || y >= height) return {-1,-1};
+    return {(2*x+1)*cols/(2*width), (2*y+1)*rows/(2*height)};
+  }
+  Point locate(const Layout& l, int x, int y) const {
+    return pixel(l.x + ((2*x+1)*l.w - (x < 0 ? 1279 : 0))/1280, (2*y+1)*l.h/960);
+  }
+};
+
+// Work in units shared by the original texels (pitch) and screen pixels
+// (step). Start at the first visible pixel so the shader never needs a
+// large absolute-coordinate product, even on an ultrawide monitor.
+struct SpriteAxis {
+  int first, end, offset, step, pitch;
+  static SpriteAxis fit(int origin, int size, int scale, int lo, int hi, int pixels, int room) {
+    using I = std::int64_t;
+    const int step = room*512, pitch = scale*2*pixels;
+    const I start = I(origin)*pixels;
+    auto clip = [&](int v) { return int((I(std::clamp(v,0,room))*pixels*2+room-1)/(2*room)); };
+    const int first = std::max(clip(lo),int(std::max<I>(0,start)/step));
+    const int end = std::min(clip(hi),int((start+I(size)*pitch+step-1)/step));
+    return {first,end,int(I(first)*step-start),step,pitch};
+  }
+};
+
+struct SpriteProjection {
+  SpriteAxis x, y;
+  SpriteProjection(const ScaledPicture& s, const Layout& l, const AwayView& a, const ShipView& ship = {}) {
+    // The wide transporter console centres the 640-pixel pad picture at its top.
+    const int left = ship ? (ship.cols-640)/2 : 0;
+    const int cols = ship ? ship.cols : 640, rows = ship ? ship.rows : a ? 400 : 480;
+    const int w = ship ? ship.width : a ? a.width : l.w, h = ship ? ship.height : l.h;
+    x = SpriteAxis::fit(s.x+left*512,s.image.width,s.scale,s.left+left,s.right+left,w,cols);
+    y = SpriteAxis::fit(s.y,s.image.height,s.scale,s.top,ship ? 289 : s.bottom,h,rows);
+    if (s.beam) {
+      // Allow the light to spill outside the sprite, keeping its sampling origin.
+      const int halo = std::max(2, (y.end-y.first)/5);
+      auto expand = [](SpriteAxis& axis, int size, int margin) {
+        const int first = std::max(0,axis.first-margin);
+        axis.offset -= (axis.first-first)*axis.step;
+        axis.first = first;
+        axis.end = std::min(size,axis.end+margin);
+      };
+      expand(x,w,std::max(halo,(x.end-x.first)/10));
+      expand(y,ship ? ship.edge_y(289)-ship.top : h,halo);
+    }
+  }
+};
+
 // Capture actual writes, including opaque pixels identical to the layer below.
 // Keep the 640x480 composite for transitions, game logic and reference checks.
 struct Layers {
+  struct SceneRect { int sx,sy,sw,sh,x,y,w,h; };
+  std::vector<SceneRect> scenes;  // regions to composite from the high resolution 3D target
+  struct Preview {
+    int x = 0, y = 0, w = 0, h = 0;
+    std::span<const std::uint32_t> pixels;
+  } preview;
   AwayView away;
+  ShipView ship;
   Canvas sides;
   std::vector<std::uint8_t> background;
   std::vector<std::uint16_t> actors, ui;
+  std::vector<ScaledPicture> scaled;
   int pad = 0;
   int width() const { return 640 + 2 * pad; }
 
-  void begin(Canvas& c, const Layout& layout, std::span<const std::uint8_t> picture) {
+  void begin(Canvas& c, const Layout& layout, std::span<const std::uint8_t> picture, bool sprite_scaling = false) {
+    scaled.clear();
+    c.scaled = sprite_scaling ? &scaled : nullptr;
+    c.plane_base = 1;
+    scenes.clear();
+    preview = {};
     away = {};
+    ship = {};
     pad = layout.pad;
     background.assign(picture.begin(), picture.end());
     background.resize(640 * 480);
@@ -96,11 +186,17 @@ struct Layers {
     c.pad = 0;
   }
   void interface(Canvas& c) {
+    c.scaled = nullptr;
+    c.plane_base = 1;
     c.plane = ui;
     c.pad = pad;
   }
   // Engineering, the library computer and frozen transitions supply a complete picture.
   void replace(Canvas& c) {
+    scaled.clear();
+    scenes.clear();
+    preview = {};
+    ship = {};
     background = c.pixels;
     std::fill(actors.begin(), actors.end(), 0);
     std::fill(ui.begin(), ui.end(), 0);

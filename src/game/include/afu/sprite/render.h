@@ -13,6 +13,8 @@
 
 namespace afu::sprite {
 
+struct ScaledPicture;
+
 // An indexed picture (one palette index per pixel) with the clip box of the original screen code.
 struct Canvas {
   int width = 640, height = 480;
@@ -20,8 +22,11 @@ struct Canvas {
   // Clip box (globals 0x1041a8..0x1041ae): left, top, right (drawn), bottom (not drawn by the scaled drawer).
   int clip_left = 0, clip_top = 0, clip_right = 639, clip_bottom = 479;
 
-  // Optional Enhanced layer. Zero is transparent, 1..256 encode all VGA indices.
+  // Zero is transparent. Subtract one for the palette index (low byte)
+  // and the number of scaled pictures below this write (high byte).
   std::span<std::uint16_t> plane{};
+  std::vector<ScaledPicture>* scaled = nullptr;
+  std::uint16_t plane_base = 1;
   int pad = 0;
   // Original positions stay inside 640 until the player moves a window.
   bool floating = false;
@@ -33,7 +38,7 @@ struct Canvas {
   void put(int x, int y, std::uint8_t value) {
     if (y < 0 || y >= height || x < -pad || x >= width + pad) return;
     if (x >= 0 && x < width) pixels[std::size_t(y * width + x)] = value;
-    if (!plane.empty()) plane[std::size_t(y * (width + 2 * pad) + x + pad)] = value + 1;
+    if (!plane.empty()) plane[std::size_t(y * (width + 2 * pad) + x + pad)] = value + plane_base;
   }
   void invert(int x, int y) {
     if (y < 0 || y >= height || x < -pad || x >= width + pad) return;
@@ -51,6 +56,19 @@ struct Picture {
   std::vector<std::uint8_t> pixels;
 };
 Picture make_picture(const SpriteImage& image);
+
+// Original frame and fractional top-left in 1/512 room pixels. The extra
+// bit keeps the centre of odd-width sprites fixed when scaling by n/256.
+struct ScaledPicture {
+  Picture image;
+  int x, y, scale;
+  int left, top, right, bottom;  // room clip, exclusive end
+  struct Beam {
+    float seconds = -1, opacity = 1, settle = 0, seed = 0;
+    int reference_height = 0;  // room pixels for beam speed and spacing, zero follows the sprite
+    explicit operator bool() const { return seconds >= 0; }
+  } beam{};
+};
 
 // 0x36113: copies the picture with its top-left at (x, y); colour 0x0d is transparent. Like the
 // original it does not clip: pixels outside the canvas are dropped here instead of corrupting memory.
