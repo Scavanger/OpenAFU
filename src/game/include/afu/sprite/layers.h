@@ -46,15 +46,47 @@ struct Layout {
   static bool room(int px, int py) { return px >= 0 && px < 640 && py >= 0 && py < 480; }
 };
 
+// World coordinates stay 640x400. The two side panels share one texture.
+// Dialogues and the pointer still use the 480-row canvas over both.
+struct AwayView {
+  int left = 0, width = 0, strip = 0, height = 0;  // drawable pixels
+  int panel = 0, rows = 0;  // source pixels per side
+  bool wide() const { return panel == 220; }
+  explicit operator bool() const { return strip > 0; }
+  static AwayView fit(const Layout& l) {
+    const int w = l.h * 8 / 5, x = l.x - (w - l.w) / 2;
+    if (l.pad < 100 || x < 1) return {};
+    const bool wide = l.pad >= 200;
+    const int panel = wide ? 220 : 64, rows = wide ? 600 : 720;
+    return {x, w, std::min(x, l.h * panel / rows), l.h, panel, rows};
+  }
+  enum class Area { Outside, Room, Side };
+  struct Point { Area area; int x, y; };
+  Point pixel(int x, int y) const {
+    if (!strip || y < 0 || y >= height || x < left - strip || x >= left + width + strip)
+      return {Area::Outside, -1, -1};
+    x -= left;
+    if (x >= 0 && x < width) return {Area::Room, (2*x+1)*320/width, (2*y+1)*200/height};
+    const int sx = x < 0 ? x + strip : x - width;
+    return {Area::Side, (x < 0 ? 0 : panel) + (2*sx+1)*panel/(2*strip), (2*y+1)*rows/(2*height)};
+  }
+  Point locate(const Layout& l, int x, int y) const {
+    return pixel(l.x + ((2*x+1)*l.w - (x < 0 ? 1279 : 0))/1280, (2*y+1)*l.h/960);
+  }
+};
+
 // Capture actual writes, including opaque pixels identical to the layer below.
 // Keep the 640x480 composite for transitions, game logic and reference checks.
 struct Layers {
+  AwayView away;
+  Canvas sides;
   std::vector<std::uint8_t> background;
   std::vector<std::uint16_t> actors, ui;
   int pad = 0;
   int width() const { return 640 + 2 * pad; }
 
   void begin(Canvas& c, const Layout& layout, std::span<const std::uint8_t> picture) {
+    away = {};
     pad = layout.pad;
     background.assign(picture.begin(), picture.end());
     background.resize(640 * 480);

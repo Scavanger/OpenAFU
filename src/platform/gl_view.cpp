@@ -131,7 +131,8 @@ void main() { colour = vec4(texture(screen, v_uv).rgb, 1.0); })";
 // 480 logical rows, projected straight onto the drawable. Only the interface
 // extends beyond the room. Zero coverage and palette index zero are distinct.
 const char* kLayersFs = R"(#version 330 core
-uniform usampler2D background, actors, ui;
+uniform usampler2D background, actors, ui, sides;
+uniform vec3 away;
 uniform sampler2D palette;
 uniform vec2 origin, sizePx;
 out vec4 colour;
@@ -148,7 +149,19 @@ void main() {
   if (num.x < 0) p.x = -1 - ((-1 - num.x) / int(sizePx.x));
   ivec2 q = p + ivec2((textureSize(ui,0).x - 640) / 2, 0);
   bool room = p.x >= 0 && p.x < 640;
-  vec3 base = room ? texelFetch(palette, ivec2(int(texelFetch(background,p,0).r),0),0).rgb : vec3(0);
+  vec3 base = vec3(0);
+  if (away.z > 0) {
+    int x = pos.x - int(away.x), w = int(away.y), s = int(away.z);
+    room = x >= 0 && x < w;
+    if (room) p = ivec2((2*x+1)*320/w, (2*pos.y+1)*200/int(sizePx.y));
+    else if (x >= -s && x < w+s) {
+      ivec2 dim = textureSize(sides,0);
+      int u = (2*(x < 0 ? x+s : x-w)+1)*dim.x/(4*s) + (x < 0 ? 0 : dim.x/2);
+      int v = (2*pos.y+1)*dim.y/(2*int(sizePx.y));
+      base = resolve(texelFetch(sides,ivec2(u,v),0).r+1u).rgb;
+    }
+  }
+  if (room) base = resolve(texelFetch(background,p,0).r+1u).rgb;
   vec4 actor = room ? resolve(texelFetch(actors,p,0).r) : vec4(0);
   vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x) ? resolve(texelFetch(ui,q,0).r) : vec4(0);
   vec3 world = mix(base, actor.rgb, actor.a);
@@ -575,6 +588,7 @@ bool GlView::init(SDL_Window* window) {
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "actors"), 1);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "ui"), 2);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "palette"), 3);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "sides"), 4);
   for (int k = 0; k < 2; ++k) {
     const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
     const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
@@ -847,6 +861,16 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.UseProgram(layers_prog_);
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "origin"), float(view.x), float(h - view.y));
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "sizePx"), float(view.w), float(view.h));
+  const auto& av = layers.away;
+  gl.Uniform3f(gl.GetUniformLocation(layers_prog_, "away"), float(av.left - view.x), float(av.width), float(av.strip));
+  gl.ActiveTexture(GL_TEXTURE4);
+  if (av && side_width_ != layers.sides.width) {
+    if (layers_tex_[3]) gl.DeleteTextures(1, &layers_tex_[3]);
+    side_width_ = layers.sides.width;
+    layers_tex_[3] = make_texture(GL_R8UI, side_width_, av.rows, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
+  }
+  gl.BindTexture(GL_TEXTURE_2D, av ? layers_tex_[3] : layers_tex_[0]);
+  if (av) gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, side_width_, av.rows, GL_RED_INTEGER, GL_UNSIGNED_BYTE, layers.sides.pixels.data());
 
   gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, layers_tex_[0]);

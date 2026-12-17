@@ -124,8 +124,17 @@ SaveResult write_slot(const fs::path& dir, int number, std::span<const std::uint
 
 void sync_inventory(std::vector<std::int32_t>& order, const std::vector<std::int32_t>& carried) {
   std::unordered_set<std::int32_t> remaining(carried.begin(), carried.end());
-  std::erase_if(order, [&](auto id) { return !remaining.erase(id); });
-  for (auto id : carried)
-    if (remaining.erase(id)) order.push_back(id);
+  // -1 marks an intentional gap in the enhanced inventory, never a DOS object.
+  const bool arranged = std::find(order.begin(), order.end(), -1) != order.end();
+  for (auto& id : order)
+    if (!remaining.erase(id)) id = -1;
+  if (!arranged) std::erase(order, -1);  // legacy dense order
+  while (!order.empty() && order.back() == -1) order.pop_back();
+  for (auto id : carried) {
+    if (!remaining.erase(id)) continue;
+    auto gap = std::find(order.begin(), order.end(), -1);
+    if (gap == order.end()) order.push_back(id);
+    else *gap = id;
+  }
 }
 }  // namespace afu::away

@@ -41,7 +41,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "sidecontrols=", "expandedchoices=",
                                     "extraslots=", "remembercrew=", "rememberitems=", "settings="};
 }  // namespace
 
@@ -69,6 +69,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
   else if (starts_with(line, "expandedchoices=")) expanded_choices = on("expandedchoices=");
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
@@ -120,6 +121,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
   onoff("depthfade=", depth_fade, d.depth_fade);
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
+  onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("expandedchoices=", expanded_choices, d.expanded_choices);
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);
@@ -277,8 +279,16 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
     for (int x = 0; x < w; ++x) {
       const int sx = int(std::floor(view.game_x(float(x) + .5f)));
       std::uint32_t expected = 0;
-      if (sprite::Layout::room(sx, sy)) expected = rgb[sy * 640 + sx];
-      else if (sy >= 0 && sy < 480 && sx >= -layers.pad && sx < 640 + layers.pad) {
+      if (layers.away) {
+        const auto pt = layers.away.pixel(x, y);
+        if (pt.area == sprite::AwayView::Area::Side)
+          expected = palette[layers.sides.pixels[pt.y * layers.sides.width + pt.x]];
+        if (pt.area == sprite::AwayView::Area::Room) {
+          const int k = pt.y * 640 + pt.x;
+          expected = palette[layers.actors[k] ? layers.actors[k] - 1 : layers.background[k]];
+        }
+      } else if (sprite::Layout::room(sx, sy)) expected = rgb[sy * 640 + sx];
+      if (sy >= 0 && sy < 480 && sx >= -layers.pad && sx < 640 + layers.pad) {
         const auto v = layers.ui[std::size_t(sy * layers.width() + sx + layers.pad)];
         if (v) expected = palette[v - 1];
       }

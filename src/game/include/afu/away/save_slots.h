@@ -12,7 +12,7 @@ namespace afu::away {
 struct SaveExtras {
   std::string name;
   std::int32_t person = -1;
-  std::vector<std::int32_t> inventory;
+  std::vector<std::int32_t> inventory;  // carried object IDs, -1 for a free slot
   std::optional<int> speech_x, choice_x;  // enhanced positions relative to the room
 };
 
@@ -30,7 +30,7 @@ enum class SaveResult { Failed, Incomplete, Saved };
 SaveResult write_slot(const std::filesystem::path& dir, int number, std::span<const std::uint8_t> save,
                       std::span<const std::uint8_t> index, const SaveExtras* extras);
 
-// Keep only items still carried. New items follow in the game's order.
+// Keep carried items in their arranged slots. Fill gaps first in pickup order.
 void sync_inventory(std::vector<std::int32_t>& order, const std::vector<std::int32_t>& carried);
 
 }  // namespace afu::away

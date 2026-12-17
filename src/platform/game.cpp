@@ -40,6 +40,7 @@
 #include "afu/away/load.h"
 #include "afu/away/new_game.h"
 #include "afu/away/panel.h"
+#include "afu/away/side_controls.h"
 #include "afu/audio.h"
 #include "afu/engineering/screen.h"
 #include "afu/away/ambient.h"
@@ -780,21 +781,28 @@ static int session(int argc, char** argv) {
   std::vector<std::string> cbox_for;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
   std::vector<std::int32_t> display_order;
+  using View = afu::sprite::AwayView;
+  using Control = SideControls::Kind;
+  View av;
+  SideControls sides;
+  auto side_enabled = [&] { return panel && art && g.display.enhanced() && g.graphics.wide_canvas && g.graphics.side_controls; };
   auto carried_items = [&] {
     std::vector<std::int32_t> all;
     for (auto* o : host.list_objects(0x80)) {
       const auto id = r32o(o->m, 0);
       if (id != 0x7002) all.push_back(id);  // communicator has its own button
     }
-    if (g.display.enhanced() && g.graphics.remember_items) {
+    if (side_enabled() || (g.display.enhanced() && g.graphics.remember_items)) {
       sync_inventory(display_order, all);
-      return display_order;
+      all = display_order;
+      std::erase(all, -1);  // the six-slot panel still takes a dense list
     }
     return all;
   };
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
     panel->items.clear();
+    sides.invalidate();
     item_ids.clear();
     set_portrait(*panel, r, host.current_person());
     shown_person = host.current_person();
@@ -1255,7 +1263,10 @@ static int session(int argc, char** argv) {
         if (number > 9) info.name = menu.names[std::size_t(menu.slot)];
         const bool remember = !ship && g.display.enhanced() && (g.graphics.remember_crew || g.graphics.remember_items);
         if (remember && g.graphics.remember_crew) info.person = host.current_person();
-        if (remember && g.graphics.remember_items) info.inventory = carried_items();
+        if (remember && g.graphics.remember_items) {
+          carried_items();
+          info.inventory = display_order;
+        }
         if (g.display.enhanced() && g.graphics.wide_canvas) {
           info.speech_x = wide_speech;
           info.choice_x = wide_choice;
@@ -2412,7 +2423,7 @@ static int session(int argc, char** argv) {
         break;
     }
   };
-  auto any_release = [&](int x, int y) {
+  auto any_release = [&](int x, int y, bool inventory_drop = false) {
     if (ship) {
       if (tp.open) afu::bridge::transporter_release(tp, r, x, y);
       return;
@@ -2433,7 +2444,7 @@ static int session(int argc, char** argv) {
       pressed_on = -1;
       drag_icon.reset();
       if (host.runner.busy()) return;
-      if (x > 0xf2 && x < 0x279 && y > 0x1ab && y < 0x1da) {  // dropped on the item slots: take it
+      if (inventory_drop || (x > 0xf2 && x < 0x279 && y > 0x1ab && y < 0x1da)) {  // dropped on the item slots: take it
         host.click_with_line(afu::script::kGet, a, who, x, y, -1, afu::script::kGet, -1);
         return;
       }
@@ -2454,6 +2465,35 @@ static int session(int argc, char** argv) {
   };
   auto choice_key = [&](int digit) {
     if (!drag && cbox && host.runner.menu()) answer_choice(choice_shortcut(*cbox, digit));
+  };
+  auto communicator = [&] {
+    if (!host.comm_enabled) return;
+    if (sounds) sounds->play_file("combadge.rac", 0, 0x7fff);
+    held = -1;
+    ask_icon = make_static(r, icon_file(r, 0x7002), 297 + 28, 233 + 54);
+    if (ask_icon) {
+      Room scratch;
+      scratch.clock = r.room.clock;
+      scratch.actors.push_back(std::move(*ask_icon));
+      update(scratch, *r.bank);
+      ask_icon = std::move(scratch.actors[0]);
+    }
+    asking_ship = true;
+  };
+  auto item_click = [&](int item) {
+    const int who = host.current_person();
+    if (held == item) held = -1;
+    else if (held < 0 && panel->mode == Mode::Look && item == 0x7001) open_tricorder(0x8000);
+    else if (held < 0 && panel->mode != Mode::Look) {
+      held = item;
+      panel->mode = Mode::Use;
+    } else if (held >= 0 && panel->mode == Mode::Use) {
+      status = use_text(held, item);
+      host.click_with_line(afu::script::kUse, item, who, -1, -1, held, afu::script::kUse, held, true, false);
+      using_item = held;
+    } else {
+      host.click_with_line(afu::script::kLook, item, who, -1, -1, -1, afu::script::kLook, -1, false, false);
+    }
   };
   auto any_click = [&](int x, int y) {
     if (host.runner.line()) { end_line(); return; }
@@ -2514,35 +2554,12 @@ static int session(int argc, char** argv) {
       return;
     }
     if (x >= 0xbf && x <= 0xe7 && y >= 0x1ab && y <= 0x1da) {  // the communicator (0x38bf8)
-      if (!host.comm_enabled) return;
-      if (sounds) sounds->play_file("combadge.rac", 0, 0x7fff);
-      held = -1;
-      ask_icon = make_static(r, icon_file(r, 0x7002), 297 + 28, 233 + 54);
-      if (ask_icon) {  // its first picture
-        Room scratch;
-        scratch.clock = r.room.clock;
-        scratch.actors.push_back(std::move(*ask_icon));
-        update(scratch, *r.bank);
-        ask_icon = std::move(scratch.actors[0]);
-      }
-      asking_ship = true;
+      communicator();
       return;
     }
     if (crew_down(who)) return;
     if (const int slot = slot_at(x, y); slot >= 0) {  // 0x3928c
-      const std::int32_t item = item_ids[std::size_t(slot)];
-      if (held == item) held = -1;                                           // put back
-      else if (held < 0 && panel->mode == Mode::Look && item == 0x7001) open_tricorder(0x8000);  // its screen
-      else if (held < 0 && panel->mode != Mode::Look) {                      // picked up: use mode
-        held = item;
-        panel->mode = Mode::Use;
-      } else if (held >= 0 && panel->mode == Mode::Use) {                    // the item in hand on this one
-        status = use_text(held, item);
-        host.click_with_line(afu::script::kUse, item, who, -1, -1, held, afu::script::kUse, held, true, false);
-        using_item = held;
-      } else {
-        host.click_with_line(afu::script::kLook, item, who, -1, -1, -1, afu::script::kLook, -1, false, false);                   // look at it
-      }
+      item_click(item_ids[std::size_t(slot)]);
       return;
     }
     if (const int slot = phaser_slot_at(x, y); slot >= 0 && panel->has_phaser) {  // 0x38a00
@@ -2658,8 +2675,81 @@ static int session(int argc, char** argv) {
     std::erase_if(planned, [&](const Planned& pl) { return pl.ms < elapsed; });
     std::erase_if(shots_at, [&](int ms) { return ms < elapsed; });
   }
+  auto side_input = [&] {
+    return av && !menu_open && !asking_ship && !tric.open && !host.runner.line() &&
+           !host.runner.menu() && !host.runner.asked() && !drag;
+  };
+  auto side_press = [&](View::Point pt) {
+    sides.cancel();
+    if (host.keys_blocked || host.runner.busy()) return;
+    if (pt.area == View::Area::Room) return picture_press(pt.x, pt.y);
+    const auto target = sides.hit(pt);
+    switch (target.kind) {
+      case Control::Crew:
+        if (!crew_down(target.value)) {
+          host.set_current_person(target.value);
+          show_current();
+        }
+        break;
+      case Control::Computer: computer_down = true; break;
+      case Control::Hail: communicator(); break;
+      case Control::Scroll: sides.scroll(target.value); break;
+      case Control::Action: set_mode(Mode(target.value)); mode_command_probe(); break;
+      case Control::Phaser: host.set_phaser_slot(target.value); break;
+      case Control::Item:
+        // Wait for button-up before running any item script. A drag to a
+        // free slot only changes the layout, even in Look mode.
+        if (!crew_down(host.current_person())) {
+          sides.source = target.value;
+          sides.dragging = sides.at(display_order, target.value);
+          if (held >= 0 && held != sides.dragging) sides.dragging = -1;
+        }
+        break;
+      default: break;
+    }
+  };
+  auto side_release = [&](View::Point pt) {
+    const auto target = sides.hit(pt);
+    const int from = sides.source, item = sides.dragging;
+    sides.cancel();
+    if (computer_down) {
+      computer_down = false;
+      if (target.kind == Control::Computer && !host.runner.busy() && !host.keys_blocked) {
+        open_menu();
+        menu_sync();
+      }
+    } else if (pressed_on >= 0) {
+      if (pt.area == View::Area::Room) any_release(pt.x, pt.y);
+      else if (target.kind == Control::Item) any_release(-1, -1, true);
+      else { pressed_on = -1; drag_icon.reset(); }
+    } else if (from >= 0 && !host.runner.busy() && !host.keys_blocked && !crew_down(host.current_person())) {
+      if (target.kind == Control::Item) {
+        const int to = target.value, dest = sides.at(display_order, to);
+        if (dest < 0) {
+          const int src = item >= 0 ? from : held < 0 ? -1 :
+              int(std::find(display_order.begin(), display_order.end(), held) - display_order.begin());
+          if (sides.move(display_order, src, to)) {
+            held = -1;
+            fill_panel();
+          }
+        } else if (from == to) {
+          item_click(dest);
+          if (held == dest && !host.runner.busy()) host.click(afu::script::kUse, dest, host.current_person(), -1, -1);
+        } else if (item >= 0) {
+          held = item;
+          set_mode(Mode::Use);
+          item_click(dest);
+        }
+      } else if (item >= 0 && pt.area == View::Area::Room) {
+        held = item;
+        set_mode(Mode::Use);
+        picture_press(pt.x, pt.y);
+      }
+    }
+  };
   // presses and releases go through the box dragging first
   auto press = [&](int x, int y) {
+    if (side_input()) return side_press(av.locate(layout,x,y));
     // The round scroll buttons overlap the right frame. Give them the press
     // before the border starts dragging the whole dialogue.
     if (!menu_open && cbox && cbox->expanded && cbox->overhang() && host.runner.menu() &&
@@ -2695,6 +2785,12 @@ static int session(int argc, char** argv) {
   };
   // the mouse wheel (enhanced star maps): the galaxy or sector chart nearer (up) or further (down)
   auto wheel = [&](float notches) {
+    if (side_input()) {
+      const auto pt = av.locate(layout,mouse_x,mouse_y);
+      if (pt.area == View::Area::Side && pt.x >= av.panel && (!av.wide() || pt.y < 506))
+        sides.scroll(notches < 0 ? 1 : notches > 0 ? -1 : 0);
+      return;
+    }
     if (cbox && cbox->expanded && host.runner.menu()) {
       if (!drag) scroll_choices(*cbox, -notches);
       return;
@@ -2705,6 +2801,8 @@ static int session(int argc, char** argv) {
     if (std::abs(z - 1.0) < 0.03) z = 1.0;  // (back to the original's view)
   };
   auto release = [&](int x, int y) {
+    if (side_input()) return side_release(av.locate(layout,x,y));
+    sides.cancel();
     astro_held = false;
     if (astro.open) afu::astro::astro_release(astro, x, y);  // (a press on the chart: its click, or the end of a drag)
     if (eng.open && !menu_open) {
@@ -2817,6 +2915,8 @@ static int session(int argc, char** argv) {
   watchdog->hold(false);
   while (running) {
     layout = g.display.layout();
+    av = side_enabled() ? View::fit(layout) : View{};
+    if (!side_input()) sides.cancel();
     if (astro.open) layout.pad = 0;  // chart and planet have their own 4:3 render passes
     watchdog->beat(r.room.clock, host.runner.busy(), menu_open);
     if (static const char* tf = SDL_getenv("AFU_TESTFREEZE"); tf && g.test_start && test_ticks() - g.test_start > 2000) {
@@ -3447,6 +3547,12 @@ static int session(int argc, char** argv) {
           }
           if (!host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) {  // 0x38fbd: space = next crew member, L T U W = modes
             if (e.key.key == SDLK_SPACE) next_crew();
+            if (side_input() && sides.limit) {
+              if (e.key.key == SDLK_UP) sides.scroll(-1);
+              if (e.key.key == SDLK_DOWN) sides.scroll(1);
+              if (e.key.key == SDLK_PAGEUP) sides.scroll(av.wide() ? -8 : -12);
+              if (e.key.key == SDLK_PAGEDOWN) sides.scroll(av.wide() ? 8 : 12);
+            }
             if (e.key.key == SDLK_BACKSPACE && voice) {
               voice_replay.clear();
               for (int k = 2; k >= 0; --k)
@@ -3472,12 +3578,13 @@ static int session(int argc, char** argv) {
           g.display.to_game(e.button.x, e.button.y, x, y);
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           if (layout.pad) { x = std::floor(x); y = std::floor(y); }
-          if ((!layout.pad || layout.room(int(x), int(y))) && e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
+          const bool in_room = av ? av.locate(layout,int(x),int(y)).area == View::Area::Room : layout.room(int(x),int(y));
+          if ((!layout.pad || in_room) && e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
             const bool busy_anim = !ship && host.runner.busy() && !host.runner.line() && !host.runner.menu() &&
                                    !host.runner.asked() && !tric.open && !asking_ship && !menu_open;
             if (busy_anim) {
-              if (down && x >= 0 && x < 640 && y >= 0 && y < 400)
+              if (down && in_room && (av || y < 400))
                 pending_click = PendingClick{int(x), int(y), false, 0, 0};
               else if (!down && pending_click && !pending_click->has_release) {
                 pending_click->has_release = true;
@@ -4186,7 +4293,37 @@ static int session(int argc, char** argv) {
       panel->phaser_slot = host.phaser_bar_slot;  // (the one setting: world +0x18 follows it)
       panel->blink = (r.room.clock / 0x32) % 3;
     }
-    if (panel) {  // the item in hand (or being used) is not in its slot
+    const auto point = av.locate(layout, mouse_x, mouse_y);
+    const int room_x = av ? point.x : mouse_x, room_y = av ? point.y : mouse_y;
+    const bool in_scene = av ? point.area == View::Area::Room : layout.room(mouse_x, mouse_y);
+    const int in_hand = sides.dragging >= 0 ? sides.dragging : held;
+    if (av) {
+      layers.away = av;
+      std::vector<SideControls::Member> members;
+      for (auto* member : host.away_team()) {
+        const int id = r32o(member->m, 0);
+        if (!(member->m[4] & 0x20) || std::int8_t(member->m[0x30]) != host.current_screen()) continue;
+        int health = -1, stun = 0;
+        if (member->phaser) {
+          const auto& ph = *member->phaser;
+          const int full = std::max(1, int(std::int8_t(ph[6])));
+          health = std::max(0, int(std::int8_t(ph[7]))) * 100 / full;
+          stun = int(std::int8_t(ph[9])) * 100 / full;
+        }
+        members.push_back({id,health,stun,!crew_down(id)});
+      }
+      const bool interactive = side_input() && !host.runner.busy() && !host.keys_blocked;
+      const auto hover = interactive ? point : View::Point{View::Area::Outside,-1,-1};
+      const auto edge = sides.hit(hover);
+      if (sides.dragging >= 0 && edge.kind == Control::Scroll) {
+        if (r.room.clock >= sides.next_scroll) {
+          sides.scroll(edge.value);
+          sides.next_scroll = r.room.clock + 80;
+        }
+      } else sides.next_scroll = 0;
+      sides.draw(layers, r, *panel, *art, number_font ? *number_font : art->font, display_order,
+                 members, host.current_person(), in_hand >= 0 ? in_hand : using_item, hover);
+    } else if (panel) {  // the item in hand (or being used) is not in its slot
       const std::int32_t hidden = held >= 0 ? held : using_item;
       std::vector<std::uint8_t> keep;
       for (std::size_t k = 0; k < panel->items.size(); ++k) {
@@ -4216,15 +4353,15 @@ static int session(int argc, char** argv) {
         status_mouse_y = mouse_y;
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)
         if (tric.open || asking_ship) {
-        } else if (layout.pad && !layout.room(mouse_x, mouse_y)) {
+        } else if (layout.pad && !in_scene) {
           status.clear();
           status_slot = status_object = -1;
-        } else if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
+        } else if (!av && panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
           const int ps = host.phaser_bar_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
-        } else if (mouse_y >= 0 && mouse_y < 400) {
+        } else if (room_y >= 0 && room_y < 400) {
           status_slot = -1;
-          const std::int32_t id = host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);
+          const std::int32_t id = host.object_at(room_x - 1, room_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0);
           afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
           std::string name = id >= 0 ? host.object_name(id) : std::string();
           if (!name.empty() && name[0] == '[') name.clear();
@@ -4301,7 +4438,34 @@ static int session(int argc, char** argv) {
         play_sound("doorclos.mac");
         door_closing = -1;
       }
-      if (!ship && !status.empty()) draw_status(canvas, *art, status);
+      if (!ship && !av && !status.empty()) draw_status(canvas, *art, status);
+      if (side_input() && !host.runner.busy() && !host.keys_blocked) {
+        const auto over = sides.hit(point);
+        std::string tip;
+        if (over.kind == Control::Item) {
+          const int id = sides.at(display_order, over.value);
+          if (id < 0 && in_hand >= 0) tip = "Move here";
+          else if (id >= 0) tip = in_hand >= 0 && in_hand != id ? use_text(in_hand,id) : host.object_name(id);
+        } else if (in_scene && status_object >= 0) {
+          tip = sides.dragging >= 0 ? use_text(sides.dragging, status_object) : status;
+        }
+        else if (!av.wide()) {
+          if (over.kind == Control::Crew) tip = host.object_name(over.value);
+          if (over.kind == Control::Computer) tip = "Menu";
+          if (over.kind == Control::Hail) tip = "Hail";
+          if (over.kind == Control::Action) {
+            constexpr const char* names[] = {"Look","Use","Talk","Walk"};
+            tip = names[over.value];
+          }
+        }
+        if (!tip.empty()) {
+          const int w = text_width(art->font,tip)+24;
+          const int tx = layout.bounds(afu::sprite::Layout::Area::Canvas).place(mouse_x > 320 ? mouse_x-w-32 : mouse_x+32,w);
+          const int ty = std::clamp(mouse_y-16,0,444);
+          draw_frame(canvas,*art,tx,ty,w,36);
+          draw_text(canvas,art->font,tx+12,ty+11,tip);
+        }
+      }
       if (host.runner.line()) {
         const bool view_line = ship && bridge.talk.on;
         canvas.floating = view_line ? view_moved : (layout.pad && wide_speech.has_value());
@@ -4422,7 +4586,7 @@ static int session(int argc, char** argv) {
       }
       // 0x37dc9: dragging an object (use mode) more than 15 pixels: its icon (not the default one)
       if (pressed_on >= 0 && !drag_icon && pressed_on > 0x10 &&
-          (std::abs(mouse_x - pressed_x) > 15 || std::abs(mouse_y - pressed_y) > 15)) {
+          (!in_scene || std::abs(room_x - pressed_x) > 15 || std::abs(room_y - pressed_y) > 15)) {
         const std::string file = icon_file(r, pressed_on);
         if (file != "deficon.spr") drag_icon = make_static(r, file, 0, 0);
       }
@@ -4431,8 +4595,13 @@ static int session(int argc, char** argv) {
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
       const bool tp_lit = ship && tp.open && !bmenu && !menu_open && afu::bridge::transporter_lit_pointer(tp, mouse_x, mouse_y);
-      const bool arrow = !tp_lit && (!layout.room(mouse_x, mouse_y) || menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
-                         (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4));
+      const bool arrow = !tp_lit && (!in_scene || menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (!av && mouse_y >= 400 && mouse_x <= 0xf1) ||
+                         (!av && panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4));
+      if (!drawn && side_input() && in_hand >= 0 && !host.runner.busy() &&
+          (in_scene || sides.dragging >= 0 || sides.hit(point).kind == Control::Item)) {
+        sides.draw_hand(canvas,in_hand,mouse_x,mouse_y);
+        drawn = true;
+      }
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
       else if (held >= 0 && panel && panel->mode == Mode::Use)
@@ -4470,10 +4639,10 @@ static int session(int argc, char** argv) {
           const int code = bridge.hover >= 0 ? afu::bridge::kHotspots[std::size_t(bridge.hover)].code : 0;
           index = !tp_lit && code >= 0x32 && code <= 0x36 ? 5 : 3;
         }
-        const std::int32_t id = !ship && mouse_y < 400 ? host.object_at(mouse_x - 1, mouse_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
+        const std::int32_t id = !ship && room_y < 400 ? host.object_at(room_x - 1, room_y - 1, panel && panel->mode == Mode::Use && held < 0, held >= 0) : -1;
         afu::script::Object* o = id >= 0 ? host.object_find(id) : nullptr;
         if (ship) {
-        } else if (mouse_y >= 400) {
+        } else if (room_y >= 400) {
           // 0x37a0a: over an item, lit in look mode (and use mode with nothing in hand); elsewhere
           // on the panel the pointer stays as it was
           if (over_items && slot_at(mouse_x, mouse_y) >= 0 && (mode == Mode::Look || mode == Mode::Use)) index += 1;
@@ -4484,7 +4653,7 @@ static int session(int argc, char** argv) {
           else index += 1;
         } else if (mode == Mode::Walk) {
           std::int32_t c4 = 0;
-          if (host.f3fa61_r(0, mouse_x, mouse_y, c4, nullptr)) index += 1;
+          if (host.f3fa61_r(0, room_x, room_y, c4, nullptr)) index += 1;
         }
         index = std::clamp(index, 0, 11);
         last_pointer = index;

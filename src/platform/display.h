@@ -48,6 +48,7 @@ struct GraphicsSettings {
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
   bool wide_canvas = true;
+  bool side_controls = true;
   bool expanded_choices = true;
   bool extra_slots = true;
   bool remember_crew = true;

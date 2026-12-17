@@ -6,6 +6,7 @@
 
 #include "afu/away/pause_menu.h"
 #include "afu/away/save_slots.h"
+#include "afu/away/side_controls.h"
 
 namespace fs = std::filesystem;
 using namespace afu::away;
@@ -60,6 +61,33 @@ int main() {
   CHECK((order == std::vector<std::int32_t>{4, 9, 6, 3, 8, 2, 11}));
   sync_inventory(order, {});
   CHECK(order.empty());
+
+  // The last ultrawide slot remains reachable on a narrower display.
+  order = {31, 41, 59};
+  CHECK(!SideControls::move(order, 0, 2));
+  CHECK(!SideControls::move(order, -1, 4));
+  CHECK(SideControls::move(order, 0, 23));
+  CHECK(order.size() == 24 && order[0] == -1 && order[1] == 41 && order[23] == 31);
+  info.inventory = order;
+  CHECK(write_slot(dir, 9, save, idx, &info) == SaveResult::Saved);
+  restored = read_extras(path, save);
+  CHECK(restored && restored->inventory == order && bytes(path) == save);
+  SideControls sides;
+  sides.arrange(false, order);
+  sides.scroll(20);
+  CHECK(sides.top == 12 && sides.limit == 12);
+  sides.arrange(true, order);
+  CHECK(sides.top == 0 && sides.limit == 0);
+  auto consumed = order;
+  sync_inventory(consumed, {31, 41});
+  CHECK(consumed.size() == 24 && consumed[2] == -1 && consumed[23] == 31);
+  sync_inventory(order, {31, 59, 41, 26});
+  CHECK(order[0] == 26 && order[23] == 31);
+  CHECK(SideControls::move(order, 23, 3));
+  CHECK((order == std::vector<std::int32_t>{26, 41, 59, 31}));
+  order.assign(12, 3);
+  sides.arrange(false, order);
+  CHECK(sides.limit == 1);
 
   LoadedRoom room;
   pause_menu_press(m, room, 425, 264, 0);

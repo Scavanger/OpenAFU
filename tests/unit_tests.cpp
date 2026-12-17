@@ -39,6 +39,18 @@ int main() {
     CHECK(Layout::fit(1920, 1080).pad == 106 && Layout::fit(1920, 1080, false).pad == 0);
     CHECK(Layout::fit(640, 960).y == 240 && Layout::fit(640, 960).game_y(240) == 0);
     CHECK(Layout::fit(1280, 960).pad == 0 && Layout::fit(0, 0).pad == 0);
+    using View = afu::sprite::AwayView;
+    CHECK(!View::fit(Layout::fit(640, 480)) && !View::fit(Layout::fit(1920, 1080, false)));
+    const auto compact = View::fit(Layout::fit(1280, 720));
+    CHECK(compact.panel == 64 && compact.left == 64 && compact.width == 1152);
+    CHECK(compact.pixel(63, 719).area == View::Area::Side && compact.pixel(63, 719).y == 719);
+    CHECK(compact.pixel(64, 719).area == View::Area::Room && compact.pixel(64, 719).y == 399);
+    CHECK(compact.pixel(1215, 0).x == 639 && compact.pixel(1216, 0).x == 64);
+    const auto full = View::fit(wide);
+    CHECK(full.wide() && full.width == 1728 && full.strip == 396);
+    CHECK(full.locate(wide, -100, 240).area == View::Area::Side);
+    CHECK(full.locate(wide, -60, 240).area == View::Area::Room);
+    CHECK(full.locate(wide, 320, 479).y == 399);
     Canvas canvas;
     Layers layers;
     layers.begin(canvas, wide, canvas.pixels);

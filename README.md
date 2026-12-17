@@ -21,9 +21,17 @@ Your original game files are never changed, and nothing is unpacked: CD images a
 
 ## Widescreen
 
-In Enhanced mode, resize the window or press F11 to use your display. Bridge and room art stay centred at 4:3. You can drag a dialogue box by its frame into the dark space on either side. Click the box there to continue, or click a choice to select it. Empty space beside the room ignores clicks. Films stay centred at 4:3.
+In Enhanced mode, resize the window or press F11 to use your display. You can drag a dialogue box by its frame to either side. Click the box there to continue, or click a choice to select it. Empty space beside the room ignores clicks. The bridge and films stay centred at 4:3.
 
 The **Wide Canvas** switch under **Enhancements → Gameplay** controls this feature. OpenAFU remembers wide speech and choice positions in the companion file when you save. The original game still gets positions that work in its 640 × 480 picture.
+
+## Away missions
+
+With Wide Canvas and **Side Controls** on, the room fills the height of a widescreen window. Click a portrait on the left to select a crew member or press **Space** to cycle through the team. The action buttons, computer and communicator are below the portraits. The phaser settings appear on the left at 16:9 and below the inventory on ultrawide displays.
+
+The right panel shows 12 slots at 16:9 or 24 at 21:9. Drag an item into an empty slot to move it. Drop it on another item or a room object to use it there. When the inventory overflows, use the wheel over the panel, the arrow buttons, **↑** and **↓**, or **Page Up** and **Page Down**. Hold a dragged item over a scroll button to reach more slots.
+
+Enhanced saves remember the layout, including empty spaces, when item memory is enabled. Narrow windows, Classic mode and **Enhancements → Gameplay → Side Controls** switched off use the original bottom panel.
 
 ## Dialogue choices
 
@@ -59,6 +67,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
 | `widecanvas=on` or `off` | Enhanced mode draws the background, actors and interface in layers and allows dialogue boxes in the side areas. |
+| `sidecontrols=on` or `off` | Move away mission controls to the sides on wide displays. Requires Wide Canvas. |
 | `expandedchoices=on` or `off` | Fit dialogue replies to the available space and enable numbered shortcuts and wheel scrolling. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |
