@@ -1,16 +1,22 @@
-**A bug-fix release for 0.2.2.**
+**OpenAFU 0.3 brings widescreen and ultrawide layouts to the Enterprise and away missions.** In Enhanced mode, the room fills the height of your display, with crew controls on the left and inventory on the right. Drag dialogue boxes into the margins to keep the action visible.
 
-**You need your own copy of the game** (CD-ROM, CD image, GOG or Steam). This download contains no game files.
+### What changed
 
-### Download
-- **Windows (64-bit):** `OpenAFU-v0.2.3-alpha-windows.zip`. Unzip it over your OpenAFU 0.2.x (your settings and saved games are kept), or into a folder of its own.
-- **Linux (experimental, untested):** `OpenAFU-v0.2.3-alpha-linux.tar.gz`.
+- **Ship stations** now adapt to the available space. Choose officers directly on the transporter pads and swap equipment before beaming down.
+- **Dialogue** shows more replies at once. Press **1–9** or **0** for the first ten choices, or scroll through longer lists.
+- **Graphics** include smoother sprite scaling and a TNG-style transporter effect with descending filaments and gradual fades. Both are on by default in Enhanced mode. You can switch them off under **Enhancements → Display**.
+- **Saved games** can go beyond nine slots. Enhanced mode remembers your active crew member, inventory layout and dialogue positions.
+- **The launcher and game** remember their window settings separately. Press **F11** to toggle borderless fullscreen.
 
-### Fixed
-- **The face in the speech box talks.** While a line is spoken, the speaker's face next to the text now moves its mouth, and rests when the voice ends, as in the original. Before, it showed one still picture for the whole line.
+This release also fixes brief 4:3 flashes during transitions, text placement on the Cymkoe IV console and a character pose issue after dialogue. See the [full changelog](https://github.com/raistlen007/OpenAFU/blob/v0.3.0-alpha/CHANGELOG.md#030-alpha).
 
-Everything new in 0.2.0 (the new engine, the launcher, Classic and Enhanced drawing) is unchanged; see the 0.2.0 release for the list.
+### Download and upgrade
 
-This is an **alpha**: please report anything that behaves differently from the original.
+You need your own copy of *Star Trek: The Next Generation – A Final Unity* on CD, as a disc image, or from GOG or Steam. No game data is included.
 
-Problems or questions: https://discord.gg/N8wuwK5hF
+- **Windows 64-bit** — `OpenAFU-v0.3.0-alpha-windows.zip`
+- **Linux, experimental** — `OpenAFU-v0.3.0-alpha-linux.tar.gz`
+
+To upgrade from 0.2.x, close OpenAFU and extract the package contents into your existing OpenAFU folder. Keep your `openafu.ini` and the entire `save` folder, including any `.afu` files. The first nine save slots still work with the original game.
+
+This is an alpha. Please [report problems on Discord](https://discord.gg/N8wuwK5hF). For display issues, please include your resolution, a screenshot and whether you were using Classic or Enhanced mode.

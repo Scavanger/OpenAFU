@@ -1,5 +1,27 @@
 # Changes
 
+## 0.3.0-alpha
+
+### Widescreen and controls
+
+- The bridge, viewscreen, transporter room and ship stations now have layouts for 16:9 and ultrawide displays. The transporter room lets you swap crew between pads and move equipment between the ship and the away kit.
+- Away missions use the full window height. Pick a crew member on the left and manage inventory on the right. Drag an item to an empty slot to move it or onto another item to use it.
+- Move dialogue boxes into the side areas. Expanded Choices fits more replies on screen, supports scrolling and lets you press **1–9** or **0** for the first ten replies. It also works in 4:3.
+- The launcher and game remember their window sizes and fullscreen settings separately. **F11** toggles borderless fullscreen. Launcher animation and sound have independent switches.
+
+### Graphics and saves
+
+- Enhanced mode draws scaled characters and objects from their full sprite artwork, reducing shimmer as they move into the distance.
+- Standard transports now use staggered filaments, a silver shimmer and a gradual fade. Turn off **Enhancements → Display → TNG Transporter** to restore the original dissolve. Classic mode and Chodak transports keep their original effects.
+- Enhanced mode adds named saves beyond the original nine slots. Companion `.afu` files remember the selected crew member, inventory arrangement and dialogue positions without changing the original save format.
+
+### Fixes
+
+- Fixed a brief return to the 4:3 layout during course changes and beam-down transitions.
+- Kept console messages aligned with the room artwork on widescreen displays, including the warning on Cymkoe IV.
+- Shortened the descent for low objects such as the cable on Cymkoe IV, keeping the strands at the same speed and spacing as crew transports.
+- Restored the correct character pose after certain conversations, including Aelont's after leaving stasis.
+
 ## 0.2.3-alpha
 
 - The face in the speech box talks: while a line is spoken, the speaker's head next to the text moves its mouth, and rests when the voice ends, as in the original. It used to show one still picture for the whole line. (The portrait in the away-team panel does not talk, in the original either.)
