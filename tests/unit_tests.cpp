@@ -25,24 +25,28 @@ int main() {
   {
     using namespace afu::sprite;
     using Transport = afu::away::Actor::Transport;
-    Transport in{100,300,false}, out{100,300,true};
-    CHECK(in.sample(100,1).settle == 0 && in.sample(100,1).opacity == 0);
-    CHECK(out.sample(100,1).opacity == 1 && in.sample(720,1).opacity == 1);
-    CHECK(out.sample(720,1).opacity == 0 && out.sample(720,1).settle == 1);
-    CHECK(in.sample(510,1).settle == .5f);
-    CHECK((Transport{100,-1,false}.sample(210,1).opacity == 0));
-    Transport audible{100,450,false,true};
-    CHECK(audible.sample(800,1).settle == .5f);
-    CHECK(audible.sample(1080,1).opacity == 1 && audible.sample(1080,1).settle < 1);
-    CHECK(audible.sample(1150,1).settle == 1);
-    int steps = 0;
-    for (int tick=301; tick<=720; ++tick) {
-      float a = in.sample(tick,1).opacity, b = in.sample(tick-1,1).opacity;
-      CHECK(a >= b && a-b < .005f);
-      CHECK(out.sample(tick,1).opacity == 1.f-a);
-      if (a > b) ++steps;
+    Transport in{100,false,true}, out{100,true,true};
+    for (const auto& beam : {in,out,Transport{100,false},Transport{100,true}}) {
+      CHECK(beam.sample(100,1).progress == 0);
+      CHECK(beam.sample(260,1).opacity == (beam.out ? 1.f : 0.f));
+      CHECK(beam.sample(391,1).seconds == 1.f);
+      // First game ticks at or after the main fade and residual glitter.
+      const int finish_ms = beam.has_sound ? (beam.out ? 4445 : 4815) : 2495;
+      const auto tick_at = [&](int ms) { return beam.start + (ms*291 + 999)/1000; };
+      const int last = tick_at(finish_ms);
+      const int end = tick_at(finish_ms - (beam.has_sound ? 1000 : 650));
+      CHECK(beam.sample(end-1,1).progress < 1);
+      CHECK(beam.sample(end,1).opacity == (beam.out ? 0.f : 1.f));
+      CHECK(beam.sample(end,1).tail < .01f);
+      CHECK(beam.sample(last-1,1).tail < 1);
+      CHECK(beam.sample(last,1).tail == 1);
+      for (int tick=101; tick<=last; ++tick) {
+        const auto a = beam.sample(tick,1), b = beam.sample(tick-1,1);
+        CHECK(a.progress >= b.progress && a.progress-b.progress < .005f);
+        CHECK(a.opacity == (beam.out ? 1.f-a.progress : a.progress));
+        CHECK(a.tail >= b.tail && (a.tail == 0 || a.progress == 1));
+      }
     }
-    CHECK(steps > 300);
     ScaledPicture person{{34,118,{}},303*512,140*512,256,0,0,640,480,in.sample(490,1)};
     for (int width : {1920,2560}) {
       auto view = Layout::fit(width,1080);
@@ -63,7 +67,7 @@ int main() {
     auto away = AwayView::fit(view);
     ScaledPicture cargo{{120,36,{}},250*512,269*512,256,0,0,640,480};
     SpriteProjection plain(cargo,view,away);
-    afu::away::Actor::Transport fx{0,-1,false,false,144};
+    afu::away::Actor::Transport fx{0,false,false,144};
     cargo.beam = fx.sample(90,1);
     SpriteProjection beam(cargo,view,away);
     CHECK(cargo.beam.reference_height == 144);
@@ -74,7 +78,7 @@ int main() {
     CHECK(beam.y.end > plain.y.end && beam.y.end <= away.height);
     CHECK(beam.y.offset+(plain.y.first-beam.y.first)*beam.y.step == plain.y.offset);
     CHECK(beam.x.offset+(plain.x.first-beam.x.first)*beam.x.step == plain.x.offset);
-    CHECK(cargo.beam.seconds == (afu::away::Actor::Transport{0,-1,false}.sample(90,1).seconds));
+    CHECK(cargo.beam.seconds == (afu::away::Actor::Transport{0,false}.sample(90,1).seconds));
 
     // Panel messages use the room transform, unlike the pointer and dialogue.
     afu::away::Room room;

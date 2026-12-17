@@ -64,7 +64,7 @@ struct ScaledPicture {
   int x, y, scale;
   int left, top, right, bottom;  // room clip, exclusive end
   struct Beam {
-    float seconds = -1, opacity = 1, settle = 0, seed = 0;
+    float seconds = -1, opacity = 1, progress = 0, tail = 0, seed = 0;
     int reference_height = 0;  // room pixels for beam speed and spacing, zero follows the sprite
     explicit operator bool() const { return seconds >= 0; }
   } beam{};

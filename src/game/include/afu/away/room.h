@@ -111,7 +111,7 @@ struct Actor {
   // Keep the game's sparkle animation ticking as the timing source, even when invisible.
   bool timing_only = false;
   struct Transport {
-    int start, fade_start;
+    int start;
     bool out;
     bool has_sound = false;
     int reference_height = 0;
@@ -120,14 +120,16 @@ struct Actor {
         x = std::clamp(x, 0.f, 1.f);
         return x*x*(3.f-2.f*x);
       };
-      // Both directions start with a descending curtain. Use some of the
-      // existing sound wait for the shimmer, without delaying the script.
-      // With no audio the original seven 60-tick steps are all we have.
+      // Match beamout.rac and beamin.rac, leaving one second of residual
+      // glitter and a short margin before the script releases the sprite.
+      // Without audio only TEFFECT and the seven dissolve steps run.
       const float seconds = float(now-start)/291.f;
-      const float settle = fade_start < 0 ? 0.f :
-          std::clamp(float(now-fade_start)/(has_sound ? 700.f : 420.f), 0.f, 1.f);
-      const float progress = .18f*smooth((seconds-.42f)/.80f) + .82f*smooth(settle/.86f);
-      return {seconds, out ? 1.f-progress : progress, settle, float(seed), reference_height};
+      const float duration = has_sound ? (out ? 4.50f : 4.87f) : 2.55f;
+      const float linger = has_sound ? 1.f : .65f;
+      const float fade_end = duration - linger - .055f;
+      const float progress = smooth((seconds-.55f)/(fade_end-.55f));
+      const float tail = std::clamp((seconds-fade_end)/linger, 0.f, 1.f);
+      return {seconds, out ? 1.f-progress : progress, progress, tail, float(seed), reference_height};
     }
   };
   std::optional<Transport> transport;

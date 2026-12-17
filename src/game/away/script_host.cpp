@@ -1529,7 +1529,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
         if (x0 + x >= 0 && x0 + x < cap.width && y0 + y >= 0 && y0 + y < cap.height)
           one.picture[std::size_t(y * one.w + x)] = cap.pixels[std::size_t((y0 + y) * cap.width + x0 + x)];
     if (enhanced && one.w > 0 && one.h > 0) {
-      a->transport = Actor::Transport{r_.room.clock, -1, out != 0};
+      a->transport = Actor::Transport{r_.room.clock, out != 0};
       // For horizontal objects the original uses the room scale at the
       // target's feet. TEFFECT.SPR has a 176-row column at full scale.
       if (one.w > one.h)
@@ -1545,6 +1545,12 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
     people.push_back(std::move(one));
   }
   const std::uint32_t sound = r_.room.sounds ? r_.room.sounds->play_file(sound_name, 0, 0x7fff) : 0;
+  // Set the visual timeline before the first rendered frame. The original
+  // animation and sound waits below still control script execution.
+  if (enhanced && sound && r_.room.sounds->playing(sound))
+    for (const One& p : people)
+      if (p.person)
+        if (Actor* a = actor(p.person); a && a->transport) a->transport->has_sound = true;
   // until every sparkle's animation 0 has stopped
   for (int guard = 0; guard < 3000 && !runner.auto_answer; ++guard) {
     bool running = false;
@@ -1558,13 +1564,7 @@ void ScriptHost::f62be4(const std::vector<std::uint32_t>& sprites, int out, int 
     Actor& fx = r_.room.actors[p.fx];
     start_animation(*r_.bank, fx, 1);
     fx.s[spr::kFlags] = std::uint8_t((fx.s[spr::kFlags] & ~0x24) | spr::kVisible);
-    if (Actor* a = actor(p.person)) {
-      a->s[spr::kFlags] |= spr::kVisible;
-      if (a->transport) {
-        a->transport->fade_start = r_.room.clock;
-        a->transport->has_sound = sound && r_.room.sounds->playing(sound);
-      }
-    }
+    if (Actor* a = actor(p.person)) a->s[spr::kFlags] |= spr::kVisible;
   }
   int level = out ? 6 : 0;
   const int step = out ? -1 : 1;
