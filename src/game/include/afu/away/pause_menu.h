@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "afu/away/load.h"
+#include "afu/away/save_slots.h"
 #include "afu/away/room.h"
 #include "afu/bitmaps.h"
 #include "afu/sprite/render.h"
@@ -24,7 +25,12 @@ struct PauseMenu {
   // name), 4 sound levels, 5 new game asked, 6 quit asked
   int state = 0;
   int slot = 0;                                   // 0x18952c
-  std::array<std::string, 9> names;               // savegame.idx: 9 x 0x1f bytes ("Save Game %d" when empty)
+  std::vector<std::string> names = std::vector<std::string>(9);  // original nine, extra saves, then a new row
+  std::vector<int> numbers;
+  bool extended = false;
+  int first = 0;
+  float wheel = 0;
+  std::string draft;  // do not rename other slots while choosing where to save
   std::string header = "Game paused";             // 0x189530, drawn in (0xd8,0x15)-(0x178,0x25)
   bool pause = true;                              // opened from the game (SAVE and RESUME shown)
   bool away = true;                               // an away team exists: difficulty can't change
@@ -54,6 +60,9 @@ struct PauseMenu {
 // Opens the menu (0x1200d): index_file is savegame.idx (missing: "Save Game n" names).
 bool open_pause_menu(PauseMenu& m, LoadedRoom& r, const std::vector<std::uint8_t>* index_file, bool pause, bool away,
                      std::int32_t clock);
+void extend_slots(PauseMenu& m, const std::vector<ExtraSlot>& slots);
+void scroll_slots(PauseMenu& m, float steps);
+int slot_number(const PauseMenu& m);
 void pause_menu_tick(PauseMenu& m, LoadedRoom& r, std::int32_t clock);
 void pause_menu_draw(sprite::Canvas& c, PauseMenu& m, LoadedRoom& r);
 MenuAction pause_menu_press(PauseMenu& m, LoadedRoom& r, int x, int y, std::int32_t clock);

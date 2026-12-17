@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "afu/away/panel.h"
 #include "afu/away/speech.h"
@@ -86,6 +87,11 @@ bool open_pause_menu(PauseMenu& m, LoadedRoom& r, const std::vector<std::uint8_t
   m.sprite = make_static(r, "adminmnu.spr", 320, 480);
   if (!m.sprite) return false;
   set_picture_set(m, r, 0);
+  m.extended = false;
+  m.first = 0;
+  m.wheel = 0;
+  m.numbers.clear();
+  m.names.resize(9);
   read_index(m, index_file);
   m.header = "Game paused";
   m.pause = pause;
@@ -104,6 +110,38 @@ bool open_pause_menu(PauseMenu& m, LoadedRoom& r, const std::vector<std::uint8_t
   (void)clock;
   beep(m, "rgcd.mac");
   return true;
+}
+
+void extend_slots(PauseMenu& m, const std::vector<ExtraSlot>& slots) {
+  m.extended = true;
+  m.names.resize(9);
+  m.numbers.clear();
+  for (int i = 1; i <= 9; ++i) m.numbers.push_back(i);
+  int next = 10;
+  for (const auto& slot : slots) {
+    m.names.push_back(slot.name);
+    m.numbers.push_back(slot.number);
+    if (slot.number == next && next < std::numeric_limits<int>::max()) ++next;
+  }
+  m.numbers.push_back(next);
+  m.names.emplace_back("+ New save");
+}
+
+int slot_number(const PauseMenu& m) {
+  return m.extended ? m.numbers.at(std::size_t(m.slot)) : m.slot + 1;
+}
+
+void scroll_slots(PauseMenu& m, float steps) {
+  if (!m.extended || (m.state != 1 && m.state != 3) || m.pending != MenuAction::None) return;
+  m.wheel += steps;
+  const int rows = int(m.wheel);
+  m.wheel -= float(rows);
+  const int last = int(m.names.size()) - 9 - (m.state == 1);
+  m.first = std::clamp(m.first + rows, 0, last);
+  if (m.state == 3 && (m.slot < m.first || m.slot >= m.first + 9)) {
+    m.slot = -1;  // Enter must never overwrite a slot the player cannot see.
+    m.header = "Select slot to save";
+  }
 }
 
 void pause_menu_tick(PauseMenu& m, LoadedRoom& r, std::int32_t clock) {
@@ -142,13 +180,21 @@ void pause_menu_draw(sprite::Canvas& c, PauseMenu& m, LoadedRoom& r) {
   if (m.pause) copy(c, pic(m.pressed_button == 2 ? 17 : 16), 374, 431);
   // the header (0x10e86): grey, centred in (0xd8,0x15)-(0x178,0x25)
   if (m.header_font && !m.header.empty()) {
-    const int w = text_width(*m.header_font, m.header);
-    draw_text(c, *m.header_font, 0xd8 + kLeft + (0xa0 - w) / 2 + kHeaderDx, 0x15 + kHeaderDy, m.header);
+    std::string header = m.header;
+    if (m.extended && (m.state == 1 || m.state == 3) && m.slot < 0) {
+      if (m.state == 3 && m.first == 0) header = "Scroll for new save";
+      else if (m.first || m.names.size() > 10)
+        header = std::to_string(m.first + 1) + "-" + std::to_string(m.first + 9) + " of " +
+                 std::to_string(m.names.size() - (m.state == 1));
+    }
+    const int w = text_width(*m.header_font, header);
+    draw_text(c, *m.header_font, 0xd8 + kLeft + (0xa0 - w) / 2 + kHeaderDx, 0x15 + kHeaderDy, header);
   }
   if (m.state >= 1 && m.state <= 3 && m.list_font) {  // 0x10f5f: the nine slots
     for (int k = 0; k < 9; ++k) {
-      std::string name = m.names[std::size_t(k)];
-      const bool chosen = k == m.slot && m.state != 1;
+      const int row = m.first + k;
+      const bool chosen = row == m.slot && m.state != 1;
+      std::string name = chosen && m.extended && m.state == 3 ? m.draft : m.names[std::size_t(row)];
       if (chosen) {
         const int p = m.state == 2 ? (k == 8 ? 5 : 3) : (k == 8 ? 4 : 2);
         if (m.state == 3) name += "_  ";
@@ -187,7 +233,10 @@ MenuAction pause_menu_press(PauseMenu& m, LoadedRoom& r, int x, int y, std::int3
         bool hit = false;
         for (int k = 0; k < 9; ++k)
           if (kListTop + 0x12 + k * 0x15 < y && y < kListTop + 0x12 + (k + 1) * 0x15) {
-            m.slot = k;
+            const int row = m.first + k;
+            if (m.extended && m.state == 3 && m.slot != row)
+              m.draft = row == int(m.names.size()) - 1 ? "" : m.names[std::size_t(row)];
+            m.slot = row;
             hit = true;
             if (m.state == 1) {  // 0x10f5f: the slot shown chosen, 0.1 s, then loaded
               m.state = 2;
@@ -214,6 +263,11 @@ MenuAction pause_menu_press(PauseMenu& m, LoadedRoom& r, int x, int y, std::int3
   auto goto_state = [&](int set, int state, const char* header) {
     beep(m, "beep7.mac");
     set_picture_set(m, r, set);
+    if (m.extended) {
+      m.slot = -1;
+      m.first = 0;
+      m.wheel = 0;
+    }
     m.state = state;
     m.header = header;
   };
@@ -281,11 +335,15 @@ MenuAction pause_menu_service(PauseMenu& m, LoadedRoom& r, std::int32_t clock) {
 
 MenuAction pause_menu_key(PauseMenu& m, int ch) {  // 0x11e46
   if (ch == 27) return MenuAction::Close;
-  if (m.state != 3) return MenuAction::None;
-  std::string& name = m.names[std::size_t(m.slot)];
+  if (m.state != 3 || m.slot < 0 || m.pending != MenuAction::None) return MenuAction::None;
+  std::string& name = m.extended ? m.draft : m.names[std::size_t(m.slot)];
   if (ch == 8) {
     if (!name.empty()) name.pop_back();
   } else if (ch == 13) {
+    if (m.extended) {
+      if (name.empty()) name = "Save Game " + std::to_string(slot_number(m));
+      m.names[std::size_t(m.slot)] = name;
+    }
     return MenuAction::Save;
   } else if (name.size() < 0x1e && m.list_font && text_width(*m.list_font, name) <= 0x100) {
     // printable (ctype 0x102880 bit 8) except [ \ ] @ ^ ` { | } ~

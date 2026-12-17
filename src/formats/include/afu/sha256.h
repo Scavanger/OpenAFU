@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Small SHA-256 used by the tests to compare decoded output with reference hashes.
+// Small SHA-256 for save fingerprints and reference checks.
 #pragma once
 #include <cstdint>
 #include <cstring>

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+#include "afu/away/pause_menu.h"
+#include "afu/away/save_slots.h"
+
+namespace fs = std::filesystem;
+using namespace afu::away;
+static int failures = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL %d %s\n", __LINE__, #c); ++failures; } } while (0)
+
+static std::vector<std::uint8_t> bytes(const fs::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  return {(std::istreambuf_iterator<char>(in)), {}};
+}
+
+int main() {
+  const fs::path dir = fs::temp_directory_path() /
+      ("openafu-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  if (!fs::create_directory(dir)) return 1;
+  const std::vector<std::uint8_t> save{1, 2, 3, 4}, changed{1, 2, 4, 3};
+  PauseMenu m;
+  m.names[8] = "Original";
+  const auto idx = pause_menu_index(m);
+  CHECK(idx.size() == 279 && idx[248] == 'O');
+  CHECK(slot_path(dir, 0).filename() == "savegame.0");
+  CHECK(write_slot(dir, 0, save, idx, nullptr) == SaveResult::Failed);
+  const auto path = slot_path(dir, 9);
+  CHECK(path.filename() == "savegame.9");
+  SaveExtras info{"Test \"name\"", 2, {4, 9, 5, 6, 7, 3, 8, 1}};
+  CHECK(write_slot(dir, 9, save, idx, &info) == SaveResult::Saved);
+  CHECK(bytes(path) == save && bytes(dir / "savegame.idx") == idx);
+  auto restored = read_extras(path, save);
+  CHECK(restored && restored->inventory == info.inventory && restored->person == 2);
+  CHECK(!read_extras(path, changed));
+  CHECK(write_slot(dir, 9, {}, idx, nullptr) == SaveResult::Failed && bytes(path) == save);
+  CHECK(write_slot(dir, 9, changed, idx, nullptr) == SaveResult::Saved);
+  CHECK(bytes(path) == changed && !fs::exists(dir / "savegame.9.afu"));
+  CHECK(write_slot(dir, 42, save, {}, &info) == SaveResult::Saved);
+  CHECK(write_slot(dir, 10, save, {}, &info) == SaveResult::Saved);
+  CHECK(bytes(dir / "openafu-10.sav") == save && bytes(dir / "savegame.idx") == idx);
+  std::ofstream(dir / "openafu-010.sav") << "ignore";
+  std::ofstream(dir / "openafu-42.sav.afu") << "damaged";
+  CHECK(!read_extras(slot_path(dir, 42), save));
+  auto slots = extra_slots(dir);
+  CHECK(slots.size() == 2 && slots[0].number == 10 && slots[0].name == info.name &&
+        slots[1].number == 42 && slots[1].name == "Save Game 42");
+  auto order = info.inventory;
+  sync_inventory(order, {9, 3, 8, 4, 6, 2, 11});
+  CHECK((order == std::vector<std::int32_t>{4, 9, 6, 3, 8, 2, 11}));
+  sync_inventory(order, {});
+  CHECK(order.empty());
+
+  LoadedRoom room;
+  pause_menu_press(m, room, 425, 264, 0);
+  scroll_slots(m, 3);
+  CHECK(m.first == 0 && m.names.size() == 9 && slot_number(m) == 1);
+  extend_slots(m, slots);
+  pause_menu_press(m, room, 425, 264, 0);
+  CHECK(pause_menu_key(m, 13) == MenuAction::None);
+  pause_menu_press(m, room, 200, 68, 0);
+  scroll_slots(m, .5f);
+  CHECK(m.first == 0);
+  scroll_slots(m, .5f);
+  CHECK(m.first == 1 && pause_menu_key(m, 13) == MenuAction::None);
+  scroll_slots(m, 100);
+  CHECK(m.first == 3);
+  pause_menu_press(m, room, 200, 235, 0);
+  CHECK(slot_number(m) == 11 && m.draft.empty());
+  CHECK(pause_menu_key(m, 13) == MenuAction::Save && m.names.back() == "Save Game 11");
+  CHECK(pause_menu_index(m) == idx);
+  pause_menu_press(m, room, 205, 264, 0);
+  scroll_slots(m, 100);
+  CHECK(m.first == 2);  // no new slot on Load
+  pause_menu_press(m, room, 200, 235, 0);
+  scroll_slots(m, -100);
+  CHECK(m.first == 2 && slot_number(m) == 42);
+  CHECK(pause_menu_service(m, room, 100) == MenuAction::Load);
+  fs::remove_all(dir);
+  return failures ? 1 : 0;
+}

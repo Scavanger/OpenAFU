@@ -27,7 +27,7 @@
 #include "maps_text.h"
 #include "phaser_text.h"
 #include "conv_text.h"
-#include "sha256.h"
+#include "afu/sha256.h"
 
 namespace fs = std::filesystem;
 

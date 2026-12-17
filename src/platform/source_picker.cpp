@@ -149,7 +149,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   GraphicsSettings& gs = io.graphics;
   const std::vector<lcars::Toggle> toggles = lcars::enhancement_toggles(gs);
   const int toggle_count = int(toggles.size());
-  // the sections of the ENHANCEMENTS page (GRAPHICS, later others), each with its switches: three
+  // the sections of the ENHANCEMENTS page (GRAPHICS and GAMEPLAY), each with its switches: three
   // columns, a heading above each group, the explanation below
   const std::vector<std::string> sections = lcars::toggle_sections(toggles);
   struct SectionLayout {
@@ -208,7 +208,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         if (gl_ok) buttons.push_back({{content_x + 320, 262, 300, 48}, kEnhanced});
       }
       buttons.push_back({{content_x + 640, 262, 220, 48}, kDefaults});
-      if (!graphics || (gl_ok && io.graphics.enhanced))
+      if (gl_ok && io.graphics.enhanced)
         for (int k = 0; k < toggle_count; ++k)
           if (toggle_box[size_t(k)].w > 0) buttons.push_back({toggle_box[size_t(k)], kToggle + k});
     }
@@ -351,10 +351,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       // the introduction; in its place, what the setting pointed at does, or why enhanced cannot be had
       std::string intro =
           "Classic shows every picture as the original drew it. Enhanced lets your graphics card draw it "
-          "sharp, with each improvement below on or off. The game and your saves are the same either way.";
+          "sharp, with each improvement below on or off. Classic uses the original nine save slots.";
       Colour intro_c = kPeach;
       if (!graphics) {
-        intro = "Point at a setting to read about it; click it to change it.";
+        intro = "Gameplay improvements apply in Enhanced mode. Point at a setting for details.";
         for (int k = 0; k < toggle_count; ++k)
           if (inside(toggle_box[size_t(k)], mx, my)) {
             intro = std::string(toggles[k].name) + ": " + toggles[k].about;
@@ -372,7 +372,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           }
       }
       paragraph(intro, 196, intro_c, 2);
-      const bool section_live = !graphics || (io.graphics.enhanced && gl_ok);
+      const bool section_live = io.graphics.enhanced && gl_ok;
       for (const auto& [name, at] : layouts[section].heads)
         small.draw(renderer, name, content_x, at, section_live ? kLilac : dimmed(kLilac));
       for (int k = 0; k < toggle_count; ++k) {  // the switches (GRAPHICS' dimmed with Classic: they do not apply)
@@ -390,7 +390,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       }
       // a short hint beside EXIT and ENGAGE
       std::string about;
-      if (!graphics || (gl_ok && io.graphics.enhanced)) about = "Point at a setting to read about it; click it to change it.";
+      if (section_live) about = "Point at a setting for details. Click it to change it.";
+      else if (!graphics) about = "Choose Enhanced under Graphics to enable these options.";
       else if (!gl_ok) about = "Classic: every picture as the original drew it.";
       else about = "Every picture as the original drew it, 640 by 480, enlarged by whole pixels.";
       paragraph(about, layouts[section].about_y, kPeach, 2, 846 - content_x - 24);

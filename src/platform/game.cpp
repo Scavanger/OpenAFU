@@ -438,7 +438,7 @@ static int session(int argc, char** argv) {
 
   using namespace afu::away;
   if (const char* sp = SDL_getenv("AFU_SAVE")) save_path = fs::u8path(sp);
-  // the save game folder (savegame.0 .. savegame.8, savegame.idx): save\savegame next to this program
+  // the save game folder (savegame.0 .. savegame.9, savegame.idx): save\savegame next to this program
   fs::path save_dir = base / "save" / "savegame";
   if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
   bool temp_save = false;
@@ -449,7 +449,7 @@ static int session(int argc, char** argv) {
   g.next_save.clear();
   // "away_save=2": save number 2 in the save\savegame folder next to this program
   if (const std::string n = save_path.string(); !n.empty() && n.find_first_not_of("0123456789") == std::string::npos)
-    save_path = base / "save" / "savegame" / ("savegame." + n);
+    save_path = save_dir / ("savegame." + n);
   // The start of a game (main/sttng.cpp 0x13c2e -> main/shiploop.cpp 0x1319a): with no save named, the
   // first session is a new game: savegame.0 (the state the original writes when it first runs,
   // SaveGame(-1)) on the bridge with its title, and the menu over it when there are saved games
@@ -479,6 +479,7 @@ static int session(int argc, char** argv) {
     }
   }
   std::optional<SaveGame> save;
+  std::optional<SaveExtras> extras;
   std::vector<CrewSpot> crew = {{kRiker, 203, 265}, {kData, 553, 109}, {kTroi, 569, 109}, {kLaForge, 583, 107}};
   if (!save_path.empty()) {
     std::vector<std::uint8_t> bytes;
@@ -491,6 +492,8 @@ static int session(int argc, char** argv) {
       fs::remove(save_path, ec);
     }
     save = parse_savegame(bytes);
+    if (save && !temp_save && !title_start && g.graphics.enhanced && (g.graphics.remember_crew || g.graphics.remember_items))
+      extras = read_extras(save_path, bytes);
     if (save && SDL_getenv("AFU_SAVEINFO")) {
       std::fprintf(stderr, "save sector %d screen %d mission %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->world34, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
       for (const auto& rec : save->objects[1]) { std::int32_t id; std::memcpy(&id, &rec[0], 4); std::fprintf(stderr, " %x", unsigned(id)); }
@@ -768,6 +771,19 @@ static int session(int argc, char** argv) {
   std::int32_t comp_second_voice = -1;  // when the second greeting starts (0x5785a: 0x3c ticks after the first)
   std::vector<std::string> cbox_for;
   int item_offset = -1;                // first carried item shown (the arrows scroll); -1: the last six
+  std::vector<std::int32_t> display_order;
+  auto carried_items = [&] {
+    std::vector<std::int32_t> all;
+    for (auto* o : host.list_objects(0x80)) {
+      const auto id = r32o(o->m, 0);
+      if (id != 0x7002) all.push_back(id);  // communicator has its own button
+    }
+    if (g.display.enhanced() && g.graphics.remember_items) {
+      sync_inventory(display_order, all);
+      return display_order;
+    }
+    return all;
+  };
   auto fill_panel = [&] {  // portrait and carried items (again after a screen change: new sprite bank)
     if (!panel) return;
     panel->items.clear();
@@ -775,12 +791,7 @@ static int session(int argc, char** argv) {
     set_portrait(*panel, r, host.current_person());
     shown_person = host.current_person();
     if (save || !host.list_objects(0x80).empty()) {
-      std::vector<std::int32_t> all;
-      for (afu::script::Object* o : host.list_objects(0x80)) {  // 0x3986f, not for the communicator
-        std::int32_t id;
-        std::memcpy(&id, &o->m[0], 4);
-        if (id != 0x7002) all.push_back(id);
-      }
+      const auto all = carried_items();
       if (item_offset < 0 && !all.empty()) item_offset = int(all.size()) - 6;  // 0x3986f: the last items show
       item_offset = std::clamp(item_offset, 0, std::max(0, int(all.size()) - 6));
       for (std::size_t k = std::size_t(item_offset); k < all.size() && item_ids.size() < 6; ++k) {
@@ -797,7 +808,6 @@ static int session(int argc, char** argv) {
       add_item(*panel, r, "MEDKIT.SPR");
     }
   };
-  fill_panel();
   if (const char* g = (::g.sessions == 0) ? SDL_getenv("AFU_GOTO") : nullptr) {  // tests: change to that screen at the start ("screen" or "world,screen")
     int w = -1, sc = -1, ent = 0;
     const int got = std::sscanf(g, "%d,%d,%d", &w, &sc, &ent);
@@ -829,6 +839,22 @@ static int session(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", t.c_str());
       });
   }
+  auto crew_down = [&](std::int32_t id) {  // health (phaser data +7) at or below the stun level (+9)
+    afu::script::Object* o = host.object_find(id);
+    return o && o->phaser && std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
+  };
+  if (!ship && save && extras && g.display.enhanced()) {
+    if (g.graphics.remember_items) display_order = extras->inventory;
+    const auto who = extras->person;
+    if (g.graphics.remember_crew && who >= 0 &&
+        std::any_of(crew.begin(), crew.end(), [&](const CrewSpot& c) { return c.who == who; })) {
+      auto* member = host.object_find_loaded(who);
+      if (member && (member->m[4] & 0x20) && !crew_down(who)) host.set_current_person(who);
+    }
+    log_line("Enhanced save loaded. Active crew member " + std::to_string(host.current_person()) +
+             ", saved inventory entries " + std::to_string(display_order.size()));
+  }
+  fill_panel();
   SDL_Window* window = g.window;
   SDL_SetWindowTitle(window, title().c_str());
 
@@ -1025,7 +1051,8 @@ static int session(int argc, char** argv) {
   int title_menu_in = -1;
   {
     std::error_code ec;
-    if (title_actor >= 0 && fs::exists(save_dir / "savegame.idx", ec)) title_menu_in = 2;
+    if (title_actor >= 0 && (fs::exists(save_dir / "savegame.idx", ec) ||
+        (g.display.enhanced() && g.graphics.extra_slots && !extra_slots(save_dir).empty()))) title_menu_in = 2;
   }
   // 0x61d75 starts bridgamb.rac; with the title the menu opens at once and stops it (0x22ce4(0)) until
   // the menu closes, so it is first heard when the game starts
@@ -1182,6 +1209,7 @@ static int session(int argc, char** argv) {
     menu.difficulty = g.difficulty;
     menu.play.clear();
     if (!open_pause_menu(menu, r, idx.size() >= 0x117 ? &idx : nullptr, pause, away_team, menu_clock)) return;
+    if (g.display.enhanced() && g.graphics.extra_slots) extend_slots(menu, extra_slots(save_dir));
     menu_open = true;
     menu_mouse_down = false;
     if (sounds) sounds->stop_bed();  // 0x22ce4(0)
@@ -1197,27 +1225,36 @@ static int session(int argc, char** argv) {
       case MenuAction::Close: close_menu(); break;
       case MenuAction::Quit: close_menu(); running = false; break;
       case MenuAction::Save: {  // 0x10265: savegame.<slot + 1>, then the names (savegame.idx)
-        std::error_code ec;
-        fs::create_directories(save_dir, ec);
+        const int number = slot_number(menu);
+        if (menu.extended && menu.slot == int(menu.names.size()) - 1) {
+          std::error_code ec;
+          if (fs::exists(slot_path(save_dir, number), ec) || ec) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Cannot create this slot. Reopen Save and try again.", window);
+            break;
+          }
+        }
         if (ship) host.sensor_block = afu::bridge::build_sensor_block(bridge.records);
         const auto bytes = host.save_file();
-        bool ok = false;
-        if (std::ofstream out(save_dir / ("savegame." + std::to_string(menu.slot + 1)), std::ios::binary); out) {
-          out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
-          ok = bool(out);
+        SaveExtras info;
+        if (number > 9) info.name = menu.names[std::size_t(menu.slot)];
+        const bool remember = !ship && g.display.enhanced() && (g.graphics.remember_crew || g.graphics.remember_items);
+        if (remember && g.graphics.remember_crew) info.person = host.current_person();
+        if (remember && g.graphics.remember_items) info.inventory = carried_items();
+        const auto index = number <= 9 ? pause_menu_index(menu) : std::vector<std::uint8_t>{};
+        const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 ? &info : nullptr);
+        if (result == SaveResult::Failed) {
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Could not write the saved game. Check the save folder and available space.", window);
+          break;
         }
-        if (ok) {
-          const auto idx = pause_menu_index(menu);
-          if (std::ofstream out(save_dir / "savegame.idx", std::ios::binary); out)
-            out.write(reinterpret_cast<const char*>(idx.data()), std::streamsize(idx.size()));
-        }
+        if (result == SaveResult::Incomplete)
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenAFU", "Game saved, but the name or extra details could not be written.", window);
         close_menu();
         break;
       }
       case MenuAction::Load:
       case MenuAction::NewGame: {  // 0x10081: savegame.<slot + 1>; a new game loads savegame.0
-        const int n = a == MenuAction::Load ? menu.slot + 1 : 0;
-        const fs::path p = save_dir / ("savegame." + std::to_string(n));
+        const int n = a == MenuAction::Load ? slot_number(menu) : 0;
+        const fs::path p = slot_path(save_dir, n);
         const auto bytes = read_file(p);
         auto parsed = bytes.empty() ? std::nullopt : parse_savegame(bytes);
         if (!parsed) {  // "Load game error": back to choosing a game
@@ -1255,10 +1292,6 @@ static int session(int argc, char** argv) {
   };
   // ---- the mouse, as objects/awayteam.cpp handles it (0x37f93 picture, 0x3928c item slots,
   // 0x38e38 mode buttons, 0x388ec portrait, 0x38fbd right button and keys)
-  auto crew_down = [&](std::int32_t id) {  // health (phaser data +7) at or below the stun level (+9)
-    afu::script::Object* o = host.object_find(id);
-    return o && o->phaser && std::int8_t((*o->phaser)[7]) <= std::int8_t((*o->phaser)[9]);
-  };
   // 0x378c4: "Use X on Y" with the object's own verb and preposition when its text ends in
   // "-verb-prep-" (byte 0xbe '-'); "Verb X" when there is no second object or no preposition
   auto use_text = [&](std::int32_t first, std::int32_t second) {
@@ -1288,8 +1321,7 @@ static int session(int argc, char** argv) {
     host.f36f51(true);
     show_current();
   };
-  // (a game loaded from the menu is no different: 0xae294 sets the saved current person, but the away
-  // screen then starts with 0x3bcf1, whose 0xab0f9 pick above replaces it - checked against the original)
+  // Without matching enhanced details, 0x3bcf1 uses the original 0xab0f9 crew choice above.
   int last_pointer = 6;              // the pointer picture shown last (the panel keeps it)
   auto set_mode = [&](Mode m) {  // 0x38e38 / 0x38fbd: another mode drops the item in hand
     if (!panel) return;
@@ -2900,7 +2932,8 @@ static int session(int argc, char** argv) {
           mouse_y = pl.y;
         }
         if (pl.x >= 6000) {  // tests: 6000 + n turns the mouse wheel by y - 100 notches
-          wheel(float(pl.y - 100));
+          if (menu_open) scroll_slots(menu, float(100 - pl.y));
+          else wheel(float(pl.y - 100));
         } else if (pl.x >= 4000) {  // tests: x + 4000 presses the button there, x + 5000 lets it go there
           mouse_x = pl.x % 1000;
           mouse_y = pl.y;
@@ -3213,9 +3246,16 @@ static int session(int argc, char** argv) {
           case SDL_EVENT_QUIT: running = false; break;
           case SDL_EVENT_KEY_DOWN:
             if (e.key.key == SDLK_F11) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+            else if (e.key.key == SDLK_HOME || e.key.key == SDLK_END)
+              scroll_slots(menu, float(menu.names.size()) * (e.key.key == SDLK_HOME ? -1 : 1));
+            else if (e.key.key == SDLK_PAGEUP || e.key.key == SDLK_PAGEDOWN)
+              scroll_slots(menu, e.key.key == SDLK_PAGEUP ? -9.f : 9.f);
             else if (e.key.key == SDLK_ESCAPE) menu_act(pause_menu_key(menu, 27));
             else if (e.key.key == SDLK_BACKSPACE) menu_act(pause_menu_key(menu, 8));
             else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) menu_act(pause_menu_key(menu, 13));
+            break;
+          case SDL_EVENT_MOUSE_WHEEL:
+            scroll_slots(menu, e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? e.wheel.y : -e.wheel.y);
             break;
           case SDL_EVENT_TEXT_INPUT:
             for (const char* t = e.text.text; t && *t; ++t)

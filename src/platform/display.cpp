@@ -41,7 +41,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "settings="};
+                                    "planetlight=", "planetrelief=", "planetair=", "extraslots=", "remembercrew=", "rememberitems=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -67,6 +67,9 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "smoothlines=")) smooth_lines = on("smoothlines=");
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
+  else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
+  else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
+  else if (starts_with(line, "rememberitems=")) remember_items = on("rememberitems=");
   else if (starts_with(line, "wheelzoom=")) wheel_zoom = on("wheelzoom=");
   else if (starts_with(line, "smoothturning=")) smooth_turning = on("smoothturning=");
   else if (starts_with(line, "planets=")) planets = on("planets=");
@@ -113,6 +116,9 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("smoothlines=", smooth_lines, d.smooth_lines);
   onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
   onoff("depthfade=", depth_fade, d.depth_fade);
+  onoff("extraslots=", extra_slots, d.extra_slots);
+  onoff("remembercrew=", remember_crew, d.remember_crew);
+  onoff("rememberitems=", remember_items, d.remember_items);
   onoff("wheelzoom=", wheel_zoom, d.wheel_zoom);
   onoff("smoothturning=", smooth_turning, d.smooth_turning);
   onoff("planets=", planets, d.planets);

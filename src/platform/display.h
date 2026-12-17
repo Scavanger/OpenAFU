@@ -46,6 +46,9 @@ struct GraphicsSettings {
   bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
+  bool extra_slots = true;
+  bool remember_crew = true;
+  bool remember_items = true;
   bool wheel_zoom = true;       // wheelzoom=on | off: (star maps) the mouse wheel brings the charts nearer
   bool smooth_turning = true;   // smoothturning=on | off: (star maps) the charts turn in parts of a degree
   bool planets = true;          // planets=on | off: astrogation's turning planet drawn by the card as a sphere

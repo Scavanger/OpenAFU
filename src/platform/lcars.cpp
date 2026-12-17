@@ -115,6 +115,18 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->planet_air = !g->planet_air; },
        "Worlds with air get a thin glowing rim. Not in the original.",
        [g] { return g->planets; }},
+      {"SAVED GAMES", "EXTRA SLOTS", [g] { return std::string(g->extra_slots ? "ON" : "OFF"); },
+       [g] { g->extra_slots = !g->extra_slots; },
+       "Scroll past the nine original slots or press End to create another save. Turning this off hides extra slots.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
+      {"SAVED GAMES", "CREW MEMBER", [g] { return std::string(g->remember_crew ? "ON" : "OFF"); },
+       [g] { g->remember_crew = !g->remember_crew; },
+       "Remember which away team member you were controlling when you saved.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
+      {"SAVED GAMES", "ITEM ORDER", [g] { return std::string(g->remember_items ? "ON" : "OFF"); },
+       [g] { g->remember_items = !g->remember_items; },
+       "Keep the order of your carried items when you load a saved game.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
   };
 }
 

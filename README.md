@@ -15,9 +15,17 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 
    OpenAFU checks your choice at once and shows what it found. Press **ENGAGE** (or Enter) to begin. It remembers your choice: from then on the launcher opens ready, and Enter starts the game.
 
-   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3): space combat's 3D is then drawn sharp at your screen's resolution, with smooth edges; the star maps and the planets follow. Each improvement has its own switch on that page (point at one to see what it does), grouped in sections: GRAPHICS for now, with more sections to come for enhancements that are not about drawing. Every improvement is on until you turn it off; **DEFAULTS** turns them all back on. If your graphics card cannot do it, OpenAFU uses Classic by itself.
+   The launcher's **ENHANCEMENTS** page chooses how OpenAFU draws: **Classic** shows every picture exactly as the original game drew it; **Enhanced** lets your graphics card draw the window (OpenGL 3.3): space combat's 3D is then drawn sharp at your screen's resolution, with smooth edges; the star maps and the planets follow. Each improvement has its own switch on that page (point at one to see what it does), grouped under GRAPHICS and GAMEPLAY. Every improvement is on until you turn it off; **DEFAULTS** turns them all back on. If your graphics card cannot do it, OpenAFU uses Classic by itself.
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
+
+## Saved games
+
+Press Esc and choose SAVE. In Enhanced mode, scroll down or press End to reach **+ New save**. Click it, type a name and press Enter. To replace an existing save, click its name and press Enter. Use the wheel, Page Up, Page Down, Home or End in either list.
+
+The first nine slots are shared with the original game. Classic mode shows just those nine. OpenAFU stores additional slots as `openafu-10.sav`, `openafu-11.sav` and so on in `save/savegame`. To use one in the original, copy its .sav file into a free numbered slot in the original's save folder, for example `savegame.3`. The original displays its own name for that slot.
+
+Enhanced mode remembers your away team member and item order. Keep the matching `.afu` files when backing up your saves. They also hold the names of extra slots. If a companion file is missing or belongs to an older save, the game uses its usual crew selection and item order.
 
 ## Keys
 
@@ -37,6 +45,9 @@ All other keys and the mouse work as in the original game, with two additions in
 | `game=<folder or CD image>` | Your game copy (written by the launcher) |
 | `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
+| `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
+| `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |
+| `rememberitems=on` or `off` | Enhanced mode remembers the order of carried items. |
 | `resolution=full` or `game` | Enhanced: 3D at the window's resolution, or at the game's 640 × 480 |
 | `antialiasing=4`, `8` or `off` | Enhanced: smoothing of the 3D's edges |
 | `subpixel=on` or `off` | Enhanced: 3D shapes placed between pixels (off: snapped to whole pixels as in the original) |

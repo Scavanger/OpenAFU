@@ -2,6 +2,10 @@ add_executable(afu-unit-tests unit_tests.cpp)
 target_link_libraries(afu-unit-tests PRIVATE afu-game)
 add_test(NAME unit COMMAND afu-unit-tests)
 
+add_executable(afu-save-slot-tests save_slot_tests.cpp)
+target_link_libraries(afu-save-slot-tests PRIVATE afu-game)
+add_test(NAME save_slots COMMAND afu-save-slot-tests)
+
 add_executable(afu-golden-tests golden_test.cpp)
 target_link_libraries(afu-golden-tests PRIVATE afu-formats)
 add_test(NAME golden COMMAND afu-golden-tests)

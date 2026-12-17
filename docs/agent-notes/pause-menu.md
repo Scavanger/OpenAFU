@@ -16,8 +16,16 @@ Opened by Esc (0x38fbd → 0x38b54) or the panel's computer button (0,0x1a5)-(0x
 - Sound: effects column x 0xb0..0x12e, music 0x14f..0x1cc, y 0x52..0xf2; value (0xf4−y)×0x7fff/0xa2, below 800 → 0; follows the mouse while the button is held. Native applies effects to sounds and voices, music to the sound bed.
 - Name typing (0x11e46): Enter saves, backspace deletes, Esc closes the menu (any state); at most 0x1e characters and text width ≤ 0x100; @ [ \ ] ^ ` and 0x7b and above are refused.
 - Files: savegame.<slot+1> for both load (0x10081) and save (0x10265); NEW loads savegame.0; savegame.idx holds 9 × 0x1f names ("Save Game n" when missing). A failed load returns to the list (state 1) keeping the current picture set, as the original does. Quit YES closes the game.
-- Loading from the menu while away: current person = the saved one, then the next in the team (0xae294 → 0x36f51(1)). Native restarts its session from the file; the window stays.
+- Without enhanced state, 0x3bcf1 chooses the starting team member with 0xab0f9. Native restarts its session from the file and keeps the window.
 - Native only: a save made on the bridge showed a message (the bridge was not native yet at the time; since done: "The pause menu loads bridge saves").
+
+## Enhanced saves (0.3 development)
+
+The original slot names still occupy nine 31-byte records. The first nine rows map to slots 1 through 9, followed by existing OpenAFU slots in numeric order. Save adds one new row at the end. The list tracks the visible offset separately from the selected row. Scrolling a selection offscreen cancels editing so Enter cannot overwrite an unseen slot.
+
+`save_slots.cpp` writes the original bytes and keeps optional details beside them in `savegame.N.afu` or `openafu-N.sav.afu`. The first line holds OpenAFU-1 and the SHA-256 of the whole save. The next line holds a quoted extra-slot name. The last line holds the crew ID (-1 for none), item count and display-order IDs. Only slot labels are read when listing files. The loader verifies the hash before applying crew and item data. New items follow existing items and removed items drop out. Inventory display order never rewrites the host's list 0x80.
+
+For compatibility checks, copy an extra .sav to a spare numbered slot in an isolated emulator save folder. Load it in the original, overwrite it via the original menu, then reload in OpenAFU with the earlier companion still in place. The original choice of crew should return.
 
 ## Checks
 - Harness screens (fx/mm*.png, mq.ppm.*): main, load list, save naming with a typed letter, sound levels — identical pixel for pixel except the pointer and the light phase.

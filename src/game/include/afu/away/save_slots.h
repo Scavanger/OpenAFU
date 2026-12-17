@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace afu::away {
+
+struct SaveExtras {
+  std::string name;
+  std::int32_t person = -1;
+  std::vector<std::int32_t> inventory;
+};
+
+// 0 is New Game, 1..9 belong to the original. Extra numbers need not be contiguous.
+struct ExtraSlot {
+  int number;
+  std::string name;
+};
+std::filesystem::path slot_path(const std::filesystem::path& dir, int number);
+std::vector<ExtraSlot> extra_slots(const std::filesystem::path& dir);
+std::optional<SaveExtras> read_extras(const std::filesystem::path& path, std::span<const std::uint8_t> save);
+
+// Write the original bytes unchanged. A companion file failure is reported separately.
+enum class SaveResult { Failed, Incomplete, Saved };
+SaveResult write_slot(const std::filesystem::path& dir, int number, std::span<const std::uint8_t> save,
+                      std::span<const std::uint8_t> index, const SaveExtras* extras);
+
+// Keep only items still carried. New items follow in the game's order.
+void sync_inventory(std::vector<std::int32_t>& order, const std::vector<std::int32_t>& carried);
+
+}  // namespace afu::away
