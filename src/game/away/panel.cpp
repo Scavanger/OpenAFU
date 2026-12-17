@@ -21,8 +21,7 @@ void blit(sprite::Canvas& c, const IndexedBitmap& b, int x, int y) {
     for (std::uint32_t col = 0; col < b.width; ++col) {
       const std::uint8_t v = b.pixels[row * b.width + col];
       const int tx = x + int(col), ty = y + int(row);
-      if (v != kBitmapTransparent && tx >= 0 && tx < c.width && ty >= 0 && ty < c.height)
-        c.pixels[std::size_t(ty) * std::size_t(c.width) + std::size_t(tx)] = v;
+      if (v != kBitmapTransparent) c.put(tx, ty, v);
     }
 }
 
@@ -99,8 +98,8 @@ void draw(Panel& p, LoadedRoom& r, sprite::Canvas& c) {
         if (p.health < threshold) v = 132;
         else if (p.stun < threshold) v = 196;
         else v = (k == 0 || k == 4) ? 162 : 163;
-        c.pixels[std::size_t(426 + band * 2) * 640 + std::size_t(100 + k)] = v;
-        c.pixels[std::size_t(427 + band * 2) * 640 + std::size_t(100 + k)] = 128;
+        c.put(100 + k, 426 + band * 2, v);
+        c.put(100 + k, 427 + band * 2, 128);
       }
     }
   if (!p.has_phaser) {

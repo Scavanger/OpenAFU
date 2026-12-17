@@ -19,6 +19,30 @@ struct Canvas {
   std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(640 * 480);
   // Clip box (globals 0x1041a8..0x1041ae): left, top, right (drawn), bottom (not drawn by the scaled drawer).
   int clip_left = 0, clip_top = 0, clip_right = 639, clip_bottom = 479;
+
+  // Optional Enhanced layer. Zero is transparent, 1..256 encode all VGA indices.
+  std::span<std::uint16_t> plane{};
+  int pad = 0;
+  // Original positions stay inside 640 until the player moves a window.
+  bool floating = false;
+  int box_left(int x, int w, int overhang = 0) const {
+    if (!floating) return x < width - w ? x : width - w;
+    const int lo = -pad + overhang, hi = width + pad - w;
+    return x < lo ? lo : x > hi ? hi : x;
+  }
+  void put(int x, int y, std::uint8_t value) {
+    if (y < 0 || y >= height || x < -pad || x >= width + pad) return;
+    if (x >= 0 && x < width) pixels[std::size_t(y * width + x)] = value;
+    if (!plane.empty()) plane[std::size_t(y * (width + 2 * pad) + x + pad)] = value + 1;
+  }
+  void invert(int x, int y) {
+    if (y < 0 || y >= height || x < -pad || x >= width + pad) return;
+    if (x >= 0 && x < width) put(x, y, pixels[std::size_t(y * width + x)] ^ 0xff);
+    else {
+      auto& v = plane[std::size_t(y * (width + 2 * pad) + x + pad)];
+      v = v ? 257 - v : 256;
+    }
+  }
 };
 
 // A picture as the original's buffer holds it: one palette index per pixel, blank pixels as the blank index.

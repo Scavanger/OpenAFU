@@ -63,7 +63,7 @@ void draw(Canvas& c, const Picture& p, int x, int y) {
     for (int col = 0; col < p.width; ++col) {
       const int tx = x + col;
       const std::uint8_t v = p.pixels[std::size_t(row) * std::size_t(p.width) + std::size_t(col)];
-      if (v != kTransparent && tx >= 0 && tx < c.width) c.pixels[std::size_t(ty) * std::size_t(c.width) + std::size_t(tx)] = v;
+      if (v != kTransparent) c.put(tx, ty, v);
     }
   }
 }
@@ -100,8 +100,7 @@ void draw_scaled(Canvas& c, const Picture& p, int x, int y, int scale) {
       if (src >= p.pixels.size()) continue;
       const std::uint8_t v = p.pixels[src];
       const int tx = x + col, ty = y + row;
-      if (v != kTransparent && tx >= 0 && tx < c.width && ty >= 0 && ty < c.height)
-        c.pixels[std::size_t(ty) * std::size_t(c.width) + std::size_t(tx)] = v;
+      if (v != kTransparent) c.put(tx, ty, v);
     }
   }
 }
@@ -176,7 +175,7 @@ void draw_direct(Canvas& c, PictureSource& pictures, int x, int y, int w, int h,
   auto put = [&](int n, int colour) {
     if (colour == key) { col += n; return; }
     for (int k = 0; k < n; ++k, ++col)
-      if (col >= 0 && col < c.width && row >= 0 && row < c.height) c.pixels[std::size_t(row) * std::size_t(c.width) + std::size_t(col)] = std::uint8_t(colour);
+      c.put(col, row, std::uint8_t(colour));
   };
   auto take = [&](int n) { bits <<= n; have -= n; };
   for (;;) {

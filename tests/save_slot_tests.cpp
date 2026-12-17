@@ -36,6 +36,13 @@ int main() {
   auto restored = read_extras(path, save);
   CHECK(restored && restored->inventory == info.inventory && restored->person == 2);
   CHECK(!read_extras(path, changed));
+  CHECK(restored && !restored->speech_x && !restored->choice_x);
+  info.speech_x = -147;
+  info.choice_x = 678;
+  CHECK(write_slot(dir, 9, save, idx, &info) == SaveResult::Saved);
+  restored = read_extras(path, save);
+  CHECK(restored && restored->speech_x == -147 && restored->choice_x == 678);
+  CHECK(bytes(path) == save && !read_extras(path, changed));
   CHECK(write_slot(dir, 9, {}, idx, nullptr) == SaveResult::Failed && bytes(path) == save);
   CHECK(write_slot(dir, 9, changed, idx, nullptr) == SaveResult::Saved);
   CHECK(bytes(path) == changed && !fs::exists(dir / "savegame.9.afu"));

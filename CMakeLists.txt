@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(OpenAFU VERSION 0.3.0 LANGUAGES CXX)
-set(AFU_VERSION_TEXT "0.3.0-dev-saves")  # shown in the window title and the log
+set(AFU_VERSION_TEXT "0.3.0-dev-canvas")  # shown in the window title and the log
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

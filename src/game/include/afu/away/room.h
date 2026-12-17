@@ -2,6 +2,7 @@
 // Behaviour follows the original (objects/regions.cpp, newobj/screen.cpp, lib/sprite.cpp); original
 // addresses are given at each function.
 #pragma once
+#include "afu/sprite/layers.h"
 #include <cstring>
 #include <cstdint>
 #include <filesystem>
@@ -212,6 +213,6 @@ void settle(Room& room, SpriteBank& bank, Actor& a);
 // One sprite as its window shows it: its kept picture (the first picture of a many-picture set with the later
 // ones drawn over it, 0x2678a's retained frames) when it has one, else its current picture.
 void draw_actor(sprite::Canvas& canvas, Actor& a, SpriteBank& bank);
-void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas);
+void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas, sprite::Layers* layers = nullptr);
 
 }  // namespace afu::away

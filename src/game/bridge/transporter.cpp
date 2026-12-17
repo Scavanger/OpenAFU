@@ -61,7 +61,7 @@ bool walking(const Actor& a) { return a.path.has_value(); }  // 0x3cc3c
 
 void fill(sprite::Canvas& c, int x0, int y0, int x1, int y1, std::uint8_t v) {  // ClearRows (inclusive)
   for (int y = std::max(0, y0); y <= std::min(479, y1); ++y)
-    for (int x = std::max(0, x0); x <= std::min(639, x1); ++x) c.pixels[std::size_t(y) * 640 + std::size_t(x)] = v;
+    for (int x = std::max(0, x0); x <= std::min(639, x1); ++x) c.put(x, y, v);
 }
 
 void sound(Transporter& t, away::LoadedRoom& r, const char* name, int volume = 0x7fff) {
@@ -560,8 +560,8 @@ void health_bar(sprite::Canvas& c, int x, int y, int health, int stun) {  // 0x3
       if (health < threshold) v = 132;
       else if (stun < threshold) v = 196;
       else v = (k == 0 || k == 4) ? 162 : 163;
-      c.pixels[std::size_t(y + band * 2) * 640 + std::size_t(x + k)] = v;
-      c.pixels[std::size_t(y + 1 + band * 2) * 640 + std::size_t(x + k)] = 128;
+      c.put(x + k, y + band * 2, v);
+      c.put(x + k, y + 1 + band * 2, 128);
     }
   }
 }

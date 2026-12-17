@@ -128,6 +128,33 @@ in vec2 v_uv;
 out vec4 colour;
 void main() { colour = vec4(texture(screen, v_uv).rgb, 1.0); })";
 
+// 480 logical rows, projected straight onto the drawable. Only the interface
+// extends beyond the room. Zero coverage and palette index zero are distinct.
+const char* kLayersFs = R"(#version 330 core
+uniform usampler2D background, actors, ui;
+uniform sampler2D palette;
+uniform vec2 origin, sizePx;
+out vec4 colour;
+vec4 resolve(uint v) {
+  if (v == 0u) return vec4(0);
+  return vec4(texelFetch(palette, ivec2(int(v - 1u),0),0).rgb, 1);
+}
+void main() {
+  // Exact pixel centres. A floating-point reciprocal can round a texel
+  // boundary down by one row at common fractional scales such as 1080p.
+  ivec2 pos = ivec2(gl_FragCoord.x - origin.x - 0.5, origin.y - gl_FragCoord.y - 0.5);
+  ivec2 num = (pos * 2 + 1) * ivec2(320,240);
+  ivec2 p = num / ivec2(sizePx);
+  if (num.x < 0) p.x = -1 - ((-1 - num.x) / int(sizePx.x));
+  ivec2 q = p + ivec2((textureSize(ui,0).x - 640) / 2, 0);
+  bool room = p.x >= 0 && p.x < 640;
+  vec3 base = room ? texelFetch(palette, ivec2(int(texelFetch(background,p,0).r),0),0).rgb : vec3(0);
+  vec4 actor = room ? resolve(texelFetch(actors,p,0).r) : vec4(0);
+  vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x) ? resolve(texelFetch(ui,q,0).r) : vec4(0);
+  vec3 world = mix(base, actor.rgb, actor.a);
+  colour = vec4(mix(world, overlay.rgb, overlay.a), 1);
+})";
+
 // The 3D: positions in the game's screen pixels; the depth is the game's 1/z (greater is nearer).
 const char* kSceneVs = R"(#version 330 core
 layout(location = 0) in vec2 pos;
@@ -541,6 +568,13 @@ bool GlView::init(SDL_Window* window) {
   screen_prog_ = compile(kScreenVs, kScreenFs, error_);
   scene_prog_ = screen_prog_ ? compile(kSceneVs, kSceneFs, error_) : 0;
   if (!scene_prog_) return false;
+  layers_prog_ = compile(kScreenVs, kLayersFs, error_);
+  if (!layers_prog_) return false;
+  gl.UseProgram(layers_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "background"), 0);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "actors"), 1);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "ui"), 2);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "palette"), 3);
   for (int k = 0; k < 2; ++k) {
     const std::string head = std::string("#version 330 core\n#define INTERP ") + (k ? "smooth" : "noperspective") + "\n";
     const std::string vs = head + kScene3Vs, fs = head + kScene3Fs;
@@ -587,6 +621,8 @@ bool GlView::init(SDL_Window* window) {
   gl.Uniform1i(gl.GetUniformLocation(screen_prog_, "screen"), 0);
 
   gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  layers_tex_[0] = make_texture(GL_R8UI, 640, 480, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
+  layers_tex_[1] = make_texture(GL_R16UI, 640, 480, GL_RED_INTEGER, GL_UNSIGNED_SHORT, GL_NEAREST);
   atlas_ = make_texture(GL_R8UI, kAtlas, kAtlas, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
   shade_tex_ = make_texture(GL_R8UI, 256, 33, GL_RED_INTEGER, GL_UNSIGNED_BYTE, GL_NEAREST);
   palette_tex_ = make_texture(GL_RGBA8, 256, 1, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
@@ -795,6 +831,46 @@ void fit(int w, int h, int& x, int& y, int& pw, int& ph) {
   y = (h - ph) / 2;
 }
 }  // namespace
+
+void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette) {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  if (w < 2 || h < 2) return;
+  const auto view = sprite::Layout::fit(w, h);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_BLEND);
+  gl.ClearColor(0, 0, 0, 1);
+  gl.Clear(GL_COLOR_BUFFER_BIT);
+  gl.Viewport(0, h - view.y - view.h, w, view.h);
+  gl.UseProgram(layers_prog_);
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "origin"), float(view.x), float(h - view.y));
+  gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "sizePx"), float(view.w), float(view.h));
+
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, layers_tex_[0]);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_RED_INTEGER, GL_UNSIGNED_BYTE, layers.background.data());
+  gl.ActiveTexture(GL_TEXTURE1);
+  gl.BindTexture(GL_TEXTURE_2D, layers_tex_[1]);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_RED_INTEGER, GL_UNSIGNED_SHORT, layers.actors.data());
+  gl.ActiveTexture(GL_TEXTURE2);
+  if (ui_width_ != layers.width()) {
+    if (layers_tex_[2]) gl.DeleteTextures(1, &layers_tex_[2]);
+    ui_width_ = layers.width();
+    layers_tex_[2] = make_texture(GL_R16UI, ui_width_, 480, GL_RED_INTEGER, GL_UNSIGNED_SHORT, GL_NEAREST);
+  }
+  gl.BindTexture(GL_TEXTURE_2D, layers_tex_[2]);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ui_width_, 480, GL_RED_INTEGER, GL_UNSIGNED_SHORT, layers.ui.data());
+  gl.ActiveTexture(GL_TEXTURE3);
+  gl.BindTexture(GL_TEXTURE_2D, palette_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_BGRA, GL_UNSIGNED_BYTE, palette);
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_overlay(view.x, h - view.y - view.h, view.w, view.h);
+  SDL_GL_SwapWindow(window_);
+}
 
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
                      const uint32_t palette[256]) {
@@ -1945,10 +2021,11 @@ bool GlView::capture_planet(const uint32_t* rgb, const astro::PlanetScene& plane
 void GlView::to_game(float wx, float wy, float& gx, float& gy) const {
   int w = 0, h = 0;
   SDL_GetWindowSize(window_, &w, &h);
-  int x, y, pw, ph;
-  fit(w, h, x, y, pw, ph);
-  gx = pw > 0 ? (wx - float(x)) * 640.0f / float(pw) : 0;
-  gy = ph > 0 ? (wy - float(y)) * 480.0f / float(ph) : 0;
+  int pw = 0, ph = 0;
+  SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+  const auto view = sprite::Layout::fit(pw, ph);
+  gx = w > 0 ? view.game_x(wx * float(pw) / float(w)) : 0;
+  gy = h > 0 ? view.game_y(wy * float(ph) / float(h)) : 0;
 }
 
 }  // namespace afu::platform

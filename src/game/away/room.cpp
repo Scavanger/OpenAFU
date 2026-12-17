@@ -552,7 +552,7 @@ void draw_actor(sprite::Canvas& canvas, Actor& actor, SpriteBank& bank) {
         const std::uint8_t v = a->custom[std::size_t(y) * std::size_t(w) + std::size_t(x)];
         const int tx = x0 + x, ty = y0 + y;
         if (v != 0x0d && tx >= 0 && tx < canvas.width && ty >= 0 && ty < canvas.height)
-          canvas.pixels[std::size_t(ty) * std::size_t(canvas.width) + std::size_t(tx)] = v;
+          canvas.put(tx, ty, v);
       }
     return;
   }
@@ -564,13 +564,13 @@ void draw_actor(sprite::Canvas& canvas, Actor& actor, SpriteBank& bank) {
   if (!a->retained.empty() && !a->bson && !(flags & (spr::kScaled | spr::kSecondary)) &&
       !(a->s[spr::kWinFlags2] & 1) && a->retained.size() == canvas.pixels.size()) {
     for (std::size_t i = 0; i < a->retained.size(); ++i)
-      if (a->retained[i] != 0x0d) canvas.pixels[i] = a->retained[i];
+      if (a->retained[i] != 0x0d) canvas.put(int(i) % canvas.width, int(i) / canvas.width, a->retained[i]);
     return;
   }
   sprite::draw_sprite(canvas, a->s, bank);
 }
 
-void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
+void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas, sprite::Layers* layers) {
   std::copy(room.background.begin(), room.background.end(), canvas.pixels.begin());
   std::vector<Actor*> order;
   for (Actor& a : room.actors) order.push_back(&a);
@@ -584,9 +584,10 @@ void draw(Room& room, SpriteBank& bank, sprite::Canvas& canvas) {
     draw_actor(canvas, *a, bank);
   }
   if (!overlay_done) room.overlay(canvas);
+  if (layers) layers->interface(canvas);
   if (room.screen_text.size() == canvas.pixels.size())
     for (std::size_t i = 0; i < canvas.pixels.size(); ++i)
-      if (room.screen_text[i] >= 0) canvas.pixels[i] = std::uint8_t(room.screen_text[i]);
+      if (room.screen_text[i] >= 0) canvas.put(int(i) % canvas.width, int(i) / canvas.width, std::uint8_t(room.screen_text[i]));
 }
 
 }  // namespace afu::away

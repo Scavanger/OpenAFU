@@ -39,7 +39,13 @@ std::optional<SaveExtras> decode(const fs::path& path, std::span<const std::uint
   e.inventory.resize(count);
   for (auto& id : e.inventory)
     if (!(in >> id)) return {};
-  if (!(in >> std::ws).eof()) return {};
+  if (!(in >> std::ws).eof()) {
+    std::string tag;
+    int speech, choice;
+    if (!(in >> tag >> speech >> choice) || tag != "wide" || !(in >> std::ws).eof()) return {};
+    if (speech >= -1728 && speech < 2368) e.speech_x = speech;
+    if (choice >= -1728 && choice < 2368) e.choice_x = choice;
+  }
   return e;
 }
 
@@ -105,6 +111,8 @@ SaveResult write_slot(const fs::path& dir, int number, std::span<const std::uint
         << std::quoted(extras->name) << '\n' << extras->person << ' ' << extras->inventory.size();
     for (auto id : extras->inventory) out << ' ' << id;
     out << '\n';
+    if (extras->speech_x || extras->choice_x)
+      out << "wide " << extras->speech_x.value_or(-4096) << ' ' << extras->choice_x.value_or(-4096) << '\n';
     const auto text = out.str();
     if (!replace_file(companion(path), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()})) ok = false;
   } else {

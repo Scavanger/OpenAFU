@@ -7,6 +7,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include "afu/sprite/layers.h"
 
 #include <cstdint>
 #include <functional>
@@ -46,6 +47,7 @@ struct GraphicsSettings {
   bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
+  bool wide_canvas = true;
   bool extra_slots = true;
   bool remember_crew = true;
   bool remember_items = true;
@@ -101,6 +103,8 @@ class Display {
   // Shows a whole picture (0x00RRGGBB, width x height), filling the 4:3 screen: the game's 640 x 480 or
   // a film's 320 x 200.
   void present(const std::uint32_t* rgb, int width, int height);
+  sprite::Layout layout() const;
+  void present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb);
   // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the
   // frame's recorded 3D, drawn with `palette`), the 3D is drawn by the graphics card.
   void present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene, const std::uint32_t* palette);
@@ -162,6 +166,7 @@ class Display {
   GraphicsSettings settings_;
   std::string save_next_;
   void save_kept();
+  void save_capture(std::vector<std::uint32_t>& px, int w, int h);
   std::vector<std::uint32_t> last_;
   int last_w_ = 0, last_h_ = 0;
   std::function<void(const std::string&)> check_report_;

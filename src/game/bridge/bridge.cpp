@@ -401,7 +401,7 @@ void draw_style_frame(sprite::Canvas& c, const away::SpeechArt& art, int x0, int
   };
   for (int y = y0 + 16; y <= y1 - 16; ++y)
     for (int x = x0 + 40; x <= x1 - 16; ++x)
-      if (x >= 0 && x < c.width && y >= 0 && y < c.height) c.pixels[std::size_t(y * c.width + x)] = 0x80;
+      c.put(x, y, 0x80);
   for (int x = x0 + 40 + 4; x <= x1 - 16 - 4 + 1; x += 8) {
     put(21, x, y0 + 8);
     put(22, x, y1 - 8 + 1);
@@ -425,7 +425,7 @@ std::vector<std::array<int, 4>> draw_menu(sprite::Canvas& c, const away::SpeechA
   const int n = int(items.size());
   const int inner_w = (w + 4 + 7) / 8 * 8, inner_h = (n * 20 - 4 + 8 + 5) / 6 * 6;
   const int width = inner_w + 56, height = inner_h + 32;
-  if (x + width >= 640) x = 640 - width;
+  x = c.box_left(x, width);
   if (y + height >= 480) y = 480 - height;
   draw_style_frame(c, art, x, y, x + width - 1, y + height - 1);
   if (frame) *frame = {x, y, x + width - 1, y + height - 1};

@@ -104,8 +104,7 @@ void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string
         const std::uint8_t v = g->pixels[std::size_t(gy * g->width + gx)];
         if (!v) continue;
         const int px = x + gx, py = y + gy;
-        if (px < 0 || px >= c.width || py < 0 || py >= c.height) continue;
-        c.pixels[std::size_t(py * c.width + px)] = f.type == 0 ? ink : v;
+        c.put(px, py, f.type == 0 ? ink : v);
       }
     x += g->width;
   }
@@ -114,7 +113,7 @@ void draw_text(sprite::Canvas& c, const Font& f, int x, int y, const std::string
 void draw_frame(sprite::Canvas& c, const SpeechArt& art, int left, int top, int width, int height) {
   for (int y = top + 4; y < top + height - 4; ++y)
     for (int x = left + 4; x < left + width - 4; ++x)
-      if (x >= 0 && x < c.width && y >= 0 && y < c.height) c.pixels[std::size_t(y * c.width + x)] = art.fill;
+      c.put(x, y, art.fill);
   const int right = left + width - 8, bottom = top + height - 8;
   for (int x = left + 8; x < right; x += 8) {
     blit(c, art.dialog[4], std::min(x, right - 8), top);
@@ -139,7 +138,7 @@ std::array<int, 4> draw_speech(sprite::Canvas& c, const SpeechArt& art, const st
   // one or two lines: 64 + 24 per line with the text centred (the minimum size of 0x1e3d0);
   // the bottom stays above 211 on the away screen
   const int width = (w + 53 + 7) / 8 * 8;
-  left = std::min(left, 640 - width);
+  left = c.box_left(left, width, 23);
   // 0x1e3d0: rows 16 + 8 between, 16 above and 12 below inside (more above when under 78), rounded
   // up to 8 (0x1d5cb), + the frame; three or more lines: roundup(24n + 20, 8) + 16, text 24 down
   const int height = n <= 2 ? 64 + 24 * n : (24 * n + 20 + 7) / 8 * 8 + 16;
@@ -186,7 +185,7 @@ std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechAr
   else w = slot * n;
   const int inner_w = (w + 8 + 29 + 7) / 8 * 8, inner_h = (h + pad_top + 16 + 7) / 8 * 8;
   const int width = inner_w + 16, height = inner_h + 16;
-  if (left + width >= 640) left = 640 - width;
+  left = c.box_left(left, width, 23);
   if (top + height >= 480) top = 480 - height;
   draw_frame(c, art, left, top, width, height);
   if (frame) *frame = {left, top, left + width - 1, top + height - 1};
@@ -266,7 +265,7 @@ void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, C
   } else {  // 0x1f049: the area cleared
     for (int yy = b.y; yy < b.y + b.height; ++yy)
       for (int xx = b.x; xx < b.x + b.width; ++xx)
-        if (xx >= 0 && xx < c.width && yy >= 0 && yy < c.height) c.pixels[std::size_t(yy * c.width + xx)] = 0;
+        c.put(xx, yy, 0);
   }
   // 0x1f09b: lines from the scroll position while they fit; each shown choice is a clickable strip
   b.regions.clear();
@@ -299,13 +298,13 @@ void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, C
   int hover = -1;
   for (const auto& r : b.regions)
     if (mouse_x >= r[0] && mouse_x <= r[2] && mouse_y >= r[1] && mouse_y <= r[3]) hover = r[4];
-  std::vector<std::uint8_t> below;  // the text window clips: what lies under it is put back
-  const int clip_y = b.y + b.height;
-  if (clip_y < c.height) below.assign(c.pixels.begin() + std::ptrdiff_t(clip_y * c.width), c.pixels.end());
+  // Clip glyphs before writing to either the reference picture or the UI layer.
+  const int old_height = c.height;
+  c.height = std::min(c.height, b.y + b.height);
   for (const auto& [choice, rows] : shown)
     for (const auto& [ry, text] : rows)
       draw_text(c, (choice == hover && lit) ? *lit : art.font, tx + pad_left, ty + ry, text);
-  if (!below.empty()) std::copy(below.begin(), below.end(), c.pixels.begin() + std::ptrdiff_t(clip_y * c.width));
+  c.height = old_height;
   // the buttons: up off at the top, down off when the last line is shown
   b.up_enabled = b.first_choice != 0 || b.first_line != 0;
   b.down_enabled = more;

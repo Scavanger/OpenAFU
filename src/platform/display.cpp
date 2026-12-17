@@ -41,7 +41,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "extraslots=", "remembercrew=", "rememberitems=", "settings="};
+                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "extraslots=", "remembercrew=", "rememberitems=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -67,6 +67,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "smoothlines=")) smooth_lines = on("smoothlines=");
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
+  else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
   else if (starts_with(line, "rememberitems=")) remember_items = on("rememberitems=");
@@ -116,6 +117,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("smoothlines=", smooth_lines, d.smooth_lines);
   onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
   onoff("depthfade=", depth_fade, d.depth_fade);
+  onoff("widecanvas=", wide_canvas, d.wide_canvas);
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);
   onoff("rememberitems=", remember_items, d.remember_items);
@@ -246,6 +248,45 @@ void Display::present(const std::uint32_t* rgb, int width, int height) {
   SDL_RenderPresent(renderer_);
 }
 
+sprite::Layout Display::layout() const {
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(window_, &w, &h);
+  return sprite::Layout::fit(w, h, gl_ && settings_.wide_canvas);
+}
+
+void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb) {
+  last_.assign(rgb, rgb + 640 * 480);
+  last_w_ = 640;
+  last_h_ = 480;
+  if (check_report_ || !save_next_.empty()) gl_->keep_next();
+  gl_->present_layers(layers, palette);
+  if (!check_report_) { save_kept(); return; }
+
+  // Test the actual GPU output including side areas and letterboxing.
+  std::vector<std::uint32_t> pixels;
+  int w = 0, h = 0;
+  if (!gl_->kept(pixels, w, h)) return;
+  if (!save_next_.empty()) save_capture(pixels, w, h);
+  const auto view = sprite::Layout::fit(w, h);
+  long bad = 0;
+  for (int y = 0; y < h; ++y) {
+    const int sy = int(std::floor(view.game_y(float(y) + .5f)));
+    for (int x = 0; x < w; ++x) {
+      const int sx = int(std::floor(view.game_x(float(x) + .5f)));
+      std::uint32_t expected = 0;
+      if (sprite::Layout::room(sx, sy)) expected = rgb[sy * 640 + sx];
+      else if (sy >= 0 && sy < 480 && sx >= -layers.pad && sx < 640 + layers.pad) {
+        const auto v = layers.ui[std::size_t(sy * layers.width() + sx + layers.pad)];
+        if (v) expected = palette[v - 1];
+      }
+      if ((pixels[std::size_t(y) * w + x] ^ expected) & 0xffffff) ++bad;
+    }
+  }
+  ++checked_;
+  if (bad) { ++check_bad_frames_; check_bad_pixels_ += bad; }
+  if (checked_ % 600 == 0) report_check();
+}
+
 void Display::present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene,
                              const std::uint32_t* palette) {
   if (gl_ && !save_next_.empty()) gl_->keep_next();
@@ -266,7 +307,10 @@ void Display::save_kept() {
   if (save_next_.empty() || !gl_) return;
   std::vector<std::uint32_t> px;
   int w = 0, h = 0;
-  if (!gl_->kept(px, w, h)) return;
+  if (gl_->kept(px, w, h)) save_capture(px, w, h);
+}
+
+void Display::save_capture(std::vector<std::uint32_t>& px, int w, int h) {
   if (SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, px.data(), w * 4)) {
     SDL_SaveBMP(s, save_next_.c_str());
     SDL_DestroySurface(s);

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "afu/dos/scene3d.h"
+#include "afu/sprite/layers.h"
 #include "afu/space/gpu_capture.h"
 
 namespace afu::astro {
@@ -64,6 +65,7 @@ class GlView {
   const std::string& error() const { return error_; }
   // The driver's OpenGL version text (after init).
   const unsigned char* version() const;
+  void present_layers(const sprite::Layers& layers, const uint32_t* palette);
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
@@ -157,6 +159,8 @@ class GlView {
   SDL_Window* window_ = nullptr;
   SDL_GLContext context_ = nullptr;
   std::string error_;
+  unsigned layers_prog_ = 0, layers_tex_[3] = {};
+  int ui_width_ = 0;
   unsigned screen_prog_ = 0, scene_prog_ = 0;
   unsigned screen_tex_ = 0, atlas_ = 0, shade_tex_ = 0, palette_tex_ = 0, hidden_tex_ = 0;
   unsigned vao_ = 0, vbo_ = 0, quad_vao_ = 0;

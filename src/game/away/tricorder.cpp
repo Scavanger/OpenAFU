@@ -34,7 +34,7 @@ void blit(sprite::Canvas& c, const IndexedBitmap& p, int x, int y) {
       const std::uint8_t v = p.pixels[r * p.width + k];
       const int tx = x + int(k), ty = y + int(r);
       if (v != kBitmapTransparent && tx >= 0 && tx < c.width && ty >= 0 && ty < c.height)
-        c.pixels[std::size_t(ty) * std::size_t(c.width) + std::size_t(tx)] = v;
+        c.put(tx, ty, v);
     }
 }
 
@@ -280,7 +280,7 @@ void tricorder_draw(sprite::Canvas& c, Tricorder& t, SpriteBank& bank, const Fon
   for (int y = kText.y0; y <= kText.y1; ++y)
     for (int x = kText.x0; x <= kText.x1; ++x)
       if (ox + x >= 0 && ox + x < c.width && oy + y >= 0 && oy + y < c.height)
-        c.pixels[std::size_t(oy + y) * std::size_t(c.width) + std::size_t(ox + x)] = 0;
+        c.put(ox + x, oy + y, 0);
   int y = kText.y0 + 8, count = kLinesPerPage;
   const std::size_t first = std::size_t(std::max(0, t.offset));
   if (t.page == 0 && t.picture) {

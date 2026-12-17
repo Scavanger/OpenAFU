@@ -19,6 +19,12 @@ OpenAFU is a new engine written from scratch that plays the original game's own 
 
 Your original game files are never changed, and nothing is unpacked: CD images are read where they are. Saved games go into the `save` folder next to the program.
 
+## Widescreen
+
+In Enhanced mode, resize the window or press F11 to use your display. Bridge and room art stay centred at 4:3. You can drag a dialogue box by its frame into the dark space on either side. Click the box there to continue, or click a choice to select it. Empty space beside the room ignores clicks. Films stay centred at 4:3.
+
+The **Wide Canvas** switch under **Enhancements → Gameplay** controls this feature. OpenAFU remembers wide speech and choice positions in the companion file when you save. The original game still gets positions that work in its 640 × 480 picture.
+
 ## Saved games
 
 Press Esc and choose SAVE. In Enhanced mode, scroll down or press End to reach **+ New save**. Click it, type a name and press Enter. To replace an existing save, click its name and press Enter. Use the wheel, Page Up, Page Down, Home or End in either list.
@@ -45,6 +51,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `game=<folder or CD image>` | Your game copy (written by the launcher) |
 | `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
+| `widecanvas=on` or `off` | Enhanced mode draws the background, actors and interface in layers and allows dialogue boxes in the side areas. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |
 | `rememberitems=on` or `off` | Enhanced mode remembers the order of carried items. |

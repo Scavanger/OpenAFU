@@ -694,6 +694,8 @@ static int session(int argc, char** argv) {
   int speech_top = save && save->speech_y != -1 ? save->speech_y : 300;
   int choice_left = save && save->choice_x != -1 ? save->choice_x : 400;
   int choice_top = save && save->choice_y != -1 ? save->choice_y : 300;
+  std::optional<int> wide_speech, wide_choice;
+  afu::sprite::Layout layout;
   auto keep_positions = [&] {  // written into the save's loader block
     host.speech_pos[0] = std::int16_t(speech_left);
     host.speech_pos[1] = std::int16_t(speech_top);
@@ -710,12 +712,16 @@ static int session(int argc, char** argv) {
   std::vector<Frame> frames;  // the boxes drawn this frame, back to front
   struct Drag { Win kind; std::array<int, 4> r; int sx, sy; };
   std::optional<Drag> drag;
+  bool view_moved = false;
   int view_speech_x = 320, view_speech_y = 440;  // 0x63278 puts the box at (320,440) for the viewscreen
   int req_dx = 0, req_dy = 0, ask_dx = 0, ask_dy = 0;
   auto drag_delta = [&](const Drag& d, int x, int y) {  // 0x1d15b: the box stays on the screen
     int dx = x - d.sx, dy = y - d.sy;
-    if (d.r[2] + dx < 640) { if (d.r[0] + dx < 0) dx = -d.r[0]; }
-    else dx = 640 - d.r[2] - 1;
+    const bool head = d.kind == Win::Speech || d.kind == Win::ViewSpeech || d.kind == Win::Request || d.kind == Win::Ask;
+    const bool arrows = d.kind == Win::Choice || d.kind == Win::Replay || d.kind == Win::Holo;
+    const int lo = layout.left() + (layout.pad && head ? 23 : 0) - d.r[0];
+    const int hi = layout.right() - (layout.pad && arrows ? 30 : 0) - d.r[2] - 1;
+    dx = std::clamp(dx, lo, std::max(lo, hi));
     if (d.r[3] + dy < 480) { if (d.r[1] + dy < 0) dy = -d.r[1]; }
     else dy = 480 - d.r[3] - 1;
     return std::pair{dx, dy};
@@ -857,7 +863,15 @@ static int session(int argc, char** argv) {
   fill_panel();
   SDL_Window* window = g.window;
   SDL_SetWindowTitle(window, title().c_str());
-
+  if (const char* size = SDL_getenv("AFU_WINDOW_SIZE")) {  // test the drawable at different aspect ratios
+    int w, h;
+    if (std::sscanf(size, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) SDL_SetWindowSize(window, w, h);
+  }
+  if (extras && g.display.enhanced() && g.graphics.wide_canvas) {
+    wide_speech = extras->speech_x;
+    wide_choice = extras->choice_x;
+  }
+  afu::sprite::Layers layers;
   afu::sprite::Canvas canvas;
   std::vector<std::uint32_t> rgb(640 * 480);
   const Uint64 start = test_ticks();
@@ -1240,8 +1254,12 @@ static int session(int argc, char** argv) {
         const bool remember = !ship && g.display.enhanced() && (g.graphics.remember_crew || g.graphics.remember_items);
         if (remember && g.graphics.remember_crew) info.person = host.current_person();
         if (remember && g.graphics.remember_items) info.inventory = carried_items();
+        if (g.display.enhanced() && g.graphics.wide_canvas) {
+          info.speech_x = wide_speech;
+          info.choice_x = wide_choice;
+        }
         const auto index = number <= 9 ? pause_menu_index(menu) : std::vector<std::uint8_t>{};
-        const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 ? &info : nullptr);
+        const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 || info.speech_x || info.choice_x ? &info : nullptr);
         if (result == SaveResult::Failed) {
           SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Could not write the saved game. Check the save folder and available space.", window);
           break;
@@ -1465,7 +1483,7 @@ static int session(int argc, char** argv) {
   };
   // the button comes up (0x37f93 event 4 / 0x3928c event 4)
   // ---- the bridge's places and panel (0x601a9, 0x60725, 0x5f5b1, 0x6076d/0x607c8)
-  struct BridgeMenu { int kind = 0; int x = 0, y = 0; std::vector<std::string> items; std::vector<std::int32_t> values; };
+  struct BridgeMenu { int kind = 0; int x = 0, y = 0; std::vector<std::string> items; std::vector<std::int32_t> values; bool moved = false; };
   std::optional<BridgeMenu> bmenu;           // a menu window (0x1da38) waiting for a choice
   std::vector<std::array<int, 4>> bmenu_boxes;
   std::string notice;                        // a part of the ship that is not native yet
@@ -2111,6 +2129,7 @@ static int session(int argc, char** argv) {
     for (int k = 0; k < 0xe; ++k) host.start_conversation(0x5f, 0x22, 0x2b, k, 3);
     host.start_conversation(0x5f, 0x22, 0x2b, n - 1, 2);
     host.world_bytes()[0] = 0;
+    wide_speech.reset();
     speech_left = 0x32;  // 0x102f18 = (0x32, 0x1c7) while it speaks
     speech_top = 0x1c7;
     afu::script::Object* admiral = host.object_find(0x5f0106);
@@ -2634,6 +2653,15 @@ static int session(int argc, char** argv) {
   }
   // presses and releases go through the box dragging first
   auto press = [&](int x, int y) {
+    // Side strips accept floating controls only. Never send a margin click to
+    // a room script, a panel, or the "click anywhere" speech handler.
+    if (layout.pad && !layout.room(x, y)) {
+      if (!layout.contains(x, y)) return;
+      const auto hit = [&](const auto& b) { return x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3]; };
+      const auto on_arrows = [&](const auto& box) { return box && (hit(box->up) || hit(box->down)); };
+      if (!std::any_of(frames.begin(), frames.end(), [&](const Frame& f) { return hit(f.r); }) &&
+          !on_arrows(cbox) && !on_arrows(replay_box) && !on_arrows(holo.box)) return;
+    }
     if (eng.open && !menu_open) {
       afu::engineering::mouse_down(eng, x, y);
       return;
@@ -2668,25 +2696,40 @@ static int session(int argc, char** argv) {
       if (a == 2) close_engineering(7);
       return;
     }
-    if (!drag) { any_release(x, y); return; }
+    if (!drag) {
+      if (layout.pad && !layout.room(x, y) && !ship) {
+        computer_down = false;
+        pressed_on = -1;
+        drag_icon.reset();
+        if (tric.open) tricorder_release(tric);
+      } else any_release(x, y);
+      return;
+    }
     const auto [dx, dy] = drag_delta(*drag, x, y);
     const int nx = drag->r[0] + dx, ny = drag->r[1] + dy;
     switch (drag->kind) {
-      case Win::Speech: speech_left = nx; speech_top = ny; break;
-      case Win::ViewSpeech: view_speech_x = nx; view_speech_y = ny; break;
+      case Win::Speech:
+        wide_speech = layout.pad ? std::optional<int>(nx) : std::nullopt;
+        if (!layout.pad || (nx >= 23 && drag->r[2] + dx < 640)) speech_left = nx;
+        speech_top = ny;
+        break;
+      case Win::ViewSpeech: view_speech_x = nx; view_speech_y = ny; view_moved = layout.pad != 0; break;
       case Win::Choice:
         if (cbox) { cbox->x = nx; cbox->y = ny; }
-        choice_left = nx;
-        choice_top = ny;
-        break;
+        [[fallthrough]];
       case Win::Replay:
-        if (replay_box) { replay_box->x = nx; replay_box->y = ny; }
-        choice_left = nx;
+        if (drag->kind == Win::Replay && replay_box) { replay_box->x = nx; replay_box->y = ny; }
+        wide_choice = layout.pad ? std::optional<int>(nx) : std::nullopt;
+        if (!layout.pad || (nx >= 0 && drag->r[2] + dx + 30 < 640)) choice_left = nx;
         choice_top = ny;
         break;
-      case Win::Request: req_dx += dx; req_dy += dy; break;
-      case Win::Ask: ask_dx += dx; ask_dy += dy; break;
-      case Win::Menu: if (bmenu) { bmenu->x = nx; bmenu->y = ny; } break;
+      case Win::Request:
+        if (layout.pad && host.runner.asked()) req_dx = nx - host.runner.asked()->x;
+        else req_dx += dx;
+        req_dy += dy;
+        break;
+      case Win::Ask: ask_dx = layout.pad ? nx - 320 : ask_dx + dx; ask_dy += dy; break;
+      case Win::Menu: if (bmenu) { bmenu->x = nx; bmenu->y = ny; bmenu->moved = true; } break;
       case Win::Holo: if (holo.box) { holo.box->x = nx; holo.box->y = ny; } break;  // (0x102f14 is put back after)
     }
     keep_positions();
@@ -2754,6 +2797,8 @@ static int session(int argc, char** argv) {
   auto esc_pauses = [&] { return !(ship && (astro.open || eng.open || tp.open || comp.open || holo.phase != 0)); };
   watchdog->hold(false);
   while (running) {
+    layout = g.display.layout();
+    if (astro.open) layout.pad = 0;  // chart and planet have their own 4:3 render passes
     watchdog->beat(r.room.clock, host.runner.busy(), menu_open);
     if (static const char* tf = SDL_getenv("AFU_TESTFREEZE"); tf && g.test_start && test_ticks() - g.test_start > 2000) {
       // tests of the sweep tools: "wait" calls a script wait from this thread (the guard reports it),
@@ -2892,6 +2937,10 @@ static int session(int argc, char** argv) {
       continue;
     }
     const int now_ms = int(test_ticks() - g.test_start);
+    if (static const char* capture = SDL_getenv("AFU_LAYER_SHOT"); capture && now_ms >= std::atoi(capture)) {
+      if (const char* file = std::strchr(capture, ',')) g.display.save_next(file + 1);
+      capture = nullptr;
+    }
     if (fx_ms >= 0 && now_ms >= fx_ms && !host.runner.busy()) {
       fx_ms = -1;
       fx_clock = r.room.clock;
@@ -3391,7 +3440,8 @@ static int session(int argc, char** argv) {
           float x = e.button.x, y = e.button.y;
           g.display.to_game(e.button.x, e.button.y, x, y);
           const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-          if (e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
+          if (layout.pad) { x = std::floor(x); y = std::floor(y); }
+          if ((!layout.pad || layout.room(int(x), int(y))) && e.button.button == SDL_BUTTON_RIGHT && down && !host.runner.line() && !host.runner.menu() && !host.keys_blocked && !asking_ship && !tric.open) right_click();
           if (e.button.button == SDL_BUTTON_LEFT) {
             const bool busy_anim = !ship && host.runner.busy() && !host.runner.line() && !host.runner.menu() &&
                                    !host.runner.asked() && !tric.open && !asking_ship && !menu_open;
@@ -3413,8 +3463,8 @@ static int session(int argc, char** argv) {
         case SDL_EVENT_MOUSE_MOTION: {
           float x = e.motion.x, y = e.motion.y;
           g.display.to_game(e.motion.x, e.motion.y, x, y);
-          mouse_x = int(x);
-          mouse_y = int(y);
+          mouse_x = layout.pad ? int(std::floor(x)) : int(x);
+          mouse_y = layout.pad ? int(std::floor(y)) : int(y);
           break;
         }
         default: break;
@@ -4017,7 +4067,10 @@ static int session(int argc, char** argv) {
       }
       palette_cause.clear();  // (a cause that changed nothing this frame is not kept for a later change)
     }
-    draw(r.room, *r.bank, canvas);
+    const bool layered = g.display.enhanced() && g.graphics.wide_canvas && !astro.open;
+    if (layered) layers.begin(canvas, layout, r.room.background);
+    else { canvas.plane = {}; canvas.pad = 0; }
+    draw(r.room, *r.bank, canvas, layered ? &layers : nullptr);
     if (ship && bridge.talk.on && !host.runner.busy()) afu::bridge::close_view_talk(bridge, r);  // back to the bridge
     if (ship && holo.phase != 0) {  // the holodeck's steps, each waiting for its sound
       if (holo.waited_phase != holo.phase) {
@@ -4086,6 +4139,7 @@ static int session(int argc, char** argv) {
       tp_drag_drawn = afu::bridge::draw_transporter(canvas, tp, r, art->font, *number_font, mouse_x, mouse_y);
     }
     if (ship && comp.open && art && number_font) afu::bridge::draw_computer(canvas, comp, art->font, *number_font, r.room.clock);
+    if (layered && ship && comp.open && art && number_font) layers.replace(canvas);
     if (ship && holo.room.on && bridge.sensor.size() > 1)  // the BRIDGE button: sensor.mrg 1, 0 while held
       afu::away::blit(canvas, bridge.sensor[holo.pressed ? 0 : 1], 0x1e4, 0x1aa);
     if (!host.runner.busy()) using_item = -1;
@@ -4131,6 +4185,9 @@ static int session(int argc, char** argv) {
         status_mouse_y = mouse_y;
         // the status line keeps its text until something replaces it (0x37b64, 0x37a0a, 0x38a00)
         if (tric.open || asking_ship) {
+        } else if (layout.pad && !layout.room(mouse_x, mouse_y)) {
+          status.clear();
+          status_slot = status_object = -1;
         } else if (panel->has_phaser && phaser_slot_at(mouse_x, mouse_y) >= 0) {
           const int ps = host.phaser_bar_slot;
           status = ps < 4 ? "Phaser on stun" : ps < 8 ? "Phaser on low setting" : ps < 12 ? "Phaser on medium setting" : "Phaser on high setting";
@@ -4179,16 +4236,26 @@ static int session(int argc, char** argv) {
               mouse_y <= bmenu_boxes[k][3])
             lit = int(k);
         std::array<int, 4> f{};
+        canvas.floating = bmenu->moved && layered;
         bmenu_boxes = afu::bridge::draw_menu(canvas, *art, bridge.lit ? &*bridge.lit : nullptr, bmenu->x, bmenu->y,
                                              bmenu->items, lit, &f);
+        canvas.floating = false;
         frames.push_back({Win::Menu, f, 40, 16, 16, 16});  // style 0x102f34's insets
       }
+      auto place_choice = [&](ChoiceBox& box, std::optional<int> x) {
+        if (box.area || !layered) return;
+        // Include the protruding scroll buttons in the draggable footprint.
+        if (layout.pad || box.x < 0 || box.x + box.width > 640)
+          box.x = layout.bounds(afu::sprite::Layout::Area::Canvas).place(x.value_or(box.x), box.width + 30);
+      };
       if (ship && holo.phase == 2 && holo.box) {
+        place_choice(*holo.box, {});
         draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *holo.box, mouse_x, mouse_y);
         frames.push_back({Win::Holo, {holo.box->x, holo.box->y, holo.box->x + holo.box->width - 1,
                                         holo.box->y + holo.box->height - 1}, 8, 8, 8, 8});
       }
       if (ship && replay_box) {
+        place_choice(*replay_box, wide_choice);
         draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *replay_box, mouse_x, mouse_y);
         frames.push_back({Win::Replay, {replay_box->x, replay_box->y, replay_box->x + replay_box->width - 1,
                                         replay_box->y + replay_box->height - 1}, 8, 8, 8, 8});
@@ -4205,12 +4272,15 @@ static int session(int argc, char** argv) {
       }
       if (!ship && !status.empty()) draw_status(canvas, *art, status);
       if (host.runner.line()) {
+        const bool view_line = ship && bridge.talk.on;
+        canvas.floating = view_line ? view_moved : (layout.pad && wide_speech.has_value());
         if (ship && bridge.talk.on)  // 0x63278 puts the box at (320, 440) while the viewscreen talks
           frames.push_back({Win::ViewSpeech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
                                                          view_speech_x, view_speech_y), 8, 8, 8, 8});
         else
           frames.push_back({Win::Speech, draw_speech(canvas, *art, line_text, head ? &*head : nullptr, *r.bank,
-                                                     speech_left, speech_top), 8, 8, 8, 8});
+                                                     layout.pad ? wide_speech.value_or(speech_left) : speech_left, speech_top), 8, 8, 8, 8});
+        canvas.floating = false;
       } else if (const auto* menu = host.runner.menu()) {
         if (!cbox || cbox_for != *menu) {
           cbox_for = *menu;
@@ -4219,6 +4289,7 @@ static int session(int argc, char** argv) {
           else
             cbox = afu::away::layout_choices(*art, *menu, choice_left, choice_top);
         }
+        place_choice(*cbox, wide_choice);
         draw_choice_box(canvas, *art, number_font ? &*number_font : nullptr, *cbox, mouse_x, mouse_y);
         if (!cbox->area)  // in the viewscreen's text area there is no frame to hold
           frames.push_back({Win::Choice, {cbox->x, cbox->y, cbox->x + cbox->width - 1, cbox->y + cbox->height - 1}, 8, 8, 8, 8});
@@ -4242,26 +4313,30 @@ static int session(int argc, char** argv) {
           }
         }
         std::array<int, 4> f{};
+        canvas.floating = layered && (req_dx < -q->x || (layout.pad && req_dx != 0));
         req_boxes = draw_requester(canvas, *art, q->text, q->buttons, req_icon ? &*req_icon : nullptr, *r.bank,
                                    nearest(r.palette, 32, 142, 227), q->x + req_dx, q->y + req_dy,
                                    number_font ? &*number_font : nullptr, mouse_x, mouse_y, &f);
+        canvas.floating = false;
         frames.push_back({Win::Request, f, 8, 8, 8, 8});
       } else {
         req_icon.reset();
         req_dx = req_dy = 0;
       }
       std::array<int, 4> ask_frame{};
+      canvas.floating = layered && (ask_dx < -320 || (layout.pad && ask_dx != 0));
       if (asking_ship)
         ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
                                    *r.bank, nearest(r.palette, 32, 142, 227), 320 + ask_dx, 200 + ask_dy,
                                    number_font ? &*number_font : nullptr, mouse_x, mouse_y, &ask_frame);
       if (asking_ship) frames.push_back({Win::Ask, ask_frame, 8, 8, 8, 8});
       else ask_dx = ask_dy = 0;
+      canvas.floating = false;
       if (drag) {  // the outline follows the pointer (0x34050: the pixels inverted)
         const auto [dx, dy] = drag_delta(*drag, mouse_x, mouse_y);
         const int x0 = drag->r[0] + dx, y0 = drag->r[1] + dy, x1 = drag->r[2] + dx, y1 = drag->r[3] + dy;
         auto inv = [&](int x, int y) {
-          if (x >= 0 && x < 640 && y >= 0 && y < 480) canvas.pixels[std::size_t(y * 640 + x)] ^= 0xff;
+          canvas.invert(x, y);
         };
         for (int x = x0; x <= x1; ++x) { inv(x, y0); if (y1 != y0) inv(x, y1); }
         for (int y = y0 + 1; y < y1; ++y) { inv(x0, y); if (x1 != x0) inv(x1, y); }
@@ -4281,13 +4356,14 @@ static int session(int argc, char** argv) {
     }
     if (holo.phase == 1 && !holo.frozen.empty()) canvas.pixels = holo.frozen;
     else holo.frozen.clear();
+    if (layered && (eng.open || !arrival_frozen.empty() || !holo.frozen.empty())) layers.replace(canvas);
     if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
     // byte 0x31 when byte 0x32 is odd, in walk mode), or the item in hand (0x3d89d)
-    if (mouse_x >= 0 && mouse_y >= 0 && mouse_x < 640 && mouse_y < 480) {
+    if (layout.contains(mouse_x, mouse_y)) {
       auto put = [&](int x, int y, std::uint8_t v) {
-        if (v != 0x0d && x >= 0 && x < 640 && y >= 0 && y < 480) canvas.pixels[std::size_t(y) * 640 + std::size_t(x)] = v;
+        if (v != 0x0d) canvas.put(x, y, v);
       };
       auto g16 = [](const std::vector<std::uint8_t>& v, std::size_t at) { std::int16_t x; std::memcpy(&x, &v[at], 2); return int(x); };
       auto s16 = [](std::vector<std::uint8_t>& v, std::size_t at, int x) { const std::int16_t y = std::int16_t(x); std::memcpy(&v[at], &y, 2); };
@@ -4311,7 +4387,7 @@ static int session(int argc, char** argv) {
       const bool over_items = mouse_y >= 0x1ab && mouse_y <= 0x1da && mouse_x >= 0xf2 && mouse_x <= 0x279 &&
                               !(mouse_x >= 0x19d && mouse_x <= 0x1ce);
       const bool tp_lit = ship && tp.open && !bmenu && !menu_open && afu::bridge::transporter_lit_pointer(tp, mouse_x, mouse_y);
-      const bool arrow = !tp_lit && (menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
+      const bool arrow = !tp_lit && (!layout.room(mouse_x, mouse_y) || menu_open || eng.open || (ship && (bridge.hover < 0 || bmenu || holo.phase != 0 || comp.open || tp.open || astro.open)) || asking_ship || host.runner.asked() || tric.open || host.runner.line() || host.runner.menu() || (mouse_y >= 400 && mouse_x <= 0xf1) ||
                          (panel && panel->has_phaser && mouse_x >= 0x19a && mouse_y >= 0x191 && mouse_y <= 0x1a4));
       Actor* hand = nullptr;  // the picture that follows the pointer
       if (drag_icon) hand = &*drag_icon;
@@ -4383,14 +4459,17 @@ static int session(int argc, char** argv) {
         last_from = shown_from;
       }
     }
+    // Resolve the original DAC rounding once per palette entry for both paths.
     const int fade = std::clamp(host.screen_fade, 0, 17);  // 0x2388c: the palette times level / 17
-    for (std::size_t i = 0; i < rgb.size(); ++i) {
-      const afu::Rgb& c = (eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette)[canvas.pixels[i]];
-      // the VGA's 6-bit levels shown at full range (63 -> 255), as the DAC does: v * 4 + v / 16
-      auto full = [](int v) { return std::uint32_t(v | v >> 6); };
-      if (fade == 17) rgb[i] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
-      else rgb[i] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
+    std::array<std::uint32_t, 256> colours{};
+    const auto& pal = eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette;
+    auto full = [](int v) { return std::uint32_t(v | v >> 6); };
+    for (std::size_t k = 0; k < 256; ++k) {
+      const afu::Rgb& c = pal[k];
+      if (fade == 17) colours[k] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
+      else colours[k] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
     }
+    for (std::size_t i = 0; i < rgb.size(); ++i) rgb[i] = colours[canvas.pixels[i]];
     const bool planet_now = planet_shown && astro.open && astro.planet_scene.drawn.size() == canvas.pixels.size();
     if ((chart_shown && astro.open && astro.chart.drawn.size() == canvas.pixels.size()) || planet_now) {
       // the chart's or planet's window: what was drawn after it (the pointer, the panel's edge) shown over it
@@ -4403,16 +4482,10 @@ static int session(int argc, char** argv) {
           const std::size_t i = std::size_t(y) * 640 + std::size_t(x);
           if (canvas.pixels[i] != drawn[i]) chart_over.push_back(std::uint32_t(i));
         }
-      std::array<std::uint32_t, 256> colours{};
-      const auto& pal = eng.open ? eng.palette : !holo.frozen.empty() ? holo.frozen_palette : !arrival_frozen.empty() ? arrival_palette : r.palette;
-      auto full = [](int v) { return std::uint32_t(v | v >> 6); };
-      for (std::size_t k = 0; k < 256; ++k) {
-        const afu::Rgb& c = pal[k];
-        if (fade == 17) colours[k] = full(c.r) << 16 | full(c.g) << 8 | full(c.b);
-        else colours[k] = full(c.r * fade / 17 & 0xfc) << 16 | full(c.g * fade / 17 & 0xfc) << 8 | full(c.b * fade / 17 & 0xfc);
-      }
       if (planet_now) g.display.present_planet(rgb.data(), astro.planet_scene, chart_over, colours.data());
       else g.display.present_chart(rgb.data(), astro.chart, chart_over, colours.data());
+    } else if (layered) {
+      g.display.present_layers(layers, colours.data(), rgb.data());
     } else {
       g.display.present(rgb.data(), 640, 480);
     }

@@ -15,6 +15,8 @@
 #include "afu/script/layout.h"
 #include "afu/script/results.h"
 #include "afu/sha256.h"
+#include "afu/sprite/layers.h"
+#include "afu/away/speech.h"
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -23,6 +25,58 @@ int main() {
   // SHA-256 of "abc"
   const std::uint8_t abc[3] = {'a', 'b', 'c'};
   CHECK(sha::sha256_hex(abc, 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  {
+    using namespace afu::sprite;
+    const Layout wide = Layout::fit(2520, 1080);
+    CHECK(wide.pad == 240 && wide.x == 540 && wide.w == 1440);
+    CHECK(wide.game_x(540) == 0 && wide.game_x(0) == -240 && wide.game_y(540) == 240);
+    CHECK(wide.contains(-240, 0) && wide.contains(879, 479) && !wide.contains(880, 479));
+    CHECK(!wide.room(-1, 120) && !wide.room(640, 100));
+    CHECK(wide.bounds(Layout::Area::Right).place(950, 100) == 780);
+    CHECK(wide.bounds(Layout::Area::Left).place(-1, 100) == -100);
+    CHECK(wide.bounds(Layout::Area::Room).place(-120, 200) == 0);
+    CHECK(Layout::fit(1920, 1080).pad == 106 && Layout::fit(1920, 1080, false).pad == 0);
+    CHECK(Layout::fit(640, 960).y == 240 && Layout::fit(640, 960).game_y(240) == 0);
+    CHECK(Layout::fit(1280, 960).pad == 0 && Layout::fit(0, 0).pad == 0);
+    Canvas canvas;
+    Layers layers;
+    layers.begin(canvas, wide, canvas.pixels);
+    canvas.put(0, 0, 0);
+    canvas.put(1, 0, 255);
+    canvas.put(-1, 0, 6);
+    CHECK(layers.actors[0] == 1 && layers.actors[1] == 256 && layers.actors[2] == 0);
+    layers.interface(canvas);
+    canvas.put(-240, 0, 77);
+    canvas.put(-241, 0, 33);
+    canvas.put(879, 479, 19);
+    canvas.put(0, 0, 13);
+    CHECK(layers.ui.front() == 78 && layers.ui.back() == 20 && layers.ui[240] == 14);
+    CHECK(canvas.pixels[0] == 13 && layers.actors[0] == 1 && layers.background[0] == 0);
+    canvas.invert(-240, 0);
+    CHECK(layers.ui.front() == 179);
+    // The same choice hit regions work left and right of the room.
+    afu::away::SpeechArt art;
+    art.dialog.resize(17);
+    art.font.first = art.font.last = 'A';
+    art.font.type = 1;
+    art.font.height = 1;
+    art.font.glyphs.push_back({8, std::vector<std::uint8_t>(8, 7)});
+    for (int x : {-180, 680}) {
+      auto box = afu::away::layout_choices(art, {"AAAA", "AAAA"}, 0, 40);
+      box.x = x;
+      afu::away::draw_choice_box(canvas, art, nullptr, box, x + 17, 65);
+      CHECK(afu::away::choice_box_press(box, x + 17, 65) == 0);
+      CHECK(afu::away::choice_box_press(box, x + 17, 105) == 1);
+      CHECK(afu::away::choice_box_press(box, 320, 105) == -1);
+      CHECK(layers.ui[std::size_t(64 * layers.width() + wide.pad + x + 16)] == 8);
+    }
+    layers.replace(canvas);
+    CHECK(layers.ui.front() == 0 && layers.actors[0] == 0 && layers.background[0] == 13);
+    layers.begin(canvas, Layout{}, canvas.pixels);
+    layers.interface(canvas);
+    CHECK(layers.width() == 640 && canvas.pad == 0);
+  }
 
   afu::Game g;
   g.tick();

@@ -9,7 +9,7 @@ namespace afu::away {
 namespace {
 
 void plot(sprite::Canvas& c, int x, int y, std::uint8_t colour) {
-  if (x >= 0 && x < c.width && y >= 0 && y < c.height) c.pixels[std::size_t(y) * std::size_t(c.width) + std::size_t(x)] = colour;
+  if (x >= 0 && x < c.width && y >= 0 && y < c.height) c.put(x, y, colour);
 }
 
 // 0x160cb4: four sets of 4x4 masks, levels 0 (all blank) to 6 (none)

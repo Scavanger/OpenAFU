@@ -13,6 +13,7 @@ struct SaveExtras {
   std::string name;
   std::int32_t person = -1;
   std::vector<std::int32_t> inventory;
+  std::optional<int> speech_x, choice_x;  // enhanced positions relative to the room
 };
 
 // 0 is New Game, 1..9 belong to the original. Extra numbers need not be contiguous.

@@ -36,7 +36,7 @@ void copy(sprite::Canvas& c, const IndexedBitmap& b, int x, int y) {
     for (std::uint32_t col = 0; col < b.width; ++col) {
       const int tx = x + int(col), ty = y + int(row);
       if (tx >= 0 && tx < c.width && ty >= 0 && ty < c.height)
-        c.pixels[std::size_t(ty) * std::size_t(c.width) + std::size_t(tx)] = b.pixels[row * b.width + col];
+        c.put(tx, ty, b.pixels[row * b.width + col]);
     }
 }
 
