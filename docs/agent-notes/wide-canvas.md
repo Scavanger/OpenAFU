@@ -14,6 +14,22 @@ The 640-wide CPU picture is still produced for transitions and reference tests. 
 
 The OpenGL shader resolves each plane against the current faded palette and combines them in RGB at drawable resolution. The initial layers keep the original pixel grid. A later character scaling pass can replace the actor sampling without changing layout or game coordinates. Preserve depth ordering and the overlay insertion point in `room.cpp`.
 
+## Expanded conversation choices
+
+Only the script runner's reply list uses `layout_expanded_choices`. Classic, `expandedchoices=off`, replay and holodeck lists use the original layout. The enhanced list works with `widecanvas=off` too. Wrapped rows store their script index and vertical offset. Number keys select by script index, independently of wrapping and scrolling. Reserve space for the original arrow art on overflow. A change of canvas width rebuilds the rows and tries to keep the first visible reply.
+
+To test the bridge with an isolated English save, set `AFU_SAVE=0`, `AFU_SPEED=4`, `AFU_SWEEP_MANUAL_CHOICES=1` and point `AFU_SWEEP` at a file containing the following steps. The driver skips spoken lines and leaves replies to the normal controls.
+
+```text
+limit 90
+wait 2
+click 130 130
+wait 40
+end
+```
+
+Capture the list at 11000 ms. With `AFU_CLICK=12000,3050,0`, Picard should order Worf to lock phasers and hold fire. At 1120×480, clicking at (390,362) should select the same reply. With the feature off, the number key should leave the original list open.
+
 ## Checks
 
 Use a copy of the save files under the build directory, with `AFU_SAVEDIR` pointing to that copy. Set `AFU_GLCHECK=1` to compare GPU window pixels with the reference picture and the side strips. The log reports mismatched frames and pixels. Readback is expensive, so leave it off during normal play.

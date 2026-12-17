@@ -255,7 +255,122 @@ ChoiceBox layout_choices(const SpeechArt& art, const std::vector<std::string>& c
   return b;
 }
 
-void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, ChoiceBox& b, int mouse_x, int mouse_y) {
+namespace {
+constexpr int kInset = 16, kRow = 16, kAvailable = 480 - 2 * kInset;
+
+// Keep the first ten shortcuts stable while scrolling. Later replies can still be clicked.
+std::string choice_label(int choice) {
+  return std::to_string(choice == 9 ? 0 : choice + 1) + ".";
+}
+
+void draw_expanded(sprite::Canvas& c, const SpeechArt& art, const Font* lit, ChoiceBox& b, int mx, int my) {
+  auto& e = *b.expanded;
+  draw_frame(c, art, b.x, b.y, b.width, b.height);
+  b.regions.clear();
+  int end = e.first;
+  const int origin = b.y + kInset - e.rows[e.first].y;
+  while (end < int(e.rows.size())) {
+    const auto& row = e.rows[end];
+    const int y = origin + row.y;
+    if (y + kRow > b.y + b.height - kInset) break;
+    if (b.regions.empty() || b.regions.back()[4] != row.choice) {
+      int top = y - 4;
+      if (!b.regions.empty()) {
+        top = (b.regions.back()[3] + 1 + y) / 2;
+        b.regions.back()[3] = top - 1;
+      }
+      b.regions.push_back({b.x + 8, top, b.x + b.width - 9 - b.overhang(), y + kRow - 1, row.choice});
+    } else {
+      b.regions.back()[3] = y + kRow - 1;
+    }
+    ++end;
+  }
+  int hover = -1;
+  for (const auto& r : b.regions)
+    if (mx >= r[0] && mx <= r[2] && my >= r[1] && my <= r[3]) hover = r[4];
+  for (int i = e.first; i < end; ++i) {
+    const auto& row = e.rows[i];
+    const int y = origin + row.y;
+    if (i == e.first || !row.line)
+      draw_text(c, lit ? *lit : art.font, b.x + kInset, y, choice_label(row.choice));
+    draw_text(c, row.choice == hover && lit ? *lit : art.font, b.x + kInset + e.indent, y,
+              b.lines[row.choice][row.line]);
+  }
+  b.up_enabled = e.first > 0;
+  b.down_enabled = e.first < e.last_start;
+}
+}  // namespace
+
+ChoiceBox layout_expanded_choices(const SpeechArt& art, const std::vector<std::string>& choices,
+                                  int x, int y, int pad, int keep_choice) {
+  ChoiceBox b;
+  auto& e = b.expanded.emplace();
+  e.pad = pad;
+  for (int i = 0; i < int(choices.size()); ++i)
+    e.indent = std::max(e.indent, text_width(art.font, choice_label(i)) + 9);
+  const int available = (640 + 2 * pad) / 8 * 8 - 2 * kInset - e.indent;
+  int longest = 0, rows = 0;
+  auto measure = [&](int width) {
+    b.lines.clear();
+    rows = longest = 0;
+    for (const auto& text : choices) {
+      b.lines.push_back(wrap(art.font, text, width + 1));
+      rows += int(b.lines.back().size());
+      for (const auto& line : b.lines.back()) longest = std::max(longest, text_width(art.font, line));
+    }
+  };
+  // Prefer readable line lengths. Use the rest of a wide window before reducing
+  // spacing, and reserve room for the original scroll buttons only on overflow.
+  constexpr int preferred = 880;
+  measure(std::min(preferred, available));
+  const int gaps = std::max(0, int(choices.size()) - 1);
+  if (available > preferred && rows * 21 - 5 + gaps * 9 > kAvailable) measure(available);
+  const bool scroll = rows * kRow > kAvailable;
+  if (scroll) measure(available - 60);
+  // Once scrolling is unavoidable, keep normal spacing between wrapped replies.
+  const int spare = scroll ? rows * 5 + gaps * 9 : kAvailable - rows * kRow;
+  const int gap = gaps ? std::min(9, spare / gaps) : 0;
+  const int leading = rows > 1 ? std::min(5, (spare - gap * gaps) / (rows - 1)) : 0;
+  int height = 0;
+  for (int k = 0; k < int(b.lines.size()); ++k) {
+    if (k) height += gap;
+    for (int line = 0; line < int(b.lines[k].size()); ++line) {
+      if (height) height += leading;
+      e.rows.push_back({k, line, height});
+      height += kRow;
+    }
+  }
+  while (e.last_start < rows && height - e.rows[e.last_start].y > kAvailable) ++e.last_start;
+  while (e.first < e.last_start && e.rows[e.first].choice < keep_choice) ++e.first;
+  b.width = (longest + e.indent + 2 * kInset + b.overhang() + 7) / 8 * 8;
+  b.height = (std::min(height, kAvailable) + 2 * kInset + 7) / 8 * 8;
+  b.inner_w = b.width - 16;
+  b.inner_h = b.height - 16;
+  // Prefer the room for ordinary lists. Centre an oversized list across the
+  // room and both margins, unless the player has dragged it elsewhere.
+  const int footprint = b.width + b.overhang();
+  b.x = footprint <= 640 ? std::clamp(x, 0, 640 - footprint) : (640 - footprint) / 2;
+  b.y = std::clamp(y, 0, 480 - b.height);
+  return b;
+}
+
+void scroll_choices(ChoiceBox& b, float rows) {
+  if (!b.expanded) return;
+  auto& e = *b.expanded;
+  e.wheel += rows;
+  const int steps = int(e.wheel);
+  e.wheel -= float(steps);
+  e.first = std::clamp(e.first + steps, 0, e.last_start);
+  if ((e.first == 0 && e.wheel < 0) || (e.first == e.last_start && e.wheel > 0)) e.wheel = 0;
+}
+
+int choice_shortcut(const ChoiceBox& b, int digit) {
+  if (!b.expanded || digit < 0 || digit > 9) return -1;
+  const int pick = digit ? digit - 1 : 9;
+  return pick < int(b.lines.size()) ? pick : -1;
+}
+
+static void draw_original_choices(sprite::Canvas& c, const SpeechArt& art, const Font* lit, ChoiceBox& b, int mouse_x, int mouse_y) {
   const bool area = b.area.has_value();
   // the text window: inside the frame (8, 8), or the whole area
   const int tx = area ? b.x : b.x + 8, ty = area ? b.y : b.y + 8;
@@ -308,6 +423,17 @@ void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, C
   // the buttons: up off at the top, down off when the last line is shown
   b.up_enabled = b.first_choice != 0 || b.first_line != 0;
   b.down_enabled = more;
+}
+
+void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, ChoiceBox& b, int mouse_x, int mouse_y) {
+  if (b.expanded) {
+    if (b.expanded->rows.empty()) return;
+    draw_expanded(c, art, lit, b, mouse_x, mouse_y);
+    if (!b.overhang()) return;
+  } else {
+    draw_original_choices(c, art, lit, b, mouse_x, mouse_y);
+  }
+  const bool area = b.area.has_value();
   const int cx = area ? b.area->button_x : b.x + 8 + b.inner_w + 4, cy = area ? b.area->button_y : b.y + (8 + b.inner_h + 8) / 2;
   b.up = {cx - 0x1d, cy - 0x1d, cx + 0x1d, cy};
   b.down = {cx - 0x1d, cy + 1, cx + 0x1d, cy + 0x1e};
@@ -321,8 +447,9 @@ void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, C
 
 int choice_box_press(ChoiceBox& b, int x, int y) {
   auto in = [&](const std::array<int, 4>& r) { return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]; };
-  if (in(b.up)) {  // 0x1ee85: a line back
+  if (b.overhang() && in(b.up)) {  // 0x1ee85: a line back
     if (!b.up_enabled) return -2;
+    if (b.expanded) { scroll_choices(b, -1); return -2; }
     if (b.first_line > 0) --b.first_line;
     else if (b.first_choice > 0) {
       --b.first_choice;
@@ -330,8 +457,9 @@ int choice_box_press(ChoiceBox& b, int x, int y) {
     }
     return -2;
   }
-  if (in(b.down)) {  // 0x1ef76: a line on
+  if (b.overhang() && in(b.down)) {  // 0x1ef76: a line on
     if (!b.down_enabled) return -2;
+    if (b.expanded) { scroll_choices(b, 1); return -2; }
     if (b.first_line + 1 < int(b.lines[std::size_t(b.first_choice)].size())) ++b.first_line;
     else if (b.first_choice + 1 < int(b.lines.size())) {
       ++b.first_choice;

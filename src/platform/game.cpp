@@ -492,7 +492,8 @@ static int session(int argc, char** argv) {
       fs::remove(save_path, ec);
     }
     save = parse_savegame(bytes);
-    if (save && !temp_save && !title_start && g.graphics.enhanced && (g.graphics.remember_crew || g.graphics.remember_items))
+    if (save && !temp_save && !title_start && g.graphics.enhanced &&
+        (g.graphics.remember_crew || g.graphics.remember_items || g.graphics.wide_canvas))
       extras = read_extras(save_path, bytes);
     if (save && SDL_getenv("AFU_SAVEINFO")) {
       std::fprintf(stderr, "save sector %d screen %d mission %d lists 7c %zu 78 %zu a4 %zu:", save->sector, save->screen, save->world34, save->objects[0].size(), save->objects[1].size(), save->objects[2].size());
@@ -712,21 +713,22 @@ static int session(int argc, char** argv) {
   std::vector<Frame> frames;  // the boxes drawn this frame, back to front
   struct Drag { Win kind; std::array<int, 4> r; int sx, sy; };
   std::optional<Drag> drag;
-  bool view_moved = false;
+  std::optional<ChoiceBox> cbox;  // the conversation's choice list while it waits (0x1f472)
+  bool view_moved = false, choice_moved = false;
   int view_speech_x = 320, view_speech_y = 440;  // 0x63278 puts the box at (320,440) for the viewscreen
   int req_dx = 0, req_dy = 0, ask_dx = 0, ask_dy = 0;
   auto drag_delta = [&](const Drag& d, int x, int y) {  // 0x1d15b: the box stays on the screen
     int dx = x - d.sx, dy = y - d.sy;
     const bool head = d.kind == Win::Speech || d.kind == Win::ViewSpeech || d.kind == Win::Request || d.kind == Win::Ask;
-    const bool arrows = d.kind == Win::Choice || d.kind == Win::Replay || d.kind == Win::Holo;
+    const bool arrows = (d.kind == Win::Choice && cbox && cbox->overhang()) || d.kind == Win::Replay || d.kind == Win::Holo;
+    const bool expanded = d.kind == Win::Choice && cbox && cbox->expanded;
     const int lo = layout.left() + (layout.pad && head ? 23 : 0) - d.r[0];
-    const int hi = layout.right() - (layout.pad && arrows ? 30 : 0) - d.r[2] - 1;
+    const int hi = layout.right() - ((layout.pad || expanded) && arrows ? 30 : 0) - d.r[2] - 1;
     dx = std::clamp(dx, lo, std::max(lo, hi));
     if (d.r[3] + dy < 480) { if (d.r[1] + dy < 0) dy = -d.r[1]; }
     else dy = 480 - d.r[3] - 1;
     return std::pair{dx, dy};
   };
-  std::optional<afu::away::ChoiceBox> cbox;  // the conversation's choice list while it waits (0x1f472)
   std::optional<afu::away::ChoiceBox> replay_box;  // the bridge's replay of a conversation (0x60d19)
   // the holodeck (bridge/holodeck.cpp 0x64d14): the films seen so far, to play again
   struct Holodeck {
@@ -2445,16 +2447,21 @@ static int session(int argc, char** argv) {
     if (const int slot = slot_at(x, y); slot >= 0 && held >= 0 && item_ids[std::size_t(slot)] == held && !host.runner.busy())
       host.click(afu::script::kUse, held, who, -1, -1);
   };
+  auto answer_choice = [&](int pick) {
+    if (pick < 0) return;
+    host.runner.answer(pick);
+    cbox.reset();
+  };
+  auto choice_key = [&](int digit) {
+    if (!drag && cbox && host.runner.menu()) answer_choice(choice_shortcut(*cbox, digit));
+  };
   auto any_click = [&](int x, int y) {
     if (host.runner.line()) { end_line(); return; }
     if (host.runner.menu()) {  // only the choice list answers
       if (cbox) {
         const int pick = afu::away::choice_box_press(*cbox, x, y);
         if (pick == -2) play_sound("softbop.mac");
-        else if (pick >= 0) {
-          host.runner.answer(pick);
-          cbox.reset();
-        }
+        else answer_choice(pick);
       }
       return;
     }
@@ -2653,6 +2660,13 @@ static int session(int argc, char** argv) {
   }
   // presses and releases go through the box dragging first
   auto press = [&](int x, int y) {
+    // The round scroll buttons overlap the right frame. Give them the press
+    // before the border starts dragging the whole dialogue.
+    if (!menu_open && cbox && cbox->expanded && cbox->overhang() && host.runner.menu() &&
+        x >= cbox->up[0] && x <= cbox->up[2] && y >= cbox->up[1] && y <= cbox->down[3]) {
+      any_click(x, y);
+      return;
+    }
     // Side strips accept floating controls only. Never send a margin click to
     // a room script, a panel, or the "click anywhere" speech handler.
     if (layout.pad && !layout.room(x, y)) {
@@ -2681,6 +2695,10 @@ static int session(int argc, char** argv) {
   };
   // the mouse wheel (enhanced star maps): the galaxy or sector chart nearer (up) or further (down)
   auto wheel = [&](float notches) {
+    if (cbox && cbox->expanded && host.runner.menu()) {
+      if (!drag) scroll_choices(*cbox, -notches);
+      return;
+    }
     if (!ship || !astro.open || !g.display.star_maps() || !g.display.settings().wheel_zoom || astro.view == 2) return;
     double& z = astro.enhance.zoom[astro.view == 0 ? 0 : 1];
     z = std::clamp(z * std::pow(0.88, double(notches)), 0.3, 2.0);
@@ -2715,6 +2733,7 @@ static int session(int argc, char** argv) {
         break;
       case Win::ViewSpeech: view_speech_x = nx; view_speech_y = ny; view_moved = layout.pad != 0; break;
       case Win::Choice:
+        choice_moved = true;
         if (cbox) { cbox->x = nx; cbox->y = ny; }
         [[fallthrough]];
       case Win::Replay:
@@ -2991,6 +3010,7 @@ static int session(int argc, char** argv) {
         } else if (pl.x >= 3000) {  // x + 3000: a key (ASCII: 27 Esc, 8 backspace, 13 Enter, letters)
           const int ch = pl.x - 3000;
           if (menu_open) menu_act(pause_menu_key(menu, ch));
+          else if (ch >= '0' && ch <= '9') choice_key(ch - '0');
           else if (ch == 27 && esc_pauses() && !host.runner.busy() && !host.keys_blocked && !asking_ship && !tric.open) open_menu();
           menu_sync();
         } else if (menu_open && pl.x < 1000) {
@@ -3063,8 +3083,10 @@ static int session(int argc, char** argv) {
         log_line(t);
         return std::max(k, 0);
       };
-      if (const auto* m = host.runner.menu()) { host.runner.answer(pick(*m, "choice")); cbox.reset(); }
-      else if (const auto* q = host.runner.asked()) { host.runner.answer(pick(q->buttons, "request")); req_icon.reset(); }
+      if (const auto* m = host.runner.menu()) {
+        // Input tests can leave choices for AFU_CLICK while the driver skips spoken lines.
+        if (!SDL_getenv("AFU_SWEEP_MANUAL_CHOICES")) answer_choice(pick(*m, "choice"));
+      } else if (const auto* q = host.runner.asked()) { host.runner.answer(pick(q->buttons, "request")); req_icon.reset(); }
       static int tric_turns = 0;  // (the script that opened it may wait for it: closed after a few turns)
       tric_turns = tric.open ? tric_turns + 1 : 0;
       if (tric.open && (!host.runner.busy() || tric_turns > 8)) { tric.open = false; host.tricorder_pending = false; log_line("SWEEP tricorder closed"); }
@@ -3405,6 +3427,15 @@ static int session(int argc, char** argv) {
               end_line();
             }
             break;
+          }
+          if (host.runner.menu() && cbox && cbox->expanded && !e.key.repeat &&
+              !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) {
+            const auto key = e.key.key;
+            int digit = -1;
+            if (key >= SDLK_0 && key <= SDLK_9) digit = int(key - SDLK_0);
+            else if (key >= SDLK_KP_1 && key <= SDLK_KP_9) digit = int(key - SDLK_KP_1) + 1;
+            else if (key == SDLK_KP_0) digit = 0;
+            if (digit >= 0) { choice_key(digit); break; }
           }
           // Esc stops a sound picture (0x23b58); the pause menu it opens when idle (adminmnu.cpp) is not built yet,
           // so it no longer closes the window (that lost unsaved progress)
@@ -4246,7 +4277,7 @@ static int session(int argc, char** argv) {
         if (box.area || !layered) return;
         // Include the protruding scroll buttons in the draggable footprint.
         if (layout.pad || box.x < 0 || box.x + box.width > 640)
-          box.x = layout.bounds(afu::sprite::Layout::Area::Canvas).place(x.value_or(box.x), box.width + 30);
+          box.x = layout.bounds(afu::sprite::Layout::Area::Canvas).place(x.value_or(box.x), box.width + box.overhang());
       };
       if (ship && holo.phase == 2 && holo.box) {
         place_choice(*holo.box, {});
@@ -4282,9 +4313,22 @@ static int session(int argc, char** argv) {
                                                      layout.pad ? wide_speech.value_or(speech_left) : speech_left, speech_top), 8, 8, 8, 8});
         canvas.floating = false;
       } else if (const auto* menu = host.runner.menu()) {
-        if (!cbox || cbox_for != *menu) {
+        const bool expanded = g.display.enhanced() && g.graphics.expanded_choices;
+        const bool resize = cbox && cbox->expanded && cbox->expanded->pad != layout.pad;
+        if (!cbox || cbox_for != *menu || resize || expanded != cbox->expanded.has_value()) {
+          int keep = 0;
+          if (resize && cbox_for == *menu && !cbox->regions.empty()) keep = cbox->regions.front()[4];
+          if (drag && drag->kind == Win::Choice) drag.reset();
           cbox_for = *menu;
-          if (ship && bridge.talk.on)
+          if (expanded) {
+            cbox = layout_expanded_choices(*art, *menu, choice_left, choice_top, layout.pad, keep);
+            // The original viewer has a dedicated reply strip at the bottom.
+            // Grow upwards from it until the player chooses a floating position.
+            if (ship && bridge.talk.on && !choice_moved && !wide_choice) {
+              cbox->x = (640 - cbox->width - cbox->overhang()) / 2;
+              cbox->y = 480 - cbox->height;
+            }
+          } else if (ship && bridge.talk.on)
             cbox = afu::away::layout_choices(*art, *menu, 0, 0, afu::away::kViewscreenArea);
           else
             cbox = afu::away::layout_choices(*art, *menu, choice_left, choice_top);

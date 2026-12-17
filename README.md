@@ -25,6 +25,12 @@ In Enhanced mode, resize the window or press F11 to use your display. Bridge and
 
 The **Wide Canvas** switch under **Enhancements → Gameplay** controls this feature. OpenAFU remembers wide speech and choice positions in the companion file when you save. The original game still gets positions that work in its 640 × 480 picture.
 
+## Dialogue choices
+
+**Expanded Choices** is on by default under **Enhancements → Gameplay**. On the bridge, on the viewscreen and on away missions, the list grows to fit the replies in 4:3 or widescreen. Drag the frame to move it. If the list needs more room than the screen provides, scroll with the mouse wheel or the arrow buttons.
+
+Click anywhere on a reply or press its number on the keyboard or keypad. Keys **1–9** select the first nine replies and **0** selects the tenth. You can click any replies beyond ten. Turn off Expanded Choices to restore the original list independently of Wide Canvas.
+
 ## Saved games
 
 Press Esc and choose SAVE. In Enhanced mode, scroll down or press End to reach **+ New save**. Click it, type a name and press Enter. To replace an existing save, click its name and press Enter. Use the wheel, Page Up, Page Down, Home or End in either list.
@@ -40,6 +46,7 @@ Enhanced mode remembers your away team member and item order. Keep the matching 
 | F1 (in space combat) | Options. Classic drawing: the original's options screen (keys, stars, resolution, radar, rendering detail), exactly as in the original. Enhanced drawing: OpenAFU's own options menu, with every enhancement switch, the original's battle settings that still change the picture (rendering detail, stars, radar, 3D resolution) and its key reassignment. Changes take effect at once and are saved. The battle is paused while either is open |
 | F11 | Borderless fullscreen on/off |
 | F12 | Saves a snapshot of the game for bug reports (`save/f12-….sav`) |
+| 1–9, 0 | Choose a numbered dialogue reply with Expanded Choices on |
 | Esc | Pause menu (save, load, options, quit), as in the original |
 
 All other keys and the mouse work as in the original game, with two additions in astrogation: you can hold the left button on the star chart and drag to turn it (a click without dragging picks a place, as before), and with Enhanced drawing the mouse wheel brings the galaxy or sector chart nearer or takes it further away.
@@ -52,6 +59,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `graphics=enhanced` or `classic` | How OpenAFU draws (written by the launcher's ENHANCEMENTS page, as are the lines below it) |
 | `settings=2` | Written with the settings: only the switches you turned off (or changed) are listed; any switch not listed is on |
 | `widecanvas=on` or `off` | Enhanced mode draws the background, actors and interface in layers and allows dialogue boxes in the side areas. |
+| `expandedchoices=on` or `off` | Fit dialogue replies to the available space and enable numbered shortcuts and wheel scrolling. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |
 | `rememberitems=on` or `off` | Enhanced mode remembers the order of carried items. |

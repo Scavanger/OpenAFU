@@ -41,7 +41,8 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "extraslots=", "remembercrew=", "rememberitems=", "settings="};
+                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "expandedchoices=",
+                                    "extraslots=", "remembercrew=", "rememberitems=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -68,6 +69,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "expandedchoices=")) expanded_choices = on("expandedchoices=");
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
   else if (starts_with(line, "rememberitems=")) remember_items = on("rememberitems=");
@@ -118,6 +120,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("filteredpictures=", filtered_pictures, d.filtered_pictures);
   onoff("depthfade=", depth_fade, d.depth_fade);
   onoff("widecanvas=", wide_canvas, d.wide_canvas);
+  onoff("expandedchoices=", expanded_choices, d.expanded_choices);
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);
   onoff("rememberitems=", remember_items, d.remember_items);

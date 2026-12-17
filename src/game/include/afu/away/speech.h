@@ -58,9 +58,18 @@ std::vector<std::array<int, 4>> draw_requester(sprite::Canvas& c, const SpeechAr
 // area instead: no frame, the area cleared, buttons 0x19..0x1e.
 struct ChoiceArea { int left, top, right, bottom, button_x, button_y; };
 inline constexpr ChoiceArea kViewscreenArea{0x3f, 0x182, 0x209, 0x1d8, 0x23e, 0x1aa};
+struct ExpandedChoices {
+  struct Row { int choice, line, y; };
+  std::vector<Row> rows;
+  int pad = 0, indent = 0;
+  int first = 0, last_start = 0;  // range of legal scroll positions, in wrapped rows
+  float wheel = 0;
+};
 struct ChoiceBox {
   std::vector<std::vector<std::string>> lines;  // each choice wrapped (0x5efac)
   std::optional<ChoiceArea> area;
+  std::optional<ExpandedChoices> expanded;
+  int overhang() const { return expanded && !expanded->last_start ? 0 : 30; }
   int x = 0, y = 0, width = 0, height = 0;      // the box (frame included)
   int inner_w = 0, inner_h = 0;                 // the text window inside the frame
   int first_choice = 0, first_line = 0;         // the scroll position (+0x8c, +0x90)
@@ -73,6 +82,10 @@ struct ChoiceBox {
 };
 ChoiceBox layout_choices(const SpeechArt& art, const std::vector<std::string>& choices, int x, int y,
                          std::optional<ChoiceArea> area = std::nullopt);
+ChoiceBox layout_expanded_choices(const SpeechArt& art, const std::vector<std::string>& choices,
+                                  int x, int y, int pad, int keep_choice = 0);
+void scroll_choices(ChoiceBox& box, float rows);
+int choice_shortcut(const ChoiceBox& box, int digit);
 void draw_choice_box(sprite::Canvas& c, const SpeechArt& art, const Font* lit, ChoiceBox& box, int mouse_x, int mouse_y);
 // A press: the choice picked (>= 0), -2 a button moved the list, -1 nothing.
 int choice_box_press(ChoiceBox& box, int x, int y);

@@ -78,6 +78,77 @@ int main() {
     CHECK(layers.width() == 640 && canvas.pad == 0);
   }
 
+  {
+    using namespace afu::away;
+    SpeechArt art;
+    art.dialog.resize(31);
+    art.font.first = ' ';
+    art.font.last = 'Z';
+    art.font.height = 16;
+    art.font.type = 1;
+    art.font.glyphs.resize('Z' - ' ' + 1, {8, std::vector<std::uint8_t>(128, 7)});
+    afu::sprite::Canvas canvas;
+    const std::vector<std::string> replies(12, std::string(50, 'A') + " " + std::string(40, 'B'));
+    auto classic = layout_choices(art, replies, 400, 300);
+    CHECK(choice_shortcut(classic, 1) == -1);
+    draw_choice_box(canvas, art, nullptr, classic, 0, 0);
+    CHECK(classic.down_enabled);
+    scroll_choices(classic, 1);
+    CHECK(classic.first_line == 0);
+    auto view = layout_choices(art, replies, 0, 0, kViewscreenArea);
+    CHECK(view.area && view.x == 63 && view.y == 386);
+    for (int pad : {0, 106, 240}) {
+      auto box = layout_expanded_choices(art, replies, 400, 300, pad);
+      CHECK(box.x >= -pad && box.x + box.width <= 640 + pad);
+      CHECK(box.y >= 0 && box.y + box.height <= 480);
+      CHECK(box.lines[0].size() == (pad ? 1 : 2));
+      CHECK(!box.overhang());
+      draw_choice_box(canvas, art, nullptr, box, -1, -1);
+      CHECK(!box.down_enabled && !box.up_enabled && box.regions.size() == replies.size());
+      CHECK(choice_shortcut(box, 1) == 0 && choice_shortcut(box, 0) == 9);
+      CHECK(choice_shortcut(box, 10) == -1 && choice_shortcut(box, -1) == -1);
+      for (const auto& r : box.regions) {
+        CHECK(choice_box_press(box, r[0], r[1]) == r[4]);
+        CHECK(choice_box_press(box, r[2], r[3]) == r[4]);
+        CHECK(r[3] < 480 && r[1] >= 0);
+      }
+      CHECK(choice_box_press(box, box.x, box.y) == -1);
+    }
+    auto short_list = layout_expanded_choices(art, {"YES", "NO"}, 10, 20, 0);
+    CHECK(choice_shortcut(short_list, 3) == -1 && choice_shortcut(short_list, 0) == -1);
+    CHECK(short_list.width < 160 && short_list.height < 100);
+    std::vector<std::string> many(28, "A");
+    auto exact = layout_expanded_choices(art, many, 400, 300, 0);
+    CHECK(!exact.overhang() && exact.height == 480);
+    many.emplace_back(100, 'B');
+    auto box = layout_expanded_choices(art, many, 400, 300, 0);
+    auto draw = [&] { draw_choice_box(canvas, art, nullptr, box, -1, -1); };
+    draw();
+    CHECK(!box.up_enabled && box.down_enabled && box.down[2] < 640);
+    CHECK(choice_box_press(box, box.down[0], box.down[1]) == -2);
+    draw();
+    CHECK(box.regions.front()[4] == 1 && box.up_enabled);
+    CHECK(choice_box_press(box, box.up[0], box.up[1]) == -2);
+    scroll_choices(box, 0.5f);
+    CHECK(box.expanded->first == 0);
+    scroll_choices(box, 0.5f);
+    CHECK(box.expanded->first == 1);
+    scroll_choices(box, 100);
+    draw();
+    CHECK(!box.down_enabled && box.up_enabled && box.regions.back()[4] == 28);
+    const auto last = box.regions.back();
+    CHECK(choice_box_press(box, last[0], last[3]) == 28);
+    scroll_choices(box, -100);
+    draw();
+    CHECK(!box.up_enabled && box.regions.front()[4] == 0);
+    // A resize can remove the scrollbar or keep the same reply at the top.
+    many = std::vector<std::string>(16, replies.front());
+    auto narrow = layout_expanded_choices(art, many, 400, 300, 0, 2);
+    CHECK(narrow.overhang() && narrow.expanded->first == 4);
+    auto wide = layout_expanded_choices(art, many, 400, 300, 240, 2);
+    CHECK(!wide.overhang() && wide.expanded->first == 0);
+  }
+
   afu::Game g;
   g.tick();
   CHECK(g.ticks() == 1);
