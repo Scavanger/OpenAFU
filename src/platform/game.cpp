@@ -66,6 +66,7 @@
 #include "afu/astro/astro.h"
 #include "afu/script/layout.h"
 #include "afu/worldfiles.h"
+#include "build_info.h"
 
 namespace fs = std::filesystem;
 
@@ -432,8 +433,11 @@ static int session(int argc, char** argv) {
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (!g.log) {
     g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
-    if (g.log) std::fprintf(g.log, "OpenAFU %s\n", AFU_VERSION);
-    if (g.log && g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
+    if (g.log) {
+      std::fprintf(g.log, "OpenAFU %s, %s\n", AFU_VERSION, AFU_BUILD_INFO);
+      if (g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
+      std::fflush(g.log);
+    }
   }
   if (std::ifstream ini(base / "openafu.ini"); ini) {
     for (std::string line; std::getline(ini, line);) {
@@ -690,6 +694,7 @@ static int session(int argc, char** argv) {
     }
   }  // (on the bridge the captain speaks: 0x601a9, world +8 = 0)
   host.tracing = true;  // (written to openafu.log as it happens; AFU_TRACE also prints it at the end)
+  if (!ship) host.trace_crew();
   std::size_t trace_logged = 0;
   auto log_line = [&](const std::string& t) {
     if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }

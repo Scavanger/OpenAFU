@@ -122,6 +122,7 @@ class ScriptHost : public script::EventHost {
   void load_screen_objects_now();
   // Loads the screen's objects (wWWSSobj.bst) and runs object setup on each, plus the crew.
   void setup_screen();
+  void trace_crew(std::int32_t who = -1);
   // The object under (x, y): sprites and click areas from front to back; -1 none.
   std::int32_t object_at(int x, int y, bool use_without_item = false, bool holding = false);
   // Runs an event the way a click does (Execute 0xa92ee), on the script runner.

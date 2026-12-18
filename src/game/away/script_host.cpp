@@ -574,6 +574,7 @@ void ScriptHost::setup_screen() {
     w32(o->m, 0xec, 1);
     if (!list_contains(0x7c, *o) && !list_contains(0x78, *o)) list_append(0x7c, *o);  // (lying here: not in the team)
   }
+  if (tracing) trace_crew();
 }
 
 void ScriptHost::load_screen_objects(bool with_team) {
@@ -709,8 +710,34 @@ std::int32_t ScriptHost::object_at(int x, int y, bool use_without_item, bool hol
   return best.o ? r32(best.o->m, script::obj::kId) : -1;
 }
 
+void ScriptHost::trace_crew(std::int32_t who) {
+  for (std::size_t list : {0x7c, 0x78}) {
+    for (const Object* member : lists_[list]) {
+      const auto& m = member->m;
+      const int id = r32(m, script::obj::kId);
+      const int px = r32(m, script::obj::kWorldX), py = r32(m, script::obj::kWorldY);
+      char line[160];
+      std::snprintf(line, sizeof line, "  %s%s%s screen=%d/%d at=%d,%d region=%d",
+                    object_name(id).c_str(), id == who ? " (using)" : "", list == 0x78 ? " (down)" : "",
+                    world_number_, m[script::obj::kScreen], px, py, r32(m, 0xc4));
+      std::string state(line);
+      if (m[script::obj::kScreen] == screen_) {
+        const Region* floor = region_at(r_.room.regions, px, py, 1);
+        state += " floor=" + std::to_string(floor ? floor->id : -1);
+      }
+      if (member->phaser) {
+        const auto& p = *member->phaser;
+        state += " health=" + std::to_string(std::int8_t(p[7])) + "/" + std::to_string(p[6]);
+      }
+      trace.push_back(std::move(state));
+    }
+  }
+}
+
 std::uint32_t ScriptHost::click_event(std::uint8_t event, std::int32_t object, std::int32_t who, int x, int y, std::int32_t other) {
   if (tracing) trace.push_back("event " + std::to_string(event) + " on " + object_name(object));
+  // A use script can relocate the crew before the first visible sign of a fall.
+  if (tracing && event == script::kUse) trace_crew(who);
   try {
     return execute_event(object >= 0 ? object_find(object) : nullptr, event, who, other, x, y);
   } catch (const std::exception& e) {
@@ -2898,6 +2925,10 @@ void ScriptHost::list_append(std::size_t list, Object& o) { lists_[list].push_ba
 std::vector<Object*> ScriptHost::list_objects(std::size_t list) { return lists_[list]; }
 
 std::uint32_t ScriptHost::run_list(const script::ConditionContext& ctx, Object& owner, int list) {
+  if (tracing && ctx.event == script::kUse && owner.m[0xc9] == 3) {
+    trace.push_back("  action square " + object_name(r32(owner.m, 0)) + " region=" + std::to_string(r32(owner.m, 0xc4)) +
+                    " triggered by " + object_name(ctx.who));
+  }
   std::vector<script::Entry>& entries = list < 4 ? owner.lists[std::size_t(list)] : owner.phaser_lists[std::size_t(list - 4)];
   return script::run_entries(*this, ctx, entries, [&](const script::ConditionContext& c, Result& r) {
     if (tracing) {

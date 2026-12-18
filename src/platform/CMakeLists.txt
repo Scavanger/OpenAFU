@@ -25,6 +25,16 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
 add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp launcher_fx.cpp lcars.cpp options_menu.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
+# HEAD can change without reconfiguring. Only rewrite the header when its contents change.
+find_package(Git QUIET)
+add_custom_target(afu-build-info
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/build_info.h" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/build_info.cmake"
+  WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/build_info.h"
+  VERBATIM)
+add_dependencies(openafu afu-build-info)
+target_include_directories(openafu PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview SDL3::SDL3)
 if(WIN32)
   target_link_libraries(openafu PRIVATE dbghelp)  # the watchdog's stack traces

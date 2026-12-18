@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bug reports now include the Git commit and GitHub Actions build number in `openafu.log`. Away missions also log crew positions, floor regions and health.
 - On Frigis, changing the floor pattern now checks where each crew member is standing after a room change or reload. Crew on the main platform stay safe.
 - Beaming up restores the crew to full health for the next away mission. Saving and loading also preserves recovery from a stun.
 

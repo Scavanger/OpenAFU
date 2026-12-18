@@ -48,6 +48,12 @@ static void test_crew_recovery() {
   auto& ph = crew.phaser.emplace();
   ph[6] = ph[7] = 10;
   ph[9] = 2;
+  // The log must distinguish a stale region from the floor under the crew member.
+  crew.m[0xc4] = 35;
+  host.trace_crew(3);
+  CHECK(!host.trace.empty() && host.trace.back().find("at=300,376 region=35 floor=18 health=10/10") != std::string::npos);
+  CHECK(afu::script::rd_i32(crew.m, 0xc4) == 35);
+  crew.m[0xc4] = 18;
   auto check_save = [&](int health, int stunned) {
     const auto saved = parse_savegame(host.save_file());
     CHECK(saved);
