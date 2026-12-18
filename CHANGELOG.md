@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- On Frigis, changing the floor pattern now checks where each crew member is standing after a room change or reload. Crew on the main platform stay safe.
+- Beaming up restores the crew to full health for the next away mission. Saving and loading also preserves recovery from a stun.
+
 ## 0.3.0-alpha
 
 ### Widescreen and controls

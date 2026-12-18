@@ -21,7 +21,66 @@
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
+static void test_crew_recovery() {
+  using namespace afu::away;
+  LoadedRoom room;
+  struct Host : ScriptHost {
+    using ScriptHost::ScriptHost;
+    afu::script::Object crew;
+    afu::script::Object* object_find(std::int32_t id) override {
+      return id == 3 ? &crew : nullptr;
+    }
+  } host(room, 5, 4);
+  host.runner.auto_answer = true;
+  auto& crew = host.crew;
+  crew.m[0] = 3;
+  crew.m[0xc4] = 35;  // saved on a disappearing tile, now on the platform
+  room.room.regions.push_back({18, 1, {{250,350,225}, {400,350,225}, {400,390,225}, {250,390,225}}, {}});
+  auto& actor = room.room.actors.emplace_back();
+  actor.crew = true;
+  actor.object = 3;
+  actor.obj_x = 300;
+  actor.obj_y = 376;
+  host.setup_screen();
+  CHECK(afu::script::rd_i32(crew.m, 0xc4) == 18);
+  room.room.actors.clear();  // exercise recovery without sprite files
+
+  auto& ph = crew.phaser.emplace();
+  ph[6] = ph[7] = 10;
+  ph[9] = 2;
+  auto check_save = [&](int health, int stunned) {
+    const auto saved = parse_savegame(host.save_file());
+    CHECK(saved);
+    if (!saved) return;
+    const auto* diff = find_diff(*saved, 3, 4, saved->sector);
+    CHECK(diff && diff->rec[0x13] == health && diff->rec[0x16] == stunned);
+  };
+  host.damage(crew, -1, 9);
+  host.fa5415(crew);
+  check_save(1, 1);
+  room.room.clock += 0x110e;
+  host.tick();
+  check_save(2, 1);
+  room.room.clock += 0x110e;
+  host.tick();
+  CHECK(host.in_away_team(crew));
+  check_save(3, 0);
+  host.end_away_mission(5);
+  check_save(10, 0);
+
+  // Beam up while still down. A subsequent stun must still take effect.
+  host.list_remove(0x74, crew);
+  host.list_append(0x7c, crew);
+  host.damage(crew, -1, 9);
+  host.fa5415(crew);
+  host.end_away_mission(5);
+  check_save(10, 0);
+  host.damage(crew, -1, 9);
+  CHECK(ph[10] == 1);
+}
+
 int main() {
+  test_crew_recovery();
   {
     using namespace afu::sprite;
     using Transport = afu::away::Actor::Transport;

@@ -550,8 +550,6 @@ void ScriptHost::set_region_state(std::int32_t id, std::uint8_t on) {
 }
 
 void ScriptHost::setup_screen() {
-  for (Actor& a : r_.room.actors)  // the away team's sizes with these states (0xa1c49)
-    if (a.crew) set_size(a, size_at(r_.room.regions, a.obj_x, a.obj_y, 2).value_or(0x100));
   // the away team: their sprites already stand in the room
   for (std::size_t i = 0; i < r_.room.actors.size(); ++i) {
     Actor& a = r_.room.actors[i];
@@ -563,6 +561,11 @@ void ScriptHost::setup_screen() {
       w32(o->m, 0xec, 1);
       continue;
     }
+    // 0xa1c49 looks up both size and region after placement, including on load.
+    // Newly active action squares compare +0xc4 even before anyone walks.
+    std::int32_t region = -1;
+    set_size(a, size_at(r_.room.regions, a.obj_x, a.obj_y, 2, &region).value_or(0x100));
+    w32(o->m, 0xc4, region);
     w32(o->m, script::obj::kWorldX, a.obj_x);
     w32(o->m, script::obj::kWorldY, a.obj_y);
     o->m[script::obj::kScreen] = std::uint8_t(screen_);
@@ -1127,7 +1130,12 @@ void ScriptHost::end_away_mission(int sector) {
   for (Object* o : lists_[0x74]) {  // the crew: off every screen, healed
     o->m[script::obj::kScreen] = 0xff;
     w32(o->m, kSpriteField, 0);
-    if (o->phaser) (*o->phaser)[7] = (*o->phaser)[6];
+    if (o->phaser) {
+      (*o->phaser)[7] = (*o->phaser)[6];
+      (*o->phaser)[10] = 0;  // allow the next stun to trigger a fall again
+      o->m[script::obj::kState] = 0;
+      faced6(*o);  // 0x12e8c: replace the injury record before returning to the ship
+    }
   }
   for (Object* o : std::vector<Object*>(lists_[0xa4])) {
     w32(o->m, kSpriteField, 0);
@@ -1322,6 +1330,7 @@ void ScriptHost::fa52f8(Object& o, int flag) {
   list_remove(0x78, o);
   if (!list_contains(0x7c, o)) list_append(0x7c, o);
   if (fad7e4(id) != -1) fad1a8(id);
+  faced6(o);  // 0xa52f8: record the new health and stun flag on rejoining
   o.m[0x104] |= 2;
   panel_changed = true;
 }
@@ -2283,6 +2292,7 @@ void ScriptHost::team_tick() {
         set32(p, 0x1c, clock);
         set32(p, 0x20, clock);
         if (std::int8_t(p[9]) < std::int8_t(p[7])) p[10] = 0;
+        faced6(*o);
       }
     }
   }
@@ -2294,7 +2304,10 @@ void ScriptHost::team_tick() {
     p[7] = std::uint8_t(p[7] + 1);
     set32(p, 0x1c, clock);
     set32(p, 0x20, clock);
-    if (std::int8_t(p[7]) <= std::int8_t(p[9]) || o->m[0x30] != std::uint8_t(r32(world_, 0x20))) continue;  // (0xaced6)
+    if (std::int8_t(p[7]) <= std::int8_t(p[9]) || o->m[0x30] != std::uint8_t(r32(world_, 0x20))) {
+      faced6(*o);
+      continue;
+    }
     fa52f8(*o, 1);
     o->m[8] = 1;
   }
