@@ -129,7 +129,7 @@ bool help_duplicates(Mem& m, Fallback& fallback) {
   help_key_row_error(m, i);
   help_key_row_error(m, j);
   gfx_set_colours(m, 0xa7, 0);
-  gfx_text(m, 0x57, 0x15a, m.g(0xfd5b4));  // "ERROR: Duplicates not allowed."
+  gfx_text(m, 0x57, 0x15a, m.literal(0xfd5b4));  // "ERROR: Duplicates not allowed."
   mark_dirty_rows(m, 0x55, 0x74, 0xff, 0x168);
   return true;
 }
@@ -158,16 +158,16 @@ void help_detail_lines(Mem& m) {
   clear_rows(m, 0x193, 0x13c, 0x21d, 0x152, 0xa8);
   switch (m.r32(m.g(0x168388))) {
     case 0:
-      gfx_text(m, 0x198, 0x13c, m.g(0xfd5f7));  // Gouraud Shading On
-      gfx_text(m, 0x198, 0x148, m.g(0xfd60a));  // Texture Mapping On
+      gfx_text(m, 0x198, 0x13c, m.literal(0xfd5f7));  // Gouraud Shading On
+      gfx_text(m, 0x198, 0x148, m.literal(0xfd60a));  // Texture Mapping On
       break;
     case 1:
-      gfx_text(m, 0x198, 0x13c, m.g(0xfd61d));  // Gouraud Shading On
-      gfx_text(m, 0x198, 0x148, m.g(0xfd630));  // Texture Mapping Off
+      gfx_text(m, 0x198, 0x13c, m.literal(0xfd61d));  // Gouraud Shading On
+      gfx_text(m, 0x198, 0x148, m.literal(0xfd630));  // Texture Mapping Off
       break;
     case 2:
-      gfx_text(m, 0x198, 0x13c, m.g(0xfd644));  // Gouraud Shading Off
-      gfx_text(m, 0x198, 0x148, m.g(0xfd658));  // Texture Mapping Off
+      gfx_text(m, 0x198, 0x13c, m.literal(0xfd644));  // Gouraud Shading Off
+      gfx_text(m, 0x198, 0x148, m.literal(0xfd658));  // Texture Mapping Off
       break;
     default: break;
   }
@@ -197,19 +197,19 @@ void help_switch_press(Mem& m, Fallback& fallback, std::uint32_t mouse) {
     if (y > 0x82 && y < 0x90) {
       m.w32(m.g(0x168384), side);
       help_sound(m, fallback, 1);
-      help_switch(m, 0x82, 0x90, side, m.g(0xfd5d6), m.g(0xfd5d3));  // Off / On
+      help_switch(m, 0x82, 0x90, side, m.literal(0xfd5d6), m.literal(0xfd5d3));  // Off / On
       sound_by_id(m, fallback, m.r32(m.g(0x168384)) != 0 ? 0xc : 0xd, 0);  // 0x75090
     }
     if (y > 0xac && y < 0xba) {
       m.w32(m.g(0x211488), side);
       help_sound(m, fallback, 1);
       view_detail(m, m.r32(m.g(0x211488)));  // 0xb966c
-      help_switch(m, 0xac, 0xba, side, m.g(0xfd5dd), m.g(0xfd5da));  // 1x / 2x
+      help_switch(m, 0xac, 0xba, side, m.literal(0xfd5dd), m.literal(0xfd5da));  // 1x / 2x
     }
     if (y > 0xd6 && y < 0xe4) {
       m.w32(m.g(0x211484), side);
       help_sound(m, fallback, 1);
-      help_switch(m, 0xd6, 0xe4, side, m.g(0xfd5e3), m.g(0xfd5e0));  // Off / On
+      help_switch(m, 0xd6, 0xe4, side, m.literal(0xfd5e3), m.literal(0xfd5e0));  // Off / On
     }
     return;
   }
@@ -224,7 +224,7 @@ void help_switch_press(Mem& m, Fallback& fallback, std::uint32_t mouse) {
   clear_rows(m, 0x19b, 0x12a, 0x219, 0x136, 0xa9);
   gfx_set_colours(m, 0xad, 0xa9);
   auto choose = [&](std::uint32_t text, std::uint32_t value) {
-    gfx_text(m, 0x1b6, 0x12c, m.g(text));
+    gfx_text(m, 0x1b6, 0x12c, m.literal(text));
     m.w32(m.g(0x21148c), value);
     m.w32(field, m.r32(m.g(0x21148c)));
   };
@@ -279,7 +279,7 @@ void help_save_options(Mem& m, Fallback& fallback, std::uint32_t esp) {
   fallback.call(0xb0b03, {name, m.g(0xfd66c), m.g(0x189560)});  // "%ssavegame\options.dat"
   const std::uint32_t f = fallback.call(0xb0d1e, {name, m.g(0xfd683)});  // "wb"
   if (f == 0) {
-    fallback.call(0x27eac, {m.g(0xfd686), name});  // "Could not save to %s"
+    fallback.call(0x27eac, {m.literal(0xfd686), name});  // "Could not save to %s"
     return;
   }
   fallback.call(0xb1123, {magic, 4, 1, f});
@@ -375,12 +375,12 @@ void help_loop(Mem& m, Fallback& fallback, std::uint32_t esp) {
   else if (detail == 0x3000) level = 1, text = 0xfd4ca;  // Medium
   else if (detail == 0x3800) level = 2, text = 0xfd4d1;  // Low
   m.w32(m.g(0x168388), level);
-  gfx_text(m, 0x1b6, 0x12c, m.g(text));
+  gfx_text(m, 0x1b6, 0x12c, m.literal(text));
   help_detail_lines(m);
   mark_dirty_rows(m, 0x19a, 0x119, 0x21a, 0x137);
-  help_switch(m, 0x82, 0x90, m.r32(m.g(0x168384)), m.g(0xfd4dd), m.g(0xfd4da));  // Stars Off / On
-  help_switch(m, 0xac, 0xba, m.r32(m.g(0x211488)), m.g(0xfd4e4), m.g(0xfd4e1));  // Resolution 1x / 2x
-  help_switch(m, 0xd6, 0xe4, m.r32(m.g(0x211484)), m.g(0xfd4ea), m.g(0xfd4e7));  // Radar Off / On
+  help_switch(m, 0x82, 0x90, m.r32(m.g(0x168384)), m.literal(0xfd4dd), m.literal(0xfd4da));  // Stars Off / On
+  help_switch(m, 0xac, 0xba, m.r32(m.g(0x211488)), m.literal(0xfd4e4), m.literal(0xfd4e1));  // Resolution 1x / 2x
+  help_switch(m, 0xd6, 0xe4, m.r32(m.g(0x211484)), m.literal(0xfd4ea), m.literal(0xfd4e7));  // Radar Off / On
   last_clock = clock_now(m);
   const std::uint32_t esp_below = ebp - 0x258;  // the frame's bottom
   do {
@@ -485,7 +485,7 @@ void help_loop(Mem& m, Fallback& fallback, std::uint32_t esp) {
           help_sound(m, fallback, 0);
           gfx_set_colours(m, 0xa7, 0);
           clear_rows(m, 0x57, 0x15a, 0xff, 0x163, 0);
-          gfx_text(m, 0x57, 0x15a, m.g(key == 0x3b00 ? 0xfd4f7 : 0xfd517));  // F1 / ESC cannot be reassigned.
+          gfx_text(m, 0x57, 0x15a, m.literal(key == 0x3b00 ? 0xfd4f7 : 0xfd517));  // F1 / ESC cannot be reassigned.
           mark_dirty_rows(m, 0x55, 0x74, 0xff, 0x168);
           break;
         }
@@ -570,10 +570,10 @@ void help_loop(Mem& m, Fallback& fallback, std::uint32_t esp) {
       m.w32(ships(m), n + 1);
       const std::uint32_t s = create_ship(m, fallback, 10, 0x5000, m.g(0xfd544), n, esp_below - 0x10 - 4);  // 0x93ac8
       m.w32(ships(m) + 0x10 + 4 * n, s);
-      if (n == 0) log_message(m, fallback, 0, m.g(0xfd54b));
+      if (n == 0) log_message(m, fallback, 0, m.literal(0xfd54b));
       if (n == 6) {
-        log_message(m, fallback, 6, m.g(0xfd56b));
-        log_message(m, fallback, n, m.g(0xfd586));
+        log_message(m, fallback, 6, m.literal(0xfd56b));
+        log_message(m, fallback, n, m.literal(0xfd586));
       }
       place_ship(m, ship(m, n), egg_at);  // 0x94bc4
     }

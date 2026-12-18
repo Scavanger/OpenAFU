@@ -366,23 +366,27 @@ int CombatSession::thread_main(void* self) {
 }
 
 void CombatSession::run() {
+  // finish() reads the world and communications globals back into the game. A rejected
+  // program has no arena, and a partially built arena has no valid state to return.
+  bool ready = false;
   try {
     if (stopping_) throw Stopped{};
     afu::space::build_arena(*arena_, *host_, program_, state_);
+    ready = true;
     room_ = int(afu::space::combat_room(*arena_, *host_, afu::space::kCombatEsp));
     host_->finish();
     afu::space::read_back(*arena_, state_);
   } catch (Stopped&) {
-    host_->finish();
+    if (ready) host_->finish();
     room_ = -1;
   } catch (afu::space::ArenaFault& f) {
-    host_->finish();
+    if (ready) host_->finish();
     char t[96];
     std::snprintf(t, sizeof t, "memory %08x outside the arena (%s)", f.address, f.write ? "write" : "read");
     error_ = t;
     room_ = 0;
   } catch (const std::exception& e) {
-    host_->finish();
+    if (ready) host_->finish();
     error_ = e.what();
     room_ = 0;
   }

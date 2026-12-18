@@ -342,7 +342,7 @@ void engineering_update(Mem& m, Fallback& fallback, std::uint32_t record, std::u
     gfx_save_state(m);
     gfx_set_target(m, 0);
     gfx_set_colours(m, 0xff, 0);
-    if (ri(m, blink) != 0) gfx_text(m, 0xa5, 0xe9, m.g(0xf8545));
+    if (ri(m, blink) != 0) gfx_text(m, 0xa5, 0xe9, m.literal(0xf8545));
     mark_dirty_rows(m, 0x94, 0xe6, 0xed, 0xf4);
     wi(m, e + 0x60, 0);
     for (std::uint32_t k = 0; k < m.r32(record + 0x24); ++k) {

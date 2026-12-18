@@ -385,7 +385,7 @@ void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::ui
   } else {
     condition = enemy_condition(m, fallback, record);
     if ((m.r32(ship + 0x1a8) & 0x7fffffff) == 0 && condition < 0x14 && m.r32(ship + 0x7a8) == 0 && m.r32(ship + 0x7c4) == 0) {
-      log_message(m, fallback, m.r32(ship + 0x1c), m.g(0xf8e63));  // "Engaging self-destruct mechanism."
+      log_message(m, fallback, m.r32(ship + 0x1c), m.literal(0xf8e63));  // "Engaging self-destruct mechanism."
       wi(m, ship + 0x7a8, ri(m, m.g(0x159554)) + 0x16bc);
       sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x246), std::uint8_t(1));
       sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x5af), std::uint8_t(1));

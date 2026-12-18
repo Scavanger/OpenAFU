@@ -82,11 +82,15 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
 
   // The program as loaded (the original's own globals, with their first values), in 1.01a's layout
   // whatever the release (program.h).
-  const LeImage img = combat_program(program, kShift);
-  for (const LeObject& ob : img.objects) {
+  const CombatProgram loaded = combat_program(program, kShift);
+  for (const LeObject& ob : loaded.image.objects) {
     m.map(ob.base, ob.size);
     m.write(ob.base, ob.bytes.data(), ob.bytes.size());
   }
+
+  m.literals.clear();
+  for (const auto& literal : loaded.literals)
+    m.literals.emplace(literal.original, put_string(m, host, literal.text));
 
   // The settings (0x13b6e from the options file).
   m.w32(m.g(0x18955c), std::uint32_t(st.difficulty));

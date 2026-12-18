@@ -1975,7 +1975,7 @@ void load_options(Mem& m, Fallback& fb, std::uint32_t esp) {
     fb.call(0xb0f7e, {f});
   }
   if (bad) {
-    fb.call(0xb0b03, {text, m.g(0xfd6b6), path});
+    fb.call(0xb0b03, {text, m.literal(0xfd6b6), path});
     fb.call(0x27eac, {m.g(0xfd6eb), text});
     fb.call(0x27eac, {m.g(0xfd701), m.g(0xfd6ef), 0x6d7});
     const std::uint32_t r = fb.call(0x12e60, {});

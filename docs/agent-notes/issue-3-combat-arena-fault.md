@@ -38,4 +38,25 @@
 - The tester's STTNG.OVL (1,999,939 bytes; code 0xd79ca, data 0x181230) is an earlier English release than 1.01a (2,008,455 bytes; code 0xd889a, data 0x1821b0). Its globals sit at other addresses (e.g. -36 bytes from 0x102c74 on, about -3,900 from 0x1594e8 on). The native combat used 1.01a's addresses, read junk as pointers and wrote to 0xfc56007c. The unchanged 0.2 source with that program gives exactly the tester's message; the earlier "no fault" runs all used 1.01a.
 - Fix: src/game/space/program.cpp. At battle start the program is identified by its object sizes. 1.01a is used as is. The earlier release is rebuilt in 1.01a's layout from src/game/space/program_map_early.inc: its regions, the texts that moved differently, and every pointer translated. That table holds positions only and is made by tools/versions/program_map.py from the two programs, by pairing their address fixups. An unknown release stops combat with a plain message. The log names the release at the first battle ("combat: game program ...").
 - Checked: the rebuilt image matches the real 1.01a at all 1,775 combat addresses except 3 (a typo fixed in 1.01a's text, "Gauraud" to "Gouraud"); only 488 data bytes differ in all. Headless runs with the tester's program: combat starts, Pentara's conversations come, a 160 s battle with no stop. 1.01a: unchanged ("combat: game program 1.01a").
-- The tester's program is kept for tests at OpenAFU\_to_delete\issue3\STTNG-early.OVL (never in the repo). Other releases (e.g. German) get their own table the same way once their STTNG.OVL is available.
+- The tester's program is kept for tests at OpenAFU\_to_delete\issue3\STTNG-early.OVL (never in the repo).
+
+## German CD and failed combat startup (issue #7, 2026-12-18)
+
+The German OVL has 2,001,151 bytes, code size 0xd794a and data size 0x1816f0. Generate
+`program_map_german.inc` with the command in its header. Like the earlier English map, it contains
+only positions and lengths. Keep the OVL outside the repository.
+
+Some German messages span multiple English slots. Use `m.literal(address)` for those strings.
+The arena allocates them from the original German data before combat starts. Numeric globals and
+other data still use `m.g(address)`. When adding another release, check the translated format
+arguments and compare data fixups against 1.01a as well as testing a battle.
+
+On 926ccee, rejecting a program before the arena existed led to a second exception in
+`CombatHost::finish()` when it tried to read back the world and communications globals.
+Only finish a session that completed `build_arena()`. To check the error path, change the code
+size by one byte in a disposable test copy, then enter Tactical twice. Both attempts should report
+the unknown version and return to room 0.
+
+The supplied OVL reached Pentara's dialogue with local English assets in classic and enhanced modes.
+The enhanced test started a new game, opened F1 and resumed the battle. The complete German CD
+was unavailable.

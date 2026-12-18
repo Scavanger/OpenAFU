@@ -6,6 +6,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 
 namespace afu::space {
 
@@ -54,6 +55,12 @@ class Mem {
   virtual std::uint32_t stale32(std::uint32_t a) { return r32(a); }
   // A program address (a global of the original) in this memory.
   std::uint32_t g(std::uint32_t original) const { return original + shift; }
+  // Localized literals can be longer than the space between two globals in 1.01a.
+  std::uint32_t literal(std::uint32_t original) const {
+    auto it = literals.find(original);
+    return it == literals.end() ? g(original) : it->second;
+  }
+  std::unordered_map<std::uint32_t, std::uint32_t> literals;
   std::uint32_t shift = 0;
 };
 

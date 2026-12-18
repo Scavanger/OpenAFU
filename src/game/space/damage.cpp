@@ -85,7 +85,7 @@ std::uint32_t concussion(Mem& m, Fallback& fallback, std::uint32_t list, std::ui
     m.w32(m.r32(part + 0x88), 0);
     m.w32(m.r32(part + 0x88) + 4, 0);
   }
-  fallback.call(0xb0b03, {frame - 0x5c, m.g(0xf7f83), part});  // "Unit %s damaged by concussion."
+  fallback.call(0xb0b03, {frame - 0x5c, m.literal(0xf7f83), part});  // "Unit %s damaged by concussion."
   log_message(m, fallback, m.r32(m.g(0x162a24)), frame - 0x5c);
   if (si(m, part + 0x60) > si(m, part + 0x70)) m.w32(part + 0x60, m.r32(part + 0x70));
   return part;
@@ -130,7 +130,7 @@ void core_damage(Mem& m, Fallback& fallback, std::uint32_t record, bool chance, 
   const std::uint32_t ship = m.r32(record + 0x4c);
   const bool players = record == m.r32(m.g(0x1896a8));
   const std::uint32_t callee = esp - 0x10 - 0x1c - 8;  // 4 registers, 0x1c of locals, argument, return
-  auto log = [&](std::uint32_t text) { log_message(m, fallback, m.r32(m.g(0x162a24)), m.g(text)); };
+  auto log = [&](std::uint32_t text) { log_message(m, fallback, m.r32(m.g(0x162a24)), m.literal(text)); };
   auto camera = [&] { push_camera_request(m, fallback, m.r32(record + 0x4c), 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000)); };
   auto clear_gauge = [&](std::uint32_t s) {
     if (m.r32(s + 0x88) != 0) {
@@ -246,7 +246,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
       const double left = double(si(m, shield + 0x30)) / m.rd(m.g(0xf7e27));
       std::uint64_t bits;
       std::memcpy(&bits, &left, 8);
-      fallback.call(0xb0b03, {text, m.g(0xf7e0c), shield, std::uint32_t(bits), std::uint32_t(bits >> 32)});  // "Shield %s holding at %4.2f"
+      fallback.call(0xb0b03, {text, m.literal(0xf7e0c), shield, std::uint32_t(bits), std::uint32_t(bits >> 32)});  // "Shield %s holding at %4.2f"
       log_message(m, fallback, m.r32(m.g(0x162a24)), text);
       m.w32(said_at(), std::uint32_t(clock() + 0x369));
     }
@@ -276,7 +276,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
   m.w32(shield + 0x30, 0);
   m.w32(shield + 0x34, 0);
   if (si(m, said_at()) < clock()) {
-    fallback.call(0xb0b03, {text, m.g(0xf7e49), shield});  // "Shield %s penetrated."
+    fallback.call(0xb0b03, {text, m.literal(0xf7e49), shield});  // "Shield %s penetrated."
     log_message(m, fallback, m.r32(m.g(0x162a24)), text);
     m.w32(said_at(), std::uint32_t(clock() + 0x246));
   }
@@ -302,7 +302,7 @@ void shield_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32_
         std::int32_t hurt = chop(share * double(half));
         if (hurt < si(m, unit + 0x6c)) hurt = si(m, unit + 0x6c);
         if (hurt > si(m, unit + 0x70)) hurt = si(m, unit + 0x70);
-        fallback.call(0xb0b03, {text, m.g(0xf7e5f), unit});  // "Unit %s damaged"
+        fallback.call(0xb0b03, {text, m.literal(0xf7e5f), unit});  // "Unit %s damaged"
         log_message(m, fallback, m.r32(m.g(0x162a24)), text);
         push_camera_request(m, fallback, m.r32(record + 0x4c), 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
         m.w32(unit + 0x60, std::uint32_t(si(m, unit + 0x60) + hurt));
@@ -351,7 +351,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   if (si(m, shield + 0x30) >= 0x14) {
     m.w32(shield + 0x30, std::uint32_t(si(m, shield + 0x30) - 0x19));
     if (si(m, said_at()) < clock()) {
-      fallback.call(0xb0b03, {text, m.g(0xf7f64), shield, m.r32(shield + 0x30)});  // "Photon torpedo repelled by %s"
+      fallback.call(0xb0b03, {text, m.literal(0xf7f64), shield, m.r32(shield + 0x30)});  // "Photon torpedo repelled by %s"
       say(text);
       m.w32(said_at(), std::uint32_t(clock() + 0x246));
     }
@@ -360,7 +360,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
     return;
   }
   if (si(m, said_at()) < clock()) {
-    fallback.call(0xb0b03, {text, m.g(0xf7e6f), shield});  // "Photon torpedo penetrated %s"
+    fallback.call(0xb0b03, {text, m.literal(0xf7e6f), shield});  // "Photon torpedo penetrated %s"
     say(text);
     m.w32(said_at(), std::uint32_t(clock() + 0x246));
   }
@@ -392,22 +392,22 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   if (decks) {
     if (roll < 0x19) {
       deck = 0;
-      fallback.call(0xb0b03, {text, m.g(0xf7ea7), random_below(m, 8)});  // "Photon penetration of deck %d."
+      fallback.call(0xb0b03, {text, m.literal(0xf7ea7), random_below(m, 8)});  // "Photon penetration of deck %d."
       say(text);
       hurt_deck(deck);
     } else if (roll < 0x32) {
       deck = 1;
-      fallback.call(0xb0b03, {text, m.g(0xf7ec6), random_below(m, 8) + 8});
+      fallback.call(0xb0b03, {text, m.literal(0xf7ec6), random_below(m, 8) + 8});
       say(text);
       hurt_deck(0);
       hurt_deck(deck);
     } else if (roll < 0x4b) {
       deck = 2;
-      fallback.call(0xb0b03, {text, m.g(0xf7ee5), random_below(m, 8) + 0x10});
+      fallback.call(0xb0b03, {text, m.literal(0xf7ee5), random_below(m, 8) + 0x10});
       say(text);
       hurt_deck(deck);
     } else if (roll > 0x4b) {
-      say(m.g(0xf7f04));  // "Photon penetration of ship core."
+      say(m.literal(0xf7f04));  // "Photon penetration of ship core."
       core_damage(m, fallback, record, false, frame - 0x84 - 8 - 4);
     }
   }
@@ -423,7 +423,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
   }
   roll = std::int32_t(random_below(m, 100));
   if (roll < 0x14) {
-    say(m.g(0xf7f25));  // "Weapon blast was ineffective."
+    say(m.literal(0xf7f25));  // "Weapon blast was ineffective."
     ship_status(m, fallback, ship, frame - 0x84 - 8);
     return;
   }
@@ -437,7 +437,7 @@ void torpedo_damage(Mem& m, Fallback& fallback, std::uint32_t record, std::int32
     m.w32(unit + 0x60, std::uint32_t(si(m, unit + 0x60) + r / 3));
     m.w32(unit + 0x30, 0);
   }
-  fallback.call(0xb0b03, {text, m.g(0xf7f43), unit});  // "Unit %s damaged by photon blast."
+  fallback.call(0xb0b03, {text, m.literal(0xf7f43), unit});  // "Unit %s damaged by photon blast."
   say(text);
   push_camera_request(m, fallback, ship, 3, std::int32_t(m.r32(ship + 0xc8) | 0x8000));
   ship_status(m, fallback, ship, frame - 0x84 - 8);

@@ -2,6 +2,7 @@
 // Tests that need no game files.
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 #include "afu/astro/astro.h"
@@ -15,6 +16,7 @@
 #include "afu/script/layout.h"
 #include "afu/script/results.h"
 #include "afu/sha256.h"
+#include "afu/space/program.h"
 #include "afu/sprite/layers.h"
 #include "afu/away/speech.h"
 
@@ -85,7 +87,54 @@ static void test_crew_recovery() {
   CHECK(ph[10] == 1);
 }
 
+// A minimal bound LE with the German object sizes and one data page. No game files needed.
+static void test_combat_program() {
+  using namespace afu::space;
+  constexpr std::uint32_t le = 0x40, table = le + 0x90, page = 0x200, size = 0x70000;
+  std::vector<std::uint8_t> file(page + size);
+  auto word = [&](std::size_t at, std::uint32_t v) { std::memcpy(file.data() + at, &v, 4); };
+  word(0, 0x5a4d);  // MZ
+  word(0x3c, le);
+  word(le, 0x454c);
+  word(le + 0x14, 1);
+  word(le + 0x18, 1);
+  word(le + 0x20, 2);
+  word(le + 0x28, size);
+  word(le + 0x2c, size);
+  word(le + 0x40, table - le);
+  word(le + 0x44, 2);
+  word(le + 0x68, 0x100);  // empty fixup table
+  word(le + 0x80, page);
+  word(table, 0xd794a);
+  word(table + 4, 0x10000);
+  word(table + 8, 4);
+  word(table + 24, 0x1816f0);
+  word(table + 28, 0xf0000);
+  word(table + 36, 1);
+  word(table + 40, 1);
+  word(page + 0x158adc - 0xf0000, 0x42);  // German clock
+  std::memset(file.data() + page + 0x8209, 'X', 22);  // longer than the 15-byte English message
+  CHECK(program_release(file).starts_with("German"));
+  const auto program = combat_program(file, 0x7ff0000);
+  CHECK(program.image.objects.at(1).base == 0x80e0000);
+  CHECK(program.image.objects.at(1).bytes.at(0x159554 - 0xf0000) == 0x42);
+  bool found = false;
+  for (const auto& t : program.literals)
+    if (t.original == 0xf7e5f) found = t.text == std::string(22, 'X');
+  CHECK(found);
+  word(table, 0xd794b);  // same file length, unknown layout
+  CHECK(program_release(file).starts_with("unknown"));
+  bool rejected = false;
+  try {
+    combat_program(file, 0);
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  CHECK(rejected);
+}
+
 int main() {
+  test_combat_program();
   test_crew_recovery();
   {
     using namespace afu::sprite;

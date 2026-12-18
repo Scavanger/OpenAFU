@@ -4,6 +4,7 @@
   program_map.py STTNG-1.01a.OVL OTHER.OVL NAME [FIRST-END ...] > src/game/space/program_map_NAME.inc
 
   The earlier English release (Early): ... Early 1585e8-1594e8
+  The German CD release: ... German
 
 Writes positions only (no game content): the regions of 1.01a with the shift to the same place in the
 other release, the pointers those regions do not translate exactly, and the texts that moved by other
@@ -214,6 +215,11 @@ def main():
 
     # pairs far off their region's shift are chance matches (the same bytes elsewhere), not moves
     tm = {t: v for t, v in tm.items() if region_shift(t) is not None and abs(v - t - region_shift(t)) < 0x1000}
+    # A code match can name a neighbouring slot of a translated text table.
+    # Prefer the region when the two slots themselves point to paired strings.
+    for t, v in tm.items():
+        if t >= base[1] and t in Afx and v in Bfx and fwd(t) in Bfx and tm.get(Afx[t]) == Bfx[fwd(t)]:
+            tm[t] = fwd(t)
     back = {v: k for k, v in tm.items()}
     ptrs = sorted({(v, back[v]) for v in Bfx.values() if v in back and inv(v) != back[v]})
     texts = []
@@ -225,6 +231,21 @@ def main():
         n = s.find(b'\0')
         if n > 0 and all(32 <= c < 127 or c in (9, 10, 13) for c in s[:n]):
             texts.append((ta, tb, n + 1))
+    # The German combat strings are often longer than their English slots. Their
+    # starts are paired by fixups even when the bytes between them cannot match.
+    # Keep each complete string for Mem::literal, including adjacent short labels.
+    literals = []
+    if name == 'German':
+        for first, last in [(0xf7e0c, 0xf7e0c), (0xf7e49, 0xf7e6f), (0xf7ea7, 0xf7ffa),
+                            (0xf8545, 0xf8545), (0xf8e63, 0xf8e63), (0xfd4c5, 0xfd4ea),
+                            (0xfd4f7, 0xfd517), (0xfd54b, 0xfd658), (0xfd686, 0xfd686),
+                            (0xfd6b6, 0xfd6b6)]:
+            ta = first
+            while ta <= last:
+                tb = tm.get(ta, fwd(ta))
+                n = data_b.index(0, tb - base[1]) - (tb - base[1]) + 1
+                literals.append((ta, tb, n))
+                ta = base[1] + A[1]['b'].index(0, ta - base[1]) + 1
     p = print
     p('// SPDX-License-Identifier: GPL-3.0-or-later')
     p('// %s: STTNG.OVL of %d bytes (code 0x%x, data 0x%x bytes) laid out as 1.01a, the program the native combat'
@@ -250,6 +271,13 @@ def main():
     for i in range(0, len(row), 3):
         p('    ' + ', '.join(row[i:i + 3]) + ',')
     p('};')
+    if literals:
+        p('// Complete localized literals: {1.01a address, address there, length including NUL}.')
+        p('const TextMove k%sLiterals[] = {' % name)
+        row = ['{0x%x, 0x%x, %d}' % t for t in literals]
+        for i in range(0, len(row), 3):
+            p('    ' + ', '.join(row[i:i + 3]) + ',')
+        p('};')
 
 
 if __name__ == '__main__':
