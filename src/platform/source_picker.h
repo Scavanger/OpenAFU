@@ -4,6 +4,9 @@
 //  - GAME SOURCE: the player's copy of the game (a folder, CD drive or CD image); OpenAFU checks it at
 //    once and says what it found. With a working copy remembered it opens ready: ENGAGE (or Enter) plays.
 //  - Display, space combat, star maps, planets and gameplay share their settings with combat's F1 menu.
+//  - LOAD GAME (a button beside ENGAGE): the player's saved games, newest first; picking one starts the
+//    game straight from that save, as the pause menu's Load does.
+// The GAME SOURCE page also carries the update check (update_check.h).
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -11,16 +14,27 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "afu/dos/game_files.h"
 #include "display.h"
 
 namespace afu::platform {
 
+// A saved game the launcher offers (listed by the game, which reads the save folder).
+struct SavedGame {
+  int number = 0;     // the slot: 1..9 the original's, above 9 OpenAFU's extra slots
+  std::string name;   // as typed in the pause menu
+  std::string when;   // when it was saved, e.g. "19 DEC 2026   18:20"
+  long long stamp = 0;  // (for the order: newest first)
+};
+
 struct LauncherChoice {
   std::shared_ptr<afu::dos::GameFiles> game;  // in: the copy remembered (null if none works); out: the one to play
   std::filesystem::path picked;               // what to remember in openafu.ini (game=)
   GraphicsSettings graphics;                  // in and out
+  std::vector<SavedGame> saves;               // in: the saves that can be loaded
+  int load = -1;                              // out: the slot to start from (-1: start as usual)
 };
 
 // Shows the launcher in `window` until the player presses ENGAGE with a copy that works (true) or closes it

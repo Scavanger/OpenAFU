@@ -46,7 +46,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
                                     "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
-                                    "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "settings="};
+                                    "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -78,6 +78,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
   else if (starts_with(line, "launchermotion=")) launcher_motion = on("launchermotion=");
   else if (starts_with(line, "launchersound=")) launcher_sound = on("launchersound=");
+  else if (starts_with(line, "updatecheck=")) update_check = on("updatecheck=");
   else if (starts_with(line, "expandedchoices=")) expanded_choices = on("expandedchoices=");
   else if (starts_with(line, "extraslots=")) extra_slots = on("extraslots=");
   else if (starts_with(line, "remembercrew=")) remember_crew = on("remembercrew=");
@@ -118,6 +119,7 @@ void GraphicsSettings::reset_enhancements() {
   defaults.enhanced = enhanced;
   defaults.launcher_motion = launcher_motion;
   defaults.launcher_sound = launcher_sound;
+  defaults.update_check = update_check;
   *this = defaults;
 }
 
@@ -148,6 +150,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("sidecontrols=", side_controls, d.side_controls);
   onoff("launchermotion=", launcher_motion, d.launcher_motion);
   onoff("launchersound=", launcher_sound, d.launcher_sound);
+  onoff("updatecheck=", update_check, d.update_check);
   onoff("expandedchoices=", expanded_choices, d.expanded_choices);
   onoff("extraslots=", extra_slots, d.extra_slots);
   onoff("remembercrew=", remember_crew, d.remember_crew);

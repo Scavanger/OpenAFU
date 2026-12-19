@@ -21,7 +21,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <fstream>
 #include <sstream>
@@ -45,6 +47,7 @@
 #include "afu/engineering/screen.h"
 #include "afu/away/ambient.h"
 #include "afu/away/savegame.h"
+#include "afu/away/save_slots.h"
 #include "afu/away/script_host.h"
 #include "afu/away/speech.h"
 #include "afu/away/tricorder.h"
@@ -357,6 +360,56 @@ static void remember_graphics() {
 
 // Where the game's files come from, and how the game is drawn. Developers list folders in openafu.ini ("data="
 // lines, read by each session). Players pick their copy of the game (a folder, CD drive or CD image) and the
+// The saves the launcher's LOAD GAME offers: every slot whose file the game can start from (the same test
+// as the pause menu's Load, 0x10081), with the names of savegame.idx and of OpenAFU's extra slots, newest
+// first.
+static std::vector<afu::platform::SavedGame> launcher_saves(const fs::path& dir) {
+  using afu::platform::SavedGame;
+  std::vector<SavedGame> out;
+  auto read_bytes = [](const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  std::vector<std::pair<int, std::string>> slots;
+  const auto idx = read_bytes(dir / "savegame.idx");
+  for (int k = 1; k <= 9; ++k) {
+    std::string name = "Save Game " + std::to_string(k);
+    if (idx.size() >= 0x117) {
+      const char* p = reinterpret_cast<const char*>(idx.data()) + (k - 1) * 0x1f;
+      name = std::string(p, strnlen(p, 0x1f));
+    }
+    slots.emplace_back(k, name);
+  }
+  for (const auto& e : afu::away::extra_slots(dir)) slots.emplace_back(e.number, e.name);
+  for (const auto& [number, name] : slots) {
+    const fs::path path = afu::away::slot_path(dir, number);
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec)) continue;
+    const auto parsed = afu::away::parse_savegame(read_bytes(path));
+    if (!parsed || ((parsed->sector < 0 || parsed->sector >= 0x10) && parsed->sector != 0x5f)) continue;
+    SavedGame sg;
+    sg.number = number;
+    sg.name = name.empty() ? "Save Game " + std::to_string(number) : name;
+    const auto written = fs::last_write_time(path, ec);
+    if (!ec) {
+      const auto when = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+          written - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+      const std::time_t t = std::chrono::system_clock::to_time_t(when);
+      sg.stamp = static_cast<long long>(t);
+      if (const std::tm* local = std::localtime(&t)) {
+        static const char* months[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+        char text[48];
+        std::snprintf(text, sizeof text, "%d %s %d   %02d:%02d", local->tm_mday, months[local->tm_mon], local->tm_year + 1900,
+                      local->tm_hour, local->tm_min);
+        sg.when = text;
+      }
+    }
+    out.push_back(std::move(sg));
+  }
+  std::stable_sort(out.begin(), out.end(), [](const SavedGame& a, const SavedGame& b) { return a.stamp > b.stamp; });
+  return out;
+}
+
 // drawing (classic or enhanced) in the launcher, shown on every start; they are remembered as "game=" and
 // "graphics=" in openafu.ini. Tests and sweeps pass the launcher with launcher=off or AFU_NO_LAUNCHER (when
 // the remembered copy works). False if the player closed the launcher.
@@ -395,6 +448,12 @@ static bool choose_game() {
     choice.game = g.game;
     choice.picked = from_utf8(picked);
     choice.graphics = g.graphics;
+    {
+      fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
+      if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
+      choice.saves = launcher_saves(save_dir);
+      if (choice.saves.size() > 0 && g.log) std::fprintf(g.log, "launcher: %zu saved games to offer\n", choice.saves.size());
+    }
     const std::string gl_problem = g.display.gl_available() ? "" : g.display.gl_problem();
     if (!g.window || !afu::platform::run_launcher(g.window, g.display.launcher_renderer(), problem, gl_problem, choice)) {
       g.launcher_window.finish(ini, "launcherwindow");
@@ -417,6 +476,14 @@ static bool choose_game() {
         if (l.rfind("game=", 0) != 0 && !afu::platform::GraphicsSettings::is_setting(l)) out << l << "\n";
     }
     g.launcher_window.finish(ini, "launcherwindow");
+    if (choice.load > 0) {
+      // LOAD GAME: the first session starts from that save, as after the pause menu's Load (0x10081):
+      // the opening films and the title are not shown
+      fs::path save_dir = base / "save" / "savegame";
+      if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
+      g.next_save = afu::away::slot_path(save_dir, choice.load);
+      g.started = true;
+    }
   }
   std::shared_ptr<afu::dos::GameFiles> game = g.game;
   afu::away::set_game_file_source([game](const std::string& name) { return game->resource(name); });

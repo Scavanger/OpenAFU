@@ -35,6 +35,7 @@ class TacticalModels;
 struct GraphicsSettings {
   bool launcher_motion = true;
   bool launcher_sound = true;
+  bool update_check = true;     // updatecheck=on | off: the launcher asks GitHub whether a newer release is out
   bool enhanced = true;         // graphics=enhanced | classic
   bool full_resolution = true;  // resolution=full | game: 3D drawn at the window's resolution (else 640 x 480)
   int antialiasing = 4;         // antialiasing=off | 4 | 8: samples per pixel at the 3D's edges

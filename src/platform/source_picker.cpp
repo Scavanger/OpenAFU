@@ -25,6 +25,7 @@
 
 #include "lcars.h"
 #include "launcher_fx.h"
+#include "update_check.h"
 
 namespace afu::platform {
 
@@ -157,9 +158,29 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     kDefaults,
     kSound,
     kMotion,
+    kLoad,
     kPlace = 10,
+    kBack = 16,
+    kUpdate,
+    kUpdateSwitch,
     kPage = 20,
-    kToggle = 100
+    kToggle = 100,
+    kSave = 1000
+  };
+  constexpr int kLoadView = page_count;  // the LOAD GAME list: a page without a tab
+  // the saves offered: the original's nine slots, and OpenAFU's extra slots when they are switched on
+  auto offered = [&] {
+    std::vector<const SavedGame*> out;
+    for (const auto& s : io.saves)
+      if (s.number <= 9 || (gs.enhanced && gs.extra_slots)) out.push_back(&s);
+    return out;
+  };
+  int first_save = 0;  // the list's scroll position
+  UpdateCheck updates;
+  if (gs.update_check) updates.start(AFU_VERSION);
+  auto upper = [](std::string s) {
+    for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s;
   };
   int page = 0, pressed = 0;
   float mx = -1, my = -1;
@@ -173,6 +194,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   auto go = [&](int to) {
     if (page != to) {
       page = to;
+      first_save = 0;
       changed = SDL_GetTicks();
       tone(ConsoleAudio::Page);
     }
@@ -186,6 +208,25 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     }
     if (id >= kPage && id < kPage + page_count) {
       go(id - kPage);
+      return;
+    }
+    if (id == kBack) {
+      go(0);
+      return;
+    }
+    if (id == kUpdate) {  // the newer release's page, in the player's browser
+      const std::string url = updates.url();
+      if (!url.empty()) SDL_OpenURL(url.c_str());
+      tone(ConsoleAudio::Select);
+      return;
+    }
+    if (id == kUpdateSwitch) {
+      gs.update_check = !gs.update_check;
+      if (gs.update_check)
+        updates.start(AFU_VERSION);
+      else
+        updates.stop();
+      tone(gs.update_check ? ConsoleAudio::Select : ConsoleAudio::Deselect);
       return;
     }
     if (id == kSound) {
@@ -209,7 +250,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       tone(ConsoleAudio::Found);
       return;
     }
-    if (id >= kToggle) {
+    if (id >= kToggle && id < kSave) {
       int i = id - kToggle;
       if (live(i)) {
         toggles[i].next();
@@ -218,7 +259,19 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       return;
     }
     if (state == State::Scanning) return;
+    if (id == kLoad) {
+      if (state == State::Found && !offered().empty()) go(kLoadView);
+      return;
+    }
+    if (id >= kSave) {  // start straight from this save
+      if (state != State::Found) return;
+      io.load = id - kSave;
+      tone(ConsoleAudio::Engage);
+      engaging = SDL_GetTicks() + (gs.launcher_sound ? 210 : gs.launcher_motion ? 140 : 0);
+      return;
+    }
     if (id == kEngage) {
+      io.load = -1;
       if (state != State::Found) {
         go(0);
         return;
@@ -242,7 +295,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
 
   // Hidden smoke tests use the same layout, buttons and actions as the visible launcher.
   if (const char* s = SDL_getenv("AFU_PICKERSCAN")) start_scan(from_utf8(s));
-  if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE")) page = std::clamp(std::atoi(s) - 1, 0, page_count - 1);
+  if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE")) page = std::clamp(std::atoi(s) - 1, 0, page_count);  // 7: LOAD GAME
   if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);
   int shot_ms = -1;
   std::string shot_file;
@@ -331,7 +384,21 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     p.rect(488, 24, 86, 54, kLilac);
     p.rect(584, 24, 32, 54, kPeach);
     const std::string version = AFU_VERSION;
-    p.rect(626, 24, right - 926 - small.width(version), 54, kTan);
+    {
+      // the top bar; when a newer release is out it becomes a button that opens its page
+      const float bar_w = right - 926 - small.width(version);
+      if (updates.state() == UpdateCheck::State::Available && bar_w > 120) {
+        const SDL_FRect b{626, 24, bar_w, 54};
+        p.rect(b.x, b.y, b.w, b.h, control(kUpdate, b, kSky));
+        const std::string latest = upper(updates.latest());
+        std::string notice = "UPDATE AVAILABLE   " + latest;
+        if (small.width(notice) > bar_w - 28) notice = "UPDATE " + latest;
+        if (small.width(notice) > bar_w - 28) notice = "UPDATE";
+        right_label(small, notice, b.x + b.w - 14, 61, kBlack);
+      } else {
+        p.rect(626, 24, bar_w, 54, kTan);
+      }
+    }
     right_label(small, version, right - 277, 61, kPeach);
     right_label(title, "OPENAFU", right - 60, 71, kOrange);
     p.pill(right - 44, 24, 44, 54, kOrange, false, true);
@@ -358,9 +425,13 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     pill(kMotion, gs.launcher_motion ? "MOTION   ON" : "MOTION   OFF", {left + 182, footer, 180, 58},
          gs.launcher_motion ? kSky : kLilac);
     pill(kExit, "EXIT", {right - 429, footer, 146, 58}, kRed);
+    const float load_w = std::min(200.f, right - 443 - (left + 376));
+    const float load_x = right - 443 - load_w;
+    pill(kLoad, "LOAD GAME", {load_x, footer, load_w, 58}, page == kLoadView ? kOrange : kBlue,
+         ready && !busy && !offered().empty());
     pill(kEngage, "ENGAGE", {right - 266, footer - 6, 266, 70}, engaging ? kSky : kOrange, ready && !busy);
-    float bar = right - 455 - (left + 389);
-    for (int i = 0; i < 8; ++i)
+    float bar = load_x - 26 - (left + 389);
+    for (int i = 0; i < 8 && bar > 60; ++i)
       p.rect(left + 389 + i * bar / 8, footer + 19, bar / 8 - 5, 20,
              engaging || (gs.launcher_motion && int(time * 4) % 14 == i) ? kPeach : dimmed(kTan));
 
@@ -373,6 +444,23 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     if (!page) {
       const float radius = std::min(223.f, span / 3.56f);
       globe.draw(aside + span / 2, 421, radius, time);
+      {
+        // the update check's switch, and what it found
+        const SDL_FRect b{aside + std::max(0.f, (span - 420) / 2), 668, std::min(span, 420.f), 52};
+        const auto st = updates.state();
+        const std::string value = !gs.update_check                        ? "OFF"
+                                  : st == UpdateCheck::State::Checking    ? "CHECKING"
+                                  : st == UpdateCheck::State::UpToDate    ? "UP TO DATE"
+                                  : st == UpdateCheck::State::Available   ? "NEW  " + upper(updates.latest())
+                                  : st == UpdateCheck::State::Failed      ? "NO ANSWER"
+                                                                          : "ON";
+        const Colour base = !gs.update_check ? kLilac : st == UpdateCheck::State::Available ? kSky : kPeach;
+        p.pill(b.x, b.y, b.w, b.h, control(kUpdateSwitch, b, base), false, true);
+        p.rect(b.x, b.y, 9, b.h, gs.update_check ? kOrange : kBlue);
+        const auto& f = small.width("UPDATE CHECK") + small.width(value) + 60 < b.w && b.w >= 380 ? body : small;
+        label(f, "UPDATE CHECK", b.x + 20, middle(f, b.y, b.h), kBlack);
+        right_label(f, value, b.x + b.w - 21, middle(f, b.y, b.h), kBlack);
+      }
       label(body, "STAR TREK    /    THE NEXT GENERATION", left, 184, kSky);
       label(hero, "A FINAL UNITY", left, 287, kPeach);
       stripe(left, 322, field, kBlue);
@@ -406,6 +494,50 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           text(small, source + "   " + to_utf8(path), left + 26, y + 31, field - 48, kBlack, 1);
         }
       }
+    } else if (page == kLoadView) {
+      // LOAD GAME: the saves, newest first; a click starts the game from one
+      label(title, "LOAD GAME", left, 171, kOrange);
+      pill(kBack, "BACK", {left + field - 170, 124, 170, 48}, kTan);
+      stripe(left, 200, field, kBlue);
+      const auto list = offered();
+      const float row_h = 52, row_step = 60, top = 232;
+      const int rows = 8;
+      first_save = std::clamp(first_save, 0, std::max(0, int(list.size()) - rows));
+      std::string subject = "SAVED GAMES";
+      std::string about =
+          "Choose a saved game to start straight from it. ENGAGE starts as usual, with the opening films and the title.";
+      if (!gs.enhanced || !gs.extra_slots)
+        about += " Only the original nine slots are shown: OpenAFU's extra slots need Enhanced and Extra Save Slots.";
+      const float list_w = list.size() > std::size_t(rows) ? field - 22 : field;
+      for (int k = 0; k < rows && first_save + k < int(list.size()); ++k) {
+        const SavedGame& sg = *list[std::size_t(first_save + k)];
+        const SDL_FRect b{left, top + k * row_step, list_w, row_h};
+        p.pill(b.x, b.y, b.w, b.h, control(kSave + sg.number, b, sg.number <= 9 ? kPeach : kLilac, !busy), false, true);
+        p.rect(b.x, b.y, 9, b.h, sg.number <= 9 ? kOrange : kBlue);
+        const auto& f = b.w < 560 ? small : body;
+        const float when_w = small.width(sg.when);
+        right_label(small, sg.when, b.x + b.w - 21, middle(small, b.y, b.h), kBlack);
+        std::string name = upper(sg.name);
+        while (!name.empty() && f.width(name) > b.w - when_w - 70) name.pop_back();
+        label(f, name, b.x + 20, middle(f, b.y, b.h), kBlack);
+        if (inside(b, mx, my)) {
+          subject = upper(sg.name);
+          about = (sg.number <= 9 ? "Slot " + std::to_string(sg.number) + " of the original's nine, saved "
+                                  : "OpenAFU extra slot " + std::to_string(sg.number) + ", saved ") +
+                  sg.when + ". Click to start the game from this save.";
+        }
+      }
+      if (list.size() > std::size_t(rows)) {  // a scroll bar: the mouse wheel moves the list
+        const float track = rows * row_step - (row_step - row_h);
+        p.rect(left + field - 10, top, 10, track, dimmed(kBlue));
+        const float thumb = std::max(30.f, track * rows / float(list.size()));
+        const float at = (track - thumb) * first_save / float(int(list.size()) - rows);
+        p.rect(left + field - 10, top + at, 10, thumb, kBlue);
+      }
+      globe.draw(aside + span / 2, 295, std::min(112.f, span / 3.66f), time);
+      stripe(aside, 490, span, kBlue);
+      label(body, subject, aside, 546, kSky);
+      text(span < 515 ? small : body, about, aside, 590, span, kPeach, 6);
     } else {
       // Group by the screen the player wants to change. Keep dependencies
       // visible for inspection, but don't let dimmed switches accept clicks.
@@ -534,6 +666,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         } else if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
           pressed = 0;
           mx = my = -1;
+        } else if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+          if (page == kLoadView) first_save -= e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0;
         } else if (e.type == SDL_EVENT_MOUSE_MOTION) {
           mx = e.motion.x;
           my = e.motion.y;
@@ -544,13 +678,17 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           pressed = 0;
           break;
         } else if (e.type == SDL_EVENT_KEY_DOWN && !dialog_open && !e.key.repeat) {
-          if (e.key.key == SDLK_ESCAPE)
-            running = false;
+          if (e.key.key == SDLK_ESCAPE) {
+            if (page == kLoadView)
+              go(0);
+            else
+              running = false;
+          }
           else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER)
             click(kEngage);
           else if (e.key.key == SDLK_TAB) {
             int direction = e.key.mod & SDL_KMOD_SHIFT ? -1 : 1;
-            go((page + direction + page_count) % page_count);
+            go(((page == kLoadView ? 0 : page) + direction + page_count) % page_count);
             break;
           } else if (e.key.key == SDLK_F11) {
             afu::platform::toggle_borderless(window, e.key.repeat);
