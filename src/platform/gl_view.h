@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <array>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -41,6 +42,8 @@ struct SceneOptions {
   // the stars drawn by the card: placed between pixels, as fine round dots (snap: whole pixels, squares)
   bool sharp_stars = false;
   bool glow = false;  // bright parts (phasers, torpedoes, explosions) glow softly
+  // phasers, torpedoes and shield hits drawn anew (gl_view.cpp, draw_effects) in place of the original's
+  bool weapon_effects = false;
   // (true colour) hull textures replaced by pictures in this folder, named by the texture's number
   // (<16 hex digits>.bmp); with an "originals" folder in it, each texture seen is saved there
   std::string texture_folder;
@@ -232,6 +235,41 @@ class GlView {
     float ax = 1, ay = 1, bx = 0, by = 0;  // clip space: game's -> target's (x' = ax x + bx w)
   };
   SceneMap scene_map_;
+  // New weapon effects (SceneOptions::weapon_effects): drawn from the original's effect objects (phaser.3dv,
+  // photon.3dv, shield_N.3dv), whose own polygons are then left out. Pictures only: what they show, where
+  // and while what is there is the original's; only how a beam, a torpedo or a shield hit looks is new.
+  struct FxVertex {
+    float clip[4];     // clip space
+    float near_z;      // 1 / z (the depth, as the scene's polygons)
+    float uv[2];       // beam/trail: across -1..1, along 0..1; glow: -1..1; shield: (n · v, -)
+    float colour[4];   // rgb, strength
+    float p[4];        // per mode (see kFxFs)
+    float q[4];
+    float mode;        // 0 beam, 1 glow, 2 trail, 3 shield
+  };
+  enum FxKind { kFxNone = 0, kFxPhaser, kFxTorpedo, kFxShield };
+  struct FxBeam { double first_ms = 0, last_ms = 0; };
+  struct FxShieldHit {
+    uint32_t ship = 0;          // the ship's object (CapturedObject::address)
+    float dir[3] = {0, 0, 1};   // the hit, on the ship's shield as a unit sphere (its own axes)
+    float colour[3] = {0.5f, 0.7f, 1.0f};
+    double start_ms = 0, last_ms = 0;
+  };
+  // a torpedo's path (world x, y, z, ms): torpedoes share one object, so each is followed by where it is
+  struct FxTrail { std::vector<std::array<float, 4>> points; double last_ms = 0; };
+  unsigned fx_prog_ = 0, fx_vao_ = 0, fx_vbo_ = 0;
+  std::vector<FxVertex> fx_vertices_;
+  std::vector<std::pair<int, int>> fx_ranges_;  // per view: first, count
+  std::map<uint32_t, FxBeam> fx_beams_;
+  std::map<uint32_t, FxShieldHit> fx_shields_;
+  std::vector<FxTrail> fx_trails_;
+  std::map<uint64_t, std::array<float, 3>> fx_colours_;
+  static FxKind fx_kind(const std::string& model);
+  std::array<float, 3> fx_colour(const space::CapturedTexture& t, const uint32_t palette[256]);
+  // Builds this frame's effects (fx_vertices_, fx_ranges_); hidden: the objects whose polygons they replace.
+  void build_effects(const space::CapturedFrame& f, const uint32_t palette[256], const SceneOptions& o,
+                     const std::vector<char>& replaced, std::vector<char>& hidden, int w, float offx, float offy);
+  void draw_effects(const space::CapturedFrame& f, int w, int h);
   // A view's rectangle in the target (OpenGL scissor: x, y from below, w, h); empty when outside the panel.
   void scene_view_box(const space::CapturedView& v, int w, int h, int box[4]) const;
   void scene_layer_viewport(int h) const;

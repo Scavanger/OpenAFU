@@ -65,6 +65,9 @@ class TacticalModels {
   // framebuffer (whole w x h viewport; the caller's scissor box keeps it to the view).
   bool sky(const Options& o);
   void draw_sky(const space::CapturedFrame& f, int view, int w, int h, float offx, float offy, const Options& o);
+  // A replaced object's attachment points of one kind ("Phaser", "Torpedo", ...) in view space, from its
+  // model's AP_<Kind>_* empties placed as the model is drawn (none when it is not replaced or has none).
+  std::vector<std::array<float, 3>> attachment_points(const space::CapturedObject& obj, const std::string& kind) const;
   // Whether the combat picture needs the models' glow picture; the glow added (rects: the views, from below).
   bool glow_wanted(const Options& o) const { return o.ships && o.glow && any(); }
   void add_glow(unsigned glow_texture, int w, int h, unsigned target_fbo, const std::vector<std::array<int, 4>>& rects,

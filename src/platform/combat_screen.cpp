@@ -490,7 +490,8 @@ void CombatSession::test_input() {
     d.button.x = float(c[1]);
     d.button.y = float(c[2]);
     deliver(d);
-    up_at_ = now + 100;
+    static const int hold = SDL_getenv("AFU_CLICKHOLD") ? std::atoi(SDL_getenv("AFU_CLICKHOLD")) : 100;  // (slow test machines)
+    up_at_ = now + hold;
     up_x_ = c[1];
     up_y_ = c[2];
     c[0] = -1;

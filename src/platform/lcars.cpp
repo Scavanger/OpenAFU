@@ -81,6 +81,11 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->ship_models = !g->ship_models; },
        "Ships that have a new high-detail model in the Enhancements folder (the Enterprise-D comes with "
        "OpenAFU) are drawn with it. Only the picture changes: the battle plays exactly as the original."},
+      {"SPACE COMBAT", "NEW WEAPON EFFECTS", [g] { return std::string(g->weapon_effects ? "ON" : "OFF"); },
+       [g] { g->weapon_effects = !g->weapon_effects; },
+       "Phasers fire as glowing beams (from the new ship models' phaser arrays), torpedoes glow and leave a "
+       "trail, and a hit lights a ripple across a shield bubble around the ship. Only the picture changes: "
+       "the battle plays exactly as the original."},
       {"SPACE COMBAT", "MODEL TEXTURES", [g] { return std::string(g->model_textures == 0 ? "FULL" : g->model_textures == 2048 ? "2K" : "1K"); },
        [g] { g->model_textures = g->model_textures == 0 ? 2048 : g->model_textures == 2048 ? 1024 : 0; },
        "The new ship models' texture size. Smaller sizes need less graphics memory and load faster, at "

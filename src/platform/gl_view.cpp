@@ -525,6 +525,96 @@ void main() {
   // (the depth: 1 / z, as the original's depth buffer, greater is nearer; a float depth buffer keeps it
   // finer than the original's at every distance)
 })";
+// New weapon effects (draw_effects): light added to the picture, sorted against the scene by its depth
+// (1 / z, greater is nearer, not written), and added to the glow picture so it blooms.
+bool fx_phaser_drawn = false;  // (tests: AFU_EFFECTSHOT) a phaser was drawn this frame
+const char* kFxVs = R"(#version 330 core
+layout(location = 0) in vec4 pos;
+layout(location = 1) in float near;
+layout(location = 2) in vec2 uv;
+layout(location = 3) in vec4 colour;
+layout(location = 4) in vec4 p;
+layout(location = 5) in vec4 q;
+layout(location = 6) in float mode;
+noperspective out float v_near;
+out vec2 v_uv;
+out vec4 v_q;
+flat out vec4 v_colour;
+flat out vec4 v_p;
+flat out int v_mode;
+void main() {
+  v_near = near;
+  v_uv = uv;
+  v_q = q;
+  v_colour = colour;
+  v_p = p;
+  v_mode = int(mode + 0.5);
+  gl_Position = pos;
+})";
+const char* kFxFs = R"(#version 330 core
+uniform float time;       // seconds
+uniform bool glow;        // the glow picture is there (location 1)
+noperspective in float v_near;
+in vec2 v_uv;
+in vec4 v_q;
+flat in vec4 v_colour;
+flat in vec4 v_p;
+flat in int v_mode;
+layout(location = 0) out vec4 out_colour;
+layout(location = 1) out vec4 glow_out;
+void main() {
+  gl_FragDepth = v_near;
+  vec3 c = v_colour.rgb;
+  vec3 hot = mix(c, vec3(1.0), 0.8);
+  vec3 rgb = vec3(0.0);
+  float bloom = 1.0;
+  if (v_mode == 0) {
+    // a beam: a white-hot core in the weapon's colour, a soft halo, light running along it.
+    // p: x the core's share of the width, y a seed, z the beam's length (units)
+    float a = abs(v_uv.x);
+    float core = exp(-a * a / (2.0 * v_p.x * v_p.x));
+    float halo = exp(-a * a * 3.5) * (1.0 - a);
+    float run = 0.82 + 0.18 * sin(v_uv.y * v_p.z * 0.045 - time * 55.0 + v_p.y);
+    float flick = 0.9 + 0.1 * sin(time * 71.0 + v_p.y * 3.0);
+    float ends = smoothstep(0.0, 0.015, v_uv.y);
+    vec3 warm = mix(c, vec3(1.0), 0.45);
+    rgb = (c * halo * 1.35 * run + warm * core * 1.5) * flick * ends;
+  } else if (v_mode == 1) {
+    // a point of light: core, halo and a four-pointed glint. p: x the glint's strength, y its turn
+    float s = sin(v_p.y), k = cos(v_p.y);
+    vec2 u = vec2(k * v_uv.x - s * v_uv.y, s * v_uv.x + k * v_uv.y);
+    float r2 = dot(u, u);
+    float cs = v_p.z > 0.0 ? v_p.z : 0.07;  // p.z: the core's size (share of the radius)
+    float core = exp(-r2 / (2.0 * cs * cs));
+    float halo = exp(-r2 * 5.0) * 0.7 * max(0.0, 1.0 - r2);
+    float rays = (exp(-abs(u.x) * 45.0) * exp(-abs(u.y) * 3.2) + exp(-abs(u.y) * 45.0) * exp(-abs(u.x) * 3.2)) * v_p.x;
+    rgb = c * (halo + rays * 0.8) + hot * core * 1.6;
+  } else if (v_mode == 2) {
+    // a torpedo's trail: fading behind it. uv.y 0 at the torpedo, 1 at the trail's end
+    float a = abs(v_uv.x);
+    float fade = pow(1.0 - clamp(v_uv.y, 0.0, 1.0), 2.0);
+    rgb = (c * exp(-a * a * 4.0) * 0.6 + hot * exp(-a * a * 30.0) * 0.25) * fade * (1.0 - a);
+  } else {
+    // a shield hit: a flash where it struck, a ring of light running out across the shield and fading,
+    // and the bubble's edge lit for a moment. q.xyz: here on the shield (unit sphere), p.xyz: the hit,
+    // p.w: seconds since it struck; uv.x: how squarely the surface faces the camera
+    float d = acos(clamp(dot(normalize(v_q.xyz), v_p.xyz), -1.0, 1.0));
+    float t = v_p.w;
+    float flash = exp(-d * d / 0.12) * exp(-t * 6.5) * 2.4;
+    float spread = exp(-d * d / 0.9) * exp(-t * 4.5) * 0.38;
+    float r = 0.15 + t * 3.0;
+    float ring = exp(-pow((d - r) / 0.16, 2.0)) * exp(-t * 3.6) * 0.9 * smoothstep(0.0, 0.08, t);
+    float edge = pow(1.0 - clamp(v_uv.x, 0.0, 1.0), 3.0) * exp(-t * 3.6) * exp(-d * 0.7) * 0.45;
+    float shimmer = 0.8 + 0.2 * sin(dot(v_q.xyz, vec3(37.0, 29.0, 23.0)) + time * 17.0);
+    float i = (flash + spread + ring + edge) * shimmer;
+    rgb = c * i + vec3(1.0) * flash * 0.35;
+    bloom = 0.8;
+  }
+  rgb *= v_colour.a;
+  out_colour = vec4(rgb, 0.0);
+  glow_out = vec4(glow ? rgb * 1.4 * bloom : vec3(0.0), 0.0);
+})";
+
 // The stars: squares on whole pixels, or round dots fading at the edge.
 const char* kStarVs = R"(#version 330 core
 layout(location = 0) in vec2 pos;
@@ -805,6 +895,24 @@ bool GlView::init(SDL_Window* window) {
     gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "fog"), 4);
     gl.Uniform1i(gl.GetUniformLocation(scene3_prog_[k], "tex"), 5);
   }
+  fx_prog_ = compile(kFxVs, kFxFs, error_);
+  if (!fx_prog_) return false;
+  gl.GenVertexArrays(1, &fx_vao_);
+  gl.GenBuffers(1, &fx_vbo_);
+  gl.BindVertexArray(fx_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, fx_vbo_);
+  {
+    const GLsizei stride = GLsizei(sizeof(FxVertex));
+    const int sizes[7] = {4, 1, 2, 4, 4, 4, 1};
+    const std::size_t offsets[7] = {offsetof(FxVertex, clip), offsetof(FxVertex, near_z), offsetof(FxVertex, uv),
+                                    offsetof(FxVertex, colour), offsetof(FxVertex, p), offsetof(FxVertex, q),
+                                    offsetof(FxVertex, mode)};
+    for (GLuint k = 0; k < 7; ++k) {
+      gl.EnableVertexAttribArray(k);
+      gl.VertexAttribPointer(k, sizes[k], GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsets[k]));
+    }
+  }
+  gl.BindVertexArray(0);
   gl.GetFloatv(0x84FF, &max_anisotropy_);  // GL_MAX_TEXTURE_MAX_ANISOTROPY (0 if the driver has none)
   if (gl.GetError() != GL_NO_ERROR) max_anisotropy_ = 0;
   over_prog_ = compile(kScreenVs, kOverFs, error_);
@@ -1545,14 +1653,46 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   // drawn at the start of each view, before the game's other polygons, sharing the depth buffer).
   std::vector<char> replaced;
   if (o.models) o.models->prepare(f, o.model_options, replaced);
+  if (static const char* fxlog = SDL_getenv("AFU_EFFECTLOG"); fxlog) {  // (tests) the effects' objects per frame
+    static int frame_no = 0;
+    ++frame_no;
+    for (std::size_t i = 0; i < f.objects.size(); ++i) {
+      const space::CapturedObject& ob = f.objects[i];
+      if (ob.model.find("shield") == std::string::npos && ob.model != "phaser.3dv" && ob.model != "photon.3dv") continue;
+      std::fprintf(stderr, "FX %d view %d %s origin %.1f %.1f %.1f ext %.1f..%.1f %.1f..%.1f %.1f..%.1f polys %d rot %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f\n",
+                   frame_no, ob.view, ob.model.c_str(), ob.origin[0], ob.origin[1], ob.origin[2], ob.extent_min[0],
+                   ob.extent_max[0], ob.extent_min[1], ob.extent_max[1], ob.extent_min[2], ob.extent_max[2], ob.polygons,
+                   ob.rotation[0], ob.rotation[1], ob.rotation[2], ob.rotation[3], ob.rotation[4], ob.rotation[5],
+                   ob.rotation[6], ob.rotation[7], ob.rotation[8]);
+      for (const space::CapturedPolygon& p : f.polygons) {
+        if (p.object != int(i)) continue;
+        std::fprintf(stderr, "   poly n%d tex%d %dx%d col%d kind%d transl%d/%d zs%d shade%d:", p.count, p.texture,
+                     p.texture >= 0 ? f.textures[std::size_t(p.texture)].width : 0,
+                     p.texture >= 0 ? f.textures[std::size_t(p.texture)].height : 0, p.colour, p.kind, p.translucent,
+                     p.translucency, p.zero_skip, p.shade);
+        for (int k = 0; k < p.count; ++k) {
+          const auto& c = f.corners[std::size_t(p.first + k)];
+          std::fprintf(stderr, " (%.0f %.0f %.0f uv %d %d)", c.x, c.y, c.z, c.u >> 16, c.v >> 16);
+        }
+        std::fprintf(stderr, "\n");
+      }
+    }
+    for (std::size_t i = 0; i < f.objects.size(); ++i)
+      if (replaced.size() > i && replaced[i])
+        std::fprintf(stderr, "SHIP %d view %d %s origin %.1f %.1f %.1f\n", frame_no, f.objects[i].view, f.objects[i].model.c_str(),
+                     f.objects[i].origin[0], f.objects[i].origin[1], f.objects[i].origin[2]);
+  }
   float offx = 0, offy = 0;  // (the measured sub-pixel offset of the original's spans)
   scene_offset(offx, offy);
   bool any_replaced = false;
   for (char r : replaced) any_replaced |= r != 0;
+  // New weapon effects: built now, drawn after the views' polygons; the original's effect polygons left out.
+  std::vector<char> fx_hidden;
+  build_effects(f, palette, o, replaced, fx_hidden, w, offx, offy);
   // The generated sky behind the 3D (in place of the game's stars), and the new models' glow picture.
   const bool sky = o.models && o.models->sky(o.model_options);
   // (with the glow picture, one glow for all: the models' light and, with glow on, the game's bright parts)
-  const bool model_glow = target_glow_ && (any_replaced || o.glow);
+  const bool model_glow = target_glow_ && (any_replaced || o.glow || !fx_vertices_.empty());
   if (target_glow_) {
     const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
     const float zero[4] = {0, 0, 0, 0};
@@ -1689,6 +1829,7 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   for (const space::CapturedPolygon& p : f.polygons) {
     if (!p.chosen || p.count < 3 || p.view < 0 || std::size_t(p.view) >= f.views.size()) continue;
     if (p.object >= 0 && std::size_t(p.object) < replaced.size() && replaced[std::size_t(p.object)]) continue;
+    if (p.object >= 0 && std::size_t(p.object) < fx_hidden.size() && fx_hidden[std::size_t(p.object)]) continue;
     float ax = 0, ay = 0, aw = 1, ah = 1;
     unsigned texture = 0;
     if (p.tex && tc) {
@@ -1906,6 +2047,7 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     gl.Disable(GL_BLEND);
     gl.Disable(GL_CULL_FACE);
   }
+  draw_effects(f, w, h);
   if (target_glow_) {
     const GLenum first = GL_COLOR_ATTACHMENT0;
     gl.DrawBuffers(1, &first);
@@ -1947,6 +2089,20 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.Viewport(0, 0, w, h);
   gl.Disable(GL_SCISSOR_TEST);
   gl.BindVertexArray(0);
+  // (tests) AFU_EFFECTSHOT=prefix: the picture of every 3rd frame with a phaser, at most 24
+  if (static const char* fx_shot = SDL_getenv("AFU_EFFECTSHOT"); fx_shot && fx_phaser_drawn) {
+    static int seen = 0, saved = 0;
+    if (++seen % 3 == 1 && saved < 24) {
+      std::vector<uint32_t> px;
+      if (read_target(w, h, px)) {
+        if (SDL_Surface* sf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, px.data(), w * 4)) {
+          SDL_SaveBMP(sf, (std::string(fx_shot) + "_" + std::to_string(saved++) + ".bmp").c_str());
+          SDL_DestroySurface(sf);
+        }
+      }
+      gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+    }
+  }
 }
 
 // Phasers, torpedoes, engines and explosions glowing softly: the picture so far (what lay under the 3D
@@ -2615,6 +2771,413 @@ void GlView::to_game(float wx, float wy, float& gx, float& gy) const {
   const auto view = sprite::Layout::fit(visible_width(window_, pw), ph);
   gx = w > 0 ? view.game_x(wx * float(pw) / float(w)) : 0;
   gy = h > 0 ? view.game_y(wy * float(ph) / float(h)) : 0;
+}
+
+
+// ---- New weapon effects --------------------------------------------------------------------------------
+
+GlView::FxKind GlView::fx_kind(const std::string& model) {
+  if (model == "phaser.3dv") return kFxPhaser;
+  if (model == "photon.3dv") return kFxTorpedo;
+  if (model.rfind("shield", 0) == 0) return kFxShield;  // shield.3dv, shield_1.3dv .. shield_9.3dv
+  return kFxNone;
+}
+
+// The colour a weapon's picture shows: its bright pixels averaged, brightest channel 1.
+std::array<float, 3> GlView::fx_colour(const space::CapturedTexture& t, const uint32_t palette[256]) {
+  const uint64_t key = t.hash ^ (uint64_t(palette[1]) << 32) ^ palette[255];
+  if (const auto it = fx_colours_.find(key); it != fx_colours_.end()) return it->second;
+  double sum[3] = {0, 0, 0}, weight = 0;
+  for (const uint8_t i : t.pixels) {
+    if (!i) continue;
+    const uint32_t c = palette[i];
+    const double r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    const double l = (r + g + b) / 765.0, k = l * l * l;
+    sum[0] += r * k, sum[1] += g * k, sum[2] += b * k, weight += k;
+  }
+  std::array<float, 3> out = {1.0f, 0.55f, 0.2f};
+  if (weight > 0) {
+    const double m = std::max({sum[0], sum[1], sum[2], 1e-6});
+    out = {float(sum[0] / m), float(sum[1] / m), float(sum[2] / m)};
+  }
+  if (fx_colours_.size() > 512) fx_colours_.clear();
+  fx_colours_[key] = out;
+  return out;
+}
+
+namespace {
+using V3 = std::array<float, 3>;
+V3 sub(const V3& a, const V3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+V3 add(const V3& a, const V3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
+V3 mul(const V3& a, float k) { return {a[0] * k, a[1] * k, a[2] * k}; }
+float dot3(const V3& a, const V3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+float len3(const V3& a) { return std::sqrt(dot3(a, a)); }
+V3 cross3(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+V3 norm3(const V3& a) {
+  const float l = len3(a);
+  return l > 1e-6f ? mul(a, 1.0f / l) : V3{0, 0, 1};
+}
+// row vectors, as the original: view = p · R + origin
+V3 to_view(const space::CapturedObject& ob, const V3& p) {
+  V3 v;
+  for (int i = 0; i < 3; ++i) v[i] = p[0] * ob.rotation[i] + p[1] * ob.rotation[3 + i] + p[2] * ob.rotation[6 + i] + ob.origin[i];
+  return v;
+}
+V3 to_model(const space::CapturedObject& ob, const V3& v) {  // (R is a turn: its inverse is its transpose)
+  const V3 d = sub(v, {ob.origin[0], ob.origin[1], ob.origin[2]});
+  return {dot3(d, {ob.rotation[0], ob.rotation[1], ob.rotation[2]}), dot3(d, {ob.rotation[3], ob.rotation[4], ob.rotation[5]}),
+          dot3(d, {ob.rotation[6], ob.rotation[7], ob.rotation[8]})};
+}
+V3 turn_to_view(const space::CapturedObject& ob, const V3& d) {
+  V3 v;
+  for (int i = 0; i < 3; ++i) v[i] = d[0] * ob.rotation[i] + d[1] * ob.rotation[3 + i] + d[2] * ob.rotation[6 + i];
+  return v;
+}
+float extent_radius(const space::CapturedObject& ob) {
+  float r = 0;
+  for (int i = 0; i < 3; ++i) r = std::max({r, std::fabs(ob.extent_min[i]), std::fabs(ob.extent_max[i])});
+  return r;
+}
+}  // namespace
+
+void GlView::build_effects(const space::CapturedFrame& f, const uint32_t palette[256], const SceneOptions& o,
+                           const std::vector<char>& replaced, std::vector<char>& hidden, int w, float offx, float offy) {
+  fx_vertices_.clear();
+  fx_phaser_drawn = false;
+  fx_ranges_.assign(f.views.size(), {0, 0});
+  hidden.assign(f.objects.size(), 0);
+  if (!o.weapon_effects) return;
+  const double now = double(SDL_GetTicks());
+  const float seconds = float(std::fmod(now / 1000.0, 1000.0));
+  const SceneMap& M = scene_map_;
+  std::vector<FxKind> kind(f.objects.size(), kFxNone);
+  for (std::size_t i = 0; i < f.objects.size(); ++i) {
+    kind[i] = fx_kind(f.objects[i].model);
+    hidden[i] = kind[i] != kFxNone;
+  }
+  // each object's first polygon (the beam's tip, the pictures' colours)
+  std::vector<int> first_polygon(f.objects.size(), -1);
+  for (std::size_t k = 0; k < f.polygons.size(); ++k) {
+    const int ob = f.polygons[k].object;
+    if (ob >= 0 && std::size_t(ob) < first_polygon.size() && first_polygon[std::size_t(ob)] < 0 && f.polygons[k].count >= 3)
+      first_polygon[std::size_t(ob)] = int(k);
+  }
+  auto colour_of = [&](std::size_t ob, V3 fallback) {
+    const int k = first_polygon[ob];
+    if (k < 0) return fallback;
+    const space::CapturedPolygon& p = f.polygons[std::size_t(k)];
+    if (p.texture >= 0 && std::size_t(p.texture) < f.textures.size()) return fx_colour(f.textures[std::size_t(p.texture)], palette);
+    const uint32_t c = palette[p.colour];
+    const V3 rgb{float((c >> 16) & 255) / 255.0f, float((c >> 8) & 255) / 255.0f, float(c & 255) / 255.0f};
+    const float m = std::max({rgb[0], rgb[1], rgb[2], 1e-3f});
+    return mul(rgb, 1.0f / m);
+  };
+
+  // Torpedoes: where each is in the world (the same torpedo seen in two views counts once), each matched
+  // to the path whose expected next place is nearest; one with no path near starts a new one.
+  auto world_of = [&](const space::CapturedView& v, const V3& at) {
+    V3 w3;
+    for (int a = 0; a < 3; ++a)
+      w3[std::size_t(a)] = v.camera_at[a] + at[0] * v.camera[a * 3] + at[1] * v.camera[a * 3 + 1] + at[2] * v.camera[a * 3 + 2];
+    return w3;
+  };
+  std::vector<V3> torpedoes;
+  for (std::size_t i = 0; i < f.objects.size(); ++i) {
+    if (kind[i] != kFxTorpedo || f.objects[i].view < 0 || std::size_t(f.objects[i].view) >= f.views.size()) continue;
+    const V3 w3 = world_of(f.views[std::size_t(f.objects[i].view)], {f.objects[i].origin[0], f.objects[i].origin[1], f.objects[i].origin[2]});
+    bool seen = false;
+    for (const V3& t : torpedoes) seen |= len3(sub(t, w3)) < 5.0f;
+    if (!seen) torpedoes.push_back(w3);
+  }
+  std::erase_if(fx_trails_, [&](const FxTrail& t) { return now - t.last_ms > 150; });
+  {
+    std::vector<char> taken(fx_trails_.size(), 0), placed(torpedoes.size(), 0);
+    struct Pair { float d; std::size_t t, p; };
+    std::vector<Pair> pairs;
+    for (std::size_t t = 0; t < fx_trails_.size(); ++t) {
+      const auto& pts = fx_trails_[t].points;
+      if (pts.empty()) continue;
+      const auto& last = pts.back();
+      V3 expect{last[0], last[1], last[2]}, speed{0, 0, 0};
+      if (pts.size() >= 2) {
+        const auto& before = pts[pts.size() - 2];
+        const float dt = std::max(1.0f, last[3] - before[3]);
+        speed = mul(sub({last[0], last[1], last[2]}, {before[0], before[1], before[2]}), 1.0f / dt);
+        expect = add(expect, mul(speed, float(now) - last[3]));
+      }
+      const float gate = 400.0f + len3(speed) * float(now - last[3]) * 0.5f;
+      for (std::size_t k = 0; k < torpedoes.size(); ++k) {
+        const float d = len3(sub(torpedoes[k], expect));
+        if (d < gate) pairs.push_back({d, t, k});
+      }
+    }
+    std::sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) { return a.d < b.d; });
+    auto add_point = [&](FxTrail& t, const V3& w3) {
+      t.last_ms = now;
+      if (t.points.empty() || len3(sub(w3, {t.points.back()[0], t.points.back()[1], t.points.back()[2]})) > 4.0f)
+        t.points.push_back({w3[0], w3[1], w3[2], float(now)});
+      while (t.points.size() > 1 && now - t.points.front()[3] > 320) t.points.erase(t.points.begin());
+    };
+    for (const Pair& pr : pairs) {
+      if (taken[pr.t] || placed[pr.p]) continue;
+      taken[pr.t] = placed[pr.p] = 1;
+      add_point(fx_trails_[pr.t], torpedoes[pr.p]);
+    }
+    for (std::size_t k = 0; k < torpedoes.size(); ++k)
+      if (!placed[k]) {
+        fx_trails_.emplace_back();
+        add_point(fx_trails_.back(), torpedoes[k]);
+      }
+  }
+
+  for (int vi = 0; vi < int(f.views.size()); ++vi) {
+    const space::CapturedView& v = f.views[std::size_t(vi)];
+    const int first = int(fx_vertices_.size());
+    // view space -> the target's clip space, as the scene's polygons (not snapped)
+    const float cxo = float(v.cx + v.ox) + offx, cyo = float(v.cy + v.oy) + offy;
+    auto vertex = [&](const V3& p, float u, float t, const V3& c, float strength, const float* pp, const float* qq,
+                      float mode) {
+      FxVertex fv{};
+      const float z = p[2];
+      float px = (p[0] * float(v.kx) + cxo * z) / 320.0f - z;
+      float py = z - (p[1] * float(v.ky) + cyo * z) / 240.0f;
+      fv.clip[0] = M.ax * px + M.bx * z;
+      fv.clip[1] = M.ay * py + M.by * z;
+      fv.clip[2] = z - 2.0f;
+      fv.clip[3] = z;
+      fv.near_z = 1.0f / z;
+      fv.uv[0] = u, fv.uv[1] = t;
+      fv.colour[0] = c[0], fv.colour[1] = c[1], fv.colour[2] = c[2], fv.colour[3] = strength;
+      for (int k = 0; k < 4; ++k) fv.p[k] = pp ? pp[k] : 0, fv.q[k] = qq ? qq[k] : 0;
+      fv.mode = mode;
+      return fv;
+    };
+    // units across one pixel of the target at depth z
+    const float px_scale = float(v.kx) * M.ax * float(w) / 640.0f;
+    auto pixel_units = [&](float z) { return z / std::max(px_scale, 1e-3f); };
+    auto quad = [&](const FxVertex& a, const FxVertex& b, const FxVertex& c, const FxVertex& d) {
+      fx_vertices_.insert(fx_vertices_.end(), {a, b, c, a, c, d});
+    };
+    constexpr float kNear = 8.0f;  // (nothing nearer than this is drawn: it would be behind the camera)
+    // a beam or trail segment from a to b, half widths wa, wb
+    auto strip = [&](V3 a, V3 b, float wa, float wb, float ta, float tb, const V3& c, float strength,
+                     const float* pp, float mode) {
+      if (a[2] < kNear && b[2] < kNear) return;
+      if (a[2] < kNear || b[2] < kNear) {  // the part in front of the camera
+        const float k = (kNear - a[2]) / (b[2] - a[2]);
+        const V3 cut = add(a, mul(sub(b, a), k));
+        const float wc = std::min(wa + (wb - wa) * k, pixel_units(kNear) * 4.5f), tc = ta + (tb - ta) * k;  // (thin there)
+        if (a[2] < kNear) a = cut, wa = wc, ta = tc;
+        else b = cut, wb = wc, tb = tc;
+      }
+      const V3 d = sub(b, a);
+      const V3 side = norm3(cross3(d, add(a, mul(d, 0.5f))));
+      if (len3(d) < 1e-3f) return;
+      quad(vertex(sub(a, mul(side, wa)), -1, ta, c, strength, pp, nullptr, mode),
+           vertex(add(a, mul(side, wa)), 1, ta, c, strength, pp, nullptr, mode),
+           vertex(add(b, mul(side, wb)), 1, tb, c, strength, pp, nullptr, mode),
+           vertex(sub(b, mul(side, wb)), -1, tb, c, strength, pp, nullptr, mode));
+    };
+    auto point = [&](const V3& at, float radius, const V3& c, float strength, float rays, float turn, float core = 0.07f) {
+      if (at[2] < kNear + radius) return;
+      const float pp[4] = {rays, turn, core, 0};
+      quad(vertex(add(at, {-radius, -radius, 0}), -1, -1, c, strength, pp, nullptr, 1),
+           vertex(add(at, {radius, -radius, 0}), 1, -1, c, strength, pp, nullptr, 1),
+           vertex(add(at, {radius, radius, 0}), 1, 1, c, strength, pp, nullptr, 1),
+           vertex(add(at, {-radius, radius, 0}), -1, 1, c, strength, pp, nullptr, 1));
+    };
+
+    for (std::size_t i = 0; i < f.objects.size(); ++i) {
+      const space::CapturedObject& ob = f.objects[i];
+      if (ob.view != vi || kind[i] == kFxNone) continue;
+      const V3 at{ob.origin[0], ob.origin[1], ob.origin[2]};
+      if (kind[i] == kFxPhaser) {
+        // The original: three crossed triangles from the emitter (the object's place) to the tip (the hit
+        // point, or the target's middle); the same span, from the new model's nearest phaser array if the
+        // firing ship has one.
+        const int k = first_polygon[i];
+        if (k < 0 || f.polygons[std::size_t(k)].count < 3) continue;
+        const space::CapturedCorner& tip = f.corners[std::size_t(f.polygons[std::size_t(k)].first + 1)];
+        const V3 to{tip.x, tip.y, tip.z};
+        V3 from = at;
+        if (o.models) {
+          float best = 1e30f;
+          int ship = -1;
+          for (std::size_t s2 = 0; s2 < f.objects.size(); ++s2) {
+            if (!replaced.size() || s2 >= replaced.size() || !replaced[s2] || f.objects[s2].view != vi) continue;
+            const float d = len3(sub(at, {f.objects[s2].origin[0], f.objects[s2].origin[1], f.objects[s2].origin[2]}));
+            if (d < 0.8f * extent_radius(f.objects[s2]) && d < best) best = d, ship = int(s2);
+          }
+          if (ship >= 0) {
+            best = 1e30f;
+            for (const auto& ap : o.models->attachment_points(f.objects[std::size_t(ship)], "Phaser")) {
+              const V3 a{ap[0], ap[1], ap[2]};
+              const float d = len3(sub(a, to));
+              if (d < best) best = d, from = a;
+            }
+          }
+        }
+        fx_phaser_drawn = true;
+        FxBeam& b = fx_beams_[ob.address];
+        if (now - b.last_ms > 600) b.first_ms = now;  // a new shot
+        b.last_ms = now;
+        const float rise = 0.45f + 0.55f * float(std::clamp((now - b.first_ms) / 70.0, 0.0, 1.0));
+        const V3 c = colour_of(i, {1.0f, 0.45f, 0.1f});
+        const float length = len3(sub(to, from));
+        const float wa = std::max(13.0f, pixel_units(std::max(from[2], 8.0f)) * 4.5f), wb = std::max(13.0f, pixel_units(std::max(to[2], 8.0f)) * 4.5f);
+        const float pp[4] = {0.22f, float(ob.address % 97), length, 0};
+        strip(from, to, wa, wb, 0, 1, c, rise, pp, 0);
+        point(from, std::max(20.0f, pixel_units(from[2]) * 7.0f), c, 0.8f * rise, 0.5f, seconds * 2.0f);
+        point(to, std::clamp(22.0f, pixel_units(to[2]) * 8.0f, pixel_units(to[2]) * 28.0f), c, 0.75f * rise, 0.8f, -seconds * 3.0f);
+      } else if (kind[i] == kFxTorpedo) {
+        // The original: a picture facing the camera. A bright core with a glint, and a trail behind it.
+        const V3 c = colour_of(i, {1.0f, 0.35f, 0.15f});
+        const float pulse = 0.9f + 0.1f * std::sin(seconds * 26.0f + float(ob.address % 13));
+        point(at, std::max(120.0f, pixel_units(at[2]) * 16.0f), c, pulse, 1.0f, seconds * 1.5f + float(ob.address % 7), 0.13f);
+        // the trail: this torpedo's path (world space, so the camera's turns do not bend it)
+        const V3 world = world_of(v, at);
+        const FxTrail* trp = nullptr;
+        for (const FxTrail& t : fx_trails_)
+          if (!t.points.empty() && len3(sub(world, {t.points.back()[0], t.points.back()[1], t.points.back()[2]})) < 5.0f) trp = &t;
+        if (!trp) continue;
+        const FxTrail& tr = *trp;
+        // one ribbon through the points, each corner shared by the pieces either side (no overlaps)
+        std::vector<V3> pts{at};
+        std::vector<float> ts{0.0f};
+        for (int k = int(tr.points.size()) - 1; k >= 0; --k) {
+          const auto& q = tr.points[std::size_t(k)];
+          const V3 wd{q[0] - v.camera_at[0], q[1] - v.camera_at[1], q[2] - v.camera_at[2]};
+          V3 here;
+          for (int a = 0; a < 3; ++a)
+            here[std::size_t(a)] = wd[0] * v.camera[a] + wd[1] * v.camera[3 + a] + wd[2] * v.camera[6 + a];
+          if (len3(sub(here, pts.back())) < 2.0f) continue;
+          pts.push_back(here);
+          ts.push_back(float(std::clamp((now - q[3]) / 320.0, 0.0, 1.0)));
+        }
+        const float width = std::max(24.0f, pixel_units(at[2]) * 4.0f);
+        std::vector<FxVertex> left, right;
+        bool ok = pts.size() >= 2;
+        for (std::size_t k = 0; k < pts.size() && ok; ++k) {
+          if (pts[k][2] < kNear) ok = false;
+          const V3 tangent = sub(pts[std::min(k + 1, pts.size() - 1)], pts[k > 0 ? k - 1 : 0]);
+          const V3 side = norm3(cross3(tangent, pts[k]));
+          const float wk = width * (1.0f - 0.6f * ts[k]);
+          left.push_back(vertex(sub(pts[k], mul(side, wk)), -1, ts[k], c, 1.0f, nullptr, nullptr, 2));
+          right.push_back(vertex(add(pts[k], mul(side, wk)), 1, ts[k], c, 1.0f, nullptr, nullptr, 2));
+        }
+        for (std::size_t k = 0; ok && k + 1 < pts.size(); ++k) quad(left[k], right[k], right[k + 1], left[k + 1]);
+      } else if (kind[i] == kFxShield) {
+        // The original: a dome patch on the ship's shield, toward the attacker, lit by SHIELD.LBM while the
+        // hit lasts. Its axis (model z) points out of the ship; the ship lies behind it along that axis.
+        const V3 axis = norm3({ob.rotation[6], ob.rotation[7], ob.rotation[8]});
+        int ship = -1;
+        float best = 1e30f;
+        for (std::size_t s2 = 0; s2 < f.objects.size(); ++s2) {
+          const space::CapturedObject& so = f.objects[s2];
+          if (so.view != vi || kind[s2] != kFxNone) continue;
+          const V3 u = sub(at, {so.origin[0], so.origin[1], so.origin[2]});
+          const float t = dot3(u, axis);
+          if (t <= 0) continue;
+          const float off = len3(sub(u, mul(axis, t)));
+          if (off < 0.25f * t + 60.0f && off < best) best = off, ship = int(s2);
+        }
+        if (ship < 0) continue;
+        const space::CapturedObject& so = f.objects[std::size_t(ship)];
+        V3 centre, radius;
+        for (int a = 0; a < 3; ++a) centre[std::size_t(a)] = 0.5f * (so.extent_min[a] + so.extent_max[a]);
+        const float big = std::max({so.extent_max[0] - so.extent_min[0], so.extent_max[1] - so.extent_min[1],
+                                    so.extent_max[2] - so.extent_min[2]}) * 0.5f;
+        for (int a = 0; a < 3; ++a)
+          radius[std::size_t(a)] = std::max(0.5f * (so.extent_max[a] - so.extent_min[a]) * 1.18f, big * 0.42f);
+        const V3 m = sub(to_model(so, at), centre);
+        FxShieldHit& h = fx_shields_[ob.address];
+        if (now - h.last_ms > 300 || h.ship != so.address) h.start_ms = now;  // a new hit
+        h.last_ms = now;
+        h.ship = so.address;
+        const V3 dir = norm3({m[0] / radius[0], m[1] / radius[1], m[2] / radius[2]});
+        std::copy(dir.begin(), dir.end(), h.dir);
+        const V3 c = colour_of(i, {0.45f, 0.7f, 1.0f});
+        std::copy(c.begin(), c.end(), h.colour);
+      }
+    }
+    // Shield hits: the bubble around each ship hit, drawn as long as its light lasts (a little past the
+    // original's picture, which ends at once), following the ship.
+    for (auto& [address, h] : fx_shields_) {
+      const float age = float((now - h.start_ms) / 1000.0);
+      if (age > 0.9f) continue;
+      const space::CapturedObject* so = nullptr;
+      for (const auto& ob2 : f.objects)
+        if (ob2.address == h.ship && ob2.view == vi && fx_kind(ob2.model) == kFxNone) so = &ob2;
+      if (!so) continue;
+      V3 centre, radius;
+      const float big = std::max({so->extent_max[0] - so->extent_min[0], so->extent_max[1] - so->extent_min[1],
+                                  so->extent_max[2] - so->extent_min[2]}) * 0.5f;
+      for (int a = 0; a < 3; ++a) {
+        centre[std::size_t(a)] = 0.5f * (so->extent_min[a] + so->extent_max[a]);
+        radius[std::size_t(a)] = std::max(0.5f * (so->extent_max[a] - so->extent_min[a]) * 1.18f, big * 0.42f);
+      }
+      const float pp[4] = {h.dir[0], h.dir[1], h.dir[2], age};
+      const V3 c{h.colour[0], h.colour[1], h.colour[2]};
+      constexpr int kLon = 40, kLat = 24;
+      std::vector<FxVertex> ring;
+      auto shell = [&](int a, int b) {  // a corner of the bubble: longitude a, latitude b
+        const float lon = 6.2831853f * float(a) / kLon, lat = 3.14159265f * float(b) / kLat;
+        const V3 l{std::sin(lat) * std::cos(lon), std::cos(lat), std::sin(lat) * std::sin(lon)};
+        const V3 pm{centre[0] + l[0] * radius[0], centre[1] + l[1] * radius[1], centre[2] + l[2] * radius[2]};
+        const V3 pv = to_view(*so, pm);
+        const V3 n = norm3(turn_to_view(*so, {l[0] / radius[0], l[1] / radius[1], l[2] / radius[2]}));
+        const float facing = std::fabs(dot3(n, norm3(mul(pv, -1.0f))));
+        const float qq[4] = {l[0], l[1], l[2], 0};
+        FxVertex fv = vertex(pv, facing, 0, c, 1.0f, pp, qq, 3);
+        return std::make_pair(fv, pv[2]);
+      };
+      for (int b = 0; b < kLat; ++b)
+        for (int a = 0; a < kLon; ++a) {
+          const auto p00 = shell(a, b), p10 = shell(a + 1, b), p11 = shell(a + 1, b + 1), p01 = shell(a, b + 1);
+          if (p00.second < kNear || p10.second < kNear || p11.second < kNear || p01.second < kNear) continue;
+          quad(p00.first, p10.first, p11.first, p01.first);
+        }
+    }
+    fx_ranges_[std::size_t(vi)] = {first, int(fx_vertices_.size()) - first};
+  }
+  // forget what has ended
+  for (auto it = fx_beams_.begin(); it != fx_beams_.end();) it = now - it->second.last_ms > 2000 ? fx_beams_.erase(it) : std::next(it);
+  for (auto it = fx_shields_.begin(); it != fx_shields_.end();) it = now - it->second.start_ms > 3000 && now - it->second.last_ms > 1000 ? fx_shields_.erase(it) : std::next(it);
+}
+
+void GlView::draw_effects(const space::CapturedFrame& f, int w, int h) {
+  if (fx_vertices_.empty() || !fx_prog_) return;
+  gl.UseProgram(fx_prog_);
+  gl.Uniform1f(gl.GetUniformLocation(fx_prog_, "time"), float(std::fmod(double(SDL_GetTicks()) / 1000.0, 1000.0)));
+  gl.Uniform1i(gl.GetUniformLocation(fx_prog_, "glow"), target_glow_ ? 1 : 0);
+  gl.BindVertexArray(fx_vao_);
+  gl.BindBuffer(GL_ARRAY_BUFFER, fx_vbo_);
+  gl.BufferData(GL_ARRAY_BUFFER, GLsizeiptr(fx_vertices_.size() * sizeof(FxVertex)), fx_vertices_.data(), GL_STREAM_DRAW);
+  if (target_glow_) {
+    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    gl.DrawBuffers(2, both);
+  }
+  gl.Enable(GL_BLEND);
+  gl.BlendFunc(GL_ONE, GL_ONE);  // light added
+  gl.Enable(GL_DEPTH_TEST);
+  gl.DepthFunc(GL_GREATER);
+  gl.DepthMask(GL_FALSE);
+  gl.Disable(GL_CULL_FACE);
+  gl.Enable(GL_SCISSOR_TEST);
+  for (std::size_t vi = 0; vi < f.views.size() && vi < fx_ranges_.size(); ++vi) {
+    if (fx_ranges_[vi].second <= 0) continue;
+    int box[4];
+    scene_view_box(f.views[vi], w, h, box);
+    if (box[2] <= 0 || box[3] <= 0) continue;
+    gl.Scissor(box[0], box[1], box[2], box[3]);
+    gl.DrawArrays(GL_TRIANGLES, fx_ranges_[vi].first, fx_ranges_[vi].second);
+  }
+  gl.DepthMask(GL_TRUE);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_BLEND);
+  gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  gl.BindVertexArray(0);
 }
 
 }  // namespace afu::platform

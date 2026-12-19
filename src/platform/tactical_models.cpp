@@ -408,4 +408,24 @@ void TacticalModels::draw_view(const space::CapturedFrame& f, int view, const st
   renderer_->render_inline(io, q);
 }
 
+std::vector<std::array<float, 3>> TacticalModels::attachment_points(const space::CapturedObject& obj,
+                                                                  const std::string& kind) const {
+  std::vector<std::array<float, 3>> out;
+  const auto it = loaded_.find(obj.model);
+  if (!renderer_ || it == loaded_.end() || it->second.handle < 0 || !it->second.fitted) return out;
+  const enhance::ModelAsset* as = renderer_->asset(it->second.handle);
+  if (!as) return out;
+  Mat4 place;  // as draw_view: view space = R^T p + origin
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) place.at(r, c) = obj.rotation[c * 3 + r];
+  place.at(0, 3) = obj.origin[0], place.at(1, 3) = obj.origin[1], place.at(2, 3) = obj.origin[2];
+  const Mat4 world = place * it->second.fit;
+  for (const auto& a : as->attachments)
+    if (a.kind == kind) {
+      const Vec3 p = world.point(a.position);
+      out.push_back({p.x, p.y, p.z});
+    }
+  return out;
+}
+
 }  // namespace afu::platform

@@ -45,7 +45,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
                                     "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 }  // namespace
 
@@ -94,6 +94,7 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "planetrelief=")) planet_relief = on("planetrelief=");
   else if (starts_with(line, "planetair=")) planet_air = on("planetair=");
   else if (starts_with(line, "shipmodels=")) ship_models = on("shipmodels=");
+  else if (starts_with(line, "weaponeffects=")) weapon_effects = on("weaponeffects=");
   else if (starts_with(line, "newstars=")) new_stars = on("newstars=");
   else if (starts_with(line, "smoothframes=")) smooth_frames = on("smoothframes=");
   else if (starts_with(line, "modeltextures=")) {
@@ -166,6 +167,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("planetrelief=", planet_relief, d.planet_relief);
   onoff("planetair=", planet_air, d.planet_air);
   onoff("shipmodels=", ship_models, d.ship_models);
+  onoff("weaponeffects=", weapon_effects, d.weapon_effects);
   onoff("newstars=", new_stars, d.new_stars);
   onoff("smoothframes=", smooth_frames, d.smooth_frames);
   if (model_textures != d.model_textures)
@@ -1007,6 +1009,7 @@ SceneOptions Display::scene_options() const {
   o.clean_cutouts = settings_.true_colour && settings_.clean_cutouts;
   o.sharp_stars = settings_.sharp_stars;
   o.glow = settings_.glow;
+  o.weapon_effects = settings_.weapon_effects;
   const bool ships = settings_.ship_models && models_ && models_->any();
   if (models_ && (ships || settings_.new_stars)) {
     o.models = models_.get();

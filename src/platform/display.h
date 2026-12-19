@@ -71,6 +71,7 @@ struct GraphicsSettings {
   bool planet_relief = true;    // planetrelief=on | off: (planet light) the surface's heights catch the light
   bool planet_air = true;       // planetair=on | off: (planets) a glowing rim on worlds with air
   // external models (the Enhancements folder; docs/agent-notes/enhanced-models-architecture.md)
+  bool weapon_effects = true;   // weaponeffects=on | off: combat's phasers, torpedoes and shield hits drawn anew
   bool ship_models = true;      // shipmodels=on | off: combat's ships drawn with their new models, where one exists
   int model_textures = 0;       // modeltextures=full | 2048 | 1024: the new models' largest texture side (0: full)
   bool new_stars = true;        // newstars=on | off: combat's stars made by the engine (a whole sky that turns with the view)

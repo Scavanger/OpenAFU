@@ -260,6 +260,39 @@ the Romulan and other ships keep their original look.
 Architectural issues to settle before step 3: GlView's private OpenGL table (share it, item above),
 and the combat target's colour format (RGBA8, which is why tactical tone-maps in the shader).
 
+## 4b. New weapon effects (added 2026-12-19, `weaponeffects`, default on)
+
+`GlView::build_effects` / `draw_effects` (gl_view.cpp, shader `kFxVs`/`kFxFs`). The original's effect objects
+are recognised by model file and their polygons left out (`fx_hidden`, like replaced ships); what replaces them
+is drawn after every view's polygons and models, per view (scissored), as light added (`GL_ONE, GL_ONE`), depth
+tested against the scene (1 / z, GREATER, not written), and written into the glow picture as well, so it
+blooms. Only the picture changes: where and while each effect shows is the original's.
+
+- **Phaser** (`phaser.3dv`): the original is three crossed triangles from the emitter (the object's origin) to
+  the tip (corner 1 of its first polygon: the shield hit point or the target's middle), texture 100×5 animated.
+  New: a camera-facing beam (white-hot core, coloured halo, light running along it, slight flicker) with glints
+  at both ends; colour = the beam texture's bright pixels averaged. If the firing ship (a replaced object whose
+  origin is within 0.8 of its size of the emitter) has `AP_Phaser_*` points, the beam starts at the one nearest
+  the tip (`TacticalModels::attachment_points`). The part behind the camera is cut off at z = 8.
+- **Torpedo** (`photon.3dv`): a 60-unit camera-facing picture. **All torpedoes share one object** (up to 17 per
+  frame seen), so they are followed by position: world place (`camera_at + v · cameraᵀ`), matched each frame to
+  the path whose expected next place (last place + speed × time) is nearest, within a gate; new paths for the
+  rest; paths unseen for 150 ms are dropped. New: a glowing core with a four-pointed glint, pulsing, and a 320 ms
+  trail drawn as one ribbon (shared corners: separate pieces made bright beads where they overlapped).
+- **Shield hit** (`shield*.3dv`): the original places a dome patch (208 × 208 × 35) on the ship's radius toward
+  the attacker, model +z outward, animated `SHIELD.LBM`, about 6 game steps. New: the ship is the non-effect
+  object behind the patch along its axis; a bubble (an ellipsoid on the original model's bounds × 1.18, no axis
+  under 0.42 of the largest) with a flash where it struck, a ring running outward, a short glow over the bubble
+  and its edge lit, fading over 0.9 s, following the ship (by `CapturedObject::address`). A hit is new when the
+  patch was not seen for 300 ms. Colour from the shield picture (green on the Romulan Warbird).
+- Timing uses the wall clock (`SDL_GetTicks`), so the smooth-motion pictures between game steps animate too.
+  A beam starts at 45 % strength and reaches full in 70 ms; a gap over 600 ms means a new shot.
+- Test hooks: `AFU_EFFECTLOG` (each effect object per frame, its polygons; replaced ships), `AFU_EFFECTSHOT=prefix`
+  (the picture of every third frame with a phaser, up to 24), `AFU_CLICKHOLD=ms` (combat test clicks held longer
+  on slow machines). In tests, `AFU_COMBATKEYS="1500,20,64"` (D) turns DELEGATE on so Worf fires.
+- Not yet: torpedoes still leave from the original's launch point (not `AP_Torpedo_*`); no impact sparks on the
+  hull; the bubble ignores the shield facing that took the hit.
+
 ## 5. Stage 7 design: cinematic playback (not started)
 
 - `play_cinematic(window, display, scene, film_bytes, options) -> FilmResult`, the same contract as
