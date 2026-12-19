@@ -253,16 +253,14 @@ class GlView {
     uint32_t ship = 0;          // the ship's object (CapturedObject::address)
     float dir[3] = {0, 0, 1};   // the hit, on the ship's shield as a unit sphere (its own axes)
     float colour[3] = {0.5f, 0.7f, 1.0f};
+    float saturation = -1;      // the colour kept: the most saturated of the shield picture's frames so far
     double start_ms = 0, last_ms = 0;
   };
-  // a torpedo's path (world x, y, z, ms): torpedoes share one object, so each is followed by where it is
-  struct FxTrail { std::vector<std::array<float, 4>> points; double last_ms = 0; };
   unsigned fx_prog_ = 0, fx_vao_ = 0, fx_vbo_ = 0;
   std::vector<FxVertex> fx_vertices_;
   std::vector<std::pair<int, int>> fx_ranges_;  // per view: first, count
   std::map<uint32_t, FxBeam> fx_beams_;
   std::map<uint32_t, FxShieldHit> fx_shields_;
-  std::vector<FxTrail> fx_trails_;
   std::map<uint64_t, std::array<float, 3>> fx_colours_;
   static FxKind fx_kind(const std::string& model);
   std::array<float, 3> fx_colour(const space::CapturedTexture& t, const uint32_t palette[256]);

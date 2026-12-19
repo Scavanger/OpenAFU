@@ -274,21 +274,20 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   at both ends; colour = the beam texture's bright pixels averaged. If the firing ship (a replaced object whose
   origin is within 0.8 of its size of the emitter) has `AP_Phaser_*` points, the beam starts at the one nearest
   the tip (`TacticalModels::attachment_points`). The part behind the camera is cut off at z = 8.
-- **Torpedo** (`photon.3dv`): a 60-unit camera-facing picture. **All torpedoes share one object** (up to 17 per
-  frame seen), so they are followed by position: world place (`camera_at + v · cameraᵀ`), matched each frame to
-  the path whose expected next place (last place + speed × time) is nearest, within a gate; new paths for the
-  rest; paths unseen for 150 ms are dropped. New: a glowing core with a four-pointed glint, pulsing, and a 320 ms
-  trail drawn as one ribbon (shared corners: separate pieces made bright beads where they overlapped).
+- **Torpedo** (`photon.3dv`): a 60-unit camera-facing picture (all torpedoes share one object). Design (2026-12-19: "a red star like thing"): a red star, shader mode 4: white-hot centre, red glow, four long and four
+  short sharp spikes, flickering and turning; at least 30 px across. No trail (the first version's trail and
+  round glow were rejected).
 - **Shield hit** (`shield*.3dv`): the original places a dome patch (208 × 208 × 35) on the ship's radius toward
   the attacker, model +z outward, animated `SHIELD.LBM`, about 6 game steps. New: the ship is the non-effect
   object behind the patch along its axis; a bubble (an ellipsoid on the original model's bounds × 1.18, no axis
   under 0.42 of the largest) with a flash where it struck, a ring running outward, a short glow over the bubble
   and its edge lit, fading over 0.9 s, following the ship (by `CapturedObject::address`). A hit is new when the
-  patch was not seen for 300 ms. Colour from the shield picture (green on the Romulan Warbird).
+  patch was not seen for 300 ms. One colour per hit: the most saturated of the shield picture's frames (it animates: a white flash, then fading sparkles; per-frame colour made the bubble flick to white and grey). The original's pictures: blue-cyan starburst on the Enterprise (shield_1), an expanding green ring on the Romulan (shield_2). No pattern across the surface (a stripe pattern there showed as bands); output dithered below one 8-bit step.
 - Timing uses the wall clock (`SDL_GetTicks`), so the smooth-motion pictures between game steps animate too.
   A beam starts at 45 % strength and reaches full in 70 ms; a gap over 600 ms means a new shot.
-- Test hooks: `AFU_EFFECTLOG` (each effect object per frame, its polygons; replaced ships), `AFU_EFFECTSHOT=prefix`
-  (the picture of every third frame with a phaser, up to 24), `AFU_CLICKHOLD=ms` (combat test clicks held longer
+- Test hooks: `AFU_EFFECTLOG=prefix` (each effect object per frame, its polygons; replaced ships; the shield's
+  pictures as BMPs), `AFU_EFFECTSHOT=prefix` (the picture of every third frame with a phaser, up to 24; with
+  `AFU_EFFECTSHOTTORPEDO` / `AFU_EFFECTSHOTSHIELD` also torpedoes / shield hits, with the effects off too), `AFU_CLICKHOLD=ms` (combat test clicks held longer
   on slow machines). In tests, `AFU_COMBATKEYS="1500,20,64"` (D) turns DELEGATE on so Worf fires.
 - Not yet: torpedoes still leave from the original's launch point (not `AP_Torpedo_*`); no impact sparks on the
   hull; the bubble ignores the shield facing that took the hit.
