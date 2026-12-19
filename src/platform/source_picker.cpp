@@ -163,6 +163,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     kBack = 16,
     kUpdate,
     kUpdateSwitch,
+    kPopupOpen,
+    kPopupLater,
     kPage = 20,
     kToggle = 100,
     kSave = 1000
@@ -178,6 +180,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   int first_save = 0;  // the list's scroll position
   UpdateCheck updates;
   if (gs.update_check) updates.start(AFU_VERSION);
+  // the pop-up that says a newer release is out: once per start, when the check finds one
+  bool popup = false, popup_shown = false;
   auto upper = [](std::string s) {
     for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
     return s;
@@ -202,6 +206,18 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   auto live = [&](int i) { return gs.enhanced && (!toggles[i].applies || toggles[i].applies()); };
   auto click = [&](int id) {
     if (engaging || dialog_open) return;
+    if (popup) {  // only the pop-up's own buttons
+      if (id == kPopupOpen) {
+        const std::string url = updates.url();
+        if (!url.empty()) SDL_OpenURL(url.c_str());
+        tone(ConsoleAudio::Select);
+        popup = false;
+      } else if (id == kPopupLater) {
+        tone(ConsoleAudio::Deselect);
+        popup = false;
+      }
+      return;
+    }
     if (id == kExit) {
       running = false;
       return;
@@ -323,6 +339,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         detail = scan_report + "   " + to_utf8(scan_path);
         tone(ConsoleAudio::Failed);
       }
+    }
+    if (!popup_shown && updates.state() == UpdateCheck::State::Available && !engaging) {
+      popup = popup_shown = true;
+      pressed = 0;
+      tone(ConsoleAudio::Found);
     }
     const Uint64 now = SDL_GetTicks();
     if (engaging && now >= engaging) {
@@ -627,6 +648,32 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       text(span < 515 ? small : body, about, aside, 590, span, kPeach, 6);
     }
 
+    if (popup) {
+      // A newer release: the launcher dimmed behind a panel with the news and two buttons.
+      buttons.clear();
+      SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
+      const SDL_FRect all{0, 0, float(width), 960};
+      SDL_RenderFillRect(renderer, &all);
+      SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+      const float pw = 820, ph = 360, x0 = std::round((float(width) - pw) / 2), y0 = 290;
+      p.rect(x0, y0, pw, ph, kBlack);
+      p.elbow(x0, y0, 330, 120, 96, 34, 44, 22, kSky, false);
+      p.rect(x0 + 340, y0, pw - 340 - 50, 34, kSky);
+      p.pill(x0 + pw - 40, y0, 40, 34, kSky, false, true);
+      p.rect(x0, y0 + 130, 96, ph - 130 - 120, kBlue);
+      p.elbow(x0, y0 + ph - 110, 330, 110, 96, 30, 44, 22, kSky, true);
+      p.rect(x0 + 340, y0 + ph - 30, pw - 340 - 50, 30, kSky);
+      p.pill(x0 + pw - 40, y0 + ph - 30, 40, 30, kSky, false, true);
+      const float tx = x0 + 130, tw = pw - 170;
+      label(title, "UPDATE AVAILABLE", tx, y0 + 98, kOrange);
+      text(body,
+           "OpenAFU " + updates.latest() + " is out. This copy is " + std::string(AFU_VERSION) +
+               ". The release page has the download and the list of changes.",
+           tx, y0 + 150, tw, kPeach, 3);
+      pill(kPopupOpen, "OPEN RELEASE PAGE", {tx, y0 + ph - 112, 320, 58}, kOrange);
+      pill(kPopupLater, "LATER", {tx + 336, y0 + ph - 112, 180, 58}, kLilac);
+    }
     auto hit = [&](float x, float y) {
       for (const auto& b : buttons)
         if (inside(b.box, x, y)) return b.id;
@@ -678,6 +725,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           pressed = 0;
           break;
         } else if (e.type == SDL_EVENT_KEY_DOWN && !dialog_open && !e.key.repeat) {
+          if (popup && (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER)) {
+            click(e.key.key == SDLK_ESCAPE ? kPopupLater : kPopupOpen);
+            break;
+          }
           if (e.key.key == SDLK_ESCAPE) {
             if (page == kLoadView)
               go(0);
