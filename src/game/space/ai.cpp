@@ -5,7 +5,9 @@
 #include "afu/space/tactics.h"
 #include "afu/space/gfx.h"
 
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "afu/space/camera.h"
@@ -157,7 +159,13 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
     m.rfv(ship + 0x12c, pa, 3);
     m.rfv(target + 0x12c, pb, 3);
     if (!(double(distance(pa, pb)) >= double(m.rf(m.g(0xf8f3d))))) {
-      if (players && !cloaked) warp_away(m, fallback, ship);
+      if (players && !cloaked) {
+        char t[160];
+        std::snprintf(t, sizeof t, "the delegated officer takes the ship to warp: its condition %d against the target's %d, %.0f apart",
+                      ri(m, ship + 0x44), ri(m, target + 0x44), double(distance(pa, pb)));
+        fallback.note(t);
+        warp_away(m, fallback, ship);
+      }
       else fallback.call(0x27eac, {m.g(0xf8f41)});  // "Get me outa here.\n"
       wi(m, ship + 0x7bc, clock() + 0x2223);
       return;
@@ -169,6 +177,10 @@ void ship_tactics(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
       sudden_impact(m, fallback, ship, callee_esp);
       fire_torpedoes(m, fallback, ship, 1, 0x38e, esp - 0x10 - 0xb8 - 0xc - 4);
     } else if (players) {
+      char t[160];
+      std::snprintf(t, sizeof t, "the delegated officer takes the ship to warp: the target blows up in %.1f s (self-destruct)",
+                    double(ri(m, target + 0x7a8) - clock()) / 291.0);  // (0x123 ticks a second, as the countdown's messages)
+      fallback.note(t);
       warp_away(m, fallback, ship);
     } else {
       fallback.call(0x27eac, {m.g(0xf8f54)});  // "Get me outa here.\n"
@@ -386,6 +398,7 @@ void computer_engineer(Mem& m, Fallback& fallback, std::uint32_t record, std::ui
     condition = enemy_condition(m, fallback, record);
     if ((m.r32(ship + 0x1a8) & 0x7fffffff) == 0 && condition < 0x14 && m.r32(ship + 0x7a8) == 0 && m.r32(ship + 0x7c4) == 0) {
       log_message(m, fallback, m.r32(ship + 0x1c), m.literal(0xf8e63));  // "Engaging self-destruct mechanism."
+      fallback.note("a computer ship engages its self-destruct (condition " + std::to_string(condition) + "), 20 s");
       wi(m, ship + 0x7a8, ri(m, m.g(0x159554)) + 0x16bc);
       sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x246), std::uint8_t(1));
       sound_later(m, fallback, std::int32_t(0x80), std::int32_t(0x5af), std::uint8_t(1));

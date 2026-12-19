@@ -1,0 +1,31 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Enterprise-D",
+  "faction": "Federation",
+  "class": "Galaxy",
+  "registry": "NCC-1701-D",
+  "replaces": ["enterprs.3dv"],
+  "length_m": 642,
+  "credit": "Big D by Chris Kuhn (Kuhn Industries), Blend Swap #81407. Adapted under CC BY-NC-SA 3.0. Fan art. See README.md.",
+  "source": "https://www.blendswap.com/blends/view/81407",
+  "license": "https://creativecommons.org/licenses/by-nc-sa/3.0/",
+  "variants": {
+    "tactical": { "file": "tactical.glb" },
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  // the origin already sits on the original model's pivot; scale to the original's length (641.1 game units)
+  "fit": { "mode": "original_length" },
+  "emission": {
+    "Windows_*":    1.0,
+    "Nacelle_*":    { "strength": 1.0, "pattern": "pulse", "period": 4.0, "min": 0.85 },
+    "Bussard_*":    { "strength": 1.0, "pattern": "flicker", "min": 0.92 },
+    "Deflector":    1.0,
+    "Impulse_*":    1.0,
+    "NavLight_*":   { "strength": 1.0, "pattern": "blink", "period": 2.0, "duty": 0.7 },
+    "Strobe":       { "strength": 1.0, "pattern": "strobe", "period": 1.6, "duty": 0.04, "flashes": 2 }
+  },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": true,  "emission_scale": 1.0 }
+}

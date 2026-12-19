@@ -871,6 +871,15 @@ static int session(int argc, char** argv) {
         std::fprintf(g.log, "drawing settings: %s\n", t.c_str());
       }
     }
+    if (g.display.enhanced()) {  // external ship models (the Enhancements folder beside the program)
+      const char* bp = SDL_GetBasePath();
+      g.display.configure_models(std::string(bp ? bp : "") + "Enhancements", [](const std::string& t) {
+        if (g.log) { std::fprintf(g.log, "%s\n", t.c_str()); std::fflush(g.log); }
+      });
+      if (g.log) std::fprintf(g.log, "%s\n", g.display.models_summary().c_str());
+      // the ship models and the sky onto the card now, before the game begins (a loading picture meanwhile)
+      g.display.prepare_models("PREPARING ENHANCEMENTS");
+    }
     if (SDL_getenv("AFU_GLCHECK"))  // tests: each enhanced picture compared with the classic one
       g.display.set_check([](const std::string& t) {
         if (g.log) { std::fprintf(g.log, "%8.1f s  %s\n", double(SDL_GetTicks()) / 1000.0, t.c_str()); std::fflush(g.log); }
@@ -1822,6 +1831,9 @@ static int session(int argc, char** argv) {
   bool combat_pending = false;
   std::int32_t pending_bridge_object = -1;  // 0x1319a: *(world + 0xc) exit/warp object to execute on return to bridge
   Uint64 combat_next_frame = 0;
+  Uint64 combat_smooth_from = 0, combat_last_between = 0;
+  double combat_picture_ms = 4.0;  // how long a smooth picture takes (an average)
+  struct { Uint64 since = 0; long steps = 0, between = 0, cuts = 0; } combat_stats;  // smooth frames: when the last battle step was shown
   std::function<void(int)> after_combat;
   std::unique_ptr<CombatSoundsOn> combat_sounds;
   std::unique_ptr<CombatSession> combat;
@@ -1841,6 +1853,7 @@ static int session(int argc, char** argv) {
       p = q + 1;
     }
   }
+  Uint64 combat_started_at = 0;  // (tests: when the battle began)
   auto start_combat = [&] {
     if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
     if (g.program.empty())
@@ -1880,6 +1893,7 @@ static int session(int argc, char** argv) {
       return;
     }
     log_line("combat begins");
+    g.display.prepare_models();  // (normally ready since the game started; again after a texture size change)
     combat_step = CombatStep::Running;
     host.set_world_i32(0x20, 7);  // the ship's room
     host.ship_hold = true;
@@ -2720,7 +2734,8 @@ static int session(int argc, char** argv) {
       else if (astro.open) name = Stations::Astrogation;  // including the chart loading screen
       else if (comp.open) name = Stations::LibraryView;
       else if (holo.room.on && holo.phase >= 2) name = Stations::Holodeck;
-      else if (combat && combat_step == CombatStep::Running) name = Stations::Tactical;
+      // (the wide Tactical station is built from the console's parts: not over another of the game's screens)
+      else if (combat && combat_step == CombatStep::Running && combat->console()) name = Stations::Tactical;
     }
     station.configure(name,layout);
   };
@@ -3077,8 +3092,28 @@ static int session(int argc, char** argv) {
       if (std::string(tf) == "wait") { host.runner.wait_frame(); tf = nullptr; }
       else for (;;) SDL_Delay(100);
     }
-    if (combat_pending && !combat) start_combat();
+    // tests: AFU_TACTICAL=ms opens tactical combat that long after the start (as the bridge's station does)
+    if (static const char* ta = SDL_getenv("AFU_TACTICAL"); ta && g.test_start && test_ticks() - g.test_start > std::atoll(ta)) {
+      ta = nullptr;
+      if (!combat) combat_pending = true;
+    }
+    if (combat_pending && !combat) {
+      start_combat();
+      if (combat) combat_started_at = test_ticks();
+    }
     combat_pending = false;
+    // tests: AFU_COMBATGLSHOTS="prefix:ms,..." saves the window's enhanced picture that long into a battle
+    if (static std::vector<int> gl_shots = [] {
+          std::vector<int> v;
+          if (const char* c = SDL_getenv("AFU_COMBATGLSHOTS"))
+            for (const char* q = std::strchr(c, ':'); q; q = std::strchr(q + 1, ',')) v.push_back(std::atoi(q + 1));
+          return v;
+        }();
+        combat && combat_started_at && !gl_shots.empty() && int(test_ticks() - combat_started_at) >= gl_shots.front()) {
+      const std::string c = SDL_getenv("AFU_COMBATGLSHOTS");
+      g.display.save_next(c.substr(0, c.find(':')) + "_" + std::to_string(gl_shots.front()) + ".bmp");
+      gl_shots.erase(gl_shots.begin());
+    }
     if (combat && combat_step == CombatStep::Conversation && !bridge.talk.on && !host.runner.busy() && !host.runner.line() &&
         !host.runner.menu()) {
       combat->answer(0);
@@ -3107,7 +3142,7 @@ static int session(int argc, char** argv) {
           else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) afu::platform::toggle_borderless(window, e.key.repeat);
           else {
             g.display.convert_event(e);
-            if (combat->wide && combat->battle_frame() &&
+            if (combat->wide && combat->battle_frame() && combat->console() &&
                 (e.type==SDL_EVENT_MOUSE_MOTION || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP)) {
               auto& x=e.type==SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
               auto& y=e.type==SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
@@ -3124,7 +3159,20 @@ static int session(int argc, char** argv) {
       };
       poll_combat();
       while (running && test_ticks() < combat_next_frame) {
-        SDL_Delay(1);
+        // between the game's battle steps: the picture drawn again, part of the way to the last step
+        // (smoothframes; the screen's vsync paces it, and at most one every 4 ms without one)
+        const Uint64 t = test_ticks();
+        // (only when a picture fits before the next step is due: the battle's own speed comes first)
+        if (combat_smooth_from && g.display.smooth_combat() && t >= combat_last_between + 4 &&
+            double(t) + combat_picture_ms + 1.0 < double(combat_next_frame)) {
+          combat_last_between = t;
+          const Uint64 began = SDL_GetTicksNS();
+          g.display.present_combat_between(double(t - combat_smooth_from) / 50.0);
+          combat_picture_ms = combat_picture_ms * 0.8 + double(SDL_GetTicksNS() - began) / 1e6 * 0.2;
+          ++combat_stats.between;
+        } else {
+          SDL_Delay(1);
+        }
         poll_combat();
       }
       if (!running) {
@@ -3133,7 +3181,10 @@ static int session(int argc, char** argv) {
       }
       switch (combat->resume()) {
         case CombatSession::Wait::Frame: {
-          const bool wide=combat->wide && combat->battle_frame();
+          // (the frame may have changed the game's screen, to or from the console: the station follows at once)
+          configure_station();
+          combat->wide = station.active == Stations::Tactical;
+          const bool wide=combat->wide && combat->battle_frame() && combat->console();
           if (wide) {
             battle_canvas.pixels=combat->indexed();
             layers.begin(battle_canvas,layout,battle_canvas.pixels);
@@ -3146,6 +3197,23 @@ static int session(int argc, char** argv) {
           // while keeping UI/fade wait frames responsive at ~60 FPS.
           const Uint64 interval = combat->battle_frame() ? 50 : 16;
           const Uint64 now = test_ticks();
+          combat_smooth_from = combat->battle_frame() ? now : 0;
+          if (combat->battle_frame()) {  // a line in openafu.log every 10 s of battle: how it was shown
+            ++combat_stats.steps;
+            if (!combat_stats.since) combat_stats.since = now, combat_stats.cuts = g.display.combat_cuts();
+            if (now - combat_stats.since >= 10000) {
+              const double s = double(now - combat_stats.since) / 1000.0;
+              if (g.log) {
+                std::fprintf(g.log, "%8.1f s  battle display: %.1f game steps/s, %.1f pictures/s (smooth motion %s), camera shot changes %ld\n",
+                             double(SDL_GetTicks()) / 1000.0, combat_stats.steps / s,
+                             (combat_stats.steps + combat_stats.between) / s, g.display.smooth_combat() ? "on" : "off",
+                             g.display.combat_cuts() - combat_stats.cuts);
+                std::fflush(g.log);
+              }
+              combat_stats = {};
+            }
+          }
+          combat_last_between = now;
           combat_next_frame = (combat_next_frame > 0 && now < combat_next_frame + interval) ? combat_next_frame + interval : now + interval;
           continue;
         }

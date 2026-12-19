@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The shared renderer for external 3D models (glTF, afu::enhance::ModelAsset) on OpenGL 3.3: physically
+// based materials in linear light, directional / point / ambient lights, dynamic shadows, emission
+// groups, LODs and frustum culling, plus a starfield with warp streaks and simple planets.
+// Two ways out (docs/agent-notes/enhanced-models-architecture.md):
+//  - render_hdr: cinematic quality. HDR (16-bit float) multisampled target, bloom, tone mapping, then
+//    written into the caller's framebuffer rectangle (model viewer, real-time cinematics).
+//  - render_inline: tactical. Drawn straight into the caller's (combat) framebuffer with tone mapping in
+//    the shader and, optionally, the combat's depth convention (gl_FragDepth = 1 / z, GREATER), so the
+//    replaced ships sort correctly against the game's own polygons and effects.
+// Needs a current OpenGL 3.3 core context (the window's, GlView's or the viewer's).
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "afu/enhance/model_asset.h"
+#include "afu/enhance/ship_config.h"
+
+namespace afu::platform {
+
+struct RenderQuality {
+  int samples = 4;               // MSAA (1: none)
+  bool shadows = true;
+  int shadow_size = 2048;        // shadow map (texels per side)
+  bool bloom = true;
+  float bloom_strength = 0.6f;
+  float bloom_threshold = 1.0f;  // HDR brightness above which light blooms
+  bool emission = true;          // emission groups lit at all
+  float emission_scale = 1;
+  enum class ToneMap { Aces, Reinhard, Neutral, Clamp } tone_map = ToneMap::Aces;
+  float exposure = 1;
+  bool environment_light = true; // ambient sky light and reflections of the (simple) surroundings
+  float lod_bias = 1;            // >1 keeps detailed LODs longer
+  int max_point_lights = 8;
+};
+
+struct RenderLight {
+  enum class Type { Directional, Point, Ambient } type = Type::Directional;
+  enhance::Vec3 direction{-0.4f, -0.3f, -1.0f};  // travels this way
+  enhance::Vec3 position;
+  float colour[3] = {1, 1, 1};   // linear, intensity included
+  float range = 0;
+  bool shadows = false;
+};
+
+struct RenderCamera {
+  enhance::Mat4 view, projection;  // OpenGL conventions (view space -Z forward)
+  enhance::Vec3 eye;
+  float fov_y = 0.7f;              // radians (for LOD screen coverage)
+  int width = 1, height = 1;       // pixels of the picture (for LOD and point sizes)
+};
+
+struct RenderEnvironment {
+  float background[3] = {0, 0, 0};
+  float sky[3] = {0.02f, 0.025f, 0.035f};    // ambient from above (linear)
+  float ground[3] = {0.008f, 0.008f, 0.01f}; // ambient from below
+  int star_count = 6000;
+  unsigned star_seed = 1;
+  float star_brightness = 1;
+  float warp = 0;                // 0..1 star streaks
+  float fade = 0, flash = 0;     // to black / to white (0..1)
+  float exposure = 1;            // multiplies RenderQuality::exposure
+  float bloom = 1;               // multiplies RenderQuality::bloom_strength
+};
+
+struct RenderPlanet {
+  enhance::Vec3 position;
+  float radius = 6000;
+  float colour[3] = {0.4f, 0.5f, 0.7f};      // linear
+  float atmosphere[3] = {0.35f, 0.55f, 1.0f};
+  float atmosphere_thickness = 0;
+  float spin = 0;                // radians about +Y
+  float night = 0.05f;
+  unsigned texture = 0;          // 0: plain colour (equirectangular otherwise)
+};
+
+class ModelRenderer {
+ public:
+  ModelRenderer();
+  ~ModelRenderer();
+  // Fetches the OpenGL functions and builds the shaders; false with a reason.
+  bool init(std::string& error);
+  bool ready() const { return ready_; }
+
+  // ---- models (kept on the card until unload) ----
+  // Loads and uploads a model (cached by path and options). Returns a handle >= 0 or -1 with error.
+  int load(const std::string& path, const enhance::LoadOptions& options, std::string& error);
+  int upload(std::unique_ptr<enhance::ModelAsset> asset, const std::string& key);
+  const enhance::ModelAsset* asset(int handle) const;
+  void unload(int handle);
+  void unload_all();
+  std::size_t gpu_bytes() const;
+  // An RGBA8 picture as a texture (planets, overlays): sRGB colour or not. 0 on failure.
+  unsigned texture_rgba(const std::uint8_t* rgba, int w, int h, bool srgb, bool mipmaps, bool repeat);
+  void delete_texture(unsigned t);
+
+  // ---- a frame ----
+  struct Instance {
+    int model = -1;
+    enhance::Mat4 world;
+    int lod = -1;                         // -1: chosen by screen size
+    const std::vector<enhance::LodRule>* lod_rules = nullptr;  // ship.json rules (else defaults)
+    int animation = -1;
+    float animation_time = 0;
+    const enhance::ShipConfig* config = nullptr;  // emission controls (patterns, strengths)
+    double time = 0;                      // seconds, for emission patterns
+    std::map<std::string, float> emission;  // more levels by group pattern (cinematic tracks)
+    float emission_scale = 1;
+    bool shadows = true;                  // casts shadows
+  };
+  void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
+  void add(const Instance& instance);
+  void add(const RenderPlanet& planet);
+
+  // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
+  void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q);
+
+  // Tactical: draws into the framebuffer that is bound now, in its current viewport, without stars or
+  // planets. game_depth: write gl_FragDepth = 1 / (distance ahead), compared GREATER (the combat's).
+  struct InlineOptions {
+    bool game_depth = false;
+    float depth_scale = 1;               // gl_FragDepth = depth_scale / z
+    float exposure = 1;
+    RenderQuality::ToneMap tone_map = RenderQuality::ToneMap::Aces;
+    bool shadows = false;
+    int shadow_size = 1024;
+  };
+  void render_inline(const InlineOptions& o, const RenderQuality& q);
+
+  // ---- the generated sky (enhanced combat's stars and the light the ships get from their surroundings) ----
+  struct SkySettings {
+    unsigned seed = 1701;
+    int stars = 9000;              // point stars (a third of them crowd along the galaxy's band)
+    float nebula = 1;              // the coloured clouds (0: none)
+    float band = 1;                // the galaxy's band (0: none)
+    int size = 256;                // cube map texels per side
+    bool operator==(const SkySettings&) const = default;
+  };
+  // Makes the sky (CPU work of a few tenths of a second, then uploaded); again only when the settings change.
+  void make_sky(const SkySettings& s);
+  bool sky_made() const;
+  // Draws the sky and its stars into the bound framebuffer (its whole viewport, within the scissor box),
+  // tone mapped. turn: the sky's frame -> the renderer's eye space (rotation only); projection as
+  // RenderCamera's; height_px: the picture's height (star size).
+  void draw_sky(const enhance::Mat4& turn, const enhance::Mat4& projection, int height_px, float exposure, float brightness);
+  // The next frames' render_inline is lit by the sky: rot turns the scene's directions into the sky's;
+  // ambient: the mean ambient light (linear; the sky gives its direction and colour); reflections: how
+  // strongly the sky is mirrored, relative to the ambient light.
+  void set_environment(bool on, const enhance::Mat4& rot, const enhance::Vec3& ambient, float reflections);
+  // A glow from the bright light in src (a float RGB texture, w x h: render_inline's second output) added
+  // onto target_fbo (w x h) inside the rectangles (x, y, width, height from the bottom left).
+  void add_glow(unsigned src_texture, int w, int h, unsigned target_fbo, const std::vector<std::array<int, 4>>& rects, float strength,
+                float threshold);
+
+  // ---- developer views ----
+  struct Debug {
+    bool wireframe = false;
+    int view = 0;           // 0 lit, 1 base colour, 2 normals, 3 roughness, 4 metallic, 5 occlusion, 6 emission, 7 LOD colours
+    bool attachments = false;
+    bool bounds = false;
+    bool grid = false;
+  };
+  Debug debug;
+
+  struct Stats {
+    std::size_t triangles = 0, draw_calls = 0, culled = 0, instances = 0;
+    int lod_used = -1;       // the last instance's LOD
+    double gpu_ms = -1;      // the last finished frame (if the driver can time it)
+  };
+  const Stats& stats() const { return stats_; }
+
+  // 2D overlay in pixel coordinates of the current viewport (x right, y down): textured triangles,
+  // the texture's red channel as coverage (text) or RGBA when rgba is true.
+  struct Vertex2D { float x, y, u, v, r, g, b, a; };
+  void draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int viewport_w, int viewport_h);
+  unsigned texture_r8(const std::uint8_t* data, int w, int h);
+  // The pixels of a framebuffer's rectangle, top row first, RGBA8.
+  bool read_pixels(unsigned fbo, int x, int y, int w, int h, std::vector<std::uint8_t>& rgba);
+
+  struct Impl;  // (opaque: defined in model_renderer.cpp)
+
+ private:
+  std::unique_ptr<Impl> p_;
+  bool ready_ = false;
+  Stats stats_;
+};
+
+}  // namespace afu::platform

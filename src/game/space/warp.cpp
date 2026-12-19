@@ -67,6 +67,7 @@ void warp_out(Mem& m, Fallback& fb, std::uint32_t ship, std::uint32_t esp) {
     }
     return;
   }
+  fb.note(player ? "warp out: the player's ship (the bridge viewer, then away)" : "warp out: a computer ship");
   fb.call(0x75090, {0x71, 0});
   fb.call(0x23940, {2, 2});
   fb.call(0x14964, {0});

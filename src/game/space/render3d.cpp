@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/space/render3d.h"
 
+#include "afu/space/gpu_capture.h"
 #include "afu/space/math3d.h"
 
 namespace afu::space {
@@ -200,6 +201,8 @@ void render_object(Mem& m, RenderHost& host, std::uint32_t obj) {
   m.rfv(obj, opos, 3);
   const float dist = distance(cpos, opos);
   m.wf(m.g(0x236970), dist);
+  // enhanced drawing: which object the polygons below belong to (no effect on the drawing itself)
+  if (GpuCapture* cap = GpuCapture::active) cap->begin_object(m, obj);
   std::uint32_t lod = m.r32(obj + 0x18);
   if (m.r32(lod) != 0) {
     for (;;) {
@@ -220,6 +223,7 @@ void render_object(Mem& m, RenderHost& host, std::uint32_t obj) {
       if (m.r32(lod) == 0) break;
     }
   }
+  if (GpuCapture* cap = GpuCapture::active) cap->end_object(m);
   m.w32(m.g(0x1888a8), 0);  // 0xc8670
 }
 

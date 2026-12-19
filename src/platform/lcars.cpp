@@ -36,10 +36,19 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "
        "turn (the original's shortcut)."},
+      {"SPACE COMBAT", "SMOOTH MOTION", [g] { return std::string(g->smooth_frames ? "ON" : "OFF"); },
+       [g] { g->smooth_frames = !g->smooth_frames; },
+       "Battles drawn at your screen's refresh rate: between the game's 20 steps a second, ships and the camera "
+       "glide from one step to the next. The battle itself keeps its original speed. Shows the picture 50 ms late."},
+      {"SPACE COMBAT", "NEW STARS", [g] { return std::string(g->new_stars ? "ON" : "OFF"); },
+       [g] { g->new_stars = !g->new_stars; },
+       "A whole sky made by OpenAFU behind a battle: thousands of stars at fixed places, the galaxy's band and "
+       "faint coloured clouds, turning with the view. It also lights the new ship models. Off: the game's own stars."},
       {"SPACE COMBAT", "SHARP STARS", [g] { return std::string(g->sharp_stars ? "ON" : "OFF"); },
        [g] { g->sharp_stars = !g->sharp_stars; },
-       "The stars behind a battle are fine round points that glide smoothly as the view turns, instead of "
-       "jumping from pixel to pixel."},
+       "The game's own stars behind a battle are fine round points that glide smoothly as the view turns, "
+       "instead of jumping from pixel to pixel.",
+       [g] { return !g->new_stars; }},
       {"SPACE COMBAT", "SMOOTH TEXTURES", [g] { return std::string(g->smooth_textures ? "ON" : "OFF"); },
        [g] { g->smooth_textures = !g->smooth_textures; },
        "Hull textures are smoothed between their dots up close and blended down for distant ships, so they "
@@ -68,6 +77,15 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        "With full colour: hull pictures from the textures folder beside OpenAFU replace the game's, if "
        "you have any (none come with it). See the README.",
        [g] { return g->true_colour; }},
+      {"SPACE COMBAT", "NEW SHIP MODELS", [g] { return std::string(g->ship_models ? "ON" : "OFF"); },
+       [g] { g->ship_models = !g->ship_models; },
+       "Ships that have a new high-detail model in the Enhancements folder (the Enterprise-D comes with "
+       "OpenAFU) are drawn with it. Only the picture changes: the battle plays exactly as the original."},
+      {"SPACE COMBAT", "MODEL TEXTURES", [g] { return std::string(g->model_textures == 0 ? "FULL" : g->model_textures == 2048 ? "2K" : "1K"); },
+       [g] { g->model_textures = g->model_textures == 0 ? 2048 : g->model_textures == 2048 ? 1024 : 0; },
+       "The new ship models' texture size. Smaller sizes need less graphics memory and load faster, at "
+       "some loss of fine detail up close.",
+       [g] { return g->ship_models; }},
       {"STAR MAPS", "DRAWN BY CARD", [g] { return std::string(g->star_maps ? "ON" : "OFF"); },
        [g] { g->star_maps = !g->star_maps; },
        "Astrogation's galaxy and sector charts are drawn by the graphics card at your screen's full "

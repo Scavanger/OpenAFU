@@ -28,6 +28,7 @@ struct PlanetScene;
 namespace afu::platform {
 
 class GlView;
+class TacticalModels;
 
 // The drawing settings (openafu.ini; chosen in the launcher's ENHANCEMENTS page). The techniques only
 // matter with enhanced drawing.
@@ -68,6 +69,11 @@ struct GraphicsSettings {
   bool planet_light = true;     // planetlight=on | off: (planets) a day and a night side, lit by the star
   bool planet_relief = true;    // planetrelief=on | off: (planet light) the surface's heights catch the light
   bool planet_air = true;       // planetair=on | off: (planets) a glowing rim on worlds with air
+  // external models (the Enhancements folder; docs/agent-notes/enhanced-models-architecture.md)
+  bool ship_models = true;      // shipmodels=on | off: combat's ships drawn with their new models, where one exists
+  int model_textures = 0;       // modeltextures=full | 2048 | 1024: the new models' largest texture side (0: full)
+  bool new_stars = true;        // newstars=on | off: combat's stars made by the engine (a whole sky that turns with the view)
+  bool smooth_frames = true;    // smoothframes=on | off: combat drawn at the screen's rate, gliding between the game's 20 steps a second
   // The transporter is opt-in. Other techniques default to on. openafu.ini keeps only the settings that
   // differ from these defaults (with "settings=2"), so a technique nobody touched follows the defaults.
 
@@ -142,6 +148,21 @@ class Display {
   // Tests (enhanced): the next picture shown saved as a BMP file, at the window's size.
   void save_next(const std::string& file) { save_next_ = file; }
   void close();
+  // External ship models from this Enhancements folder (enhanced drawing only); log gets one line per event.
+  void configure_models(const std::string& enhancements_root, std::function<void(const std::string&)> log);
+  std::string models_summary() const;
+  // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
+  // game starts (detail: the picture's second line), and again when a battle begins if anything is still
+  // missing (a texture size changed in the F1 menu).
+  void prepare_models(const char* detail = "PREPARING TACTICAL DISPLAY");
+  // Combat at the screen's refresh rate: the game keeps its 20 steps a second, and between them the last
+  // battle picture is drawn again with every ship and the camera part of the way from the step before to the
+  // last one (alpha 0..1; camera cuts and new objects jump). present_combat itself draws alpha 0, so the
+  // picture runs one step (50 ms) behind the game. Whether it is on (enhanced drawing, the setting, a battle
+  // frame shown): smooth_combat().
+  bool smooth_combat() const;
+  void present_combat_between(double alpha);
+  long combat_cuts() const;  // camera shot changes seen in battle pictures (for the log)
 
   // Tests (AFU_GLCHECK): each enhanced picture is also drawn at its own size off screen and compared
   // with the classic picture; `report` gets a line every 600 pictures and at close.
@@ -169,12 +190,15 @@ class Display {
   SDL_Renderer* renderer_ = nullptr;
   std::map<std::pair<int, int>, SDL_Texture*> textures_;
   std::unique_ptr<GlView> gl_;
+  std::unique_ptr<TacticalModels> models_;  // (after gl_: goes first, while the OpenGL context still exists)
   bool gl_window_ = false, gl_ok_ = false, started_ = false;
   std::string gl_problem_, description_;
   GraphicsSettings settings_;
   std::string save_next_;
   void save_kept();
   void save_capture(std::vector<std::uint32_t>& px, int w, int h);
+  struct Smooth;
+  std::unique_ptr<Smooth> smooth_;
   std::vector<std::uint32_t> last_;
   int last_w_ = 0, last_h_ = 0;
   std::function<void(const std::string&)> check_report_;

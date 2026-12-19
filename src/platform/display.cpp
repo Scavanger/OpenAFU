@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // See display.h.
 #include "display.h"
+#include "loading_screen.h"
+#include "tactical_models.h"
 
 #include <cmath>
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 
 #include "afu/astro/astro.h"
 #include "afu/space/gpu_capture.h"
@@ -42,7 +45,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlighting=", "cleancutouts=", "sharpstars=", "starmaps=",
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
-                                    "planetlight=", "planetrelief=", "planetair=", "widecanvas=", "sidecontrols=", "expandedchoices=",
+                                    "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
                                     "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "settings="};
 }  // namespace
 
@@ -89,7 +92,13 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "planetlight=")) planet_light = on("planetlight=");
   else if (starts_with(line, "planetrelief=")) planet_relief = on("planetrelief=");
   else if (starts_with(line, "planetair=")) planet_air = on("planetair=");
-  else return false;
+  else if (starts_with(line, "shipmodels=")) ship_models = on("shipmodels=");
+  else if (starts_with(line, "newstars=")) new_stars = on("newstars=");
+  else if (starts_with(line, "smoothframes=")) smooth_frames = on("smoothframes=");
+  else if (starts_with(line, "modeltextures=")) {
+    const std::string v = value_of(line, "modeltextures=");
+    model_textures = v == "2048" || v == "2k" ? 2048 : v == "1024" || v == "1k" ? 1024 : 0;
+  } else return false;
   return true;
 }
 
@@ -153,6 +162,11 @@ std::vector<std::string> GraphicsSettings::lines() const {
   onoff("planetlight=", planet_light, d.planet_light);
   onoff("planetrelief=", planet_relief, d.planet_relief);
   onoff("planetair=", planet_air, d.planet_air);
+  onoff("shipmodels=", ship_models, d.ship_models);
+  onoff("newstars=", new_stars, d.new_stars);
+  onoff("smoothframes=", smooth_frames, d.smooth_frames);
+  if (model_textures != d.model_textures)
+    out.push_back("modeltextures=" + (model_textures ? std::to_string(model_textures) : std::string("full")));
   return out;
 }
 
@@ -163,7 +177,6 @@ bool GraphicsSettings::is_setting(const std::string& line) {
 }
 
 Display::Display() = default;
-Display::~Display() { close(); }
 
 bool Display::open(const std::string& title) {
   if (window_) return true;
@@ -399,10 +412,169 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
   if (checked_ % 600 == 0) report_check();
 }
 
+// ---- combat between the game's steps (smooth_frames)
+
+namespace {
+// Rotations as the original keeps them: 3 x 3, row vectors (p · R). As quaternions to blend them.
+void quat_of(const float* R, double q[4]) {  // of M = R^T (column vectors)
+  auto M = [&](int r, int c) { return double(R[c * 3 + r]); };
+  const double t = M(0, 0) + M(1, 1) + M(2, 2);
+  if (t > 0) {
+    const double s = std::sqrt(t + 1.0) * 2;
+    q[3] = 0.25 * s, q[0] = (M(2, 1) - M(1, 2)) / s, q[1] = (M(0, 2) - M(2, 0)) / s, q[2] = (M(1, 0) - M(0, 1)) / s;
+  } else if (M(0, 0) > M(1, 1) && M(0, 0) > M(2, 2)) {
+    const double s = std::sqrt(1.0 + M(0, 0) - M(1, 1) - M(2, 2)) * 2;
+    q[3] = (M(2, 1) - M(1, 2)) / s, q[0] = 0.25 * s, q[1] = (M(0, 1) + M(1, 0)) / s, q[2] = (M(0, 2) + M(2, 0)) / s;
+  } else if (M(1, 1) > M(2, 2)) {
+    const double s = std::sqrt(1.0 + M(1, 1) - M(0, 0) - M(2, 2)) * 2;
+    q[3] = (M(0, 2) - M(2, 0)) / s, q[0] = (M(0, 1) + M(1, 0)) / s, q[1] = 0.25 * s, q[2] = (M(1, 2) + M(2, 1)) / s;
+  } else {
+    const double s = std::sqrt(1.0 + M(2, 2) - M(0, 0) - M(1, 1)) * 2;
+    q[3] = (M(1, 0) - M(0, 1)) / s, q[0] = (M(0, 2) + M(2, 0)) / s, q[1] = (M(1, 2) + M(2, 1)) / s, q[2] = 0.25 * s;
+  }
+}
+void rot_of(const double q[4], float* R) {
+  const double x = q[0], y = q[1], z = q[2], w = q[3];
+  const double M[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                          {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                          {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) R[c * 3 + r] = float(M[r][c]);
+}
+// The angle between two rotations (degrees).
+double turn_between(const float* A, const float* B) {
+  double a[4], b[4];
+  quat_of(A, a), quat_of(B, b);
+  const double d = std::fabs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+  return 2 * std::acos(std::min(1.0, d)) * 57.29577951;
+}
+void blend_rot(const float* A, const float* B, double t, float* out) {
+  double a[4], b[4], q[4];
+  quat_of(A, a), quat_of(B, b);
+  double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  if (d < 0) { for (double& v : b) v = -v; d = -d; }
+  if (d > 0.9995) {
+    for (int k = 0; k < 4; ++k) q[k] = a[k] + (b[k] - a[k]) * t;
+  } else {
+    const double th = std::acos(d), s = std::sin(th), wa = std::sin((1 - t) * th) / s, wb = std::sin(t * th) / s;
+    for (int k = 0; k < 4; ++k) q[k] = a[k] * wa + b[k] * wb;
+  }
+  const double n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+  for (double& v : q) v /= n;
+  rot_of(q, out);
+}
+}  // namespace
+
+struct Display::Smooth {
+  afu::space::CapturedFrame frame;  // the last game step's picture, as captured
+  afu::space::CapturedFrame shown;  // the one drawn: corners, objects and cameras moved part of the way back
+  struct Place { float r[9]; float o[3]; };
+  std::unordered_map<std::uint32_t, Place> before;  // each object (by address) in the step before
+  std::vector<afu::space::CapturedView> views_before;
+  std::vector<std::uint32_t> rgb;
+  std::uint32_t palette[256] = {};
+  const sprite::Layers* station = nullptr;
+  bool have = false;
+  bool cut = false;  // the last step changed the shot (no blending into it)
+  long cuts = 0;
+
+  void take(const afu::space::CapturedFrame& f, const std::uint32_t* pixels, const std::uint32_t* pal, const sprite::Layers* st) {
+    before.clear();
+    views_before.clear();
+    if (have) {  // where everything was in the step now ending
+      for (const auto& o : frame.objects) {
+        Place p;
+        std::copy(o.rotation, o.rotation + 9, p.r);
+        std::copy(o.origin, o.origin + 3, p.o);
+        before[o.address] = p;
+      }
+      views_before = frame.views;
+    }
+    frame = f;
+    cut = false;
+    if (views_before.size() == f.views.size())
+      for (std::size_t i = 0; i < f.views.size(); ++i) {
+        const auto &a = views_before[i], &b = f.views[i];
+        const double moved = std::hypot(b.camera_at[0] - a.camera_at[0], b.camera_at[1] - a.camera_at[1], b.camera_at[2] - a.camera_at[2]);
+        if (turn_between(a.camera, b.camera) > 25.0 || moved > 3000.0) cut = true;
+      }
+    if (cut) ++cuts;
+    shown = f;
+    rgb.assign(pixels, pixels + 640 * 480);
+    std::copy(pal, pal + 256, palette);
+    station = st;
+    have = true;
+  }
+
+  // alpha 0: the step before; 1: the last step.
+  void build(double alpha) {
+    const double back = 1.0 - alpha;  // how far back from the last step
+    shown.corners = frame.corners;
+    shown.objects = frame.objects;
+    shown.views = frame.views;
+    if (back <= 0 || cut || views_before.size() != frame.views.size()) return;  // (a camera cut: no blending)
+    for (std::size_t i = 0; i < frame.views.size(); ++i) {
+      auto& v = shown.views[i];
+      const auto &a = views_before[i], &b = frame.views[i];
+      blend_rot(a.camera, b.camera, alpha, v.camera);
+      for (int k = 0; k < 3; ++k) v.camera_at[k] = float(a.camera_at[k] + (b.camera_at[k] - a.camera_at[k]) * alpha);
+    }
+    // each object part of the way from where it was (objects that are new stay where they are)
+    std::vector<char> moved_obj(frame.objects.size(), 0);
+    for (std::size_t i = 0; i < frame.objects.size(); ++i) {
+      const auto& o = frame.objects[i];
+      const auto it = before.find(o.address);
+      if (it == before.end()) continue;
+      const Place& p = it->second;
+      const double far = std::hypot(o.origin[0], o.origin[1], o.origin[2]);
+      const double jump = std::hypot(o.origin[0] - p.o[0], o.origin[1] - p.o[1], o.origin[2] - p.o[2]);
+      if (turn_between(p.r, o.rotation) > 30.0 || jump > std::max(400.0, far * 0.5)) continue;
+      auto& s = shown.objects[i];
+      blend_rot(p.r, o.rotation, alpha, s.rotation);
+      for (int k = 0; k < 3; ++k) s.origin[k] = float(p.o[k] + (o.origin[k] - p.o[k]) * alpha);
+      moved_obj[i] = 1;
+    }
+    // the polygons: an object's with its object, the rest as fixed in the world while the camera moves
+    std::vector<char> done(frame.corners.size(), 0);
+    for (const auto& poly : frame.polygons) {
+      if (poly.view < 0 || std::size_t(poly.view) >= frame.views.size()) continue;
+      for (std::int32_t k = 0; k < poly.count; ++k) {
+        const std::size_t ci = std::size_t(poly.first + k);
+        if (ci >= frame.corners.size() || done[ci]) continue;
+        done[ci] = 1;
+        const auto& c = frame.corners[ci];
+        auto& d = shown.corners[ci];
+        const double v[3] = {c.x, c.y, c.z};
+        double out[3];
+        if (poly.object >= 0 && std::size_t(poly.object) < frame.objects.size()) {
+          if (!moved_obj[std::size_t(poly.object)]) continue;
+          const auto& o = frame.objects[std::size_t(poly.object)];
+          const auto& s = shown.objects[std::size_t(poly.object)];
+          double p[3];  // model space: (c - o) · R^T
+          for (int j = 0; j < 3; ++j) p[j] = (v[0] - o.origin[0]) * o.rotation[j * 3] + (v[1] - o.origin[1]) * o.rotation[j * 3 + 1] + (v[2] - o.origin[2]) * o.rotation[j * 3 + 2];
+          for (int i = 0; i < 3; ++i) out[i] = p[0] * s.rotation[i] + p[1] * s.rotation[3 + i] + p[2] * s.rotation[6 + i] + s.origin[i];
+        } else {
+          const auto& vb = frame.views[std::size_t(poly.view)];
+          const auto& vs = shown.views[std::size_t(poly.view)];
+          double w[3];  // the world: v · C^T + camera place
+          for (int j = 0; j < 3; ++j) w[j] = v[0] * vb.camera[j * 3] + v[1] * vb.camera[j * 3 + 1] + v[2] * vb.camera[j * 3 + 2] + vb.camera_at[j];
+          const double r[3] = {w[0] - vs.camera_at[0], w[1] - vs.camera_at[1], w[2] - vs.camera_at[2]};
+          for (int i = 0; i < 3; ++i) out[i] = r[0] * vs.camera[i] + r[1] * vs.camera[3 + i] + r[2] * vs.camera[6 + i];
+        }
+        if (out[2] < 1.0) continue;  // (would come too near: keep it as it was)
+        d.x = float(out[0]), d.y = float(out[1]), d.z = float(out[2]);
+      }
+    }
+  }
+};
+
+Display::~Display() { close(); }
+
 void Display::present_combat(const std::uint32_t* rgb, const afu::space::CapturedFrame* scene,
                              const std::uint32_t* palette, const sprite::Layers* station) {
   if (gl_ && !save_next_.empty()) gl_->keep_next();
   if (!gl_ || !scene || scene->under.size() != 640 * 480) {
+    if (smooth_) smooth_->have = false;
     if (gl_ && station) return present_layers(*station,palette,rgb);
     present(rgb, 640, 480);
     save_kept();
@@ -412,8 +584,63 @@ void Display::present_combat(const std::uint32_t* rgb, const afu::space::Capture
   last_w_ = 640;
   last_h_ = 480;
   if (check_report_) check_scene(rgb, *scene, palette);
+  if (settings_.smooth_frames && !check_report_ && save_next_.empty()) {
+    if (!smooth_) smooth_ = std::make_unique<Smooth>();
+    smooth_->take(*scene, rgb, palette, station);
+    // tests: AFU_SMOOTHDUMP=prefix saves steps AFU_SMOOTHAT=n,m.. at alpha 0, .25, .5, .75 and 1
+    // (prefix_n_a000.bmp ..; step n's a100 should match step n+1's a000)
+    static const char* sdump = SDL_getenv("AFU_SMOOTHDUMP");
+    static long smooth_steps = 0;
+    ++smooth_steps;
+    if (sdump) {
+      static const std::vector<long> at = [] {
+        std::vector<long> v;
+        const char* e = SDL_getenv("AFU_SMOOTHAT");
+        for (const char* q = e ? e : ""; *q;) { char* end; v.push_back(std::strtol(q, &end, 10)); q = *end ? end + 1 : end; }
+        return v;
+      }();
+      if (std::find(at.begin(), at.end(), smooth_steps) != at.end() || std::find(at.begin(), at.end(), smooth_steps - 1) != at.end()) {
+        const SceneOptions shown = scene_options();
+        const int bw = shown.full_resolution ? 1280 : 640, bh = shown.full_resolution ? 960 : 480;
+        for (int k = 0; k <= 4; ++k) {
+          smooth_->build(k / 4.0);
+          std::vector<std::uint32_t> big;
+          if (!gl_->capture_scene(rgb, smooth_->shown, palette, shown, bw, bh, big)) continue;
+          char name[32];
+          std::snprintf(name, sizeof name, "_%ld_a%03d.bmp", smooth_steps, k * 25);
+          if (SDL_Surface* sf = SDL_CreateSurfaceFrom(bw, bh, SDL_PIXELFORMAT_XRGB8888, big.data(), bw * 4)) {
+            SDL_SaveBMP(sf, (std::string(sdump) + name).c_str());
+            SDL_DestroySurface(sf);
+          }
+        }
+        smooth_->build(1.0);
+        double worst = 0;
+        for (std::size_t i = 0; i < scene->corners.size(); ++i)
+          worst = std::max({worst, double(std::fabs(smooth_->shown.corners[i].x - scene->corners[i].x)),
+                            double(std::fabs(smooth_->shown.corners[i].y - scene->corners[i].y)),
+                            double(std::fabs(smooth_->shown.corners[i].z - scene->corners[i].z))});
+        std::fprintf(stderr, "smooth step %ld: %zu objects, %zu matched, cut %d, alpha 1 off by %.4f\n", smooth_steps,
+                     scene->objects.size(), smooth_->before.size(), int(smooth_->cut), worst);
+      }
+    }
+    smooth_->build(0.0);
+    gl_->present_scene(rgb, smooth_->shown, palette, scene_options(), station);
+    return;
+  }
+  if (smooth_) smooth_->have = false;
   gl_->present_scene(rgb, *scene, palette, scene_options(),station);
   save_kept();
+}
+
+long Display::combat_cuts() const { return smooth_ ? smooth_->cuts : 0; }
+
+bool Display::smooth_combat() const { return gl_ && settings_.smooth_frames && smooth_ && smooth_->have; }
+
+void Display::present_combat_between(double alpha) {
+  if (!smooth_combat()) return;
+  Smooth& S = *smooth_;
+  S.build(std::clamp(alpha, 0.0, 1.0));
+  gl_->present_scene(S.rgb.data(), S.shown, S.palette, scene_options(), S.station);
 }
 
 void Display::save_kept() {
@@ -777,6 +1004,14 @@ SceneOptions Display::scene_options() const {
   o.clean_cutouts = settings_.true_colour && settings_.clean_cutouts;
   o.sharp_stars = settings_.sharp_stars;
   o.glow = settings_.glow;
+  const bool ships = settings_.ship_models && models_ && models_->any();
+  if (models_ && (ships || settings_.new_stars)) {
+    o.models = models_.get();
+    o.model_options.ships = ships;
+    o.model_options.stars = settings_.new_stars;
+    o.model_options.texture_cap = settings_.model_textures;
+    o.model_options.samples = o.samples;
+  }
   if (settings_.true_colour && settings_.new_textures) {  // the textures folder beside the program
     const char* base = SDL_GetBasePath();
     o.texture_folder = std::string(base ? base : "") + "textures";
@@ -878,9 +1113,32 @@ void Display::report_check() {
                 " differ (" + std::to_string(check_bad_pixels_) + " pixels)");
 }
 
+void Display::configure_models(const std::string& root, std::function<void(const std::string&)> log) {
+  if (!gl_) return;
+  models_ = std::make_unique<TacticalModels>();
+  models_->configure(root, std::move(log));
+  if (settings_.ship_models) models_->start_preload(settings_.model_textures);  // (read while the game begins)
+}
+
+void Display::prepare_models(const char* detail) {
+  if (!gl_ || !models_) return;
+  const SceneOptions so = scene_options();
+  if (!so.models || !models_->needs_loading(so.model_options)) return;
+  if (so.model_options.ships) {  // a picture while the models go onto the card (the sky alone is quick)
+    const std::vector<std::uint32_t> pic = loading_picture(1280, 960, "LOADING SHIP MODELS", detail);
+    if (!pic.empty()) present(pic.data(), 1280, 960);
+  }
+  models_->load_now(so.model_options);
+}
+
+std::string Display::models_summary() const {
+  return models_ ? models_->summary() : std::string("ship models: off (classic drawing)");
+}
+
 void Display::close() {
   report_check();
   checked_ = 0;
+  models_.reset();
   gl_.reset();
   for (auto& [size, t] : textures_) SDL_DestroyTexture(t);
   textures_.clear();

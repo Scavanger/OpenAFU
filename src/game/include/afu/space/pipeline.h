@@ -2,6 +2,7 @@
 // The 3D renderer's steps joined natively: an object goes from render_object down to the pixels
 // without the original, except for the steps not native yet, which go to a Fallback.
 #pragma once
+#include <string>
 #include <cstdint>
 #include <initializer_list>
 
@@ -15,6 +16,8 @@ class Fallback {
   virtual ~Fallback() = default;
   // An original routine not native yet (program address, cdecl arguments); returns EAX.
   virtual std::uint32_t call(std::uint32_t original, std::initializer_list<std::uint32_t> args) = 0;
+  // A line for openafu.log about what the battle's computer decided (why a ship left, ...).
+  virtual void note(const std::string& text) { (void)text; }
 };
 
 class NativePipeline final : public RenderHost, public RasterHost {

@@ -154,7 +154,9 @@ struct SpriteProjection {
 // Capture actual writes, including opaque pixels identical to the layer below.
 // Keep the 640x480 composite for transitions, game logic and reference checks.
 struct Layers {
-  struct SceneRect { int sx,sy,sw,sh,x,y,w,h; };
+  // sx..sh: the 640 x 480 picture's rectangle; x..h: where it goes (logical cells); ax..ah: (when aw > 0)
+  // the whole panel around it, which the graphics card fills with the 3D at the same scale.
+  struct SceneRect { int sx,sy,sw,sh,x,y,w,h; int ax=0,ay=0,aw=0,ah=0; };
   std::vector<SceneRect> scenes;  // regions to composite from the high resolution 3D target
   struct Preview {
     int x = 0, y = 0, w = 0, h = 0;

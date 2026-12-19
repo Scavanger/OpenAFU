@@ -17,6 +17,7 @@
 #include "afu/dos/scene3d.h"
 #include "afu/sprite/layers.h"
 #include "afu/space/gpu_capture.h"
+#include "tactical_models.h"
 
 namespace afu::astro {
 struct ChartScene;
@@ -43,6 +44,9 @@ struct SceneOptions {
   // (true colour) hull textures replaced by pictures in this folder, named by the texture's number
   // (<16 hex digits>.bmp); with an "originals" folder in it, each texture seen is saved there
   std::string texture_folder;
+  // external ship models drawn in place of the original ships they replace (null: none)
+  TacticalModels* models = nullptr;
+  TacticalModels::Options model_options;
 };
 
 // How the star maps (astrogation's galaxy and sector charts, afu::astro::ChartScene) are drawn.
@@ -65,7 +69,10 @@ class GlView {
   const std::string& error() const { return error_; }
   // The driver's OpenGL version text (after init).
   const unsigned char* version() const;
-  void present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from = 0, int tw = 0, int th = 0);
+  // panel (with from): the whole of `from` (tw x th) goes into that rectangle of the window (x, y from the
+  // top left, w, h) instead of the scenes' own rectangles (combat drawn straight into a station's panel).
+  void present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from = 0, int tw = 0, int th = 0,
+                      const int* panel = nullptr);
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
@@ -121,7 +128,7 @@ class GlView {
   void draw_chart(const uint32_t* rgb, const astro::ChartScene& chart, const std::vector<uint32_t>& over,
                   const uint32_t palette[256], const ChartOptions& options, int w, int h);
   // The off-screen picture the scene is drawn into (made again when its size or samples change).
-  bool target(int w, int h, int samples);
+  bool target(int w, int h, int samples, bool glow = false);
   // shows the off-screen picture (tw x th) in the window, and the same read back
   void show_target(int tw, int th, const sprite::Layers* station, const uint32_t* palette);
   bool read_target(int w, int h, std::vector<uint32_t>& out);
@@ -212,6 +219,24 @@ class GlView {
   std::unordered_map<uint64_t, double> replacement_brightness_;
   std::unordered_set<uint64_t> saved_originals_;
   unsigned target_fb_ = 0, target_rb_[2] = {}, resolve_fb_ = 0, resolve_rb_ = 0;
+  // (combat with new ship models) a second picture: the models' light before tone mapping, for their glow
+  bool target_glow_ = false;
+  // Where combat's 640 x 480 picture lies in the target being drawn (draw_scene): target pixel = o + game
+  // pixel x s (from the top left). Normally the whole target; for a station's panel the scene's own
+  // rectangle (src, game pixels) at the panel's scale, and the views inside it drawn over the whole panel.
+  struct SceneMap {
+    bool panel = false;
+    double ox = 0, oy = 0, sx = 1, sy = 1;
+    int src[4] = {0, 0, 640, 480};  // x0, y0, x1, y1
+    int layer[4] = {0, 0, 640, 480};  // (panel) where the 2D layers show: the scene's views, inside src
+    float ax = 1, ay = 1, bx = 0, by = 0;  // clip space: game's -> target's (x' = ax x + bx w)
+  };
+  SceneMap scene_map_;
+  // A view's rectangle in the target (OpenGL scissor: x, y from below, w, h); empty when outside the panel.
+  void scene_view_box(const space::CapturedView& v, int w, int h, int box[4]) const;
+  void scene_layer_viewport(int h) const;
+  void scene_layer_clip(unsigned program, bool on) const;
+  unsigned glow_rb_ = 0, glow_src_fb_ = 0, glow_src_tex_ = 0;
   int target_w_ = 0, target_h_ = 0, target_samples_ = 0;
   struct SceneVertex {
     float px, py, pz, pw;          // clip space

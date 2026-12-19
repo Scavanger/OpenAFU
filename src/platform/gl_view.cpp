@@ -11,6 +11,7 @@
 #include <SDL3/SDL_opengl.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -86,9 +87,13 @@ struct Gl {
   AFU_GL(void, TexParameterf, (GLenum, GLenum, GLfloat))
   AFU_GL(void, GetFloatv, (GLenum, GLfloat*))
   AFU_GL(void, Uniform1f, (GLint, GLfloat))
+  AFU_GL(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat))
   AFU_GL(void, Uniform3f, (GLint, GLfloat, GLfloat, GLfloat))
   AFU_GL(void, Uniform2f, (GLint, GLfloat, GLfloat))
   AFU_GL(void, Uniform3fv, (GLint, GLsizei, const GLfloat*))
+  AFU_GL(void, DrawBuffers, (GLsizei, const GLenum*))
+  AFU_GL(void, ReadBuffer, (GLenum))
+  AFU_GL(void, ClearBufferfv, (GLenum, GLint, const GLfloat*))
 #undef AFU_GL
 };
 Gl gl;
@@ -109,8 +114,8 @@ bool load_gl(std::string& missing) {
   AFU_LOAD(ReadPixels) AFU_LOAD(GenFramebuffers) AFU_LOAD(DeleteFramebuffers) AFU_LOAD(BindFramebuffer)
   AFU_LOAD(GenRenderbuffers) AFU_LOAD(DeleteRenderbuffers) AFU_LOAD(BindRenderbuffer) AFU_LOAD(RenderbufferStorage)
   AFU_LOAD(FramebufferRenderbuffer) AFU_LOAD(FramebufferTexture2D) AFU_LOAD(CheckFramebufferStatus) AFU_LOAD(RenderbufferStorageMultisample)
-  AFU_LOAD(BlitFramebuffer) AFU_LOAD(GenerateMipmap) AFU_LOAD(TexParameterf) AFU_LOAD(GetFloatv) AFU_LOAD(Uniform1f)
-  AFU_LOAD(Uniform3f) AFU_LOAD(Uniform3fv) AFU_LOAD(Uniform2f)
+  AFU_LOAD(BlitFramebuffer) AFU_LOAD(GenerateMipmap) AFU_LOAD(TexParameterf) AFU_LOAD(GetFloatv) AFU_LOAD(Uniform1f) AFU_LOAD(Uniform4f)
+  AFU_LOAD(Uniform3f) AFU_LOAD(Uniform3fv) AFU_LOAD(Uniform2f) AFU_LOAD(DrawBuffers) AFU_LOAD(ReadBuffer) AFU_LOAD(ClearBufferfv)
 #undef AFU_LOAD
   return true;
 }
@@ -125,9 +130,15 @@ void main() {
 })";
 const char* kScreenFs = R"(#version 330 core
 uniform sampler2D screen;
+uniform bool keep_alpha;  // (combat with the generated sky: what lay under the 3D, its empty space see-through)
+uniform bool clip_on;     // read only inside clip (texel centres, uv): a scene's part of the 640 x 480 picture
+uniform vec4 clip;
 in vec2 v_uv;
 out vec4 colour;
-void main() { colour = vec4(texture(screen, v_uv).rgb, 1.0); })";
+void main() {
+  vec4 t = texture(screen, clip_on ? clamp(v_uv, clip.xy, clip.zw) : v_uv);
+  colour = vec4(t.rgb, keep_alpha ? t.a : 1.0);
+})";
 
 // 480 logical rows, projected straight onto the drawable. Only the interface
 // extends beyond the room. Zero coverage and palette index zero are distinct.
@@ -451,15 +462,18 @@ uniform vec3 haze_colour;
 uniform int light_count;        // per-pixel light: the lights the corners' light came from
 uniform float ambient;
 uniform vec3 light_dir[10];
+uniform bool game_glow;         // (with the glow picture) the game's bright parts glow: phasers, torpedoes, explosions
 INTERP in vec4 v_attr;
 INTERP in vec3 v_normal;
 noperspective in float v_near;
 flat in vec4 v_rect;
 flat in float v_alpha;
 flat in ivec2 v_kind;
-out vec4 colour;
+layout(location = 0) out vec4 colour;
+layout(location = 1) out vec4 glow_out;  // (with the new ship models) what lies in front of their glow hides it
 void main() {
   gl_FragDepth = v_near;
+  glow_out = vec4(0.0, 0.0, 0.0, v_alpha);
   if (true_colour) {
     // the same steps in true colour (setup.cpp's table builders): light row k gives min(colour * k / 16,
     // light colour), haze row k mixes toward the haze colour by k / 16
@@ -493,6 +507,7 @@ void main() {
       rgb = mix(rgb, haze_colour, k / 16.0);
     }
     colour = vec4(rgb, v_alpha * cover);
+    glow_out = vec4(game_glow ? rgb * smoothstep(0.75, 1.0, max(rgb.r, max(rgb.g, rgb.b))) * 1.6 : vec3(0.0), v_alpha * cover);
     return;
   }
   uint index;
@@ -506,6 +521,7 @@ void main() {
   if ((v_kind.x & 2) != 0) index = texelFetch(shade, ivec2(int(index), clamp(int(floor(v_attr.z + 0.5)), 0, 32)), 0).r;
   if ((v_kind.x & 4) != 0) index = texelFetch(fog, ivec2(int(index), clamp(int(floor(v_attr.w + 0.5)), 0, 16)), 0).r;
   colour = vec4(texelFetch(palette, ivec2(int(index), 0), 0).rgb, v_alpha);
+  if (game_glow) glow_out.rgb = colour.rgb * smoothstep(0.75, 1.0, max(colour.r, max(colour.g, colour.b))) * 1.6;
   // (the depth: 1 / z, as the original's depth buffer, greater is nearer; a float depth buffer keeps it
   // finer than the original's at every distance)
 })";
@@ -689,10 +705,12 @@ void main() { colour = vec4(texture(glow, v_uv).rgb * strength, 1.0); })";
 // What the game drew over the 3D: its own pixels where the alpha says so.
 const char* kOverFs = R"(#version 330 core
 uniform sampler2D screen;
+uniform bool clip_on;     // (as kScreenFs)
+uniform vec4 clip;
 in vec2 v_uv;
 out vec4 colour;
 void main() {
-  vec4 c = texture(screen, v_uv);
+  vec4 c = texture(screen, clip_on ? clamp(v_uv, clip.xy, clip.zw) : v_uv);
   if (c.a < 0.5) discard;
   colour = vec4(c.rgb, 1.0);
 })";
@@ -1032,7 +1050,8 @@ void fit(int w, int h, int& x, int& y, int& pw, int& ph) {
 }
 }  // namespace
 
-void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th) {
+void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th,
+                            const int* panel) {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   if (w < 2 || h < 2) return;
@@ -1135,10 +1154,13 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,from);
     auto x = [&](int i) { return (i*tw+320)/640; };
     auto y = [&](int j) { return th-(j*th+240)/480; };
-    for (const auto& p : layers.scenes)
-      gl.BlitFramebuffer(x(p.sx),y(p.sy+p.sh),x(p.sx+p.sw),y(p.sy),
-                         sv.edge_x(p.x),h-view.y-sv.edge_y(p.y+p.h),sv.edge_x(p.x+p.w),h-view.y-sv.edge_y(p.y),
-                         GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    if (panel)  // drawn at the panel's own size: one copy, pixel for pixel
+      gl.BlitFramebuffer(0, 0, tw, th, panel[0], h - panel[1] - panel[3], panel[0] + panel[2], h - panel[1], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    else
+      for (const auto& p : layers.scenes)
+        gl.BlitFramebuffer(x(p.sx),y(p.sy+p.sh),x(p.sx+p.sw),y(p.sy),
+                           sv.edge_x(p.x),h-view.y-sv.edge_y(p.y+p.h),sv.edge_x(p.x+p.w),h-view.y-sv.edge_y(p.y),
+                           GL_COLOR_BUFFER_BIT,GL_NEAREST);
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,0);
     gl.Uniform1i(interface_only,1);
     gl.DrawArrays(GL_TRIANGLES,0,6);
@@ -1351,13 +1373,20 @@ unsigned GlView::picture_texture(uint64_t picture_key, const uint8_t* pixels, in
   return id;
 }
 
-bool GlView::target(int w, int h, int samples) {
-  if (target_fb_ && w == target_w_ && h == target_h_ && samples == target_samples_) return true;
+bool GlView::target(int w, int h, int samples, bool glow) {
+  if (target_fb_ && w == target_w_ && h == target_h_ && samples == target_samples_ && glow == target_glow_) return true;
   if (target_fb_) {
     gl.DeleteFramebuffers(1, &target_fb_);
     gl.DeleteRenderbuffers(2, target_rb_);
     target_fb_ = 0;
   }
+  if (glow_rb_) {
+    gl.DeleteRenderbuffers(1, &glow_rb_);
+    gl.DeleteFramebuffers(1, &glow_src_fb_);
+    gl.DeleteTextures(1, &glow_src_tex_);
+    glow_rb_ = glow_src_fb_ = glow_src_tex_ = 0;
+  }
+  target_glow_ = false;
   if (resolve_fb_) {
     gl.DeleteFramebuffers(1, &resolve_fb_);
     gl.DeleteRenderbuffers(1, &resolve_rb_);
@@ -1374,7 +1403,25 @@ bool GlView::target(int w, int h, int samples) {
   if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, w, h);
   else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, w, h);
   gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, target_rb_[1]);
+  if (glow) {  // (drawn into only while the 3D is drawn: glDrawBuffers picks it then)
+    gl.GenRenderbuffers(1, &glow_rb_);
+    gl.BindRenderbuffer(GL_RENDERBUFFER, glow_rb_);
+    if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_R11F_G11F_B10F, w, h);
+    else gl.RenderbufferStorage(GL_RENDERBUFFER, GL_R11F_G11F_B10F, w, h);
+    gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, glow_rb_);
+  }
   bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  if (ok && glow) {
+    gl.GenFramebuffers(1, &glow_src_fb_);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, glow_src_fb_);
+    glow_src_tex_ = make_texture(GL_R11F_G11F_B10F, w, h, GL_RGB, GL_FLOAT, GL_LINEAR);
+    gl.BindTexture(GL_TEXTURE_2D, glow_src_tex_);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glow_src_tex_, 0);
+    ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    target_glow_ = ok;
+  }
   if (ok && samples > 1) {  // the anti-aliased picture is resolved into this one
     gl.GenFramebuffers(1, &resolve_fb_);
     gl.BindFramebuffer(GL_FRAMEBUFFER, resolve_fb_);
@@ -1392,6 +1439,13 @@ bool GlView::target(int w, int h, int samples) {
     gl.DeleteFramebuffers(1, &target_fb_);
     gl.DeleteRenderbuffers(2, target_rb_);
     target_fb_ = 0;
+    if (glow_rb_) {
+      gl.DeleteRenderbuffers(1, &glow_rb_);
+      if (glow_src_fb_) gl.DeleteFramebuffers(1, &glow_src_fb_);
+      if (glow_src_tex_) gl.DeleteTextures(1, &glow_src_tex_);
+      glow_rb_ = glow_src_fb_ = glow_src_tex_ = 0;
+      target_glow_ = false;
+    }
     if (resolve_fb_) {
       gl.DeleteFramebuffers(1, &resolve_fb_);
       gl.DeleteRenderbuffers(1, &resolve_rb_);
@@ -1418,8 +1472,64 @@ void scene_offset(float& dx, float& dy) {
 }
 }  // namespace
 
+void GlView::scene_view_box(const space::CapturedView& v, int w, int h, int box[4]) const {
+  const SceneMap& M = scene_map_;
+  const double x0 = v.ox + v.x0, x1 = v.ox + v.x1 + 1, y0 = v.oy + v.y0, y1 = v.oy + v.y1 + 1;
+  if (M.panel) {  // a view inside the scene covers the panel; others are not shown
+    const bool inside = x1 > M.src[0] && x0 < M.src[2] && y1 > M.src[1] && y0 < M.src[3];
+    box[0] = box[1] = 0;
+    box[2] = inside ? w : 0;
+    box[3] = inside ? h : 0;
+    return;
+  }
+  const int sx0 = int(std::lround(M.ox + x0 * M.sx)), sx1 = int(std::lround(M.ox + x1 * M.sx));
+  const int sy0 = int(std::lround(M.oy + y0 * M.sy)), sy1 = int(std::lround(M.oy + y1 * M.sy));
+  box[0] = sx0, box[1] = h - sy1, box[2] = std::max(0, sx1 - sx0), box[3] = std::max(0, sy1 - sy0);
+}
+
+void GlView::scene_layer_viewport(int h) const {  // the 640 x 480 layers (under, stars, over) where the picture lies
+  const SceneMap& M = scene_map_;
+  gl.Viewport(int(std::lround(M.ox)), int(std::lround(h - (M.oy + 480 * M.sy))), int(std::lround(640 * M.sx)), int(std::lround(480 * M.sy)));
+  if (M.panel) {  // (and only the scene's part of them: the rest of the 640 x 480 screen is the game's panels)
+    gl.Enable(GL_SCISSOR_TEST);
+    const int x0 = int(std::lround(M.ox + M.layer[0] * M.sx)), x1 = int(std::lround(M.ox + M.layer[2] * M.sx));
+    const int y0 = int(std::lround(M.oy + M.layer[1] * M.sy)), y1 = int(std::lround(M.oy + M.layer[3] * M.sy));
+    gl.Scissor(x0, h - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
+  }
+}
+
+// The layers read only the scene's own part of the 640 x 480 picture. The scissor alone is not enough: the
+// viewport and the scissor are rounded to whole pixels apart, so the scissor's edge row or column could
+// show the neighbouring game pixel (the header's blue line above the view, drawn as a thin line across
+// the wide Tactical panel).
+void GlView::scene_layer_clip(unsigned program, bool on) const {
+  const SceneMap& M = scene_map_;
+  gl.Uniform1i(gl.GetUniformLocation(program, "clip_on"), on && M.panel ? 1 : 0);
+  if (on && M.panel)
+    gl.Uniform4f(gl.GetUniformLocation(program, "clip"), float((M.layer[0] + 0.5) / 640.0), float((M.layer[1] + 0.5) / 480.0),
+                 float((M.layer[2] - 0.5) / 640.0), float((M.layer[3] - 0.5) / 480.0));
+}
+
 void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, const uint32_t palette[256],
-                        const SceneOptions& o, int w, int h) {
+                        const SceneOptions& o_in, int w, int h) {
+  if (!scene_map_.panel) {  // the whole target shows the 640 x 480 picture
+    scene_map_ = SceneMap{};
+    scene_map_.sx = double(w) / 640.0, scene_map_.sy = double(h) / 480.0;
+  }
+  if (scene_map_.panel) {  // the 2D layers only inside the scene's views (not the header's edge above them)
+    int l[4] = {640, 480, 0, 0};
+    for (const space::CapturedView& v : f.views) {
+      const int x0 = std::max(v.ox + v.x0, scene_map_.src[0]), x1 = std::min(v.ox + v.x1 + 1, scene_map_.src[2]);
+      const int y0 = std::max(v.oy + v.y0, scene_map_.src[1]), y1 = std::min(v.oy + v.y1 + 1, scene_map_.src[3]);
+      if (x1 <= x0 || y1 <= y0) continue;
+      l[0] = std::min(l[0], x0), l[1] = std::min(l[1], y0), l[2] = std::max(l[2], x1), l[3] = std::max(l[3], y1);
+    }
+    if (l[2] <= l[0]) std::copy(scene_map_.src, scene_map_.src + 4, l);
+    std::copy(l, l + 4, scene_map_.layer);
+  }
+  const SceneMap& M = scene_map_;
+  SceneOptions o = o_in;
+  o.model_options.frame[0] = M.ax, o.model_options.frame[1] = M.ay, o.model_options.frame[2] = M.bx, o.model_options.frame[3] = M.by;
   constexpr std::size_t kPixels = 640 * 480;
   texture_folder_ = o.true_colour ? o.texture_folder : std::string();
   gl.Viewport(0, 0, w, h);
@@ -1431,11 +1541,52 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.DepthMask(GL_TRUE);
   gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+  // External ship models: which objects they replace (their polygons are left out below; the models are
+  // drawn at the start of each view, before the game's other polygons, sharing the depth buffer).
+  std::vector<char> replaced;
+  if (o.models) o.models->prepare(f, o.model_options, replaced);
+  float offx = 0, offy = 0;  // (the measured sub-pixel offset of the original's spans)
+  scene_offset(offx, offy);
+  bool any_replaced = false;
+  for (char r : replaced) any_replaced |= r != 0;
+  // The generated sky behind the 3D (in place of the game's stars), and the new models' glow picture.
+  const bool sky = o.models && o.models->sky(o.model_options);
+  // (with the glow picture, one glow for all: the models' light and, with glow on, the game's bright parts)
+  const bool model_glow = target_glow_ && (any_replaced || o.glow);
+  if (target_glow_) {
+    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    const float zero[4] = {0, 0, 0, 0};
+    gl.DrawBuffers(2, both);
+    gl.ClearBufferfv(GL_COLOR, 1, zero);
+    gl.DrawBuffers(1, both);
+  }
+
   // What lay under the 3D (with sharp stars: without them, the card draws them next).
   under_rgb_.resize(kPixels);
   for (std::size_t i = 0; i < kPixels; ++i) under_rgb_[i] = palette[f.under[i]] | 0xff000000u;
   star_vertices_.clear();
-  if (o.sharp_stars && !f.stars.empty()) {
+  if (sky) {
+    // the game's stars taken away (a star pixel still as its last star left it: what was there first),
+    // then inside the views the empty space made see-through, so the sky drawn first shows
+    std::unordered_map<uint32_t, std::pair<uint8_t, uint8_t>> at;
+    for (const space::CapturedStarPixel& s : f.stars) {
+      if (s.x < 0 || s.y < 0 || s.x >= 640 || s.y >= 480) continue;
+      const uint32_t i = uint32_t(s.y) * 640u + uint32_t(s.x);
+      auto [it, made] = at.try_emplace(i, s.before, s.colour);
+      if (!made) it->second.second = s.colour;
+    }
+    for (const auto& [i, bc] : at)
+      if (f.under[i] == bc.second) under_rgb_[i] = palette[bc.first] | 0xff000000u;
+    for (const space::CapturedView& v : f.views) {
+      const int x0 = std::clamp(v.ox + v.x0, 0, 640), x1 = std::clamp(v.ox + v.x1 + 1, 0, 640);
+      const int y0 = std::clamp(v.oy + v.y0, 0, 480), y1 = std::clamp(v.oy + v.y1 + 1, 0, 480);
+      for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) {
+          uint32_t& p = under_rgb_[std::size_t(y) * 640 + std::size_t(x)];
+          if ((p & 0xffffffu) == 0) p = 0;
+        }
+    }
+  } else if (o.sharp_stars && !f.stars.empty()) {
     // a star pixel still under the 3D as its last star left it: the first colour before it shows instead
     std::unordered_map<uint32_t, std::pair<uint8_t, uint8_t>> at;  // pixel: (first before, last colour)
     for (const space::CapturedStarPixel& s : f.stars) {
@@ -1465,9 +1616,31 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.ActiveTexture(GL_TEXTURE0);
   gl.BindTexture(GL_TEXTURE_2D, under_tex_);
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, under_rgb_.data());
+  if (sky) {  // each view's sky, then what lay under the 3D over it
+    gl.Enable(GL_SCISSOR_TEST);
+    for (std::size_t vi = 0; vi < f.views.size(); ++vi) {
+      int box[4];
+      scene_view_box(f.views[vi], w, h, box);
+      if (box[2] <= 0 || box[3] <= 0) continue;
+      gl.Scissor(box[0], box[1], box[2], box[3]);
+      o.models->draw_sky(f, int(vi), w, h, offx, offy, o.model_options);
+    }
+    gl.Disable(GL_SCISSOR_TEST);
+    gl.Viewport(0, 0, w, h);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, under_tex_);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  }
   gl.UseProgram(screen_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(screen_prog_, "keep_alpha"), sky ? 1 : 0);
+  scene_layer_clip(screen_prog_, true);
   gl.BindVertexArray(quad_vao_);
+  scene_layer_viewport(h);
   gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  gl.Uniform1i(gl.GetUniformLocation(screen_prog_, "keep_alpha"), 0);
+  scene_layer_clip(screen_prog_, false);
+  gl.Disable(GL_BLEND);
   if (!star_vertices_.empty()) {
     gl.UseProgram(star_prog_);
     gl.Uniform1i(gl.GetUniformLocation(star_prog_, "round_dot"), o.snap ? 0 : 1);
@@ -1480,6 +1653,8 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     gl.DrawArrays(GL_TRIANGLES, 0, GLsizei(star_vertices_.size()));
     gl.Disable(GL_BLEND);
   }
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
 
   // The textures into the atlas (emptied and filled again when they no longer fit).
   std::vector<std::pair<int, int>> where(f.textures.size(), {-1, -1});
@@ -1508,13 +1683,12 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   }
 
   // The polygons, as triangle fans, in the order the game drew them.
-  float offx = 0, offy = 0;
-  scene_offset(offx, offy);
   scene_vertices_.clear();
   runs_.clear();
   std::vector<SceneVertex> corners;
   for (const space::CapturedPolygon& p : f.polygons) {
     if (!p.chosen || p.count < 3 || p.view < 0 || std::size_t(p.view) >= f.views.size()) continue;
+    if (p.object >= 0 && std::size_t(p.object) < replaced.size() && replaced[std::size_t(p.object)]) continue;
     float ax = 0, ay = 0, aw = 1, ah = 1;
     unsigned texture = 0;
     if (p.tex && tc) {
@@ -1567,6 +1741,9 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
         sv.pz = float(z - 2.0);
         sv.pw = float(z);
       }
+      // (into the target: the picture's place in it)
+      sv.px = M.ax * sv.px + M.bx * sv.pw;
+      sv.py = M.ay * sv.py + M.by * sv.pw;
       // the depth: 1 / z; snapped, as the original keeps it (a whole number of 1048575 / z)
       sv.inv_z = snap ? float(std::min(std::trunc(v.depth_scale / z), 1048575.0) / 1048576.0) : float(1.0 / z);
       // texel, light row and haze row: rounded at the corners as the original, or as they are
@@ -1600,6 +1777,29 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     }
   }
 
+  // A view's clip window and its own depth buffer (cleared), and the external models of that view.
+  std::vector<char> view_started(f.views.size(), 0);
+  auto begin_view = [&](int vi) {
+    int box[4];
+    scene_view_box(f.views[std::size_t(vi)], w, h, box);
+    gl.Enable(GL_SCISSOR_TEST);
+    gl.Scissor(box[0], box[1], box[2], box[3]);
+    gl.DepthMask(GL_TRUE);
+    gl.Clear(GL_DEPTH_BUFFER_BIT);
+    if (target_glow_) {  // the 3D into both pictures (the game's polygons hide the models' glow)
+      const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+      gl.DrawBuffers(2, both);
+    }
+    view_started[std::size_t(vi)] = 1;
+  };
+  auto draw_models = [&](int vi) {
+    if (!o.models) return false;
+    bool any = false;
+    for (std::size_t i = 0; i < replaced.size(); ++i) any |= replaced[i] && f.objects[i].view == vi;
+    if (!any) return false;
+    o.models->draw_view(f, vi, replaced, w, h, offx, offy, o.model_options);
+    return true;
+  };
   if (!runs_.empty()) {
     gl.ActiveTexture(GL_TEXTURE1);
     gl.BindTexture(GL_TEXTURE_2D, shade_tex_);
@@ -1618,6 +1818,7 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     gl.UseProgram(prog);
     gl.Uniform1i(gl.GetUniformLocation(prog, "true_colour"), tc ? 1 : 0);
     gl.Uniform1i(gl.GetUniformLocation(prog, "smooth_light"), tc && o.smooth_lighting ? 1 : 0);
+    gl.Uniform1i(gl.GetUniformLocation(prog, "game_glow"), target_glow_ && o.glow ? 1 : 0);
     gl.Uniform3f(gl.GetUniformLocation(prog, "light_colour"), float(std::clamp(f.light_colour[0], 0, 255)) / 255.0f,
                  float(std::clamp(f.light_colour[1], 0, 255)) / 255.0f, float(std::clamp(f.light_colour[2], 0, 255)) / 255.0f);
     const uint32_t haze = palette[f.haze];
@@ -1634,19 +1835,29 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
                   GL_STREAM_DRAW);
     gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     gl.DepthFunc(GL_GREATER);  // as the original: only a nearer pixel replaces one drawn
-    const double kx = double(w) / 640.0, ky = double(h) / 480.0;
     int view = -1;
     for (const SceneRun& r : runs_) {
       if (r.view != view) {  // each view has its own depth buffer and clip window
         view = r.view;
-        const space::CapturedView& v = f.views[std::size_t(view)];
-        const double x0 = v.ox + v.x0, x1 = v.ox + v.x1 + 1, y0 = v.oy + v.y0, y1 = v.oy + v.y1 + 1;
-        const int sx0 = int(std::lround(x0 * kx)), sx1 = int(std::lround(x1 * kx));
-        const int sy0 = int(std::lround(y0 * ky)), sy1 = int(std::lround(y1 * ky));
-        gl.Enable(GL_SCISSOR_TEST);
-        gl.Scissor(sx0, h - sy1, std::max(0, sx1 - sx0), std::max(0, sy1 - sy0));
-        gl.DepthMask(GL_TRUE);
-        gl.Clear(GL_DEPTH_BUFFER_BIT);
+        begin_view(view);
+        if (draw_models(view)) {  // the models changed the card's state: the scene's back
+          gl.UseProgram(prog);
+          gl.BindVertexArray(scene3_vao_);
+          gl.BindBuffer(GL_ARRAY_BUFFER, scene3_vbo_);
+          gl.ActiveTexture(GL_TEXTURE1);
+          gl.BindTexture(GL_TEXTURE_2D, shade_tex_);
+          gl.ActiveTexture(GL_TEXTURE4);
+          gl.BindTexture(GL_TEXTURE_2D, fog_tex_);
+          gl.ActiveTexture(GL_TEXTURE2);
+          gl.BindTexture(GL_TEXTURE_2D, palette_tex_);
+          gl.ActiveTexture(GL_TEXTURE0);
+          gl.BindTexture(GL_TEXTURE_2D, atlas_);
+          gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+          gl.DepthFunc(GL_GREATER);
+          gl.DepthMask(GL_TRUE);
+          gl.Disable(GL_CULL_FACE);
+          lights_set = -2;
+        }
       }
       if (r.depth) gl.Enable(GL_DEPTH_TEST);
       else gl.Disable(GL_DEPTH_TEST);
@@ -1682,8 +1893,44 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_BLEND);
   }
+  // views whose every polygon was a replaced ship: the models alone
+  for (std::size_t vi = 0; o.models && vi < f.views.size(); ++vi) {
+    if (view_started[vi]) continue;
+    bool any = false;
+    for (std::size_t i = 0; i < replaced.size(); ++i) any |= replaced[i] && f.objects[i].view == int(vi);
+    if (!any) continue;
+    begin_view(int(vi));
+    draw_models(int(vi));
+    gl.Disable(GL_SCISSOR_TEST);
+    gl.Disable(GL_DEPTH_TEST);
+    gl.Disable(GL_BLEND);
+    gl.Disable(GL_CULL_FACE);
+  }
+  if (target_glow_) {
+    const GLenum first = GL_COLOR_ATTACHMENT0;
+    gl.DrawBuffers(1, &first);
+  }
+  // The new models' glow: their bright light (engines, windows, lights, glints), blurred and added in the views.
+  if (model_glow) {
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.ReadBuffer(GL_COLOR_ATTACHMENT1);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, glow_src_fb_);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
+    gl.ReadBuffer(GL_COLOR_ATTACHMENT0);
+    std::vector<std::array<int, 4>> rects;
+    for (const space::CapturedView& v : f.views) {
+      int box[4];
+      scene_view_box(v, w, h, box);
+      if (box[2] > 0 && box[3] > 0) rects.push_back({box[0], box[1], box[2], box[3]});
+    }
+    o.models->add_glow(glow_src_tex_, w, h, target_fb_, rects, o.model_options);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+    gl.Viewport(0, 0, w, h);
+    gl.BindVertexArray(0);
+  }
 
-  if (o.glow) glow(f, w, h);
+  if (o.glow && !target_glow_) glow(f, w, h);
 
   // What the game drew over the 3D (its panels, text, the pointer).
   over_rgb_.resize(kPixels);
@@ -1692,8 +1939,13 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.BindTexture(GL_TEXTURE_2D, over_tex_);
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, over_rgb_.data());
   gl.UseProgram(over_prog_);
+  scene_layer_clip(over_prog_, true);
   gl.BindVertexArray(quad_vao_);
+  scene_layer_viewport(h);
   gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  scene_layer_clip(over_prog_, false);
+  gl.Viewport(0, 0, w, h);
+  gl.Disable(GL_SCISSOR_TEST);
   gl.BindVertexArray(0);
 }
 
@@ -1753,10 +2005,10 @@ void GlView::glow(const space::CapturedFrame& f, int w, int h) {
   gl.BlendFunc(GL_ONE, GL_ONE);
   gl.Enable(GL_SCISSOR_TEST);
   for (const space::CapturedView& v : f.views) {
-    const double x0 = v.ox + v.x0, x1 = v.ox + v.x1 + 1, y0 = v.oy + v.y0, y1 = v.oy + v.y1 + 1;
-    const int sx0 = int(std::lround(x0 * w / 640.0)), sx1 = int(std::lround(x1 * w / 640.0));
-    const int sy0 = int(std::lround(y0 * h / 480.0)), sy1 = int(std::lround(y1 * h / 480.0));
-    gl.Scissor(sx0, h - sy1, std::max(0, sx1 - sx0), std::max(0, sy1 - sy0));
+    int box[4];
+    scene_view_box(v, w, h, box);
+    if (box[2] <= 0 || box[3] <= 0) continue;
+    gl.Scissor(box[0], box[1], box[2], box[3]);
     gl.DrawArrays(GL_TRIANGLES, 0, 6);
   }
   gl.Disable(GL_SCISSOR_TEST);
@@ -1770,11 +2022,33 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
-  const int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  int tw = o.full_resolution ? pw : 640, th = o.full_resolution ? ph : 480;
+  // A station whose panel wants the battle over all of it (the wide Tactical station): drawn straight into
+  // a target of the panel's own size, at the window's resolution, with no scaling afterwards.
+  int panel[4] = {};
+  SceneMap map;
+  if (station && o.full_resolution && station->ship && !station->scenes.empty() && station->scenes[0].aw > 0) {
+    const auto view = sprite::Layout::fit(w, h);
+    const auto& sv = station->ship;
+    const auto& p = station->scenes[0];
+    const int X0 = sv.edge_x(p.x), X1 = sv.edge_x(p.x + p.w), Y0 = view.y + sv.edge_y(p.y), Y1 = view.y + sv.edge_y(p.y + p.h);
+    const int AX0 = sv.edge_x(p.ax), AX1 = sv.edge_x(p.ax + p.aw), AY0 = view.y + sv.edge_y(p.ay), AY1 = view.y + sv.edge_y(p.ay + p.ah);
+    const int aw = AX1 - AX0, ah = AY1 - AY0;
+    if (aw > 8 && ah > 8 && X1 > X0 && Y1 > Y0 && p.sw > 0 && p.sh > 0) {
+      map.panel = true;
+      map.sx = double(X1 - X0) / p.sw, map.sy = double(Y1 - Y0) / p.sh;
+      map.ox = (X0 - AX0) - p.sx * map.sx, map.oy = (Y0 - AY0) - p.sy * map.sy;
+      map.src[0] = p.sx, map.src[1] = p.sy, map.src[2] = p.sx + p.sw, map.src[3] = p.sy + p.sh;
+      map.ax = float(640 * map.sx / aw), map.bx = float(2 * (map.ox + 320 * map.sx) / aw - 1);
+      map.ay = float(480 * map.sy / ah), map.by = float(1 - 2 * (map.oy + 240 * map.sy) / ah);
+      panel[0] = AX0, panel[1] = AY0, panel[2] = aw, panel[3] = ah;
+      tw = aw, th = ah;
+    }
+  }
   bool ok = pw > 0 && ph > 0;
   if (ok) {  // (fewer samples if the driver cannot make as many)
     int samples = std::max(1, o.samples);
-    while (!(ok = target(tw, th, samples)) && samples > 1) samples /= 2;
+    while (!(ok = target(tw, th, samples, o.models && o.models->glow_wanted(o.model_options))) && samples > 1) samples /= 2;
   }
   if (!ok) {
     if (station) return present_layers(*station,palette);
@@ -1782,7 +2056,9 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
     return;
   }
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
+  scene_map_ = map;
   draw_scene(rgb, scene, palette, o, tw, th);
+  scene_map_.panel = false;
   unsigned from = target_fb_;
   if (resolve_fb_) {
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER, target_fb_);
@@ -1796,7 +2072,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
   gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-  if (station) return present_layers(*station,palette,from,tw,th);
+  if (station) return present_layers(*station, palette, from, tw, th, panel[2] > 0 ? panel : nullptr);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
   draw_overlay(x, h - y - ph, pw, ph);
@@ -1805,7 +2081,7 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
 
 bool GlView::capture_scene(const uint32_t* rgb, const space::CapturedFrame& scene, const uint32_t palette[256],
                            const SceneOptions& o, int out_w, int out_h, std::vector<uint32_t>& out) {
-  if (!target(out_w, out_h, std::max(1, o.samples))) return false;
+  if (!target(out_w, out_h, std::max(1, o.samples), o.models && o.models->glow_wanted(o.model_options))) return false;
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
   draw_scene(rgb, scene, palette, o, out_w, out_h);
   unsigned from = target_fb_;

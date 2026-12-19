@@ -65,3 +65,8 @@ target_link_libraries(afu-game-source-check PRIVATE afu-dos)
 # Builds savegame.0 for a game copy and compares it with one the original wrote (not run by ctest).
 add_executable(afu-new-game-check new_game_check.cpp)
 target_link_libraries(afu-new-game-check PRIVATE afu-dos)
+
+# Enhancement assets: glTF loading, ship.json, the Enhancements folder and cinematic timelines.
+add_executable(afu-enhance-tests enhance_tests.cpp)
+target_link_libraries(afu-enhance-tests PRIVATE afu-enhance)
+add_test(NAME enhance COMMAND afu-enhance-tests)

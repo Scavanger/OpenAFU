@@ -362,6 +362,7 @@ void destroy_ship(Mem& m, Fallback& fallback, std::uint32_t ship, std::uint32_t 
           m.r32(ship + 0x7a8) == 0) {
         request_camera(m, ship, 0xc);
         m.w32(ship + 0x7a8, clock() + 0xb5e);
+        fallback.note("a ship's script starts its self-destruct, 10 s");
         return;
       }
       if (waits && m.r32(ship + 0x7c4) == 0) {

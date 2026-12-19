@@ -197,6 +197,13 @@ class CombatHost final : public Fallback {
   std::function<void(std::uint32_t, const std::vector<std::uint32_t>&)> on_missing;
   // Every call (for tracing).
   std::function<void(std::uint32_t, const std::vector<std::uint32_t>&)> on_call;
+  // The full-screen picture last loaded into the back buffer (0x1499c), lower case: "spc00a.pic" behind
+  // the Tactical console, others (cheap.pic: the bridge viewer as the ship goes to warp) when the game
+  // shows something else. Enhanced drawing's wide Tactical station is only right over the console.
+  std::string background;
+  // Lines about the battle's decisions (Fallback::note), for openafu.log.
+  std::function<void(const std::string&)> on_note;
+  void note(const std::string& text) override { if (on_note) on_note(text); }
 
  public:
   // Copies every object between the engine and the arena (to_arena: the engine's values in).

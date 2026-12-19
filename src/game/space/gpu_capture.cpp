@@ -58,6 +58,8 @@ void GpuCapture::view_begins(Mem& m) {
   v.x1 = i32(m, m.g(0x211ee0));
   v.y0 = i32(m, m.g(0x211f18));
   v.y1 = i32(m, m.g(0x211edc));
+  m.rfv(m.g(0x211e94), v.camera, 9);
+  m.rfv(m.g(0x211f2c), v.camera_at, 3);
   // only the full-detail layout: the view drawn straight into the 640-wide screen, one pixel per pixel
   if (pitch != 640 || m.r32(m.g(0x211ed8)) != 0 || m.r32(m.g(0x16cad0)) != 0 || offset >= kPixels) f_.valid = false;
   f_.views.push_back(v);
@@ -140,6 +142,8 @@ void GpuCapture::polygon(Mem& m, std::uint32_t list, std::int32_t count, std::ui
   p.view = std::int32_t(f_.views.size() - 1);
   p.first = std::int32_t(f_.corners.size());
   p.translucency = translucency;
+  p.object = object_;
+  if (object_ >= 0) f_.objects[std::size_t(object_)].polygons++;
   if (!pending_.empty()) {
     f_.corners.insert(f_.corners.end(), pending_.begin(), pending_.end());
     p.count = std::int32_t(pending_.size());
@@ -192,6 +196,72 @@ void GpuCapture::filler(bool known, std::uint8_t kind, bool depth, bool tex, boo
   if (tex && p.texture < 0) f_.valid = false;
 }
 
+const GpuCapture::ModelInfo* GpuCapture::model_info(Mem& m, std::uint32_t model) {
+  if (model == 0) return nullptr;
+  const auto it = models_.find(model);
+  if (it != models_.end()) return &it->second;
+  // the model cache (models.cpp load_model): entries of 0x5c bytes, name at +0, model at +0x54, next at +0x58
+  std::uint32_t entry = m.r32(m.g(0x2369a8));
+  for (int guard = 0; entry != 0 && guard < 4096; ++guard, entry = m.r32(entry + 0x58)) {
+    if (m.r32(entry + 0x54) != model) continue;
+    ModelInfo info;
+    for (std::uint32_t k = 0; k < 0x50; ++k) {
+      const char c = char(m.r8(entry + k));
+      if (!c) break;
+      info.name += char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    const std::size_t slash = info.name.find_last_of("\\/");
+    if (slash != std::string::npos) info.name = info.name.substr(slash + 1);
+    // the vertices' bounds (submesh records of 0x2c bytes: +0 vertex count, +0xc vertices of 3 floats)
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    const std::int32_t n = std::int32_t(m.r32(model + 4));
+    std::uint32_t sm = m.r32(model + 8);
+    for (std::int32_t i = 0; i < (n < 0 ? -n : n) && i < 512; ++i, sm += 0x2c) {
+      std::int32_t vc = std::int32_t(m.r32(sm));
+      if (vc < 0) vc = -vc;
+      const std::uint32_t v = m.r32(sm + 0xc);
+      for (std::int32_t k = 0; k < vc && k < 20000; ++k)
+        for (int j = 0; j < 3; ++j) {
+          const float f = m.rf(v + 0xc * std::uint32_t(k) + 4 * std::uint32_t(j));
+          lo[j] = std::min(lo[j], f), hi[j] = std::max(hi[j], f);
+        }
+    }
+    for (int j = 0; j < 3; ++j) info.min[j] = lo[j] <= hi[j] ? lo[j] : 0, info.max[j] = lo[j] <= hi[j] ? hi[j] : 0;
+    return &(models_[model] = std::move(info));
+  }
+  return nullptr;
+}
+
+void GpuCapture::begin_object(Mem& m, std::uint32_t obj) {
+  if (!started_) start_frame(m);
+  if (f_.views.empty()) view_begins(m);
+  const std::uint32_t lod = m.r32(obj + 0x18);
+  const ModelInfo* info = lod ? model_info(m, m.r32(lod + 8)) : nullptr;
+  if (!info) { object_ = -1; return; }
+  CapturedObject o;
+  o.model = info->name;
+  o.view = std::int32_t(f_.views.size() - 1);
+  m.rfv(m.g(0x211e94), f_.views.back().camera, 9);  // (render_object turns the object by this camera)
+  m.rfv(m.g(0x211f2c), f_.views.back().camera_at, 3);
+  o.address = obj;
+  m.rfv(m.g(0x2132cc), o.rotation, 9);
+  m.rfv(m.g(0x236974), o.origin, 3);
+  for (int j = 0; j < 3; ++j) o.extent_min[j] = info->min[j], o.extent_max[j] = info->max[j];
+  f_.objects.push_back(std::move(o));
+  object_ = std::int32_t(f_.objects.size() - 1);
+}
+
+void GpuCapture::end_object(Mem& m) {
+  if (object_ >= 0) {  // the lights as lights_for_object turned them into the object's frame
+    CapturedObject& o = f_.objects[std::size_t(object_)];
+    o.light_count = std::clamp(i32(m, m.g(0x23707c)), 0, 4);
+    o.ambient = m.rf(m.g(0x237088));
+    for (std::int32_t i = 0; i < o.light_count; ++i)
+      for (int j = 0; j < 3; ++j) o.light_direction[i][j] = m.rf(m.g(0x236f64) + 0x1c * std::uint32_t(i) + 0x10 + 4 * std::uint32_t(j));
+  }
+  object_ = -1;
+}
+
 bool GpuCapture::finish(Mem& m, CapturedFrame& out) {
   if (!started_) {
     f_.stars.clear();
@@ -199,6 +269,7 @@ bool GpuCapture::finish(Mem& m, CapturedFrame& out) {
   }
   started_ = false;
   pending_.clear();
+  object_ = -1;
   f_.mine.assign(kPixels, 0);
   f_.under.resize(kPixels);
   f_.over.assign(kPixels, 0);

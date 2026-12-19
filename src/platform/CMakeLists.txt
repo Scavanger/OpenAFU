@@ -1,6 +1,6 @@
-add_library(afu-glview STATIC gl_view.cpp window_state.cpp)
+add_library(afu-glview STATIC gl_view.cpp window_state.cpp model_renderer.cpp tactical_models.cpp)
 target_include_directories(afu-glview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../game/include)
-target_link_libraries(afu-glview PUBLIC afu-dos SDL3::SDL3)
+target_link_libraries(afu-glview PUBLIC afu-dos afu-enhance SDL3::SDL3)
 if(WIN32)
   target_link_libraries(afu-glview PRIVATE dwmapi)
 endif()
@@ -23,7 +23,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
-add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp launcher_fx.cpp lcars.cpp options_menu.cpp display.cpp
+add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 # HEAD can change without reconfiguring. Only rewrite the header when its contents change.
 find_package(Git QUIET)
@@ -40,3 +40,18 @@ if(WIN32)
   target_link_libraries(openafu PRIVATE dbghelp)  # the watchdog's stack traces
 endif()
 target_compile_definitions(openafu PRIVATE AFU_VERSION="${AFU_VERSION_TEXT}")
+
+# Developer tool: the model and cinematic viewer (docs/agent-notes/enhanced-models-architecture.md).
+# Opens a .glb, a ship folder or a scene (drag it onto the window or the program); not part of the game.
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp
+  COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp -DNAME=afu_font_antonio_mv
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
+  DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
+add_executable(openafu-modelview WIN32 model_view.cpp ${CMAKE_CURRENT_BINARY_DIR}/font_antonio_mv.cpp)
+target_link_libraries(openafu-modelview PRIVATE afu-glview afu-enhance SDL3::SDL3)
+
+# The Enhancements folder (external ship models, each with its own licence and credits in its folder)
+# beside the game and the viewer, where they look for it.
+set(AFU_ENHANCEMENTS ${PROJECT_SOURCE_DIR}/assets/Enhancements)
+add_custom_command(TARGET openafu POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFU_ENHANCEMENTS} $<TARGET_FILE_DIR:openafu>/Enhancements)

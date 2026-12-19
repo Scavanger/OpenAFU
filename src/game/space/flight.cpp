@@ -10,6 +10,8 @@
 
 #include <cmath>
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -451,6 +453,17 @@ void flight_keys(Mem& m, Fallback& fallback, std::uint32_t state, std::uint32_t 
   bool pitched = false, yawed = false, rolled = false, changed = false;
   const std::uint32_t input = read_key_event(m, fallback);  // 0x28429
   std::uint32_t key = next_key(m, input);  // 0x285a7
+  // tests: AFU_COMBATWARP=s sends the player's ship to warp (0x8e8c1) s seconds of game clock into the battle
+  if (static const long warp_at = [] { const char* e = std::getenv("AFU_COMBATWARP"); return e ? std::atol(e) : 0L; }(); warp_at > 0) {
+    static std::int64_t first = -1;
+    static bool done = false;
+    if (first < 0) first = clock();
+    if (!done && clock() - first >= warp_at * 73) {
+      done = true;
+      std::fprintf(stderr, "test: warp out\n");
+      fallback.call(0x8e8c1, {player()});
+    }
+  }
   auto step_time = [&](std::uint32_t at, std::uint32_t c) {
     return float(double(clock() - si(at)) / double(m.rf(m.g(c))));
   };

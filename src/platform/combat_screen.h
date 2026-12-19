@@ -85,6 +85,10 @@ class CombatSession {
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB
   bool battle_frame() const { return battle_frame_; }
+  const std::string& background() const { return background_; }  // the screen's full-screen picture (lower case)
+  // The Tactical console is on the screen (spc00a.pic behind it). Not while the game shows another
+  // full-screen picture: the bridge viewer as the ship goes to warp (cheap.pic), engineering, the library.
+  bool console() const { return background_.empty() || background_ == "spc00a.pic"; }
   // With io.gpu: the frame's 3D for the graphics card (null when this frame has none), and the colours
   // of frame() (0x00RRGGBB) it is drawn with.
   const afu::space::CapturedFrame* scene() const { return has_scene_ ? &scene_ : nullptr; }
@@ -118,6 +122,7 @@ class CombatSession {
   SDL_Thread* thread_ = nullptr;
   SDL_Mutex* mutex_ = nullptr;
   SDL_Condition* cond_ = nullptr;
+  std::string background_;
   bool combat_turn_ = false, finished_ = false, stopping_ = false, quit_ = false, battle_frame_ = true;
   Wait waiting_ = Wait::Frame;
   std::uint32_t answer_ = 0;

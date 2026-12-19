@@ -128,6 +128,10 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planetlight=on` or `off` | Not in the original: the planet lit by its star, with a night side |
 | `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
 | `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
+| `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D) are drawn with it in space combat |
+| `modeltextures=full`, `2048` or `1024` | The new ship models' largest texture size: smaller needs less graphics memory |
+| `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
+| `newstars=on` or `off` | Not in the original: space combat's stars made by OpenAFU, a whole sky that turns with the view and lights the new ship models (off: the game's own stars) |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |
@@ -140,6 +144,16 @@ game shows is saved in `originals`, named by a number (for example `1a4d575f2051
 one of any size and put it in `textures` with the same name; it is used in place of the game's from then on
 (see-through where the game's is, unless your picture has its own transparency; it fades and dims with the
 game's). Delete `originals` when you are done collecting.
+
+### New ship models (`Enhancements` folder)
+
+In Enhanced mode, space combat draws the Enterprise-D with a new high-detail model ("Big D" by Chris
+Kuhn; see below). Only the picture changes: the battle, its weapons, hits and timing stay the original's.
+Turn it off under **Enhancements → Space Combat → New Ship Models**. Behind the battle, **New Stars** draws a
+sky made by OpenAFU (stars, the galaxy's band, faint clouds) that also lights the new ships. The models live in the `Enhancements`
+folder beside `openafu.exe`. Without that folder the original ships are drawn. **OpenAFU Model Viewer**
+(`openafu-modelview.exe`) shows any model there: drag a `.glb` file or a ship folder onto it. Modellers
+will find the rules for new ships in `docs/agent-notes/enhanced-models-asset-contract.md`.
 
 ## Community and reporting problems
 
@@ -179,6 +193,8 @@ On Linux you also need the usual SDL3 development packages: X11/Wayland, ALSA/Pu
 
 GPL-3.0-or-later. See `LICENSE`.
 
-The game source screen uses the Antonio typeface (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`) and stb_truetype by Sean Barrett (public domain).
+OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain).
+
+The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
 
 *Star Trek* and *Star Trek: The Next Generation* are trademarks of CBS Studios / Paramount. *A Final Unity* was published by Spectrum HoloByte. OpenAFU is a fan project. It is not affiliated with or endorsed by any of them, and it contains none of their files.

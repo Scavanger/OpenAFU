@@ -11,6 +11,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace afu::space {
@@ -43,6 +45,10 @@ struct CapturedView {
   std::int32_t cx = 0, cy = 0;
   std::int32_t ox = 0, oy = 0;          // the view's top left on the 640 x 480 screen
   std::int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+  // the camera's turn (0x211e94, row vectors: a world direction d is d · camera in view space), for
+  // drawing what lies at infinity (enhanced stars); read when the view begins and again with each object
+  float camera[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  float camera_at[3] = {};             // the camera's place in the world (0x211f2c)
 };
 
 struct CapturedPolygon {
@@ -56,6 +62,26 @@ struct CapturedPolygon {
   bool chosen = false, depth = true, tex = false, shade = false, fog = false, zero_skip = false, translucent = false;
   bool from_view = true;               // corners from the view positions (else rebuilt from the screen ones)
   std::int32_t lights = -1;            // into lights, when the corners have normals
+  std::int32_t object = -1;            // into CapturedFrame::objects: the ship or effect it belongs to
+};
+
+// One object the 3D library drew in a view (render3d.cpp render_object): which original model, and where.
+// Lets enhanced drawing replace a ship's polygons with an external model (docs/agent-notes/
+// enhanced-models-architecture.md, stage 5). Placement in the original's row-vector convention:
+// a model point p is at p · rotation + origin in view space (x right, y down, z ahead).
+struct CapturedObject {
+  std::string model;                   // the model file it was loaded from, lower case ("enterprs.3dv")
+  std::uint32_t address = 0;           // the object (the same from frame to frame while it lives)
+  std::int32_t view = 0;
+  float rotation[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};  // 0x2132cc: the object's rotation × the camera's
+  float origin[3] = {};                // 0x236974: the object's origin in view space
+  float extent_min[3] = {}, extent_max[3] = {};      // the original model's vertices' bounds (model space)
+  std::int32_t polygons = 0;           // polygons drawn for it this frame
+  // the lights its corners were lit with, in its own frame (lights_for_object, +0x10 of each light):
+  // light = ambient + sum of max(0, dot(direction, normal)), at most 2
+  std::int32_t light_count = 0;
+  float light_direction[4][3] = {};
+  float ambient = 0;
 };
 
 struct CapturedTexture {
@@ -87,6 +113,7 @@ struct CapturedFrame {
   std::uint8_t haze = 0;                           // the haze colour's palette index (0x260490)
   std::vector<CapturedStarPixel> stars;            // in the order drawn (before the 3D)
   std::vector<CapturedLights> lights;
+  std::vector<CapturedObject> objects;
   // Per screen pixel (640 x 480): 1 where a filler's value is still there at the flush (the 3D's own
   // pixel); the screen as it was before the 3D (where a filler wrote first: what it found; elsewhere:
   // when the first view began); 1 where something else drew after the 3D began (drawn over it).
@@ -138,6 +165,9 @@ class GpuCapture {
     }
     written_[i] = value;
   }
+  // render_object (0xbb504), after its matrices: the object's polygons follow until end_object().
+  void begin_object(Mem& m, std::uint32_t object);
+  void end_object(Mem& m);
   // 0x2769f: the frame is shown. Completes the frame from the back buffer into `out` (false: no 3D this
   // frame) and starts the next.
   bool finish(Mem& m, CapturedFrame& out);
@@ -160,6 +190,13 @@ class GpuCapture {
   std::vector<std::uint8_t> start_, first_, written_;
   std::vector<std::uint32_t> stamp_;
   std::uint32_t frame_no_ = 0;
+  std::int32_t object_ = -1;           // the object being drawn (into f_.objects)
+  struct ModelInfo {
+    std::string name;
+    float min[3] = {}, max[3] = {};
+  };
+  std::unordered_map<std::uint32_t, ModelInfo> models_;  // model address -> its file and bounds
+  const ModelInfo* model_info(Mem& m, std::uint32_t model);
 };
 
 }  // namespace afu::space

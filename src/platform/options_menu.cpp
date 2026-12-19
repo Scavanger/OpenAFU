@@ -68,7 +68,7 @@ OptionsMenu::OptionsMenu(GraphicsSettings& graphics, std::uint8_t (*scan_code)(S
   impl_->sections = toggle_sections(impl_->toggles);
   impl_->layouts.resize(impl_->sections.size());
   for (std::size_t i = 0; i < impl_->sections.size(); ++i)
-    lay_out_toggles(impl_->toggles, impl_->sections[i], content_x, 322, content_w, 3, 38, impl_->layouts[i].boxes,
+    lay_out_toggles(impl_->toggles, impl_->sections[i], content_x, 322, content_w, 3, 34, impl_->layouts[i].boxes,
                     impl_->layouts[i].heads);
 }
 

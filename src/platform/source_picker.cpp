@@ -433,6 +433,12 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       int count = 0;
       float y = 339;
       std::string group;
+      // a page of more than five rows: the rows closer together, so they stay above the bottom bar
+      int on_page = 0;
+      for (const auto& option : toggles)
+        if (page != 5 && std::string(option.group) == (page == 1 ? "GENERAL" : pages[page])) ++on_page;
+      const int rows = (on_page + 1) / 2;
+      const float row_step = rows > 5 ? std::floor(455.f / float(rows)) : 91.f, row_h = rows > 5 ? row_step - 20 : 68.f;
       for (int i = 0; i < int(toggles.size()); ++i) {
         const auto& option = toggles[i];
         const std::string name = option.group;
@@ -449,7 +455,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           count = 0;
         }
         const float bw = (field - 16) / 2;
-        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, page == 5 ? 52.f : 68.f};
+        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, page == 5 ? 52.f : row_h};
         const std::string value = option.value();
         const bool enabled = live(i);
         Colour base = value == "OFF" ? kLilac : kPeach;
@@ -465,7 +471,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           if (!enabled) {
             const std::string n = option.name;
             if (name == "SPACE COMBAT") {
-              if (!gs.true_colour)
+              if (n == "SHARP STARS")
+                about = "Turn New Stars off to use the game's own stars. " + about;
+              else if (!gs.true_colour)
                 about = "Enable Full Colour under Display. " + about;
               else if (n == "SLANTED SURFACES")
                 about = "Enable Smooth Textures first. " + about;
@@ -479,7 +487,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
               about = "Enable Drawn by Card first. " + about;
           }
         }
-        if (++count % 2 == 0) y += page == 5 ? 73 : 91;
+        if (++count % 2 == 0) y += page == 5 ? 73 : row_step;
       }
       globe.draw(aside + span / 2, 295, std::min(112.f, span / 3.66f), time);
       stripe(aside, 490, span, kBlue);

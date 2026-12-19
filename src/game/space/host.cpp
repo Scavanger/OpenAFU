@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <cctype>
 #include "afu/space/gpu_capture.h"
 #include "afu/space/host.h"
 #include "afu/space/arena.h"
@@ -608,6 +609,8 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
       return 0;
     case 0x1499c: {  // (name, flags): a full-screen picture into the back buffer (palette by flags)
       const std::uint32_t name = arg(0), flags = arg(1);
+      background = text(name);
+      for (char& c : background) c = char(std::tolower(static_cast<unsigned char>(c)));
       if (flags & 0x20) m_.w32(m_.g(0x1896b0), 0);
       call(0x14910, {});
       const std::uint32_t size_at = scratch(4);

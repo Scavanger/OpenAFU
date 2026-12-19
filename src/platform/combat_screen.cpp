@@ -176,6 +176,10 @@ class CombatSession::Services final : public afu::space::CombatServices {
         if (frame_[i] != pixels[i]) s_.scene_.over[i] = 1;
     }
     s_.battle_frame_ = battle;
+    if (s_.host_ && s_.host_->background != s_.background_) {  // what the screen shows (in the log)
+      s_.background_ = s_.host_->background;
+      if (s_.io_.log) s_.io_.log("combat: screen picture " + s_.background_);
+    }
     s_.yield(Wait::Frame);
   }
   void present(const std::uint8_t* pixels, const std::uint8_t* palette) override { show_frame(pixels, palette, true); }
@@ -316,6 +320,9 @@ CombatSession::CombatSession(CombatScreenIo io, afu::space::CombatState& state, 
   arena_ = std::make_unique<afu::space::ArenaMem>();
   services_ = std::make_unique<Services>(*this);
   host_ = std::make_unique<afu::space::CombatHost>(*arena_, *services_);
+  host_->on_note = [this](const std::string& t) {
+    if (io_.log) io_.log("combat: " + t);
+  };
   host_->on_missing = [this](std::uint32_t a, const std::vector<std::uint32_t>&) {
     if (io_.log) {
       char t[64];

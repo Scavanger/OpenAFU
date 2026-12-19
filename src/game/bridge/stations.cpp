@@ -375,7 +375,7 @@ struct Deck {
   void tactical(int page) {
     bool full=(page&8)!=0, conn=(page&7)==3;
     bool sides=ultra&&conn;
-    int left=sides?161:0, right=sides?w-208:w, bottom=sides?h:295;
+    int left=sides?161:0, right=sides?w-180:w, bottom=sides?h:295;
     int a=full?left:left+318, vw=right-a;
     if(!full) {
       heading(left,0,302,"TACTICAL");
@@ -391,8 +391,12 @@ struct Deck {
     int sw=full?640:320,sh=full?276:220,sx=full?0:319,sy=full?19:23;
     // Use one scale for both axes to preserve projected shapes and targeting.
     int dw=std::min(vw,vh*sw/sh),dh=dw*sh/sw;
-    int ox=a+(vw-dw)/2,oy=22+(vh-dh)/2;
+    // (full: the view sits on the panel's bottom edge, so the game's fire buttons there stay at the bottom;
+    // the card fills the panel above it with the battle)
+    int ox=a+(vw-dw)/2,oy=full?22+vh-dh:22+(vh-dh)/2;
     scene(sx,sy,sw,sh,ox,oy,dw,dh);
+    // the card draws the battle over the whole panel (no bands above and below)
+    layers.scenes.back().ax=a,layers.scenes.back().ay=22,layers.scenes.back().aw=vw,layers.scenes.back().ah=vh;
     box(a,22+vh,vw,2,0xac);
     if(!full) {
       int y=26+vh,b=(vw-84)/2;
@@ -407,17 +411,23 @@ struct Deck {
       }
     }
     if(sides) {
+      // left: SYSTEMS, CONN, and the alert status under CONN (moved up a little to make room for it)
       heading(0,0,154,"SYSTEMS");
-      slice(0,297,119,183,17,49);
-      heading(0,264,154,"CONN");
-      slice(127,304,148,171,3,299);
+      slice(0,297,119,183,17,26);
+      heading(0,214,154,"CONN");
+      slice(127,304,148,171,3,240);
+      label(0,417,"ALERT STATUS:",154,false,true);
+      slice(279,336,196,35,3,434,148,35,false);  // the five lights and their frame, to the column's width
       int r=right+5;
-      box(r,0,203,h,src.pixels[381*640+486]);
+      // (the right panel's grey, which the DELEGATE and BRIDGE / ENGINEERING pieces sit on; 486,381 was the
+      // darker seam at the panel's edge, so the pieces showed as lighter boxes)
+      // (as narrow as its widest piece, DELEGATE's 155, allows: the rest of the width goes to the view)
+      const int gw=w-11-r;
+      box(r,0,gw,h,src.pixels[387*640+600]);
       slice(617,300,19,173,w-11,0,11,h,false);
-      slice(492,303,120,66,r+36,14);
-      slice(278,301,196,74,r,94);
-      slice(294,388,155,74,r+20,190);
-      slice(490,387,121,76,r+36,375);
+      slice(492,303,120,66,r+(gw-120)/2,14);
+      slice(294,388,155,74,r+(gw-155)/2,190);
+      slice(490,387,121,76,r+(gw-121)/2,375);
     } else if(conn) {
       slice(0,297,278,183,0,297);
       slice(477,297,163,183,w-163,297);
