@@ -592,20 +592,31 @@ void main() {
     float rays = (exp(-abs(u.x) * 45.0) * exp(-abs(u.y) * 3.2) + exp(-abs(u.y) * 45.0) * exp(-abs(u.x) * 3.2)) * v_p.x;
     rgb = c * (halo + rays * 0.8) + hot * core * 1.6;
   } else if (v_mode == 4) {
-    // a photon torpedo: a red star. A white-hot centre in a red glow, four long sharp spikes and four short
-    // ones between them, flickering and turning. p: x a seed, y the turn
+    // a photon torpedo: a red star. A white-hot centre in a red glow and six sharp spikes at uneven angles,
+    // each swinging round and flickering on its own, one often nearly out (so five or six show).
+    // p: x a seed (the torpedo's), y unused
     vec2 u = v_uv;
     float r = length(u);
-    float a = atan(u.y, u.x) - v_p.y;
-    float f1 = 0.85 + 0.15 * sin(time * 47.0 + v_p.x);
-    float f2 = 0.75 + 0.25 * sin(time * 63.0 + v_p.x * 1.7);
-    float long_rays = pow(abs(cos(2.0 * a)), 70.0) * exp(-r * 3.2 / f1);
-    float short_rays = pow(abs(cos(2.0 * a + 1.5708)), 50.0) * exp(-r * 6.0 / f2) * 0.7;
+    float a = atan(u.y, u.x);
+    float seed = v_p.x;
+    float rays = 0.0;
+    int dim = int(mod(floor(time * 1.7 + seed), 6.0));
+    for (int i = 0; i < 6; ++i) {
+      float fi = float(i);
+      float h = fract(sin(seed * 12.9898 + fi * 78.233) * 43758.5453);
+      float h2 = fract(sin(seed * 4.1 + fi * 19.19) * 9183.3);
+      float ang = seed + fi * 1.0472 + (h - 0.5) * 0.5 + 0.42 * sin(time * (2.3 + h * 2.5) + h * 6.28) +
+                  0.2 * sin(time * (5.1 + h2 * 3.0) + h2 * 6.28);
+      float len = 0.72 + 0.28 * sin(time * (7.0 + h2 * 6.0) + h * 10.0) - (i == dim ? 0.75 : 0.0);
+      if (len <= 0.0) continue;
+      rays += pow(max(cos(a - ang), 0.0), 260.0) * exp(-r * 3.4 / max(len, 0.05)) * len;
+    }
     float core = exp(-r * r / (2.0 * 0.05 * 0.05));
-    float glow = exp(-r * r * 38.0) * 0.9 + exp(-r * r * 7.0) * 0.18;
+    float glow = exp(-r * r * 38.0) * 0.9 + exp(-r * r * 7.0) * 0.07;
     vec3 red = c;
+    bloom = 0.45;
     float centre = exp(-r * 9.0);
-    rgb = mix(red, vec3(1.0, 0.92, 0.85), centre) * (long_rays + short_rays) * 1.6 + red * glow + vec3(1.0, 0.95, 0.9) * core * 2.0;
+    rgb = mix(red, vec3(1.0, 0.92, 0.85), centre) * rays * 1.9 + red * glow + vec3(1.0, 0.95, 0.9) * core * 2.0;
     rgb *= (1.0 - smoothstep(0.85, 1.0, r));
   } else if (v_mode == 2) {
     // a torpedo's trail: fading behind it. uv.y 0 at the torpedo, 1 at the trail's end
@@ -2970,6 +2981,8 @@ void GlView::build_effects(const space::CapturedFrame& f, const uint32_t palette
            vertex(add(at, {-radius, radius, 0}), -1, 1, c, strength, pp, nullptr, mode));
     };
 
+    struct Torp { V3 at, c; float seed, radius; };
+    std::vector<Torp> torps;
     for (std::size_t i = 0; i < f.objects.size(); ++i) {
       const space::CapturedObject& ob = f.objects[i];
       if (ob.view != vi || kind[i] == kFxNone) continue;
@@ -3018,8 +3031,13 @@ void GlView::build_effects(const space::CapturedFrame& f, const uint32_t palette
         V3 c = colour_of(i, {1.0f, 0.2f, 0.1f});
         const float lo = std::min({c[0], c[1], c[2]});
         for (float& ch : c) ch = std::clamp((ch - lo * 0.7f) / (1.0f - lo * 0.7f + 1e-3f), 0.0f, 1.0f);
-        const float seed = float(int(at[0] * 0.37f + at[1] * 0.11f) % 97);
-        point(at, std::max(150.0f, pixel_units(at[2]) * 30.0f), c, 1.0f, seed, seconds * 0.9f + seed, 0, 4);
+        // (torpedoes share one object: each one's seed is its place in the frame's list, steady as it flies)
+        int slot = 0;
+        for (std::size_t k = 0; k < i; ++k) slot += f.objects[k].view == vi && kind[k] == kFxTorpedo;
+        const float seed = float(slot % 11) * 1.37f + 0.5f;
+        // (on the screen 60 to 180 pixels across, so one near the camera does not fill the view; drawn
+        // below, after torpedoes on top of each other are put together)
+        torps.push_back({at, c, seed, std::clamp(150.0f, pixel_units(at[2]) * 30.0f, pixel_units(at[2]) * 90.0f)});
       } else if (kind[i] == kFxShield) {
         // The original: a dome patch on the ship's shield, toward the attacker, lit by SHIELD.LBM while the
         // hit lasts. Its axis (model z) points out of the ship; the ship lies behind it along that axis.
@@ -3060,6 +3078,24 @@ void GlView::build_effects(const space::CapturedFrame& f, const uint32_t palette
           std::copy(c.begin(), c.end(), h.colour);
         }
       }
+    }
+    // Torpedoes: the game fires them in a close stream, so just after launch several lie on top of each
+    // other; those whose centres are closer on the screen than a third of a star's size show as one star
+    // (a little brighter), not a pile of stars with a dozen spikes.
+    std::vector<char> merged(torps.size(), 0);
+    for (std::size_t k = 0; k < torps.size(); ++k) {
+      if (merged[k]) continue;
+      int together = 1;
+      for (std::size_t m = k + 1; m < torps.size(); ++m) {
+        if (merged[m]) continue;
+        const float zk = torps[k].at[2], zm = torps[m].at[2];
+        if (zk < kNear || zm < kNear) continue;
+        const float dx = torps[k].at[0] / zk - torps[m].at[0] / zm, dy = torps[k].at[1] / zk - torps[m].at[1] / zm;
+        const float apart = std::sqrt(dx * dx + dy * dy) * zk;  // (units at the first one's depth)
+        if (apart < torps[k].radius / 3.0f) merged[m] = 1, ++together;
+      }
+      const Torp& t = torps[k];
+      point(t.at, t.radius, t.c, std::min(1.0f + 0.12f * float(together - 1), 1.35f), t.seed, 0, 0, 4);
     }
     // Shield hits: the bubble around each ship hit, drawn as long as its light lasts (a little past the
     // original's picture, which ends at once), following the ship.

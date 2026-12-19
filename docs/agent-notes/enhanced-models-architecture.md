@@ -274,9 +274,11 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   at both ends; colour = the beam texture's bright pixels averaged. If the firing ship (a replaced object whose
   origin is within 0.8 of its size of the emitter) has `AP_Phaser_*` points, the beam starts at the one nearest
   the tip (`TacticalModels::attachment_points`). The part behind the camera is cut off at z = 8.
-- **Torpedo** (`photon.3dv`): a 60-unit camera-facing picture (all torpedoes share one object). Design (2026-12-19: "a red star like thing"): a red star, shader mode 4: white-hot centre, red glow, four long and four
-  short sharp spikes, flickering and turning; at least 30 px across. No trail (the first version's trail and
-  round glow were rejected).
+- **Torpedo** (`photon.3dv`): a 60-unit camera-facing picture (all torpedoes share one object). Design (2026-12-19: "a red star like thing", "5 or 6 star like protrusions ... changing directions as they go"): shader
+  mode 4: white-hot centre, red glow, six sharp one-sided spikes at uneven angles, each swinging (two sines) and
+  flickering on its own, one at a time nearly out; 60 to 180 px across. Seed: the torpedo's place in the frame's
+  list. Torpedoes closer on the screen than a third of a star's size are drawn as one star (the game fires a close
+  stream: stacked stars made a fuzzy ball with a dozen spikes). No trail (rejected with the first round glow).
 - **Shield hit** (`shield*.3dv`): the original places a dome patch (208 × 208 × 35) on the ship's radius toward
   the attacker, model +z outward, animated `SHIELD.LBM`, about 6 game steps. New: the ship is the non-effect
   object behind the patch along its axis; a bubble (an ellipsoid on the original model's bounds × 1.18, no axis
