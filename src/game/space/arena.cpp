@@ -93,6 +93,7 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   m.fonts.clear();
   for (const auto& literal : loaded.literals)
     m.literals.emplace(literal.original, put_string(m, host, literal.text));
+  for (const auto& text : loaded.pointed) m.w32(m.g(text.original), put_string(m, host, text.text));
 
   // The settings (0x13b6e from the options file).
   m.w32(m.g(0x18955c), std::uint32_t(st.difficulty));

@@ -12,6 +12,7 @@
 - Tactical now shows its messages, maneuvers, ship systems, key names and options in the pack's language. German packs have these at once; make a pack from another translated release again to get them.
 - The launcher and the F1 menu of Enhanced combat are available in German, with the descriptions of all enhancements. The launcher changes with the language chosen under **Text**. Translators find the texts in the export under `launcher`.
 - The transporter room shows the names of crew and equipment in the pack's language.
+- Space combat no longer stops at the first key press with German copies of the game that lack some of its model files. The names of keys and actions on its F1 screen are complete again.
 - The last row of switches in combat's F1 menu is no longer covered by **Defaults** and **Resume**.
 - The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering, the program's labels, pictures and film subtitles. See the translator guide in `languages/README.md`.
 

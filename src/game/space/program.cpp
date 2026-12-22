@@ -121,10 +121,10 @@ std::string program_release(const std::vector<std::uint8_t>& file) {
 CombatProgram combat_program(const std::vector<std::uint8_t>& file, std::uint32_t shift) {
   LeImage img = relocate_le(file, shift);
   switch (release_of(img)) {
-    case Release::V101: return {std::move(img), {}};
-    case Release::Early: return {rebuild(img, shift, kEarlyRegions, kEarlyPointers, kEarlyTexts), {}};
+    case Release::V101: return {std::move(img), {}, {}};
+    case Release::Early: return {rebuild(img, shift, kEarlyRegions, kEarlyPointers, kEarlyTexts), {}, {}};
     case Release::German: {
-      CombatProgram result{rebuild(img, shift, kGermanRegions, kGermanPointers, kGermanTexts), {}};
+      CombatProgram result{rebuild(img, shift, kGermanRegions, kGermanPointers, kGermanTexts), {}, {}};
       // Take whole strings from the player's program before the English layout splits them.
       const auto& data = img.objects[1].bytes;
       for (const TextMove& t : kGermanLiterals) {
@@ -137,6 +137,18 @@ CombatProgram combat_program(const std::vector<std::uint8_t>& file, std::uint32_
           text.replace(text.find("ESC"), 3, "F1");
         result.literals.push_back({t.ours, std::move(text)});
       }
+      // The names of the keys (0x16821c) and of what they do (0x168344), which the options screen shows.
+      for (const auto& [table, count] : {std::pair{0x16821cu, 0x4au}, std::pair{0x168344u, 0x10u}})
+        for (std::uint32_t site = table; site < table + 4 * count; site += 4)
+          for (const Region& r : kGermanRegions) {
+            if (site < r.first || site >= r.end) continue;
+            const std::size_t from = std::size_t(std::int64_t(site) + r.shift - kDataBase);
+            std::uint32_t at = 0;
+            if (from + 4 <= data.size()) std::memcpy(&at, &data[from], 4);
+            at -= kDataBase + shift;
+            const auto end = at < data.size() ? std::find(data.begin() + at, data.end(), std::uint8_t(0)) : data.end();
+            if (end != data.end()) result.pointed.push_back({site, std::string(data.begin() + at, end)});
+          }
       return result;
     }
     case Release::Unknown: break;
