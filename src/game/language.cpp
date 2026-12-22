@@ -89,6 +89,29 @@ void read_po(Pack& p, std::istream& in) {
   }
   finish();
 }
+// The description of a ship ("Garidian Shuttle.\\nPilot unknown.", with a written \n) goes into the battle's log in
+// pieces (0x932db), each cut off at 50 characters.
+std::vector<std::string> log_lines(const std::string& text) {
+  std::vector<std::string> out;
+  for (std::size_t at = 0; at < text.size();) {
+    const std::size_t end = std::min(text.find("\\n", at), text.size());
+    if (end > at) out.push_back(text.substr(at, end - at));
+    at = end + 2;
+    while (at < text.size() && text[at] == ' ') ++at;
+  }
+  return out;
+}
+
+void add_log_lines(Pack& p) {
+  std::vector<std::pair<std::string, std::string>> lines;
+  for (const auto& [id, text] : p.messages) {
+    if (id.find('\004') != id.npos || id.find("\\n") == id.npos) continue;
+    const auto from = log_lines(id), to = log_lines(text);
+    if (from.size() != to.size()) continue;
+    for (std::size_t k = 0; k < from.size(); ++k) lines.emplace_back("tactical\004" + from[k].substr(0, 50), to[k]);
+  }
+  for (auto& [id, text] : lines) p.messages.emplace(std::move(id), std::move(text));
+}
 }  // namespace
 
 void Pack::load(const fs::path& root, std::string text_id, std::string voice_id) {
@@ -104,6 +127,7 @@ void Pack::load(const fs::path& root, std::string text_id, std::string voice_id)
     std::ifstream in(text_dir / name);
     if (in) read_po(*this, in);
   }
+  add_log_lines(*this);
   own = own_texts(language);
 }
 

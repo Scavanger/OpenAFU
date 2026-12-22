@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
@@ -68,6 +69,8 @@ struct Want {
 constexpr const char* kBridge = "SECTOR: ";
 constexpr const char* kChart = "SEE INFO:";
 constexpr const char* kShip = "100% OPERATIONAL";
+constexpr const char* kAlien = "Alien vessel";
+constexpr const char* kKeys = "ERROR: Duplicates not allowed.";
 constexpr Want kWants[] = {
     {"", "Start new game", nullptr, ""}, {"", "Quit game", nullptr, ""}, {"", "Select sound volume", nullptr, ""},
     {"", "Game paused", nullptr, ""}, {"", "Select game to load", nullptr, ""}, {"", "Select slot to save", nullptr, ""},
@@ -107,6 +110,91 @@ constexpr Want kWants[] = {
     {"engineering", "Port Impulse", nullptr, kShip}, {"engineering", "Stb. Impulse", nullptr, kShip}, {"engineering", "EPS Pwr Grid", nullptr, kShip},
     {"engineering", "Matter/Antimatter Reactor", nullptr, kShip}, {"engineering", "Reactor Output", nullptr, kShip},
     {"engineering", "Fusion Reactors", nullptr, kShip},
+    // Tactical (tactical_text.h): the messages' values become the placeholders
+    {"tactical", "Shield {unit} holding at {power}", "Shield %s holding at %4.2f", ""},
+    {"tactical", "Shield {unit} penetrated.", "Shield %s penetrated.", ""},
+    {"tactical", "Unit {unit} damaged", "Unit %s damaged", ""},
+    {"tactical", "Photon torpedo penetrated {unit}", "Photon torpedo penetrated %s\n", ""},
+    {"tactical", "Photon penetration of deck {deck}.", "Photon penetration of deck %d.", ""},
+    {"tactical", "Photon penetration of ship core.", nullptr, ""},
+    {"tactical", "Weapon blast was ineffective.", nullptr, ""},
+    {"tactical", "Unit {unit} damaged by photon blast.", "Unit %s damaged by photon blast.", ""},
+    {"tactical", "Photon torpedo repelled by {unit}", "Photon torpedo repelled by %s\n", ""},
+    {"tactical", "Unit {unit} damaged by concussion.", "Unit %s damaged by concussion.", ""},
+    {"tactical", "Shields temporarily offline", nullptr, ""},
+    {"tactical", "Phasers offline", nullptr, ""},
+    {"tactical", "All major systems offline", nullptr, ""},
+    {"tactical", "Warp reactor down", nullptr, ""},
+    {"tactical", "Fusion reactor down", nullptr, ""},
+    {"tactical", "Time Paused", nullptr, ""},
+    {"tactical", "Engaging self-destruct mechanism.", nullptr, ""},
+    {"tactical", "Shields raised to 100%", nullptr, ""},
+    {"tactical", "SHIP DESTROYED", nullptr, ""},
+    {"tactical", "7 seconds until detonation", nullptr, ""},
+    {"tactical", "5 seconds until detonation", nullptr, ""},
+    {"tactical", "3 seconds until detonation", nullptr, ""},
+    {"tactical", "1 seconds until detonation", nullptr, ""},
+    {"tactical", "Engaging auto-defenses.", nullptr, ""},
+    {"tactical", "Collision Imminent", nullptr, ""},
+    {"tactical", "Alien vessel", nullptr, ""},
+    {"tactical", "Pwr: {power} MW", "Pwr: %3.2f MW", ""},
+    {"tactical", "Chodak Warship", nullptr, kAlien},
+    {"tactical", "Romulan Warbird", nullptr, kAlien},
+    {"tactical", "Federation Galaxy Class", nullptr, kAlien},
+    {"tactical", "Klingon Bird of Prey", nullptr, kAlien},
+    {"tactical", "Chodak Probe", nullptr, kAlien},
+    {"tactical", "Ferengi Transport", nullptr, kAlien},
+    {"tactical", "Federation Starbase", nullptr, kAlien},
+    {"tactical", "Garidian Warbird", nullptr, kAlien},
+    {"tactical", "Garidian Shuttle", nullptr, kAlien},
+    {"tactical", "Nacelle Port", nullptr, kAlien},
+    {"tactical", "Nacelle Stb", nullptr, kAlien},
+    {"tactical", "High", nullptr, kAlien},
+    {"tactical", "Medium", nullptr, kAlien},
+    {"tactical", "Low", nullptr, kAlien},
+    {"tactical", "On", nullptr, kAlien},
+    {"tactical", "Off", nullptr, kAlien},
+    {"tactical", "ERROR: F1 cannot be reassigned.", nullptr, ""},
+    {"tactical", "ERROR: ESC cannot be reassigned.", nullptr, ""},
+    {"tactical", "ERROR: Duplicates not allowed.", nullptr, ""},
+    {"tactical", "Gouraud Shading On", nullptr, ""},
+    {"tactical", "Texture Mapping On", nullptr, ""},
+    {"tactical", "Gouraud Shading Off", nullptr, ""},
+    {"tactical", "Texture Mapping Off", nullptr, ""},
+    {"tactical", "Up", nullptr, kKeys},
+    {"tactical", "Down", nullptr, kKeys},
+    {"tactical", "Left", nullptr, kKeys},
+    {"tactical", "Right", nullptr, kKeys},
+    {"tactical", "Home", nullptr, kKeys},
+    {"tactical", "PgUp", nullptr, kKeys},
+    {"tactical", "Plus", nullptr, kKeys},
+    {"tactical", "Minus", nullptr, kKeys},
+    {"tactical", "Enter", nullptr, kKeys},
+    {"tactical", "Slash", nullptr, kKeys},
+    {"tactical", "Star", nullptr, kKeys},
+    {"tactical", "Ins", nullptr, kKeys},
+    {"tactical", "Del", nullptr, kKeys},
+    {"tactical", "Tab", nullptr, kKeys},
+    {"tactical", "End", nullptr, kKeys},
+    {"tactical", "PgDn", nullptr, kKeys},
+    {"tactical", "Period", nullptr, kKeys},
+    {"tactical", "Space", nullptr, kKeys},
+    {"tactical", "Pitch Down", nullptr, ""},
+    {"tactical", "Pitch Up", nullptr, "Pitch Down"},
+    {"tactical", "Roll Left", nullptr, "Pitch Down"},
+    {"tactical", "Roll Right", nullptr, "Pitch Down"},
+    {"tactical", "Yaw Left", nullptr, "Pitch Down"},
+    {"tactical", "Yaw Right", nullptr, "Pitch Down"},
+    {"tactical", "Accel", nullptr, "Pitch Down"},
+    {"tactical", "Decel", nullptr, "Pitch Down"},
+    {"tactical", "Stop", nullptr, "Pitch Down"},
+    {"tactical", "Phaser", nullptr, "Pitch Down"},
+    {"tactical", "Torpedo", nullptr, "Pitch Down"},
+    {"tactical", "View", nullptr, "Pitch Down"},
+    {"tactical", "Camera", nullptr, "Pitch Down"},
+    {"tactical", "Target", nullptr, "Pitch Down"},
+    {"tactical", "Zoom in", nullptr, "Pitch Down"},
+    {"tactical", "Zoom out", nullptr, "Pitch Down"},
 };
 
 constexpr const char* kUnits[] = {"Deepspace Station", "subspace communications relay", "navigational & scanning buoy", "Starbase", "Outpost"};
@@ -191,15 +279,37 @@ std::string chart_letters(std::string s) {
   return s;
 }
 
+// "Unit %s damaged" as "Unit {unit} damaged": the values in the order of the English message's placeholders.
+std::string message(std::string s, std::string_view id) {
+  std::string out;
+  for (std::size_t k = 0; k < s.size(); ++k) {
+    std::size_t to = k + 1;
+    while (s[k] == '%' && to < s.size() && ((s[to] >= '0' && s[to] <= '9') || s[to] == '.')) ++to;
+    if (s[k] == '%' && to < s.size() && (s[to] == 's' || s[to] == 'd' || s[to] == 'f')) {
+      const std::size_t open = id.find('{'), close = id.find('}');
+      if (open == id.npos || close == id.npos) return {};
+      out += id.substr(open, close + 1 - open);
+      id.remove_prefix(close + 1);
+      k = to;
+    } else if (s[k] != '\n' && s[k] != ' ') {
+      out += s[k];
+    } else if (!out.empty() && out.back() != ' ') {
+      out += ' ';
+    }
+  }
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  return id.find('{') == id.npos ? out : std::string();
+}
+
 GameText label(const std::string& context, std::string text, const std::string& id) {
   return {context == "action" ? "actions.po" : "interface.po", std::move(text), context, {}, "STTNG.OVL:" + context + ":" + id, {}, {}};
 }
 
-// The Enterprise's units (0x162a28): 35 records of 0x9c bytes, each a name of up to 32 bytes and then numbers, which
-// are the same in every release.
-constexpr std::size_t kUnitSize = 0x9c, kUnitCount = 35, kUnitName = 0x20;
-std::size_t find_units(const std::vector<std::uint8_t>& b, const std::uint8_t* like) {
-  for (std::size_t at = 0; at + kUnitSize * kUnitCount <= b.size(); ++at) {
+// The Enterprise's units (0x162a28, 35) and those of the other ships (0x163f7c, 20): records of 0x9c bytes, each a
+// name of up to 32 bytes and then numbers, which are the same in every release.
+constexpr std::size_t kUnitSize = 0x9c, kUnitName = 0x20;
+std::size_t find_units(const std::vector<std::uint8_t>& b, const std::uint8_t* like, std::size_t count) {
+  for (std::size_t at = 0; at + kUnitSize * count <= b.size(); ++at) {
     bool same = true;
     for (std::size_t k = 0; same && k < 4; ++k)
       same = std::memcmp(&b[at + k * kUnitSize + kUnitName], like + k * kUnitSize + kUnitName, kUnitSize - kUnitName) == 0;
@@ -276,6 +386,10 @@ ProgramTexts pair_program_texts(const std::vector<std::uint8_t>& english, const 
     return j < 0 ? std::string() : b.plain[std::size_t(j)];
   };
   for (const Want& w : kWants) {
+    if (std::string_view(w.context) == "tactical") {
+      put(w.context, w.id, message(there(w.text ? w.text : w.id, w.after), w.id));
+      continue;
+    }
     std::string text = trimmed(there(w.text ? w.text : w.id, w.after));
     put(w.context, w.id, std::string_view(w.context) == "chart" ? chart_letters(std::move(text)) : std::move(text));
   }
@@ -303,15 +417,25 @@ ProgramTexts pair_program_texts(const std::vector<std::uint8_t>& english, const 
   action("Use", use, "", false);
   put("action", "Use {item} on {target}", use.empty() || on.empty() ? std::string() : use + " {item} " + on + " {target}");
 
-  static constexpr char kFirst[] = "Dorsal fore shield";
-  const auto& d = a.data.bytes;
-  const auto first = std::search(d.begin(), d.end(), kFirst, kFirst + sizeof kFirst);
-  const std::size_t at = std::size_t(first - d.begin());
-  if (at + kUnitSize * kUnitCount <= d.size()) {
-    const std::size_t same = find_units(b.data.bytes, &d[at]);
-    for (std::size_t k = 0; same < b.data.bytes.size() && k < kUnitCount; ++k)
-      put("engineering", unit_name(d, at + k * kUnitSize), unit_name(b.data.bytes, same + k * kUnitSize));
-  }
+  auto units = [&](std::string_view first, std::size_t count) {
+    const auto& d = a.data.bytes;
+    const std::string name(first.data(), first.size() + 1);  // with its zero
+    const std::size_t at = std::size_t(std::search(d.begin(), d.end(), name.begin(), name.end()) - d.begin());
+    if (at + kUnitSize * count > d.size()) return;
+    const std::size_t same = find_units(b.data.bytes, &d[at], count);
+    if (same >= b.data.bytes.size()) return;
+    std::map<std::string, std::string> meant;
+    std::set<std::string> twice;  // one name for two units (the German "Unterer Schild"): neither is taken
+    for (std::size_t k = 0; k < count; ++k) {
+      const auto [it, fresh] = meant.emplace(unit_name(b.data.bytes, same + k * kUnitSize), unit_name(d, at + k * kUnitSize));
+      if (!fresh && it->second != unit_name(d, at + k * kUnitSize)) twice.insert(it->first);
+    }
+    for (std::size_t k = 0; k < count; ++k)
+      if (const std::string text = unit_name(b.data.bytes, same + k * kUnitSize); !twice.contains(text))
+        put("engineering", unit_name(d, at + k * kUnitSize), text);
+  };
+  units("Dorsal fore shield", 35);
+  units("Fore shield", 20);
   return out;
 }
 

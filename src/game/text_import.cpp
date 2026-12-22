@@ -50,7 +50,7 @@ struct Collector {
     return it == names.end() ? std::string() : cp437_to_utf8(it->second);
   }
   void add(std::string text, std::string context, std::string voice, std::string place, std::string check, std::string note) {
-    if (has_letters(text)) out.push_back({context == "object" || context == "computer" || context == "console" || context == "chart" || context == "film" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
+    if (has_letters(text)) out.push_back({context == "object" || context == "computer" || context == "console" || context == "chart" || context == "film" || context == "tactical" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
                                       std::move(text), std::move(context), std::move(voice), std::move(place), std::move(check), std::move(note)});
   }
 
@@ -155,6 +155,23 @@ struct Collector {
       for (std::size_t k = 0; k < list->size(); ++k)
         add((*list)[k].name, "chart", {}, std::string("astro.db:") + (list == &u.places_a ? "a" : "b") + std::to_string(k), std::to_string((*list)[k].kind),
             "Star charts: name.");
+  }
+
+  // The tactics scripts of the battle (tactics.cpp): records of a kind, a command and a size. Some print into the
+  // ship's log, some are headings or entries of the maneuver menu.
+  void tactics(const std::string& file, const std::vector<std::uint8_t>& b) {
+    static constexpr char kHead[] = "TACTICS";
+    if (b.size() < 0x6b || !std::equal(kHead, kHead + 7, b.begin())) return;
+    for (std::size_t at = 0x6b, n = 0; at + 12 <= b.size(); ++n) {
+      const std::size_t kind = std::uint32_t(rd_i32(b, at)), command = std::uint32_t(rd_i32(b, at + 4)), size = std::uint32_t(rd_i32(b, at + 8));
+      if (size > b.size() - at - 12) return;
+      const bool log = kind == 1 && command == 0x25 && size > 4, menu = ((kind == 1 && command == 0x28) || (kind == 2 && command == 1)) && size > 0x10;
+      if (log || menu) {
+        const std::size_t text = log ? 4 : 0x10;
+        add(cstr(b, at + 12 + text, size - text), "tactical", {}, file + ":" + std::to_string(n), {}, log ? "Tactical: in the ship's log." : "Tactical: the maneuver menu.");
+      }
+      at += 12 + size;
+    }
   }
 
   void conversation(const std::string& file, const Conversation& c) {
@@ -326,6 +343,9 @@ std::vector<GameText> collect_game_texts(const std::vector<std::string>& names, 
     const auto f = read(n);
     if (f && load_conversation(conv, *f, true)) c.conversation(n, conv);
   }
+  for (const std::string& n : sorted)
+    if (n.ends_with(".bin"))
+      if (const auto f = read(n)) c.tactics(n, *f);
   if (const auto f = read("computer.db")) c.library(bridge::load_library(*f));
   if (const auto f = read("astro.db"))
     if (const auto u = astro::load_universe(*f, {})) c.charts(*u);

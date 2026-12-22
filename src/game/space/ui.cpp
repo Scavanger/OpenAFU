@@ -30,7 +30,7 @@ void mark(Mem& m, std::uint32_t b, std::int32_t dy) {
 void caption(Mem& m, std::uint32_t b) {
   if (m.r32(b + 0x4c) == 0) return;
   gfx_set_target(m, 2);
-  gfx_text(m, m.r32(b + 0x50) + (m.r32(b + 0x48) != 0 ? 0xf : 0), m.r32(b + 0x54), m.r32(b + 0x4c));
+  gfx_text(m, m.r32(b + 0x50) + (m.r32(b + 0x48) != 0 ? 0xf : 0), m.r32(b + 0x54), m.r32(b + 0x4c), m.r32(b + 0x10) - 2);
 }
 
 }  // namespace

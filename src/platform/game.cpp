@@ -72,6 +72,7 @@
 #include "afu/astro/astro.h"
 #include "afu/script/layout.h"
 #include "afu/worldfiles.h"
+#include "afu/ui_text.h"
 #include "build_info.h"
 
 namespace fs = std::filesystem;
@@ -470,7 +471,8 @@ static bool choose_game(bool exporting) {
   if (!picked.empty()) {
     std::string report;
     g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
-    if (!g.game) problem = "The game copy used before (" + picked + ") could not be used: " + report;
+    if (!g.game) problem = afu::language::ui("The game copy used before ({path}) could not be used: {why}",
+                                              {{"{path}", picked}, {"{why}", afu::language::ui_source(report)}});
   }
   if (exporting) return bool(g.game);
   if (!g.game || !skip) {
@@ -709,7 +711,15 @@ static int session(int argc, char** argv) {
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
             ": its files are missing from the game's data.";
     if (g.log) { std::fprintf(g.log, "%8.1f s  FATAL %s\n", double(SDL_GetTicks()) / 1000.0, why.c_str()); std::fflush(g.log); }
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", why.c_str(), nullptr);
+    using afu::language::ui;
+    const std::string shown =
+        g.sessions > 0 && ship ? ui("Could not load the ship: its files are missing from the game's data.")
+        : g.sessions > 0       ? ui("Could not load world {world} screen {screen}: its files are missing from the game's data.",
+                                    {{"{world}", std::to_string(world)}, {"{screen}", std::to_string(screen)}})
+        : g.game               ? ui("Could not read the game's files from {path}. Choose your game copy again in the launcher when OpenAFU starts.",
+                                    {{"{path}", afu::language::ui_source(g.game->description())}})
+                               : ui("Could not find the game files (data= lines in openafu.ini).");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", shown.c_str(), nullptr);
     return 1;
   }
   LoadedRoom& r = *loaded;
@@ -1420,7 +1430,7 @@ static int session(int argc, char** argv) {
         if (menu.extended && menu.slot == int(menu.names.size()) - 1) {
           std::error_code ec;
           if (fs::exists(slot_path(save_dir, number), ec) || ec) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Cannot create this slot. Reopen Save and try again.", window);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Cannot create this slot. Reopen Save and try again.").c_str(), window);
             break;
           }
         }
@@ -1441,11 +1451,11 @@ static int session(int argc, char** argv) {
         const auto index = number <= 9 ? pause_menu_index(menu) : std::vector<std::uint8_t>{};
         const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 || info.speech_x || info.choice_x ? &info : nullptr);
         if (result == SaveResult::Failed) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Could not write the saved game. Check the save folder and available space.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Could not write the saved game. Check the save folder and available space.").c_str(), window);
           break;
         }
         if (result == SaveResult::Incomplete)
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenAFU", "Game saved, but the name or extra details could not be written.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenAFU", afu::language::ui("Game saved, but the name or extra details could not be written.").c_str(), window);
         close_menu();
         break;
       }
@@ -1461,7 +1471,7 @@ static int session(int argc, char** argv) {
           break;
         }
         if ((parsed->sector < 0 || parsed->sector >= 0x10) && parsed->sector != 0x5f) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", "That saved game is from a part of the game this build does not play yet.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", afu::language::ui("That saved game is from a part of the game this build does not play yet.").c_str(), window);
           menu.state = 1;
           menu.header = "Select game to load";
           break;
@@ -1719,7 +1729,7 @@ static int session(int argc, char** argv) {
     });
   };
   auto show_notice = [&](const std::string& what) {
-    notice = what + " is not in the native engine yet.";
+    notice = afu::language::game_letters(afu::language::ui("{what} is not in the native engine yet.", {{"{what}", what}}));
     notice_until = r.room.clock + 0x123 * 3;
   };
   // the transporter room: what it needs from the game, opening (0x696db), leaving
@@ -1728,7 +1738,7 @@ static int session(int argc, char** argv) {
     afu::script::Object* o = host.object_find(id);
     if (!o) return std::string();
     const char* p = reinterpret_cast<const char*>(&o->m[0x48]);
-    return std::string(p, strnlen(p, 0x20));
+    return afu::language::pack.get(std::string(p, strnlen(p, 0x20)), "object");
   };
   tp_io.health = [&](std::int32_t id, int& health, int& stun) {
     afu::script::Object* o = host.object_find(id);
@@ -2064,7 +2074,7 @@ static int session(int argc, char** argv) {
     }
     if (!combat->error().empty()) {
       log_line("combat stopped: " + combat->error());
-      notice = "Combat stopped: " + combat->error();
+      notice = afu::language::game_letters(afu::language::ui("Combat stopped: {why}", {{"{why}", combat->error()}}));
       notice_until = std::int32_t(g.combat.clock) + 0x123 * 5;
     }
     combat.reset();
@@ -2137,7 +2147,7 @@ static int session(int argc, char** argv) {
     host.ship_hold = false;
     if (result == 9) open_engineering();
     else if (result == 0xb) {
-      notice = "Beaming down is not in the native engine yet.";
+      notice = afu::language::game_letters(afu::language::ui("Beaming down is not in the native engine yet."));
       notice_until = r.room.clock + 0x123 * 3;
     } else if (result == 10) {  // the holodeck, as from the turbolift
       if (ship_systems() < 0x50) play_voice("fe090098.vac");
@@ -3868,7 +3878,7 @@ static int session(int argc, char** argv) {
           txt << "world " << host.current_sector() << " screen " << host.current_screen() << (host.runner.busy() ? " (a script was running)" : "") << "\n";
           for (const auto& u : host.unhandled) txt << "UNHANDLED " << u << "\n";
         }
-        notice = "Snapshot saved for a bug report.";
+        notice = afu::language::game_letters(afu::language::ui("Snapshot saved for a bug report."));
         notice_until = r.room.clock + 0x123;
         continue;
       }

@@ -16,7 +16,9 @@
 #include "afu/po.h"
 #include "afu/program_texts.h"
 #include "afu/subtitles.h"
+#include "afu/tactical_text.h"
 #include "afu/text_import.h"
+#include "afu/ui_text.h"
 
 namespace fs = std::filesystem;
 using namespace afu;
@@ -343,8 +345,59 @@ static void test_own_texts() {
   fs::remove_all(root, ec);
 }
 
+static int count(const std::string& s, const char* what) {
+  int n = 0;
+  for (auto at = s.find(what); at != s.npos; at = s.find(what, at + 1)) ++n;
+  return n;
+}
+
+// OpenAFU's own screens: the launcher, combat's F1 menu and Tactical.
+static void test_screens() {
+  using language::ui;
+  auto& pack = language::pack;
+  pack = {};
+  CHECK(ui("EXIT") == "EXIT" && ui("a {x} b", {{"{x}", "{y}"}, {"{y}", "2"}}) == "a 2 b");
+  CHECK(language::ui_counted("12 translations are ready.") == "12 translations are ready." && language::ui_source("folder x + y") == "folder x + y");
+  const fs::path root = fs::temp_directory_path() / ("openafu-screens-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(root / "de");
+  std::ofstream(root / "de" / "interface.po") << "msgid \"\"\nmsgstr \"Language: de\\n\"\n\nmsgid \"BACK\"\nmsgstr \"Rücken\"\n\nmsgctxt \"launcher\"\nmsgid \"EXIT\"\nmsgstr \"RAUS\"\n";
+  language::Pack chosen;
+  chosen.load(root, "de", "original");
+  CHECK(ui("BACK") == "BACK");
+  language::ui_pack(&chosen);  // as the launcher does; the game's own pack stays empty
+  CHECK(ui("EXIT") == "RAUS" && ui("BACK") == "ZUR\xc3\x9c" "CK" && ui("not a text") == "not a text");
+  CHECK(language::ui_counted("1200 translations, 16 picture files are ready.") == "1200 \xc3\x9c" "bersetzungen und 16 Bilddateien sind bereit.");
+  CHECK(language::ui_source("folder C:\\Game + CD image a.iso") == "Ordner C:\\Game + CD-Abbild a.iso");
+  CHECK(language::ui_source("a.cue: not a readable CD image") == "a.cue: kein lesbares CD-Abbild");
+  language::ui_pack(nullptr);
+  CHECK(ui("BACK") == "BACK");
+  CHECK(language::upper_utf8("a\xc3\xbc\xc3\x9f\xc3\xb7z") == "A\xc3\x9c\xc3\x9f\xc3\xb7Z" && language::game_letters("a\xc3\xbc") == "a\xfc");
+  std::string cut = "a\xc3\xbc";
+  language::chop_utf8(cut);
+  CHECK(cut == "a");
+
+  // every placeholder of OpenAFU's own texts is in the German too
+  for (const auto& [context, text] : language::own_text_list()) {
+    const auto it = chosen.own.find(context.empty() ? text : context + '\004' + text);
+    CHECK(it != chosen.own.end() && !it->second.empty());
+    if (it == chosen.own.end()) continue;
+    for (std::size_t at = text.find('{'); at != text.npos; at = text.find('{', at + 1)) {
+      const std::string name = text.substr(at, text.find('}', at) + 1 - at);
+      if (count(it->second, name.c_str()) != count(text, name.c_str())) { std::printf("FAIL placeholder %s in: %s\n", name.c_str(), text.c_str()); ++failures; }
+    }
+  }
+
+  CHECK(language::tactical("Weapons nominal") == "Weapons nominal");
+  pack.load(root, "de", "original");
+  CHECK(language::tactical("Weapons nominal") == "Waffen normal" && language::tactical("not a text") == "not a text");
+  pack = {};
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+
 int main() {
   test_own_texts();
+  test_screens();
   test_subtitles();
   test_assets();
   test_consoles();

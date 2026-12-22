@@ -152,7 +152,10 @@ class Font {
       else line = trial;
       while (width(line) > w && line.size() > 1) {  // a single over-long word (a path): break it
         size_t cut = line.size() - 1;
-        while (cut > 1 && width(line.substr(0, cut)) > w) --cut;
+        auto within = [&](size_t at) { return (static_cast<unsigned char>(line[at]) & 0xc0) == 0x80; };  // a letter's second byte
+        while (cut > 1 && (within(cut) || width(line.substr(0, cut)) > w)) --cut;
+        while (cut < line.size() && within(cut)) ++cut;
+        if (cut == line.size()) break;
         lines.push_back(line.substr(0, cut));
         line = line.substr(cut);
       }

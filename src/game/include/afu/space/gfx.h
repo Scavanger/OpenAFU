@@ -21,7 +21,8 @@ void gfx_restore_state(Mem& m);
 void gfx_set_target(Mem& m, std::uint16_t n);
 // 0x33e04: a zero-ended string at (x, y) in the current font: a shadow first when the style has
 // 0xc0 (one right; 0x40 also one down), byte fonts (flag 1 at font+7, 0x33e76) or bit fonts (0x33f6d).
-void gfx_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text);
+// With a language pack its translation is drawn instead, shortened if it would pass the column `right`.
+void gfx_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std::uint32_t right = 639);
 // 0x329bc: a sprite (words width, height, then bytes) centred on (x, y), clipped, the see-through
 // byte skipped (0x32a00 clips, 0x32b3e copies; the clip results stay at 0x1041cc..0x1041da).
 void draw_sprite(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t sprite);

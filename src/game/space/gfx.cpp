@@ -2,8 +2,10 @@
 #include "afu/space/gfx.h"
 
 #include "afu/space/stars.h"
+#include "afu/tactical_text.h"
 
 #include <cstring>
+#include <string>
 
 namespace afu::space {
 
@@ -146,9 +148,51 @@ void text_pass(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std
     text_bits(m, x, y, text, colour, font);
 }
 
+// Not the original's: a language pack's text, with the letters the original's fonts lack.
+void letters(Mem& m, std::uint32_t x, std::uint32_t y, const std::string& text, std::uint8_t colour, const Font& font) {
+  for (const char c : text) {
+    const FontGlyph* g = font.glyph(static_cast<unsigned char>(c));
+    if (!g) continue;
+    for (std::uint32_t row = 0; row < font.height && y + row < 480; ++row) {
+      const std::uint32_t line = m.r32(m.g(0x150350) + 4 * (y + row));
+      for (std::uint32_t k = 0; k < g->width && x + k < 640; ++k) {
+        const std::uint8_t v = g->pixels[row * g->width + k];
+        if (font.type) m.w8(line + x + k, v);
+        else if (v) m.w8(line + x + k, colour);
+      }
+    }
+    x += g->width;
+  }
+}
+
+bool translated_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std::uint32_t right) {
+  if (m.fonts.empty()) return false;
+  const auto font = m.fonts.find(m.r32(m.g(0x1052f8)));
+  if (font == m.fonts.end()) return false;
+  std::string s;
+  for (std::uint8_t c; s.size() < 256 && (c = m.r8(text + std::uint32_t(s.size()))) != 0;) s += char(c);
+  std::string shown = language::tactical(s);
+  if (shown == s) return false;
+  auto width = [&](const std::string& t) {
+    std::uint32_t w = 0;
+    for (const char c : t) if (const FontGlyph* g = font->second.glyph(static_cast<unsigned char>(c))) w += g->width;
+    return w;
+  };
+  if (x + width(shown) > right + 1) {
+    while (!shown.empty() && x + width(shown + ".") > right + 1) shown.pop_back();
+    while (!shown.empty() && (shown.back() == ' ' || shown.back() == '.' || shown.back() == '-')) shown.pop_back();
+    shown += '.';
+  }
+  const std::uint8_t style = m.r8(m.g(0x10532e));
+  if (style & 0xc0) letters(m, x + 1, (style & 0x40) ? y + 1 : y, shown, m.r8(m.g(0x10532d)), font->second);
+  letters(m, x, y, shown, m.r8(m.g(0x10532c)), font->second);
+  return true;
+}
+
 }  // namespace
 
-void gfx_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text) {
+void gfx_text(Mem& m, std::uint32_t x, std::uint32_t y, std::uint32_t text, std::uint32_t right) {
+  if (translated_text(m, x, y, text, right)) return;
   const std::uint8_t style = m.r8(m.g(0x10532e));
   if (style & 0xc0) text_pass(m, x + 1, (style & 0x40) ? y + 1 : y, text, m.r8(m.g(0x10532d)));
   text_pass(m, x, y, text, m.r8(m.g(0x10532c)));
@@ -508,7 +552,7 @@ void draw_caption_button(Mem& m, std::uint32_t b) {  // 0x31649
   put_picture(m, I(m, b + 8), I(m, b + 0xc), pic);
   if (m.r32(b + 0x4c) != 0) {
     gfx_set_target(m, 2);
-    gfx_text(m, m.r32(b + 0x50) + (m.r32(b + 0x48) != 0 ? 0xf : 0), m.r32(b + 0x54), m.r32(b + 0x4c));
+    gfx_text(m, m.r32(b + 0x50) + (m.r32(b + 0x48) != 0 ? 0xf : 0), m.r32(b + 0x54), m.r32(b + 0x4c), m.r32(b + 0x10) - 2);
   }
   mark_dirty_rows(m, I(m, b + 8), I(m, b + 0xc), I(m, b + 0x10), I(m, b + 0x14));
 }
