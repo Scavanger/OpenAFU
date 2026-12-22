@@ -141,6 +141,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   Install install_next = Install::Off;
   std::vector<afu::GameText> texts_here, texts_there;
   afu::ProgramTexts labels;
+  afu::PackAssets assets;
   afu::language::Installed installed;
   auto install_start = [&](Install during, std::function<void()> work) {
     if (install_work.joinable()) install_work.join();
@@ -185,8 +186,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         install_text = "The game selected in the launcher must be the English release.";
       else if (install_language == "en")
         install_text = "This is the English release too. Choose a translated one.";
-      else
+      else {
+        assets = afu::import_assets(game->resource_names(), [&](const std::string& n) { return game->resource(n); },
+                                    other->resource_names(), [&](const std::string& n) { return other->resource(n); });
         install_next = Install::AskGame;
+      }
     });
   };
 
@@ -287,7 +291,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         tone(ConsoleAudio::Select);
         install_start(Install::Working, [&, pack = install == Install::AskPack] {
           installed = pack ? afu::language::install_pack(install_path, io.languages_dir)
-                           : afu::language::install_translation(texts_here, texts_there, io.languages_dir, labels);
+                           : afu::language::install_translation(texts_here, texts_there, io.languages_dir, labels, assets);
           install_text = installed.message;
           install_next = installed.id.empty() ? Install::Failed : Install::Done;
         });
@@ -297,6 +301,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         texts_here.clear();
         texts_there.clear();
         labels = {};
+        assets = {};
       }
       return;
     }

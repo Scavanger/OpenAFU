@@ -272,7 +272,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
       field(113,147,language::pack.get("SECTOR:")+" "+name);
       field(259,148,language::pack.get(b.ship.travelling ? "DEST:" : "ARR:")+" "+dest);
       field(406,94,language::pack.get(b.ship.impulse ? "IMPL:" : "WARP:")+" "+speed,true);
-      field(499,118,"LEFT: "+distance+" LY",true);
+      field(499,118,language::pack.get("LEFT:","panel")+" "+distance+" "+language::pack.get("LY","panel"),true);
       bool over = button(113,394,504,26,Action::History);
       p.border(113,395,504,23);
       p.text(119,398,"PREVIOUS DESTINATIONS",201,over);
@@ -311,7 +311,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
         } else p.text(762,y+12,s,77,k==current_);
       }
       p.fill(761,191,77,1,blue);
-      p.text(764,201,"ALL "+std::to_string(count),54,history);
+      p.text(764,201,language::pack.get("ALL","panel")+" "+std::to_string(count),54,history);
       p.arrow(825,205,modal());
       preview(r,b,view_frame);
       p.border(759,244,81,106);
@@ -416,7 +416,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
       int y = 51+88*i;
       face(who(i),16,y+12,54);
       bool over = button(9,y,142,83,Action::Pad,i);
-      p.text(78,y+12,"PAD "+std::to_string(i+1),73,over || i==pad_);
+      p.text(78,y+12,language::pack.get("PAD","panel")+" "+std::to_string(i+1),73,over || i==pad_);
       p.text(78,y+37,name(who(i)),73);
       p.fill(15,y+80,130,1,blue);
     }
@@ -472,7 +472,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
       face(id,a,btm,40);
       bool over = button(a,btm,167,42,Action::Crew,id);
       p.text(a+50,btm+1,name(id),114,over || member==pad_);
-      if (member>=0) p.text(a+50,btm+20,"PAD 0"+std::to_string(member+1),101,true);
+      if (member>=0) p.text(a+50,btm+20,language::pack.get("PAD","panel")+" 0"+std::to_string(member+1),101,true);
     }
   } else if (popup_ == Popup::Equipment) {
     buttons_.clear();

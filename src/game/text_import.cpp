@@ -15,6 +15,7 @@
 #include "afu/away/script_host.h"
 #include "afu/bridge/computer.h"
 #include "afu/conversation.h"
+#include "afu/maps.h"
 #include "afu/records.h"
 #include "afu/script/layout.h"
 
@@ -49,7 +50,7 @@ struct Collector {
     return it == names.end() ? std::string() : cp437_to_utf8(it->second);
   }
   void add(std::string text, std::string context, std::string voice, std::string place, std::string check, std::string note) {
-    if (has_letters(text)) out.push_back({context == "object" || context == "computer" || context == "console" || context == "chart" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
+    if (has_letters(text)) out.push_back({context == "object" || context == "computer" || context == "console" || context == "chart" || context == "film" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
                                       std::move(text), std::move(context), std::move(voice), std::move(place), std::move(check), std::move(note)});
   }
 
@@ -328,6 +329,9 @@ std::vector<GameText> collect_game_texts(const std::vector<std::string>& names, 
   if (const auto f = read("computer.db")) c.library(bridge::load_library(*f));
   if (const auto f = read("astro.db"))
     if (const auto u = astro::load_universe(*f, {})) c.charts(*u);
+  if (const auto f = read("movie.map"))
+    if (const auto m = parse_movie_map(*f, false))
+      for (const auto& e : *m) c.add(e.comment, "film", {}, "movie.map:" + std::to_string(e.id), lower(e.file), "Title of a film in the holodeck's list.");
   return std::move(c.out);
 }
 

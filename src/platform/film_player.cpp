@@ -43,6 +43,7 @@ FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDevic
       if (sound && !film.audio().empty()) SDL_PutAudioStreamData(sound, film.audio().data(), int(film.audio().size()));
       changed |= film.picture_changed();
     }
+    if (options.overlay_changed && options.overlay_changed(std::uint64_t(elapsed))) changed = true;
     if (changed || !shown_any) {
       show(film.rgb().data(), 320, 200);  // the 320x200 film filled the 4:3 monitor
       shown_any = true;

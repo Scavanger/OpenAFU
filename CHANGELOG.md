@@ -5,7 +5,11 @@
 - **Install Language Pack** in the launcher installs a finished language pack, or makes one from a translated release you own (its folder, CD or CD image), after asking.
 - Language packs can use all accented letters of Western European languages, not only the German ones. The conversation replay is shown in the pack's language too.
 - Language packs now also cover the texts on consoles in away missions, the star charts, engineering, and more of the bridge's labels. Packs made earlier from a translated release lack these: make the pack again to get them.
-- The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering and the program's labels. See the translator guide in `languages/README.md`.
+- Packs made from a translated release now include its pictures: the lettering and buttons of the pause menu, astrogation, the computer, engineering, Tactical and the tricorder. Make the pack again to get them.
+- Films can have subtitles from a language pack (`films/teaser.srt`, the common SubRip format). The German and French releases bring subtitles for 13 films, and packs made from them include these. **Text Off** in the pause menu hides them. The holodeck's film titles are translated too.
+- German language packs now also translate the texts only OpenAFU has: the tooltips and side panels of away missions (Look, Use, Talk, Walk, Put back ...), the wide consoles, and the requests when the ship is hailed. Packs you already installed get them without being made again; a pack's own translations win.
+- Capital umlauts and accents in the library computer's list are shown as capitals with a language pack.
+- The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering, the program's labels, pictures and film subtitles. See the translator guide in `languages/README.md`.
 
 ## 0.3.1-alpha
 

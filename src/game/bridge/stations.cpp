@@ -192,7 +192,7 @@ struct Deck {
     }
     if (s.films.empty()) { label(x+20,70,"No programs",width);return; }
     int ax=ultra?34:253,ay=ultra?381:418;
-    label(ax,ay,"PROGRAM "+two(s.selected+1),111);
+    label(ax,ay,language::pack.get("PROGRAM","panel")+" "+two(s.selected+1),111);
     label(ax+116,ay,s.films[s.selected],ultra?450:277,true,true);
   }
   void engineering(int page) {

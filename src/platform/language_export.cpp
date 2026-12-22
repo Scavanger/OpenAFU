@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "language_export.h"
+#include "afu/language.h"
 #include "afu/away/script_host.h"
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
@@ -77,13 +78,16 @@ bool export_catalogue(const dos::GameFiles& game, const std::filesystem::path& o
                  "Captain, we are being hailed by the planet.", "Captain, we are picking up something from a beacon."})
     ui[s].insert("Interface");
   for (const auto& t : program_text_list()) ui[t.context.empty() ? t.text : t.context + '\x04' + t.text].insert("Label");
+  for (const auto& [context, text] : language::own_text_list())
+    if (context == "panel" && !ui.contains(text)) ui[context + '\x04' + text].insert("Only in OpenAFU");
+    else if (context.empty()) ui[text].insert("Interface");
   // the consoles of the wide layouts, which only OpenAFU has
   for (auto s : {"PREVIOUS DESTINATIONS", "No destinations", "SECTOR", "DEST.", "ARRIVED", "IMPULSE", "WARP", "LY LEFT", "PREVIOUS", "BRIDGE", "VIEW",
                  "SCREEN", "AWAY TEAM", "EQUIPMENT", "CLEAR PAD", "DONE", "AWAY KIT", "Empty", "PROGRAMS", "PLAY", "No programs", "GALAXY", "SYSTEM",
                  "TACTICAL", "TACTICAL   /   VIEW", "SPLIT", "FULL", "RELATIVE POSITION", "TORPEDOES", "PHASERS", "SYSTEMS", "CONN", "ALERT STATUS:"})
     ui[std::string("panel\x04") + s].insert("Wide consoles");
   for (const auto& t : collect_game_texts(game.resource_names(), [&](const std::string& n) { return game.resource(n); }))
-    if (t.context == "console" || t.context == "chart") ui[t.context + '\x04' + t.text].insert(t.place + ". " + t.note);
+    if (t.context == "console" || t.context == "chart" || t.context == "film") ui[t.context + '\x04' + t.text].insert(t.place + ". " + t.note);
   for (const auto& h : bridge::kHotspots) ui[h.name].insert("Bridge");
   if (auto data = game.resource("computer.db")) {
     auto library = bridge::load_library(*data);

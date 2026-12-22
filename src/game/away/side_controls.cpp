@@ -113,8 +113,13 @@ void SideControls::draw(sprite::Layers& layers, LoadedRoom& r, const Panel& pane
     caps = tile(r, make_static(r, "adminmnu.spr", 320, 480), 0, 155, 255, 329, 18);
   }
   const auto& title = heading ? *heading : lit;
-  auto center = [&](int x, int y, const std::string& s, const Font& f) { draw_text(c, f, x - text_width(f, s) / 2, y, s); };
-  auto tab = [&](int x, int y, const std::string& s, const std::string& count = "") {
+  auto shown = [](const std::string& s) { return language::pack.get(s, "panel"); };
+  auto center = [&](int x, int y, const std::string& text, const Font& f) {
+    const std::string s = shown(text);
+    draw_text(c, f, x - text_width(f, s) / 2, y, s);
+  };
+  auto tab = [&](int x, int y, const std::string& text, const std::string& count = "") {
+    const std::string s = shown(text);
     draw_text(c, title, x + 18, y, s);
     const int end = count.empty() ? 165 : 140, start = 23 + text_width(title, s);
     if (!count.empty()) center(x + 154, y + 2, count, art.font);
@@ -170,7 +175,7 @@ void SideControls::draw(sprite::Layers& layers, LoadedRoom& r, const Panel& pane
     if (wide && m.id >= 0 && m.id <= kLaForge) {
       draw_text(c, m.id == active || hover ? lit : art.font, 96, y + 12, names[m.id]);
       if (m.id == active)
-        draw_text(c, art.font, 96, y + 33, "Active");
+        draw_text(c, art.font, 96, y + 33, shown("Active"));
       else
         outline(c, 96, y + 40, 96, 1, 131);
     }
@@ -200,8 +205,8 @@ void SideControls::draw(sprite::Layers& layers, LoadedRoom& r, const Panel& pane
         outline(c, x - 1, y - 2, wide ? 12 : 15, 20, panel.phaser_slot == k ? 144 : 143);
     }
     if (wide) {
-      draw_text(c, art.font, right + 21, 572, "Stun");
-      draw_text(c, art.font, right + 198 - text_width(art.font, "High"), 572, "High");
+      draw_text(c, art.font, right + 21, 572, shown("Stun"));
+      draw_text(c, art.font, right + 198 - text_width(art.font, shown("High")), 572, shown("High"));
     } else {
       constexpr const char* levels[] = {"Stun", "Low", "Medium", "High"};
       center(32, 695, levels[std::clamp(panel.phaser_slot, 0, 15) / 4], lit);

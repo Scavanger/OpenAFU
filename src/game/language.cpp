@@ -3,6 +3,7 @@
 #include "afu/font_letters.h"
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 
 namespace afu::language {
 Pack pack;
@@ -57,6 +58,9 @@ void read_po(Pack& p, std::istream& in) {
   std::string* field = nullptr;
   bool skip = false, bad = false;
   auto finish = [&] {
+    if (id.empty() && context.empty() && p.language.empty())  // the header
+      if (const auto at = value.find("Language: "); at != value.npos && (at == 0 || value[at - 1] == '\n'))
+        p.language = value.substr(at + 10, value.find_first_of("_-@\r\n ", at + 10) - at - 10);
     if (!skip && !id.empty() && !value.empty()) {
       if (bad || value.size() > 4096 || !encode(id) || !encode(value)) ++p.rejected;
       else p.messages[context.empty() ? id : context + '\004' + id] = value;
@@ -100,16 +104,17 @@ void Pack::load(const fs::path& root, std::string text_id, std::string voice_id)
     std::ifstream in(text_dir / name);
     if (in) read_po(*this, in);
   }
+  own = own_texts(language);
 }
 
 std::string Pack::get(const std::string& source, std::string_view context) const {
   if (messages.empty() || source.empty()) return source;
-  if (!context.empty()) {
-    auto it = messages.find(std::string(context) + '\004' + source);
-    if (it != messages.end()) return it->second;
+  const std::string key = context.empty() ? source : std::string(context) + '\004' + source;
+  for (const auto* texts : {&messages, &own}) {
+    if (auto it = texts->find(key); it != texts->end()) return it->second;
+    if (auto it = texts->find(source); it != texts->end()) return it->second;
   }
-  auto it = messages.find(source);
-  return it != messages.end() ? it->second : source;
+  return source;
 }
 
 fs::path Pack::resource(std::string name) const {
@@ -121,12 +126,25 @@ fs::path Pack::resource(std::string name) const {
   fs::path file;
   if ((ext == ".wav" || ext == ".vac") && !voice_dir.empty()) file = voice_dir / "voices" / name;
   if (ext == ".fon" && !text_dir.empty()) file = text_dir / "fonts" / name;
-  if ((ext == ".mrg" || ext == ".img" || ext == ".pic" || ext == ".rm" ||
+  if ((ext == ".mrg" || ext == ".spr" || ext == ".ast" || ext == ".img" || ext == ".pic" || ext == ".rm" ||
        (ext == ".scr" && name.starts_with("sb") && dot == 8 && name.find_first_not_of("0123456789", 2) == dot)) && !text_dir.empty()) file = text_dir / "graphics" / name;
   std::error_code ec;
   if (file.empty() || !fs::is_regular_file(file, ec)) return {};
   auto size = fs::file_size(file, ec);
   return !ec && size && size <= 32 * 1024 * 1024 ? file : fs::path{};
+}
+
+std::vector<Subtitle> Pack::subtitles(const std::string& film) const {
+  std::string name = film.substr(0, film.find('.'));
+  for (auto& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  if (text_dir.empty() || !identifier(name)) return {};
+  std::error_code ec;
+  const auto path = text_dir / "films" / (name + ".srt");
+  if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) > 1024 * 1024 || ec) return {};
+  std::ifstream in(path, std::ios::binary);
+  auto list = parse_srt(std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+  std::erase_if(list, [](Subtitle& s) { return s.text.size() > 4096 || !encode(s.text); });
+  return list;
 }
 
 std::string action(const std::string& verb, const std::string& item,

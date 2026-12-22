@@ -169,6 +169,10 @@ std::string row_text(const std::string& s) {
   for (char& ch : out) {
     const unsigned char b = static_cast<unsigned char>(ch);
     if (!(b & 0x80)) { ch = char(std::toupper(b)); continue; }
+    if (!language::pack.messages.empty()) {  // a language pack's texts are Latin-1
+      if (b >= 0xe0 && b != 0xf7 && b != 0xff) ch = char(b - 0x20);
+      continue;
+    }
     if (b == 0x81) ch = char(0x9a);
     else if (b == 0x82 || b == 0x88 || b == 0x89 || b == 0x8a) ch = 'E';
     else if (b == 0x83 || b == 0x85) ch = 'A';

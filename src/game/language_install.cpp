@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char* kTexts[] = {"dialogue.po", "interface.po", "actions.po", "captions.po"};
-constexpr const char* kFolders[] = {"graphics", "fonts", "voices"};
+constexpr const char* kFolders[] = {"graphics", "fonts", "voices", "films"};
 
 std::string lower_extension(const fs::path& p) {
   const auto u = p.extension().u8string();
@@ -51,7 +51,7 @@ bool is_pack(const fs::path& folder) {
     if (fs::is_directory(folder / name, ec))
       for (const auto& e : fs::directory_iterator(folder / name, ec)) {
         const std::string ext = lower_extension(e.path());
-        for (const char* known : {".mrg", ".img", ".pic", ".rm", ".scr", ".fon", ".wav", ".vac"}) if (ext == known) return true;
+        for (const char* known : {".mrg", ".spr", ".ast", ".img", ".pic", ".rm", ".scr", ".fon", ".wav", ".vac", ".srt"}) if (ext == known) return true;
       }
   return false;
 }
@@ -78,7 +78,8 @@ Installed install_pack(const fs::path& folder, const fs::path& languages) {
     for (const auto& e : fs::directory_iterator(folder / sub, ec)) {
       const std::string ext = lower_extension(e.path());
       const bool known = std::string_view(sub) == "fonts" ? ext == ".fon" : std::string_view(sub) == "voices" ? ext == ".wav" || ext == ".vac"
-                         : ext == ".mrg" || ext == ".img" || ext == ".pic" || ext == ".rm" || ext == ".scr";
+                         : std::string_view(sub) == "films" ? ext == ".srt"
+                         : ext == ".mrg" || ext == ".spr" || ext == ".ast" || ext == ".img" || ext == ".pic" || ext == ".rm" || ext == ".scr";
       std::error_code e2;
       if (known && e.is_regular_file(e2) && !copy(e.path(), to / sub)) return failed(to, "The pack could not be copied.");
     }
@@ -87,7 +88,7 @@ Installed install_pack(const fs::path& folder, const fs::path& languages) {
   Pack pack;
   pack.load(languages, id, "original");
   Installed out{id, {}, false, fs::is_directory(to / "voices", ec)};
-  out.text = !pack.messages.empty() || fs::is_directory(to / "graphics", ec) || fs::is_directory(to / "fonts", ec);
+  out.text = !pack.messages.empty() || fs::is_directory(to / "graphics", ec) || fs::is_directory(to / "fonts", ec) || fs::is_directory(to / "films", ec);
   if (!out.text && !out.voices) return failed(to, "The pack has no translations that can be used.");
   out.message = std::to_string(pack.messages.size()) + " translations installed.";
   if (pack.rejected) out.message += " " + std::to_string(pack.rejected) + " entries cannot be used and stay in the original language.";
@@ -126,7 +127,7 @@ std::string guess_language(const std::vector<GameText>& texts) {
   return most * 20 > words && most > second + second / 2 ? best : std::string();
 }
 
-Installed install_translation(const std::vector<GameText>& original, const std::vector<GameText>& translated, const fs::path& languages, const ProgramTexts& labels) {
+Installed install_translation(const std::vector<GameText>& original, const std::vector<GameText>& translated, const fs::path& languages, const ProgramTexts& labels, const PackAssets& assets) {
   if (guess_language(original) != "en") return failed({}, "The game selected in the launcher must be the English release.");
   const std::string language = guess_language(translated);
   if (language == "en") return failed({}, "This is the English release too. Choose a translated one.");
@@ -151,6 +152,7 @@ Installed install_translation(const std::vector<GameText>& original, const std::
   if (!fs::create_directories(to, ec)) return failed({}, "The languages folder cannot be written to.");
   std::string lines;
   for (const auto& l : report.lines) lines += l + "\n";
+  for (const auto& l : assets.lines) lines += l + "\n";
   auto save = [&](const std::string& name, const std::string& text) {
     std::ofstream out(to / name, std::ios::binary);
     out << text;
@@ -158,11 +160,15 @@ Installed install_translation(const std::vector<GameText>& original, const std::
     return bool(out);
   };
   for (const auto& [name, po] : files) if (!save(name, write_po(po))) return failed(to, "The pack could not be written.");
+  if (!write_assets(to, assets.files)) return failed(to, "The pack could not be written.");
   if (!save("import-report.txt", lines)) return failed(to, "The pack could not be written.");
   Pack pack;
   pack.load(languages, id, "original");
   if (pack.messages.empty()) return failed(to, "The pack could not be read back.");
-  return {id, std::to_string(pack.messages.size()) + " translations are ready.", true, false};
+  std::string done = std::to_string(pack.messages.size()) + " translations";
+  if (assets.pictures) done += ", " + std::to_string(assets.pictures) + " picture files";
+  if (assets.films) done += ", " + std::to_string(assets.films) + " film subtitles";
+  return {id, done + " are ready.", true, false};
 }
 
 }  // namespace afu::language

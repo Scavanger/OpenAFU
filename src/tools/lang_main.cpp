@@ -4,9 +4,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "afu/asset_import.h"
 #include "afu/dos/game_files.h"
 #include "afu/language.h"
 #include "afu/program_texts.h"
@@ -20,13 +22,15 @@ int usage() {
   std::puts("afu-lang import <English game> <translated game> <pack folder> [--lang xx] [--update]\n"
             "    makes a language pack from a translated release of the game\n"
             "<game>: the game's folder, CD drive, or CD image\n"
-            "--update: import into an existing pack; its translations stay where the release has none");
+            "--update: import into an existing pack; its translations stay where the release has none, and its\n"
+            "    pictures and subtitles stay as they are");
   return 2;
 }
 
-bool collect(const std::string& where, std::vector<afu::GameText>& out, std::vector<std::uint8_t>& program) {
+bool collect(const std::string& where, std::vector<afu::GameText>& out, std::vector<std::uint8_t>& program,
+             std::shared_ptr<afu::dos::GameFiles>& game) {
   std::string report;
-  const auto game = afu::dos::GameFiles::detect(fs::path(where), report);
+  game = afu::dos::GameFiles::detect(fs::path(where), report);
   if (!game) { std::fprintf(stderr, "%s: %s\n", where.c_str(), report.c_str()); return false; }
   std::printf("%s\n", report.c_str());
   out = afu::collect_game_texts(game->resource_names(), [&](const std::string& n) { return game->resource(n); });
@@ -85,7 +89,8 @@ int main(int argc, char** argv) {
   }
   std::vector<afu::GameText> original, translated;
   std::vector<std::uint8_t> program_here, program_there;
-  if (!collect(args[1], original, program_here) || !collect(args[2], translated, program_there)) return 1;
+  std::shared_ptr<afu::dos::GameFiles> here, there;
+  if (!collect(args[1], original, program_here, here) || !collect(args[2], translated, program_there, there)) return 1;
   const afu::ProgramTexts labels = afu::pair_program_texts(program_here, program_there);
   std::printf("%zu labels from the programs, %zu not found\n", labels.original.size(), labels.missing);
   original.insert(original.end(), labels.original.begin(), labels.original.end());
@@ -105,7 +110,12 @@ int main(int argc, char** argv) {
                         std::to_string(report.unsure) + " unsure, " + std::to_string(report.unusable) + " left out; " +
                         std::to_string(report.ambiguous) + " texts translated in several ways\n";
   if (update) summary += std::to_string(kept) + " translations kept from the pack as it was\n";
+  const afu::PackAssets assets = afu::import_assets(here->resource_names(), [&](const std::string& n) { return here->resource(n); },
+                                                    there->resource_names(), [&](const std::string& n) { return there->resource(n); });
+  if (!afu::write_assets(folder, assets.files)) { std::fprintf(stderr, "cannot write the pictures and subtitles\n"); return 1; }
+  summary += std::to_string(assets.pictures) + " picture files, " + std::to_string(assets.films) + " film subtitles\n";
   std::string text = summary;
+  for (const auto& l : assets.lines) text += l + "\n";
   for (const auto& l : report.lines) text += l + "\n";
   if (!save(folder / "import-report.txt", text)) return 1;
   std::fputs(summary.c_str(), stdout);

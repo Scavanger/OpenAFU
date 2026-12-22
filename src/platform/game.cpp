@@ -56,6 +56,7 @@
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
 #include "film_player.h"
+#include "film_subtitles.h"
 #include "watchdog.h"
 #include "combat_screen.h"
 #include "display.h"
@@ -488,7 +489,7 @@ static bool choose_game(bool exporting) {
           id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != id.npos) continue;
       if (fs::is_regular_file(dir / "captions.po", lang_error) || fs::is_regular_file(dir / "dialogue.po", lang_error) || fs::is_regular_file(dir / "interface.po", lang_error) ||
           fs::is_regular_file(dir / "actions.po", lang_error) || fs::is_directory(dir / "graphics", lang_error) ||
-          fs::is_directory(dir / "fonts", lang_error)) choice.text_packs.push_back(id);
+          fs::is_directory(dir / "fonts", lang_error) || fs::is_directory(dir / "films", lang_error)) choice.text_packs.push_back(id);
       if (fs::is_directory(dir / "voices", lang_error)) choice.voice_packs.push_back(id);
     }
     std::sort(choice.text_packs.begin()+1, choice.text_packs.end());
@@ -1082,8 +1083,14 @@ static int session(int argc, char** argv) {
     if (const char* sk = SDL_getenv("AFU_FILMSKIP")) skip_at = std::atoi(sk);  // tests: Esc after n ms
     const Uint64 film_start = SDL_GetTicks();
     if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
+    // the language pack's subtitles (the pause menu's TEXT turns them off, as it does the captions)
+    afu::FilmSubtitles subtitles(text_on ? afu::language::pack.subtitles(name) : std::vector<afu::Subtitle>{}, folders, r.palette, g.display.enhanced());
+    if (subtitles) opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
     watchdog->hold(true);
-    const afu::FilmResult res = afu::play_film(window, [](const std::uint32_t* p, int w, int h) { g.display.present(p, w, h); }, sound_device, std::move(*f), opt);
+    const afu::FilmResult res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
+      if (subtitles) subtitles.draw(p, w, h);
+      g.display.present(p, w, h);
+    }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
@@ -4654,7 +4661,7 @@ static int session(int argc, char** argv) {
         holo.ids.clear();
         for (std::size_t k = 0; k < movies.size() && titles.size() < 0x28; ++k)  // 0x19e34: seen ones, at most 40
           if (k < host.movie_seen.size() && host.movie_seen[k]) {
-            titles.push_back(movies[k].comment);
+            titles.push_back(afu::language::pack.get(movies[k].comment, "film"));
             holo.ids.push_back(movies[k].id);
           }
         if (art) {
@@ -4931,7 +4938,7 @@ static int session(int argc, char** argv) {
           }
         }
         if (!tip.empty()) {
-          tip = afu::language::pack.get(tip);
+          tip = afu::language::pack.get(tip, "panel");
           const int w = text_width(art->font,tip)+24;
           const int tx = layout.bounds(afu::sprite::Layout::Area::Canvas).place(mouse_x > 320 ? mouse_x-w-42 : mouse_x+32,w);
           const int ty = std::clamp(mouse_y-16,0,444);
