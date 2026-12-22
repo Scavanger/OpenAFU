@@ -43,7 +43,23 @@ All directories are optional. Use lowercase asset filenames. The text selection 
 - **fonts/** accepts native .fon files with the same height and at least the original character range. Text is converted from UTF-8 to single-byte Latin-1 for the bitmap renderer. German umlauts and sharp s are provided for the English dialogue fonts. Other accented letters require appropriate font glyphs. Use straight quotation marks. This version does not support arbitrary Unicode scripts or right-to-left layout.
 - **voices/** accepts WAV or native VAC. For example, use `voices/fe000263.wav` to replace the matching .vac. OpenAFU converts WAV to 22,050 Hz mono and uses the replacement duration. WAV takes precedence over VAC, then the original recording. Use uncompressed PCM WAV and keep replacements under 32 MiB. Film soundtracks and audio embedded in sprites are separate.
 
-These templates cover the conversation and description records read by the exporter and a selection of engine labels. Some script-generated text, logs, Tactical displays, the launcher and films remain outside the catalogue. The exporter does not convert a German patch into a complete language pack.
+These templates cover the conversation and description records read by the exporter and a selection of engine labels. Some script-generated text, logs, Tactical displays, the launcher and films remain outside the catalogue. To convert a release that is already translated, see below.
+
+## From a translated release
+
+If you own the game in English and in another language, `afu-lang` makes a pack from the two. Run it from the OpenAFU folder:
+
+```
+afu-lang import <English game> <translated game> languages/de
+```
+
+Each game is a folder, CD drive or CD image. The folder of a translation patch works too if it holds the whole game data (`STTNG.OVL` and `STTNG.ZIP`). The pack covers conversations, descriptions, object names, actions and the library computer. Labels such as "Look at" and the pause menu are not imported: add them to interface.po and actions.po.
+
+- The texts are paired by their place in the game, not by their wording. `import-report.txt` in the pack lists what needs a look: entries marked fuzzy because other data differs there, texts translated in several ways, and texts left out because they contain a character packs cannot show.
+- An existing pack is not touched unless you add `--update`. Then the release's texts replace those in the pack, and your own translations stay where the release has none.
+- The letters added to the game's fonts are the German ones. Other accented letters need a font in `fonts/`.
+
+The translation of a release belongs to its owners. Keep an imported pack for your own use.
 
 ## Diagnostics
 

@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions and the library computer. See the translator guide in `languages/README.md`.
+
 ## 0.3.1-alpha
 
 - Choose text and voices independently in the launcher. OpenAFU now reads optional PO translations, captions for standalone announcements, bitmap graphics, fonts and WAV or VAC recordings. Includes a partial German example and a template exporter for translators.
