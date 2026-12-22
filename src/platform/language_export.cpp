@@ -4,6 +4,7 @@
 #include "afu/bridge/bridge.h"
 #include "afu/bridge/computer.h"
 #include "afu/conversation.h"
+#include "afu/program_texts.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -37,11 +38,13 @@ bool write(const std::filesystem::path& path, const Catalogue& entries) {
   for (const auto& [id, refs] : entries) {
     if (id.find_first_not_of(" \r\n\t") == id.npos) continue;
     if (std::any_of(id.begin(), id.end(), [](unsigned char c) {
-          return (c >= 127 && c < 160) || (c < 32 && c != '\n' && c != '\r' && c != '\t');
+          return (c >= 127 && c < 160) || (c < 32 && c != '\n' && c != '\r' && c != '\t' && c != 4);
         })) continue;
     out << '\n';
     for (const auto& r : refs) out << "#. " << r << '\n';
-    out << "msgid \"" << escape(id) << "\"\nmsgstr \"\"\n";
+    const auto context = id.find('\x04');  // as in Pack::messages
+    if (context != id.npos) out << "msgctxt \"" << escape(id.substr(0, context)) << "\"\n";
+    out << "msgid \"" << escape(context == id.npos ? id : id.substr(context + 1)) << "\"\nmsgstr \"\"\n";
   }
   out.close();
   return bool(out);
@@ -73,6 +76,14 @@ bool export_catalogue(const dos::GameFiles& game, const std::filesystem::path& o
                  "Captain, we are being hailed.", "Captain, we are picking up something on a subspace frequency.",
                  "Captain, we are being hailed by the planet.", "Captain, we are picking up something from a beacon."})
     ui[s].insert("Interface");
+  for (const auto& t : program_text_list()) ui[t.context.empty() ? t.text : t.context + '\x04' + t.text].insert("Label");
+  // the consoles of the wide layouts, which only OpenAFU has
+  for (auto s : {"PREVIOUS DESTINATIONS", "No destinations", "SECTOR", "DEST.", "ARRIVED", "IMPULSE", "WARP", "LY LEFT", "PREVIOUS", "BRIDGE", "VIEW",
+                 "SCREEN", "AWAY TEAM", "EQUIPMENT", "CLEAR PAD", "DONE", "AWAY KIT", "Empty", "PROGRAMS", "PLAY", "No programs", "GALAXY", "SYSTEM",
+                 "TACTICAL", "TACTICAL   /   VIEW", "SPLIT", "FULL", "RELATIVE POSITION", "TORPEDOES", "PHASERS", "SYSTEMS", "CONN", "ALERT STATUS:"})
+    ui[std::string("panel\x04") + s].insert("Wide consoles");
+  for (const auto& t : collect_game_texts(game.resource_names(), [&](const std::string& n) { return game.resource(n); }))
+    if (t.context == "console" || t.context == "chart") ui[t.context + '\x04' + t.text].insert(t.place + ". " + t.note);
   for (const auto& h : bridge::kHotspots) ui[h.name].insert("Bridge");
   if (auto data = game.resource("computer.db")) {
     auto library = bridge::load_library(*data);

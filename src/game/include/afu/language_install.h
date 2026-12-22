@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "afu/program_texts.h"
 #include "afu/text_import.h"
 
 namespace afu::language {
@@ -23,7 +24,8 @@ Installed install_pack(const std::filesystem::path& folder, const std::filesyste
 
 // "en", "de", "fr", "es" or "it" by the texts' most common words; empty if none stands out.
 std::string guess_language(const std::vector<GameText>& texts);
+// `labels`: from the two releases' programs. Those of the example pack for that language come first.
 Installed install_translation(const std::vector<GameText>& original, const std::vector<GameText>& translated,
-                              const std::filesystem::path& languages);
+                              const std::filesystem::path& languages, const ProgramTexts& labels = {});
 
 }  // namespace afu::language

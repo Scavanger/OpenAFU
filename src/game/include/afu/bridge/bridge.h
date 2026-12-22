@@ -53,6 +53,11 @@ std::vector<SensorRecord> parse_sensor_records(const std::vector<std::uint8_t>& 
 // 0x65544 writing: a 0 byte, then for each record its size, header, title and text (each ending in 0)
 std::vector<std::uint8_t> build_sensor_block(const std::vector<SensorRecord>& records);
 
+struct BridgeScreen;
+// The destination as it is shown: in the language pack's language, looked up by its whole name when a record has it
+// (the ship's state keeps only 19 letters).
+std::string shown_destination(const BridgeScreen& b);
+
 struct BridgeScreen {
   std::vector<IndexedBitmap> transp, sensor;      // transp.mrg, sensor.mrg
   std::optional<Font> font;                       // font2.fon (the panel's blue writing)

@@ -126,14 +126,15 @@ std::string guess_language(const std::vector<GameText>& texts) {
   return most * 20 > words && most > second + second / 2 ? best : std::string();
 }
 
-Installed install_translation(const std::vector<GameText>& original, const std::vector<GameText>& translated, const fs::path& languages) {
+Installed install_translation(const std::vector<GameText>& original, const std::vector<GameText>& translated, const fs::path& languages, const ProgramTexts& labels) {
   if (guess_language(original) != "en") return failed({}, "The game selected in the launcher must be the English release.");
   const std::string language = guess_language(translated);
   if (language == "en") return failed({}, "This is the English release too. Choose a translated one.");
   ImportReport report;
   auto files = import_translation(original, translated, language.empty() ? "und" : language, report);
   if (report.translated * 2 < report.places) return failed({}, "Too few of its texts belong to those of your game: no pack was made.");
-  // labels a release keeps in its program ("Look at", the pause menu): from the example pack for that language
+  // labels a release keeps in its program ("Look at", the pause menu): from the example pack for that language,
+  // then from the program itself
   if (!language.empty())
     for (auto& [name, po] : files) {
       if (name == "dialogue.po") continue;
@@ -141,6 +142,9 @@ Installed install_translation(const std::vector<GameText>& original, const std::
       const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
       if (const auto sample = parse_po(text)) keep_translations(po, *sample);
     }
+  ImportReport label_report;
+  for (const auto& [name, po] : import_translation(labels.original, labels.translated, language.empty() ? "und" : language, label_report))
+    keep_translations(files[name], po);
   const std::string id = free_id(languages, language.empty() ? "imported" : language);
   const fs::path to = languages / id;
   std::error_code ec;

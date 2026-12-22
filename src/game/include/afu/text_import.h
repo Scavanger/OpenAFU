@@ -19,7 +19,7 @@ using GameFileReader = std::function<std::optional<std::vector<std::uint8_t>>(co
 struct GameText {
   std::string file;     // the pack's file it belongs to: dialogue.po, interface.po or actions.po
   std::string text;     // as in the game's files
-  std::string context;  // what the engine looks it up under: "object", "computer", "action", or empty
+  std::string context;  // what the engine looks it up under: "object", "computer", "action", "console", "chart" ..., or empty
   std::string voice;    // the voice file spoken with it, if there is exactly one
   std::string place;    // where it is: the same in every language's release
   std::string check;    // the engine's other fields there: the same in every language's release
@@ -32,7 +32,7 @@ std::string cp437_to_utf8(std::string_view text);
 // The line of a conversation as it is shown (step.cpp): without the voice codes some end in.
 std::string conversation_line(const std::string& raw);
 
-// Conversations, objects and their descriptions, and the library computer. `names`: all of the game's files.
+// Conversations, objects and their descriptions, the library computer, consoles and the star charts' names. `names`: all of the game's files.
 std::vector<GameText> collect_game_texts(const std::vector<std::string>& names, const GameFileReader& read);
 
 struct ImportReport {

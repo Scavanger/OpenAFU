@@ -7,10 +7,13 @@
 #include <string>
 #include <vector>
 
+#include "afu/away/screen_text.h"
+#include "afu/chart_text.h"
 #include "afu/font_letters.h"
 #include "afu/language.h"
 #include "afu/language_install.h"
 #include "afu/po.h"
+#include "afu/program_texts.h"
 #include "afu/text_import.h"
 
 namespace fs = std::filesystem;
@@ -172,7 +175,59 @@ static void test_install() {
   fs::remove_all(root, ec);
 }
 
+static void test_consoles() {
+  const std::string file = "# Rec X\r\n   0  10  20 120 8  6     @ONE@\r\n#\r\n 1 1 2 3 4 7\r\n@\r\nTwo\r\nThree@\r\nnonsense @skipped@\r\n\x1a\r\n 2 1 1 1 1 1 @after the end@";
+  const auto t = away::parse_screen_texts({file.begin(), file.end()});
+  CHECK(t.size() == 2);
+  if (t.size() != 2) return;
+  CHECK(t[0].record == 0 && t[0].x == 10 && t[0].y == 20 && t[0].w == 120 && t[0].h == 8 && t[0].font == 6 && t[0].text == "ONE");
+  CHECK(t[1].record == 1 && t[1].font == 7 && t[1].text == "\nTwo\nThree");
+}
+
+static void test_pairing() {
+  // equal texts hold the others in place; where the numbers differ nothing is guessed
+  const auto p = pair_texts({"a.c", "Yes", "No", "b.c", "One", "Two", "c.c", "End"}, {"a.c", "Ja", "Nein", "b.c", "Eins", "c.c", "Ende"});
+  CHECK((p == std::vector<int>{0, 1, 2, 3, -1, -1, 5, 6}));
+  CHECK(pair_texts({}, {"x"}).empty());
+  const auto none = pair_program_texts({1, 2, 3}, {});
+  CHECK(none.original.empty() && none.translated.empty());
+}
+
+static void test_charts() {
+  auto& pack = language::pack;
+  pack = {};
+  const std::string star = "This is a class G2 star with an absolute magnitude of 4.5.  It possesses 3 planets, 2 of which are known to be inhabited.  Outpost 9 orbits this system.  ";
+  CHECK(language::chart(star) == star);
+  auto add = [&](const char* id, const char* text) { pack.messages[std::string("chart\x04") + id] = text; };
+  add("This is a class {class} star with an absolute magnitude of {magnitude}.", "Stern {class}, Helligkeit {magnitude}.");
+  add("It possesses {count} planets, {inhabited} of which are known to be inhabited.", "{inhabited} von {count} Planeten sind bewohnt.");
+  add("Outpost 9", "Posten 9");
+  CHECK(language::chart(star) == "Stern G2, Helligkeit 4.5.  2 von 3 Planeten sind bewohnt.  Posten 9 orbits this system.  ");
+  CHECK(language::chart("This is a class M1 star with an absolute magnitude of -1.2.  ") == "Stern M1, Helligkeit -1.2.  ");
+  CHECK(language::chart("Outpost 9") == "Posten 9" && language::chart("Outpost 91") == "Outpost 91");
+  add("Known zone of influence: {count} light-year", "Zone: {count} Lichtjahr");
+  add("Known zone of influence: {count} light-years", "Zone: Lichtjahre");  // lacks its placeholder: not used
+  CHECK(language::chart("Known zone of influence: 1 light-year") == "Zone: 1 Lichtjahr");
+  CHECK(language::chart("Known zone of influence: 5 light-years") == "Known zone of influence: 5 light-years");
+  add("{place}: Extreme Radiation & Subspace Distortion danger -- avoid !", "Gefahr bei {place}!");
+  CHECK(language::chart("Outpost 9: Extreme Radiation & Subspace Distortion danger -- avoid !  Known zone of influence: 1 light-year") == "Gefahr bei Posten 9!  Zone: 1 Lichtjahr");
+  pack = {};
+  // German puts the verb last
+  const std::vector<GameText> en = {{"actions.po", "open {item} with {target}", "action", "", "1", "", ""}, {"actions.po", "take {item}", "action", "", "2", "", ""}};
+  const std::vector<GameText> de = {{"actions.po", "\x94" "ffnen {item} mit {target}", "action", "", "1", "", ""}, {"actions.po", "nehmen {item}", "action", "", "2", "", ""}};
+  ImportReport r;
+  auto files = import_translation(en, de, "de", r);
+  const auto& e = files["actions.po"].entries;
+  CHECK(e.size() == 2 && e[0].text == "{item} mit {target} \xc3\xb6" "ffnen" && e[1].text == "{item} nehmen");
+  ImportReport other;
+  files = import_translation(en, de, "nl", other);
+  CHECK(files["actions.po"].entries[1].text == "nehmen {item}");
+}
+
 int main() {
+  test_consoles();
+  test_pairing();
+  test_charts();
   test_letters();
   test_install();
   test_po();

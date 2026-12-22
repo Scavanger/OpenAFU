@@ -9,6 +9,7 @@
 
 #include "afu/dos/game_files.h"
 #include "afu/language.h"
+#include "afu/program_texts.h"
 #include "afu/text_import.h"
 
 namespace fs = std::filesystem;
@@ -23,12 +24,13 @@ int usage() {
   return 2;
 }
 
-bool collect(const std::string& where, std::vector<afu::GameText>& out) {
+bool collect(const std::string& where, std::vector<afu::GameText>& out, std::vector<std::uint8_t>& program) {
   std::string report;
   const auto game = afu::dos::GameFiles::detect(fs::path(where), report);
   if (!game) { std::fprintf(stderr, "%s: %s\n", where.c_str(), report.c_str()); return false; }
   std::printf("%s\n", report.c_str());
   out = afu::collect_game_texts(game->resource_names(), [&](const std::string& n) { return game->resource(n); });
+  program = game->program();
   std::printf("  %zu texts\n", out.size());
   if (out.empty()) std::fprintf(stderr, "%s: no texts found\n", where.c_str());
   return !out.empty();
@@ -82,7 +84,12 @@ int main(int argc, char** argv) {
     before[name] = std::move(*po);
   }
   std::vector<afu::GameText> original, translated;
-  if (!collect(args[1], original) || !collect(args[2], translated)) return 1;
+  std::vector<std::uint8_t> program_here, program_there;
+  if (!collect(args[1], original, program_here) || !collect(args[2], translated, program_there)) return 1;
+  const afu::ProgramTexts labels = afu::pair_program_texts(program_here, program_there);
+  std::printf("%zu labels from the programs, %zu not found\n", labels.original.size(), labels.missing);
+  original.insert(original.end(), labels.original.begin(), labels.original.end());
+  translated.insert(translated.end(), labels.translated.begin(), labels.translated.end());
 
   afu::ImportReport report;
   auto files = afu::import_translation(original, translated, language, report);

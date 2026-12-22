@@ -21,7 +21,7 @@ On **Game Source**, click **Text** to cycle through the available packs. **Voice
 | File | Contents |
 | --- | --- |
 | dialogue.po | Conversation choices, spoken dialogue and object descriptions. Comments identify sources and voice clips when known. |
-| interface.po | Object names, library computer entries, bridge labels, requests, pause headings and tooltips. Some object names are internal. |
+| interface.po | Object names, library computer entries, texts on consoles, star charts, engineering, bridge labels, requests, pause headings and tooltips. Some object names are internal. |
 | actions.po | Full action sentences. Keep each placeholder exactly once, in whatever order the language requires. |
 | captions.po | Optional subtitles keyed by lowercase voice filenames for standalone announcements, such as computer greetings. The pause menu's Text option controls these captions. Regular dialogue uses dialogue.po. |
 | resources.txt | Reference list of asset names from your copy. No need to install it. |
@@ -33,7 +33,9 @@ msgid "Use {item} on {target}"
 msgstr "{item} bei {target} anwenden"
 ```
 
-The source string must match exactly, including spacing and punctuation. A plain translation applies to every identical string. To distinguish a particular recording, add an entry with its lowercase filename as `msgctxt`. Other supported contexts are `computer`, `choice`, `object`, `action` and `caption`. A contextual translation wins over a plain one. Avoid conflicting entries across files. Empty, fuzzy and unsupported entries fall back to the game. The reader handles singular entries, multiline strings, escaped quotes, backslashes, tabs and line breaks. Plural rules and compiled catalogues are unsupported.
+The source string must match exactly, including spacing and punctuation. A plain translation applies to every identical string. To distinguish a particular recording, add an entry with its lowercase filename as `msgctxt`. Other supported contexts are `computer`, `choice`, `object`, `action`, `caption`, `console` (texts scripts write on a console: keep the line breaks), `chart` (star charts), `engineering`, `contact` (the request to hail a ship) and `panel` (the ship stations of the wide layouts). A contextual translation wins over a plain one. Avoid conflicting entries across files. Empty, fuzzy and unsupported entries fall back to the game. The reader handles singular entries, multiline strings, escaped quotes, backslashes, tabs and line breaks. Plural rules and compiled catalogues are unsupported.
+
+The star charts put their descriptions together from whole sentences such as `This is a class {class} star with an absolute magnitude of {magnitude}.` Keep each placeholder exactly once, in whatever order the language requires. The names that stand in for `{place}` and `{unit}` are entries of their own. A sentence that lacks a placeholder is shown in English.
 
 ## Art, fonts and recordings
 
@@ -43,7 +45,7 @@ All directories are optional. Use lowercase asset filenames. The text selection 
 - **fonts/** accepts native .fon files with the same height and at least the original character range. Text is converted from UTF-8 to single-byte Latin-1 for the bitmap renderer. The accented letters of Western European languages are made from the English fonts' own letters. Letters outside Latin-1, such as œ, are not possible. Use straight quotation marks. This version does not support arbitrary Unicode scripts or right-to-left layout.
 - **voices/** accepts WAV or native VAC. For example, use `voices/fe000263.wav` to replace the matching .vac. OpenAFU converts WAV to 22,050 Hz mono and uses the replacement duration. WAV takes precedence over VAC, then the original recording. Use uncompressed PCM WAV and keep replacements under 32 MiB. Film soundtracks and audio embedded in sprites are separate.
 
-These templates cover the conversation and description records read by the exporter and a selection of engine labels. Some script-generated text, logs, Tactical displays, the launcher and films remain outside the catalogue. To convert a release that is already translated, see below.
+These templates cover the conversation and description records read by the exporter, consoles, star charts, engineering and a selection of engine labels. Headings that are part of a picture (ASTROGATION, POWER) need a replacement in graphics. Some script-generated text, logs, Tactical displays, the launcher and films remain outside the catalogue. To convert a release that is already translated, see below.
 
 ## From a translated release
 
@@ -55,7 +57,7 @@ The command line does the same with more control. Run it from the OpenAFU folder
 afu-lang import <English game> <translated game> languages/de
 ```
 
-Each game is a folder, CD drive or CD image. The folder of a translation patch works too if it holds the whole game data (`STTNG.OVL` and `STTNG.ZIP`). The pack covers conversations, descriptions, object names, actions and the library computer. Labels such as "Look at" and the pause menu are not imported: add them to interface.po and actions.po. For German, the launcher takes them from the example pack.
+Each game is a folder, CD drive or CD image. The folder of a translation patch works too if it holds the whole game data (`STTNG.OVL` and `STTNG.ZIP`). The pack covers conversations, descriptions, object names, actions, the library computer, consoles, the star charts, engineering, and labels such as "Look at" and the pause menu, which are read from the two programs (`STTNG.OVL`). Where the German example pack has a label, the launcher takes it from there. The sentences of the star charts are known for the German and French releases; for others they stay in English and can be added by hand.
 
 - The texts are paired by their place in the game, not by their wording. `import-report.txt` in the pack lists what needs a look: entries marked fuzzy because other data differs there, texts translated in several ways, and texts left out because they contain a character packs cannot show.
 - `afu-lang` does not touch an existing pack unless you add `--update`. Then the release's texts replace those in the pack, and your own translations stay where the release has none.

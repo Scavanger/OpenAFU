@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/bridge/ship_console.h"
+#include "afu/chart_text.h"
+#include "afu/language.h"
 #include "afu/away/panel.h"
 
 #include <algorithm>
@@ -45,6 +47,7 @@ struct Painter {
   }
   void text(int x, int y, std::string s, int width, bool bright = false, bool center = false, bool head = false) {
     const auto& f = head ? title : bright ? lit : blue;
+    s = language::pack.get(s,"panel");
     while (!s.empty() && text_width(f,s) > width) s.pop_back();
     const int w = text_width(f,s);
     if (center) x += (width-w)/2;
@@ -249,7 +252,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
     const auto& deck = b.talk.on ? scratch_ : source;
     const int sector = sector_of(b.ship);
     const auto name = sector >= 0 && sector < int(b.sectors.size()) ? b.sectors[sector] : "-";
-    const auto dest = b.ship.destination.empty() ? "-" : b.ship.destination;
+    const auto dest = b.ship.destination.empty() ? "-" : shown_destination(b);
     const auto speed = decimal(b.ship.warp / (b.ship.impulse ? 10. : 100.));
     const auto distance = decimal(b.ship.travelling ? std::max(0.,(1.-b.ship.progress)*b.ship.length) : 0.);
     const int count = int(b.records.size());
@@ -266,15 +269,15 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
         p.border(x,370,w,23);
         p.text(x+5,373,text,w-8,bright);
       };
-      field(113,147,"SECTOR: "+name);
-      field(259,148,(b.ship.travelling ? "DEST: " : "ARR: ")+dest);
-      field(406,94,(b.ship.impulse ? "IMPL: " : "WARP: ")+speed,true);
+      field(113,147,language::pack.get("SECTOR:")+" "+name);
+      field(259,148,language::pack.get(b.ship.travelling ? "DEST:" : "ARR:")+" "+dest);
+      field(406,94,language::pack.get(b.ship.impulse ? "IMPL:" : "WARP:")+" "+speed,true);
       field(499,118,"LEFT: "+distance+" LY",true);
       bool over = button(113,394,504,26,Action::History);
       p.border(113,395,504,23);
       p.text(119,398,"PREVIOUS DESTINATIONS",201,over);
       p.fill(324,396,1,21,blue);
-      p.text(338,398,count ? b.records[current_].title : "-",235,true);
+      p.text(338,398,count ? language::chart(b.records[current_].title) : "-",235,true);
       p.fill(577,396,1,21,blue);
       p.arrow(596,403,modal());
     } else {
@@ -300,7 +303,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
         int k = i == 2 && current_ > 2 ? current_ : i;
         int y = 65+42*i;
         p.fill(761,y,77,1,blue);
-        auto s = b.records[k].title;
+        auto s = language::chart(b.records[k].title);
         auto split = s.find(' ');
         if (text_width(art.font,s) > 77 && split != std::string::npos) {
           p.text(762,y+4,s.substr(0,split),77,k==current_);
@@ -344,7 +347,7 @@ void ShipConsole::draw(sprite::Layers& layers, const Canvas& source, away::Loade
         bool over = button(x+8,yy,247,30,Action::Record,k);
         p.fill(x+12,yy,242,1,blue);
         p.text(x+16,yy+7,std::to_string(k+1),31);
-        p.text(x+52,yy+7,b.records[k].title,201,over || k==current_);
+        p.text(x+52,yy+7,language::chart(b.records[k].title),201,over || k==current_);
       }
       if (limit_) for (int i : {0,1}) {
         int yy = y + (i ? h-40 : 40);

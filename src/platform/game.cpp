@@ -2599,9 +2599,9 @@ static int session(int argc, char** argv) {
           say("No records", -1, -1, -1);
           break;
         }
-        BridgeMenu m{4, 10, 10, {"Previous conversation"}, {0}};
+        BridgeMenu m{4, 10, 10, {afu::language::pack.get("Previous conversation")}, {0}};
         for (int k = 1; k < n; ++k) {
-          m.items.push_back("Conversation " + std::to_string(k));
+          m.items.push_back(afu::language::pack.get("Conversation") + " " + std::to_string(k));
           m.values.push_back(k);
         }
         bmenu = m;
@@ -4693,7 +4693,7 @@ static int session(int argc, char** argv) {
     }
     if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on && !end_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
     if (ship && astro.open && astro_loading_until) {
-      if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, "ACCESSING ASTROGATION CHARTS");
+      if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, afu::language::pack.get("ACCESSING ASTROGATION CHARTS", "chart"));
     } else if (ship && astro.open && art) {
       afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
       chart_shown = astro.chart.valid;
@@ -5008,7 +5008,8 @@ static int session(int argc, char** argv) {
       std::array<int, 4> ask_frame{};
       canvas.floating = layered && (ask_dx < -320 || (layout.pad && ask_dx != 0));
       if (asking_ship)
-        ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
+        ask_boxes = draw_requester(canvas, *art, afu::language::pack.get("Do you wish to contact the ship?", "contact"),
+                                   {afu::language::pack.get("Hail", "contact"), afu::language::pack.get("Ignore", "contact")}, ask_icon ? &*ask_icon : nullptr,
                                    *r.bank, nearest(r.palette, 32, 142, 227), 320 + ask_dx, 200 + ask_dy,
                                    number_font ? &*number_font : nullptr, mouse_x, mouse_y, &ask_frame);
       if (asking_ship) frames.push_back({Win::Ask, ask_frame, 8, 8, 8, 8});

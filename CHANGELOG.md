@@ -4,7 +4,8 @@
 
 - **Install Language Pack** in the launcher installs a finished language pack, or makes one from a translated release you own (its folder, CD or CD image), after asking.
 - Language packs can use all accented letters of Western European languages, not only the German ones. The conversation replay is shown in the pack's language too.
-- The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions and the library computer. See the translator guide in `languages/README.md`.
+- Language packs now also cover the texts on consoles in away missions, the star charts, engineering, and more of the bridge's labels. Packs made earlier from a translated release lack these: make the pack again to get them.
+- The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering and the program's labels. See the translator guide in `languages/README.md`.
 
 ## 0.3.1-alpha
 

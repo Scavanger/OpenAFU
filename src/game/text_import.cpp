@@ -10,6 +10,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "afu/astro/universe.h"
+#include "afu/away/screen_text.h"
 #include "afu/away/script_host.h"
 #include "afu/bridge/computer.h"
 #include "afu/conversation.h"
@@ -47,7 +49,7 @@ struct Collector {
     return it == names.end() ? std::string() : cp437_to_utf8(it->second);
   }
   void add(std::string text, std::string context, std::string voice, std::string place, std::string check, std::string note) {
-    if (has_letters(text)) out.push_back({context == "object" || context == "computer" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
+    if (has_letters(text)) out.push_back({context == "object" || context == "computer" || context == "console" || context == "chart" ? "interface.po" : context == "action" ? "actions.po" : "dialogue.po",
                                       std::move(text), std::move(context), std::move(voice), std::move(place), std::move(check), std::move(note)});
   }
 
@@ -126,6 +128,32 @@ struct Collector {
       add(n.heading, "computer", {}, at + ".heading", check, "Library computer: heading.");
       add(n.text, "computer", {}, at + ".text", check, "Library computer: entry.");
     }
+  }
+
+  void console(const std::string& file, const std::vector<away::ScreenText>& texts) {
+    for (std::size_t k = 0; k < texts.size(); ++k) {
+      const away::ScreenText& t = texts[k];
+      add(t.text, "console", {}, file + ":" + std::to_string(k), std::to_string(t.record) + "," + std::to_string(t.font),
+          "On a console, " + std::to_string(t.w) + " x " + std::to_string(t.h) + " pixels, 16 a line.");
+    }
+  }
+
+  // The names of what is on the star charts. Star systems and sectors have proper names, which no release translates.
+  void charts(const astro::Universe& u) {
+    for (std::size_t s = 0; s < u.sectors.size(); ++s) {
+      const std::string at = "astro.db:" + std::to_string(s);
+      const astro::Sector& sector = u.sectors[s];
+      add(sector.text, "chart", {}, at + ".text", {}, "Star charts: about a sector.");
+      for (std::size_t k = 0; k < sector.things.size(); ++k)
+        add(sector.things[k].name, "chart", {}, at + ".thing" + std::to_string(k), std::to_string(sector.things[k].kind), "Star charts: name.");
+      for (std::size_t k = 0; k < sector.systems.size(); ++k)  // "3 text": of planet 3 (planet_text)
+        if (const std::string& text = sector.systems[k].text[2]; text.size() > 2)
+          add(text.substr(2), "chart", {}, at + ".system" + std::to_string(k), text.substr(0, 1), "Star charts: about a planet or a station.");
+    }
+    for (const auto* list : {&u.places_a, &u.places_b})
+      for (std::size_t k = 0; k < list->size(); ++k)
+        add((*list)[k].name, "chart", {}, std::string("astro.db:") + (list == &u.places_a ? "a" : "b") + std::to_string(k), std::to_string((*list)[k].kind),
+            "Star charts: name.");
   }
 
   void conversation(const std::string& file, const Conversation& c) {
@@ -212,6 +240,13 @@ const char* problem_with(const std::string& utf8) {
   return nullptr;
 }
 
+// "open {item} with {target}" with the verb last, as German says it and the German release shows it.
+std::string verb_last(std::string s) {
+  const std::size_t item = s.find(" {item}");
+  if (item == s.npos || item == 0 || s.back() != '}') return s;
+  return s.substr(item + 1) + " " + s.substr(0, item);
+}
+
 PoEntry entry(const GameText& t, std::string id) {
   PoEntry e;
   if (t.context != "action") e.context = t.context;  // (the placeholders tell those apart, as in the exported templates)
@@ -279,6 +314,10 @@ std::vector<GameText> collect_game_texts(const std::vector<std::string>& names, 
       c.blocks(p->kill, n + ":kill");
       continue;
     }
+    if (n.compare(0, 2, "t_") == 0) {
+      if (const auto f = read(n)) c.console(n, away::parse_screen_texts(*f));
+      continue;
+    }
     if (n[0] != 'w' || n[4] != 'c') continue;
     Conversation conv;
     conv.world = std::int8_t(std::strtol(n.substr(1, 3).c_str(), nullptr, 16));
@@ -287,6 +326,8 @@ std::vector<GameText> collect_game_texts(const std::vector<std::string>& names, 
     if (f && load_conversation(conv, *f, true)) c.conversation(n, conv);
   }
   if (const auto f = read("computer.db")) c.library(bridge::load_library(*f));
+  if (const auto f = read("astro.db"))
+    if (const auto u = astro::load_universe(*f, {})) c.charts(*u);
   return std::move(c.out);
 }
 
@@ -313,7 +354,8 @@ std::map<std::string, PoFile> import_translation(const std::vector<GameText>& or
       }
       const GameText& other = *it->second;
       if (other.text == t->text) { ++report.same; continue; }
-      const std::string text = cp437_to_utf8(other.text);
+      std::string text = cp437_to_utf8(other.text);
+      if (first.context == "action" && (language == "de" || language.substr(0, 3) == "de-" || language.substr(0, 3) == "de_")) text = verb_last(std::move(text));
       const char* problem = id.empty() ? "the original has a character packs cannot look up" : problem_with(text);
       if (problem) {
         ++report.unusable;
