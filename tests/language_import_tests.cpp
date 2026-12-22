@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "afu/font_letters.h"
 #include "afu/language.h"
+#include "afu/language_install.h"
 #include "afu/po.h"
 #include "afu/text_import.h"
 
@@ -100,7 +102,79 @@ static void test_import() {
   CHECK(self.translated == 0 && self.unsure == 0 && self.missing == 0 && self.unusable == 0);
 }
 
+static void test_letters() {
+  for (const int type : {0, 1}) {
+    const int h = type ? 16 : 8, w = type ? 9 : 6;
+    Font f;
+    f.height = std::uint8_t(h);
+    f.first = 32;
+    f.last = 122;
+    f.type = std::uint8_t(type);
+    f.data_width = std::uint8_t(type ? w : 0);
+    for (int c = 32; c <= 122; ++c) {
+      FontGlyph g{std::uint8_t(w), {}};
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          const bool ink = c != 32 && x > 0 && x < w - 1 && ((y >= (c < 97 ? 0 : h / 3) && y < h * 3 / 4) || (c == 'i' && y == 0));
+          g.pixels.push_back(std::uint8_t(type ? (ink ? 0xad : 0x80) : ink));
+        }
+      f.glyphs.push_back(std::move(g));
+    }
+    const Font before = f;
+    add_accented_letters(f);
+    CHECK(f.last == 0xff && f.glyphs.size() == 0xff - 32 + 1);
+    for (int c = 32; c <= 122; ++c) CHECK(f.glyph(std::uint8_t(c))->pixels == before.glyph(std::uint8_t(c))->pixels);
+    for (int c = 0xc0; c <= 0xff; ++c)
+      if (c != 0xf7) CHECK(f.glyph(std::uint8_t(c))->width > 0 && f.glyph(std::uint8_t(c))->pixels.size() == std::size_t(f.glyph(std::uint8_t(c))->width) * h);
+    CHECK(f.glyph(0xe9)->pixels != f.glyph('e')->pixels && f.glyph(0xe9)->pixels != f.glyph(0xe8)->pixels);
+    CHECK(f.glyph(0xa0)->width == w);
+    const Font once = f;
+    add_accented_letters(f);  // nothing left to add
+    for (std::size_t k = 0; k < f.glyphs.size(); ++k) CHECK(f.glyphs[k].pixels == once.glyphs[k].pixels);
+  }
+}
+
+static void test_install() {
+  const fs::path root = fs::temp_directory_path() / ("openafu-install-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const fs::path languages = root / "languages";
+  fs::create_directories(languages / "de-sample");
+  fs::create_directories(root / "new" / "nl" / "voices");
+  std::ofstream(languages / "de-sample" / "actions.po") << "msgid \"Look at {item}\"\nmsgstr \"{item} ansehen\"\n";
+  std::ofstream(root / "new" / "nl" / "dialogue.po") << "msgid \"Hello.\"\nmsgstr \"Hallo.\"\n";
+  std::ofstream(root / "new" / "nl" / "voices" / "a.wav") << "x";
+  std::ofstream(root / "new" / "nl" / "voices" / "tool.exe") << "x";
+
+  CHECK(language::is_pack(root / "new" / "nl") && !language::is_pack(root / "new"));
+  const auto one = language::install_pack(root / "new" / "nl", languages);
+  CHECK(one.id == "nl" && one.text && one.voices && fs::exists(languages / "nl" / "voices" / "a.wav") && !fs::exists(languages / "nl" / "voices" / "tool.exe"));
+  CHECK(language::install_pack(root / "new" / "nl", languages).id == "nl-2");  // the first stays as it is
+  CHECK(language::install_pack(languages / "nl", languages).id.empty());       // there already
+  CHECK(language::install_pack(root / "new", languages).id.empty());
+
+  std::vector<GameText> en, de;
+  for (int k = 0; k < 20; ++k) {
+    const std::string place = "f:" + std::to_string(k), n = std::to_string(k);
+    en.push_back(line(("You have the key and this is door " + n).c_str(), "", place.c_str(), "1"));
+    de.push_back(line(("Sie sind der und ich, das ist nicht T\x81r " + n).c_str(), "", place.c_str(), "1"));
+  }
+  CHECK(language::guess_language(en) == "en" && language::guess_language(de) == "de" && language::guess_language({}).empty());
+  const auto made = language::install_translation(en, de, languages);
+  CHECK(made.id == "de" && made.text && !made.voices);
+  language::Pack pack;
+  pack.load(languages, "de", "original");
+  CHECK(pack.get("You have the key and this is door 3") == "Sie sind der und ich, das ist nicht T\xfcr 3" && pack.get("Look at {item}") == "{item} ansehen");
+  CHECK(language::install_translation(en, de, languages).id == "de-2");
+  CHECK(language::install_translation(en, en, languages).id.empty() && language::install_translation(de, en, languages).id.empty());
+  std::vector<GameText> elsewhere = de;
+  for (auto& t : elsewhere) t.place += "x";
+  CHECK(language::install_translation(en, elsewhere, languages).id.empty() && !fs::exists(languages / "de-3"));
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+
 int main() {
+  test_letters();
+  test_install();
   test_po();
   test_line();
   test_import();

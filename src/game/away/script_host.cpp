@@ -2371,9 +2371,9 @@ std::string ScriptHost::replay_text(int index) {
   const std::vector<std::uint8_t>& b = list[std::size_t(index)];
   std::string out;
   auto name_of = [&](int id) -> std::string {
-    if (id >= 0x10) return "Chorus";
+    if (id >= 0x10) return language::pack.get("Chorus");
     Object* o = object_find(id);
-    return o ? std::string(reinterpret_cast<const char*>(&o->m[0x48])) : std::string();
+    return o ? language::pack.get(reinterpret_cast<const char*>(&o->m[0x48]), "object") : std::string();
   };
   auto trim_voice = [](std::string t) {  // a trailing "@...@" (the voice) is cut, with the spaces before it
     if (!t.empty() && t.back() == '@') {
@@ -2391,6 +2391,8 @@ std::string ScriptHost::replay_text(int index) {
     if (p + 1 < b.size() && b[p + 1] == 0xff) {
       std::string t;
       for (p += 2; p < b.size() && b[p]; ++p) t += char(b[p]);
+      if (const auto colon = t.find(": "); colon != std::string::npos)  // "Name: text" (0x9cfb2)
+        t = language::pack.get(t.substr(0, colon), "object") + ": " + language::pack.get(t.substr(colon + 2));
       out += t + "\n";
       ++p;
       continue;
@@ -2409,14 +2411,23 @@ std::string ScriptHost::replay_text(int index) {
       for (const ConvResponse& r : conv.situations[std::size_t(situation)].responses) {
         if (r.id != response) continue;
         const std::string said = trim_voice(r.text);
-        if (!said.empty()) out += name_of(speaker) + ": " + said + "\n";
+        if (!said.empty()) out += name_of(speaker) + ": " + language::pack.get(said) + "\n";
         if (reply < int(r.texts.size()) && !r.texts[std::size_t(reply)].text.empty()) {
           int who = r.f34;
           if (who >= 0x20 && who <= 0x30) who -= 0x20;
           else if (who >= 0x30 && who < 0x41) who -= 0x30;
           Object* responder = object_find(who);  // not found: no name, the line starts with a space
-          const std::string n = responder ? std::string(reinterpret_cast<const char*>(&responder->m[0x48])) + ":" : std::string();
-          out += n + " " + trim_voice(r.texts[std::size_t(reply)].text) + "\n";
+          const std::string n = responder ? language::pack.get(reinterpret_cast<const char*>(&responder->m[0x48]), "object") + ":" : std::string();
+          std::string answer = trim_voice(r.texts[std::size_t(reply)].text);
+          if (!language::pack.messages.empty()) {
+            // a text ending in '>' goes on in the next one (step.cpp); packs translate them as one
+            const std::string& first = r.texts[0].text;
+            const std::string whole = reply == 0 && r.texts.size() > 1 && first.size() == 0xfe && first.back() == '>'
+                                          ? first.substr(0, 0xfd) + r.texts[1].text : answer;
+            const std::string voice = voice_file_name(0, who, r.texts[std::size_t(reply)].f08, r.texts[std::size_t(reply)].f0c, r.texts[std::size_t(reply)].f04);
+            if (const std::string t = language::pack.get(whole, voice); t != whole) answer = t;
+          }
+          out += n + " " + answer + "\n";
         }
         break;
       }

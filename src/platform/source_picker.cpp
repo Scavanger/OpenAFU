@@ -23,6 +23,7 @@
 #include <windows.h>
 #endif
 
+#include "afu/language_install.h"
 #include "lcars.h"
 #include "launcher_fx.h"
 #include "update_check.h"
@@ -129,6 +130,64 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   DialogChoice dialog;
   bool dialog_open = false;
 
+  // INSTALL LANGUAGE PACK: what was picked is looked at, the player is asked, and then the pack is made
+  enum class Install { Off, Choose, Reading, AskPack, AskGame, Working, Done, Failed };
+  Install install = Install::Off;
+  bool dialog_for_install = false;
+  std::thread install_work;
+  std::atomic<bool> install_done{false};
+  fs::path install_path;
+  std::string install_text, install_language;     // written by the thread, read once install_done is set
+  Install install_next = Install::Off;
+  std::vector<afu::GameText> texts_here, texts_there;
+  afu::language::Installed installed;
+  auto install_start = [&](Install during, std::function<void()> work) {
+    if (install_work.joinable()) install_work.join();
+    install = during;
+    install_done = false;
+    install_work = std::thread([&install_done, &install_next, &install_text, work = std::move(work)] {
+      try {
+        work();
+      } catch (const std::exception& e) {
+        install_text = e.what();
+        install_next = Install::Failed;
+      }
+      install_done = true;
+    });
+  };
+  auto install_look = [&](const fs::path& path) {
+    install_path = path;
+    install_start(Install::Reading, [&, path, game = io.game] {
+      install_next = Install::Failed;
+      if (afu::language::is_pack(path)) {
+        install_next = Install::AskPack;
+        return;
+      }
+      std::string report;
+      const auto other = afu::dos::GameFiles::detect(path, report);
+      if (!other) {
+        install_text = "Neither a language pack nor a copy of the game: " + report;
+        return;
+      }
+      if (!game) {
+        install_text = "Choose your English copy of the game first. The pack is made by comparing the two.";
+        return;
+      }
+      auto texts = [](const afu::dos::GameFiles& g) {
+        return afu::collect_game_texts(g.resource_names(), [&g](const std::string& n) { return g.resource(n); });
+      };
+      texts_here = texts(*game);
+      texts_there = texts(*other);
+      install_language = afu::language::guess_language(texts_there);
+      if (afu::language::guess_language(texts_here) != "en")
+        install_text = "The game selected in the launcher must be the English release.";
+      else if (install_language == "en")
+        install_text = "This is the English release too. Choose a translated one.";
+      else
+        install_next = Install::AskGame;
+    });
+  };
+
   auto start_scan = [&](const fs::path& path) {
     if (scan.joinable()) scan.join();
     scan_path = path;
@@ -166,7 +225,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     kPopupOpen,
     kPopupLater,
     kPage = 20,
-    kLanguage = 80, kVoices,
+    kLanguage = 80, kVoices, kInstall, kInstallFolder, kInstallImage, kInstallGo, kInstallClose,
     kToggle = 100,
     kSave = 1000
   };
@@ -205,8 +264,39 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     }
   };
   auto live = [&](int i) { return gs.enhanced && (!toggles[i].applies || toggles[i].applies()); };
+  auto open_dialog = [&](bool folder) {
+    dialog_open = true;
+    dialog.done = false;
+    dialog.path.clear();
+    static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
+    if (folder)
+      SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
+    else
+      SDL_ShowOpenFileDialog(dialog_done, &dialog, window, filters, 2, nullptr, false);
+  };
   auto click = [&](int id) {
     if (engaging || dialog_open) return;
+    if (install != Install::Off) {  // only the panel's own buttons
+      if (id == kInstallFolder || id == kInstallImage) {
+        tone(ConsoleAudio::Select);
+        dialog_for_install = true;
+        open_dialog(id == kInstallFolder);
+      } else if (id == kInstallGo) {
+        tone(ConsoleAudio::Select);
+        install_start(Install::Working, [&, pack = install == Install::AskPack] {
+          installed = pack ? afu::language::install_pack(install_path, io.languages_dir)
+                           : afu::language::install_translation(texts_here, texts_there, io.languages_dir);
+          install_text = installed.message;
+          install_next = installed.id.empty() ? Install::Failed : Install::Done;
+        });
+      } else if (id == kInstallClose) {
+        tone(ConsoleAudio::Deselect);
+        install = Install::Off;
+        texts_here.clear();
+        texts_there.clear();
+      }
+      return;
+    }
     if (popup) {  // only the pop-up's own buttons
       if (id == kPopupOpen) {
         const std::string url = updates.url();
@@ -284,6 +374,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       return;
     }
     if (state == State::Scanning) return;
+    if (id == kInstall) {
+      tone(ConsoleAudio::Select);
+      install = Install::Choose;
+      return;
+    }
     if (id == kLoad) {
       if (state == State::Found && !offered().empty()) go(kLoadView);
       return;
@@ -305,14 +400,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       engaging = SDL_GetTicks() + (gs.launcher_sound ? 210 : gs.launcher_motion ? 140 : 0);
     } else if (id == kFolder || id == kImage) {
       tone(ConsoleAudio::Select);
-      dialog_open = true;
-      dialog.done = false;
-      dialog.path.clear();
-      static const SDL_DialogFileFilter filters[] = {{"CD images", "cue;iso;bin;img;gog;inst;dat"}, {"All files", "*"}};
-      if (id == kFolder)
-        SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
-      else
-        SDL_ShowOpenFileDialog(dialog_done, &dialog, window, filters, 2, nullptr, false);
+      dialog_for_install = false;
+      open_dialog(id == kFolder);
     } else if (id >= kPlace && id < kPlace + int(places.size())) {
       start_scan(places[id - kPlace].second);
     }
@@ -320,6 +409,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
 
   // Hidden smoke tests use the same layout, buttons and actions as the visible launcher.
   if (const char* s = SDL_getenv("AFU_PICKERSCAN")) start_scan(from_utf8(s));
+  if (const char* s = SDL_getenv("AFU_PICKERINSTALL")) install_look(from_utf8(s));  // as picked for INSTALL LANGUAGE PACK
   if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE")) page = std::clamp(std::atoi(s) - 1, 0, page_count);  // 7: LOAD GAME
   if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);
   int shot_ms = -1;
@@ -333,7 +423,24 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   while (running) {
     if (dialog_open && dialog.done) {
       dialog_open = false;
-      if (!dialog.path.empty()) start_scan(from_utf8(dialog.path));
+      if (!dialog.path.empty()) {
+        if (dialog_for_install) install_look(from_utf8(dialog.path));
+        else start_scan(from_utf8(dialog.path));
+      }
+    }
+    if ((install == Install::Reading || install == Install::Working) && install_done) {
+      install_work.join();
+      install = install_next;
+      pressed = 0;
+      tone(install == Install::Failed ? ConsoleAudio::Failed : ConsoleAudio::Found);
+      if (install == Install::Done) {  // offered and selected at once; remembered on Engage, as a choice by hand
+        auto offer = [&](std::vector<std::string>& list) {
+          if (std::find(list.begin(), list.end(), installed.id) == list.end()) list.push_back(installed.id);
+          std::sort(list.begin() + 1, list.end());
+        };
+        if (installed.text) { offer(io.text_packs); io.language = installed.id; }
+        if (installed.voices) { offer(io.voice_packs); io.voices = installed.id; }
+      }
     }
     if (state == State::Scanning && scan_done) {
       scan.join();
@@ -349,7 +456,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         tone(ConsoleAudio::Failed);
       }
     }
-    if (!popup_shown && updates.state() == UpdateCheck::State::Available && !engaging) {
+    if (!popup_shown && updates.state() == UpdateCheck::State::Available && !engaging && install == Install::Off && !dialog_open) {
       popup = popup_shown = true;
       pressed = 0;
       tone(ConsoleAudio::Found);
@@ -510,26 +617,32 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                                    : detail,
            left, 444, field, state == State::Failed ? kRed : kPeach, 3);
       const float bw = std::min(324.f, (field - 16) / 2);
-      pill(kFolder, "CHOOSE FOLDER", {left, 550, bw, 58}, kLilac, !busy);
-      pill(kImage, "CHOOSE CD IMAGE", {left + bw + 16, 550, bw, 58}, kBlue, !busy);
-      if (ready || places.empty()) {
+      const bool settings = ready || places.empty();
+      pill(kFolder, "CHOOSE FOLDER", {left, settings ? 538.f : 550.f, bw, 58}, kLilac, !busy);
+      pill(kImage, "CHOOSE CD IMAGE", {left + bw + 16, settings ? 538.f : 550.f, bw, 58}, kBlue, !busy);
+      if (settings) {
         const bool languages = io.text_packs.size() > 1 || io.voice_packs.size() > 1;
-        mode(languages ? 622 : 668);
+        mode(languages ? 606 : 638);
         if (languages) {
           auto selector = [&](int id, float x, std::string caption, std::string value, bool enabled) {
             if (value.empty() || value == "original") value = "ORIGINAL";
             else if (value == "de") value = "DEUTSCH";
             else if (value == "de-sample") value = "DEUTSCH (DEMO)";
+            else if (value == "fr") value = "FRANCAIS";
+            else if (value == "es") value = "ESPANOL";
+            else if (value == "it") value = "ITALIANO";
             if (body.width(caption + value) > bw - 24) {
               while (value.size() > 1 && body.width(caption + value + "...") > bw - 24) value.pop_back();
               value += "...";
             }
-            pill(id, caption + value, {x, 685, bw, 48}, kTan, enabled && !busy);
+            pill(id, caption + value, {x, 668, bw, 46}, kTan, enabled && !busy);
           };
           selector(kLanguage, left, "TEXT   ", io.language, io.text_packs.size() > 1);
           selector(kVoices, left + bw + 16, "VOICES   ", io.voices, io.voice_packs.size() > 1);
         }
-        if (!gl_ok) text(small, "Enhanced requires OpenGL 3.3. " + gl_problem, left, 765, field, kRed, 1);
+        const bool narrow = body.width("INSTALL LANGUAGE PACK") > bw - 24;
+        pill(kInstall, narrow ? "INSTALL LANGUAGE" : "INSTALL LANGUAGE PACK", {left, 724, bw, 46}, kSky, !busy);
+        if (!gl_ok) text(small, "Enhanced requires OpenGL 3.3. " + gl_problem, left + bw + 16, 744, field - bw - 16, kRed, 2);
       } else {
         label(small, "DETECTED LOCATIONS", left, 645, kSky);
         for (int i = 0; i < int(places.size()); ++i) {
@@ -672,8 +785,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       text(span < 515 ? small : body, about, aside, 590, span, kPeach, 6);
     }
 
-    if (popup) {
-      // A newer release: the launcher dimmed behind a panel with the news and two buttons.
+    // The launcher dimmed behind a panel with a heading, a text and room for buttons; its inner left edge and
+    // the buttons' height on the screen.
+    auto panel = [&](const std::string& heading, const std::string& message, int lines) {
       buttons.clear();
       SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
       SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
@@ -689,14 +803,56 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       p.elbow(x0, y0 + ph - 110, 330, 110, 96, 30, 44, 22, kSky, true);
       p.rect(x0 + 340, y0 + ph - 30, pw - 340 - 50, 30, kSky);
       p.pill(x0 + pw - 40, y0 + ph - 30, 40, 30, kSky, false, true);
-      const float tx = x0 + 130, tw = pw - 170;
-      label(title, "UPDATE AVAILABLE", tx, y0 + 98, kOrange);
-      text(body,
+      const float tx = x0 + 130;
+      label(title, heading, tx, y0 + 98, kOrange);
+      text(lines > 3 ? small : body, message, tx, y0 + (lines > 3 ? 138 : 150), pw - 170, kPeach, lines);
+      return SDL_FPoint{tx, y0 + ph - 112};
+    };
+    if (install != Install::Off) {
+      const std::string language = install_done && install_language == "de"   ? "German"
+                                   : install_done && install_language == "fr" ? "French"
+                                   : install_done && install_language == "es" ? "Spanish"
+                                   : install_done && install_language == "it" ? "Italian"
+                                                                              : "translated";
+      const bool working = install == Install::Reading || install == Install::Working;
+      std::string heading = "LANGUAGE PACK", message;
+      switch (install) {
+        case Install::Choose:
+          message = "Choose the folder of a finished language pack, or your own copy of a translated release: its folder "
+                    "(a complete translation patch works too), CD drive or CD image. OpenAFU can make a pack from it.";
+          break;
+        case Install::Reading: message = "Reading..."; break;
+        case Install::Working: message = "Making the pack..."; break;
+        case Install::AskPack:
+          heading = "INSTALL THIS PACK?";
+          message = to_utf8(install_path) + "   The pack is copied into the languages folder. Install only packs from people you trust.";
+          break;
+        case Install::AskGame:
+          heading = "CREATE A PACK?";
+          message = "This is a " + language + " copy of the game. OpenAFU can take its texts and make a language pack for your English "
+                    "copy. Both copies stay as they are, and nothing is uploaded. The translation belongs to its owners: "
+                    "the pack is for your own use, please do not pass it on.";
+          break;
+        case Install::Done: heading = "INSTALLED"; message = install_text + " The pack is selected. Press ENGAGE to play with it."; break;
+        default: heading = "NOT INSTALLED"; message = install_text; break;
+      }
+      const SDL_FPoint at = panel(heading, message, install == Install::AskGame || install == Install::Choose || install == Install::Failed ? 5 : 3);
+      if (install == Install::Choose) {
+        pill(kInstallFolder, "CHOOSE FOLDER", {at.x, at.y, 220, 58}, kOrange, !dialog_open);
+        pill(kInstallImage, "CHOOSE CD IMAGE", {at.x + 236, at.y, 230, 58}, kOrange, !dialog_open);
+        pill(kInstallClose, "CANCEL", {at.x + 482, at.y, 150, 58}, kLilac, !dialog_open);
+      } else if (install == Install::AskPack || install == Install::AskGame) {
+        pill(kInstallGo, install == Install::AskPack ? "INSTALL" : "CREATE PACK", {at.x, at.y, 320, 58}, kOrange);
+        pill(kInstallClose, "CANCEL", {at.x + 336, at.y, 180, 58}, kLilac);
+      } else if (!working) {
+        pill(kInstallClose, "OK", {at.x, at.y, 180, 58}, kOrange);
+      }
+    } else if (popup) {  // a newer release
+      const SDL_FPoint at = panel("UPDATE AVAILABLE",
            "OpenAFU " + updates.latest() + " is out. This copy is " + std::string(AFU_VERSION) +
-               ". The release page has the download and the list of changes.",
-           tx, y0 + 150, tw, kPeach, 3);
-      pill(kPopupOpen, "OPEN RELEASE PAGE", {tx, y0 + ph - 112, 320, 58}, kOrange);
-      pill(kPopupLater, "LATER", {tx + 336, y0 + ph - 112, 180, 58}, kLilac);
+               ". The release page has the download and the list of changes.", 3);
+      pill(kPopupOpen, "OPEN RELEASE PAGE", {at.x, at.y, 320, 58}, kOrange);
+      pill(kPopupLater, "LATER", {at.x + 336, at.y, 180, 58}, kLilac);
     }
     auto hit = [&](float x, float y) {
       for (const auto& b : buttons)
@@ -749,6 +905,13 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           pressed = 0;
           break;
         } else if (e.type == SDL_EVENT_KEY_DOWN && !dialog_open && !e.key.repeat) {
+          if (install != Install::Off) {  // Enter only closes a result: making a pack is asked for by its button
+            if (install != Install::Reading && install != Install::Working &&
+                (e.key.key == SDLK_ESCAPE ||
+                 ((install == Install::Done || install == Install::Failed) && (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER))))
+              click(kInstallClose);
+            break;
+          }
           if (popup && (e.key.key == SDLK_ESCAPE || e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER)) {
             click(e.key.key == SDLK_ESCAPE ? kPopupLater : kPopupOpen);
             break;
@@ -774,6 +937,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     }
   }
   if (scan.joinable()) scan.join();
+  if (install_work.joinable()) install_work.join();
   SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_HideCursor();  // the game draws its own pointer
   return result;

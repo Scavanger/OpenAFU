@@ -497,6 +497,7 @@ static bool choose_game(bool exporting) {
     if (std::find(choice.voice_packs.begin(), choice.voice_packs.end(), voice_id) == choice.voice_packs.end()) voice_id = "original";
     choice.language = text_id;
     choice.voices = voice_id;
+    choice.languages_dir = base / "languages";
     {
       fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
       if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);

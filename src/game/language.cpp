@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/language.h"
+#include "afu/font_letters.h"
 #include <algorithm>
 #include <fstream>
 
@@ -214,6 +215,7 @@ std::optional<Font> font(std::span<const std::uint8_t> bytes) {
       put(223, std::move(g));
     }
   }
+  add_accented_letters(f);
   return result;
 }
 }  // namespace afu::language

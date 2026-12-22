@@ -6,7 +6,8 @@
 //  - Display, space combat, star maps, planets and gameplay share their settings with combat's F1 menu.
 //  - LOAD GAME (a button beside ENGAGE): the player's saved games, newest first; picking one starts the
 //    game straight from that save, as the pause menu's Load does.
-// The GAME SOURCE page also carries the update check (update_check.h).
+// The GAME SOURCE page also carries the update check (update_check.h) and INSTALL LANGUAGE PACK
+// (afu/language_install.h): a finished pack, or one made here from a translated release of the game.
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -36,6 +37,7 @@ struct LauncherChoice {
   std::vector<SavedGame> saves;               // in: the saves that can be loaded
   std::vector<std::string> text_packs{"original"}, voice_packs{"original"};
   std::string language, voices;
+  std::filesystem::path languages_dir;        // in: where INSTALL LANGUAGE PACK puts a pack
   int load = -1;                              // out: the slot to start from (-1: start as usual)
 };
 
