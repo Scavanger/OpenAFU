@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // afu-gl-test <stem> <scale> <out.ppm>: draws <stem>.gpu (a GpuFrame) over <stem>.screen (640 x 480
 // colour indices, then 256 palette entries 0xAARRGGBB) with OpenGL at scale x 640 x 480.
+// afu-gl-test --filters <prefix> <width> <height>: a made-up picture shown with every upscaling and CRT
+// setting in a hidden window of that size, as <prefix>_<plain|layers>_<upscaling>_<crt>.bmp, with the time
+// each takes. Fails if "off" is not the classic picture pixel by pixel.
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -8,9 +11,113 @@
 #include <string>
 #include <vector>
 
+#include "afu/sprite/layers.h"
 #include "gl_view.h"
 
+namespace {
+
+int filters(const std::string& prefix, int w, int h) {
+  using afu::sprite::Layout;
+  if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+  SDL_Window* window = SDL_CreateWindow("afu-gl-test", w, h, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_BORDERLESS);
+  afu::platform::GlView view;
+  if (!window || !view.init(window)) {
+    std::fprintf(stderr, "OpenGL: %s %s\n", view.error().c_str(), SDL_GetError());
+    return 1;
+  }
+  SDL_GL_SetSwapInterval(0);
+  uint32_t palette[256];
+  for (int i = 0; i < 256; ++i) palette[i] = 0xff000000u | uint32_t(i) * 0x010101u;
+  palette[1] = 0xffff9c30; palette[2] = 0xff3060d0; palette[3] = 0xffc02020; palette[4] = 0xfff0f0f0;
+  // shades, discs, slanted lines and lettering
+  std::vector<uint8_t> room(640 * 480);
+  const char* const letters[7] = {"0111001110111101111", "1000101000100001000", "1000101000100001000", "1000101111111101110",
+                                  "1000101000100001000", "1000101000100001000", "0111001000100001000"};
+  for (int y = 0; y < 480; ++y)
+    for (int x = 0; x < 640; ++x) {
+      uint8_t c = uint8_t(16 + (x + y) / 12);
+      for (int k = 0; k < 4; ++k) {
+        const int dx = x - 90 - 150 * k, dy = y - 110, r = 12 + 18 * k;
+        if (dx * dx + dy * dy < r * r) c = uint8_t(1 + k);
+      }
+      for (int k = 1; k < 6; ++k)
+        if (y > 220 && y < 320 && (x * k / 3 + y) % 60 < 2) c = uint8_t(k % 2 ? 4 : 1);
+      if (y >= 350 && y < 364 && x >= 40 && x < 600 && letters[(y - 350) / 2][((x - 40) / 2) % 24 % 19] == '1' && (x - 40) / 2 % 24 < 19) c = 4;
+      if (y >= 380 && y < 387 && x >= 40 && x < 600 && (x - 40) % 24 < 19 && letters[y - 380][(x - 40) % 24] == '1') c = 1;
+      room[size_t(y * 640 + x)] = c;
+    }
+  std::vector<uint32_t> rgb(room.size());
+  for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = palette[room[i]];
+  const Layout layout = Layout::fit(w, h);
+  afu::sprite::Layers layers;
+  layers.pad = layout.pad;
+  layers.background = room;
+  layers.actors.assign(640 * 480, 0);
+  layers.ui.assign(size_t(layers.width()) * 480, 0);
+  for (int y = 400; y < 460; ++y)  // a round-cornered dialogue box reaching into the left margin
+    for (int x = 0; x < 300; ++x) {
+      const int dx = x < 12 ? 12 - x : x > 287 ? x - 287 : 0, dy = y < 412 ? 412 - y : y > 447 ? y - 447 : 0;
+      if (dx * dx + dy * dy <= 144) layers.ui[size_t(y * layers.width() + x + 20)] = uint16_t((y % 12 < 2 ? 4 : 2) + 1);
+    }
+  const char* const up[] = {"off", "lanczos", "xbr"};
+  const char* const crt[] = {"off", "soft", "strong"};
+  long bad[2] = {}, ties = 0;
+  for (int way = 0; way < 2; ++way)
+    for (int u = 0; u < 3; ++u)
+      for (int c = 0; c < 3; ++c) {
+        view.set_filters(u, c);
+        auto show = [&] {
+          if (way) view.present_layers(layers, palette);
+          else view.present(rgb.data(), 640, 480, nullptr, palette);
+        };
+        std::vector<uint32_t> out;
+        int ow = 0, oh = 0;
+        show();
+        view.keep_next();
+        show();
+        if (!view.kept(out, ow, oh)) return 1;
+        const uint64_t t0 = SDL_GetTicksNS();
+        const int runs = 20;
+        for (int i = 0; i < runs; ++i) show();
+        view.keep_next();  // (reading back waits for the card)
+        show();
+        const double ms = double(SDL_GetTicksNS() - t0) / 1e6 / (runs + 1);
+        std::vector<uint32_t> ignored;
+        int iw, ih;
+        view.kept(ignored, iw, ih);
+        if (!u && !c && !way)
+          for (int y = layout.y; y < layout.y + layout.h; ++y)
+            for (int x = layout.x; x < layout.x + layout.w; ++x) {
+              const int sx = (2 * (x - layout.x) + 1) * 320 / layout.w, sy = (2 * (y - layout.y) + 1) * 240 / layout.h;
+              if (!((out[size_t(y) * size_t(ow) + size_t(x)] ^ rgb[size_t(sy * 640 + sx)]) & 0xffffff)) continue;
+              // a pixel whose middle is on the line between two texels: the card may show either
+              if ((2 * (x - layout.x) + 1) * 320 % layout.w && (2 * (y - layout.y) + 1) * 240 % layout.h) ++bad[0];
+              else ++ties;
+            }
+        if (!u && !c && way)
+          for (int y = layout.y; y < layout.y + layout.h; ++y)
+            for (int x = layout.x; x < layout.x + layout.w; ++x) {
+              const int sx = (2 * (x - layout.x) + 1) * 320 / layout.w, sy = (2 * (y - layout.y) + 1) * 240 / layout.h;
+              const uint16_t v = layers.ui[size_t(sy * layers.width() + sx + layers.pad)];
+              if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ (v ? palette[v - 1] : rgb[size_t(sy * 640 + sx)])) & 0xffffff) ++bad[1];
+            }
+        const std::string file = prefix + (way ? "_layers_" : "_plain_") + up[u] + "_" + crt[c] + ".bmp";
+        SDL_Surface* s = SDL_CreateSurfaceFrom(ow, oh, SDL_PIXELFORMAT_XRGB8888, out.data(), ow * 4);
+        const bool saved = s && SDL_SaveBMP(s, file.c_str());
+        SDL_DestroySurface(s);
+        std::printf("%s  %d x %d  %.2f ms%s\n", file.c_str(), ow, oh, ms, saved ? "" : "  NOT SAVED");
+      }
+  std::printf("off: %ld plain and %ld layered pixels differ from the classic picture (%ld ties)\n", bad[0], bad[1], ties);
+  return bad[0] || bad[1];
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
+  if (argc == 5 && std::string(argv[1]) == "--filters") return filters(argv[2], std::atoi(argv[3]), std::atoi(argv[4]));
   if (argc < 4) return 2;
   const std::string stem = argv[1];
   const int scale = std::atoi(argv[2]);

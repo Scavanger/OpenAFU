@@ -46,7 +46,15 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
                                     "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
-                                    "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
+                                    "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
+// The values of upscaling= and crt=, by the settings' numbers.
+const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
+const char* const kCrt[] = {"off", "soft", "strong"};
+int choice(const std::string& value, const char* const (&names)[3]) {
+  for (int i = 0; i < 3; ++i)
+    if (value == names[i]) return i;
+  return 0;
+}
 }  // namespace
 
 bool GraphicsSettings::read_line(const std::string& line) {
@@ -72,6 +80,8 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "smoothlines=")) smooth_lines = on("smoothlines=");
   else if (starts_with(line, "filteredpictures=")) filtered_pictures = on("filteredpictures=");
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
+  else if (starts_with(line, "upscaling=")) upscaling = choice(value_of(line, "upscaling="), kUpscaling);
+  else if (starts_with(line, "crt=")) crt = choice(value_of(line, "crt="), kCrt);
   else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
@@ -133,6 +143,8 @@ std::vector<std::string> GraphicsSettings::lines() const {
   if (full_resolution != d.full_resolution) out.push_back(std::string("resolution=") + (full_resolution ? "full" : "game"));
   if (antialiasing != d.antialiasing)
     out.push_back("antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")));
+  if (upscaling != d.upscaling) out.push_back(std::string("upscaling=") + kUpscaling[upscaling]);
+  if (crt != d.crt) out.push_back(std::string("crt=") + kCrt[crt]);
   onoff("subpixel=", subpixel, d.subpixel);
   onoff("perspective=", perspective, d.perspective);
   onoff("truecolour=", true_colour, d.true_colour);
@@ -1073,7 +1085,20 @@ void Display::set_vsync(bool on) {
   else if (renderer_) SDL_SetRenderVSync(renderer_, on ? 1 : 0);
 }
 
-void Display::set_check(std::function<void(const std::string&)> report) { check_report_ = std::move(report); }
+void Display::set_settings(const GraphicsSettings& s) {
+  settings_ = s;
+  set_filters();
+}
+
+// The check compares with the classic picture pixel by pixel, so it runs without the filters.
+void Display::set_filters() {
+  if (gl_) gl_->set_filters(check_report_ ? 0 : settings_.upscaling, check_report_ ? 0 : settings_.crt);
+}
+
+void Display::set_check(std::function<void(const std::string&)> report) {
+  check_report_ = std::move(report);
+  set_filters();
+}
 
 void Display::check(const std::uint32_t* rgb, int width, int height) {
   std::vector<std::uint32_t> out;

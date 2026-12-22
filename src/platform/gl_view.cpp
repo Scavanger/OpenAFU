@@ -120,6 +120,96 @@ bool load_gl(std::string& missing) {
   return true;
 }
 
+// Upscaling: `scaleN(p, d)` is the picture that `fetchN(texel)` gives, at p (in its texels), where
+// neighbouring screen pixels are d texels apart. Colours are premultiplied. A picture that is shown
+// reduced keeps its nearest texels.
+//  - Lanczos (two lobes), held within the four nearest texels so that edges get no bright or dark rims.
+//  - xBR: Hyllian's edge rules (levels 1 and 2), written anew from the published description. Each of a
+//    texel's four corners is cut off along the edge running past it, at 45 degrees or a flatter slope.
+const char* kScaleCommon = R"(
+uniform int upscaling;
+float lanczos2(float x) {
+  x = abs(x);
+  if (x < 1e-4) return 1.0;
+  if (x >= 2.0) return 0.0;
+  float a = 3.14159265 * x;
+  return 2.0 * sin(a) * sin(a * 0.5) / (a * a);
+}
+float away_from(vec4 a, vec4 b) {
+  vec4 d = a - b;
+  float y = dot(d.rgb, vec3(0.299, 0.587, 0.114));
+  return abs(y) + 0.3 * abs(d.b - y) + 0.4 * abs(d.r - y) + abs(d.a);
+}
+bool same(vec4 a, vec4 b) { return away_from(a, b) < 0.06; }
+)";
+const char* kScale = R"(
+vec4 scaleN(vec2 p, vec2 d) {
+  ivec2 at = ivec2(floor(p));
+  vec4 e = fetchN(at);
+  if (upscaling == 0 || d.x >= 1.0 || d.y >= 1.0) return e;
+  if (upscaling == 1) {
+    vec2 q = p - 0.5, base = floor(q), f = q - base;
+    vec4 sum = vec4(0), lo = vec4(1), hi = vec4(0);
+    float total = 0.0;
+    for (int j = -1; j <= 2; ++j)
+      for (int i = -1; i <= 2; ++i) {
+        vec4 c = fetchN(ivec2(base) + ivec2(i, j));
+        float w = lanczos2(float(i) - f.x) * lanczos2(float(j) - f.y);
+        sum += c * w;
+        total += w;
+        if (i >= 0 && i <= 1 && j >= 0 && j <= 1) { lo = min(lo, c); hi = max(hi, c); }
+      }
+    return clamp(sum / total, lo, hi);
+  }
+  vec2 in_texel = p - vec2(at) - 0.5;
+  vec4 result = e;
+  ivec2 r = ivec2(1, 0), u = ivec2(0, 1);  // the corner looked at lies towards r + u
+  for (int k = 0; k < 4; ++k) {
+    vec4 F = fetchN(at + r), H = fetchN(at + u);
+    if (!same(e, F) && !same(e, H)) {
+      vec4 I = fetchN(at + r + u), B = fetchN(at - u), D = fetchN(at - r);
+      vec4 C = fetchN(at + r - u), G = fetchN(at - r + u);
+      vec4 F4 = fetchN(at + 2 * r), I4 = fetchN(at + 2 * r + u);
+      vec4 H5 = fetchN(at + 2 * u), I5 = fetchN(at + r + 2 * u);
+      float edge = away_from(e, C) + away_from(e, G) + away_from(I, H5) + away_from(I, F4) + 4.0 * away_from(H, F);
+      float cross = away_from(H, D) + away_from(H, I5) + away_from(F, I4) + away_from(F, B) + 4.0 * away_from(e, I);
+      bool corner = (!same(F, B) && !same(F, C)) || (!same(H, D) && !same(H, G)) || same(e, G) || same(e, C) ||
+                    (same(e, I) && ((!same(F, F4) && !same(F, I4)) || (!same(H, H5) && !same(H, I5))));
+      if (edge < cross && corner) {
+        float x = dot(in_texel, vec2(r)) + 0.5, y = dot(in_texel, vec2(u)) + 0.5;
+        float s = 0.5 * max(d.x, d.y);
+        float cut = smoothstep(1.5 - s, 1.5 + s, x + y);
+        float flat_ = away_from(F, G), steep = away_from(H, C);
+        if (2.0 * flat_ <= steep && !same(e, G) && !same(D, G))
+          cut = max(cut, smoothstep(1.0 - s, 1.0 + s, 0.5 * x + y));
+        if (flat_ >= 2.0 * steep && !same(e, C) && !same(B, C))
+          cut = max(cut, smoothstep(2.0 - 2.0 * s, 2.0 + 2.0 * s, 2.0 * x + y));
+        result = mix(result, away_from(e, F) <= away_from(e, H) ? F : H, cut);
+      }
+    }
+    ivec2 turned = -r;
+    r = u;
+    u = turned;
+  }
+  return result;
+}
+)";
+
+// kScale for the picture `name`, whose texels `body` gives (`t`: which one).
+std::string scaler(const std::string& name, const std::string& body) {
+  std::string out = "vec4 fetch" + name + "(ivec2 t) { " + body + " }\n" + kScale;
+  for (const char* f : {"fetchN", "scaleN"})
+    for (size_t at = 0; (at = out.find(f, at)) != std::string::npos;) out.replace(at, 6, std::string(f, 5) + name);
+  return out;
+}
+
+// `source` with `code` put in before its main().
+std::string before_main(const char* source, const std::string& code) {
+  std::string out = source;
+  out.insert(out.rfind("void main()"), code);
+  return out;
+}
+
 // The game's screen, stretched over the 4:3 picture.
 const char* kScreenVs = R"(#version 330 core
 layout(location = 0) in vec2 pos;
@@ -136,8 +226,61 @@ uniform vec4 clip;
 in vec2 v_uv;
 out vec4 colour;
 void main() {
-  vec4 t = texture(screen, clip_on ? clamp(v_uv, clip.xy, clip.zw) : v_uv);
-  colour = vec4(t.rgb, keep_alpha ? t.a : 1.0);
+  if (upscaling == 0) {
+    vec4 t = texture(screen, clip_on ? clamp(v_uv, clip.xy, clip.zw) : v_uv);
+    colour = vec4(t.rgb, keep_alpha ? t.a : 1.0);
+    return;
+  }
+  vec2 size = vec2(textureSize(screen, 0));
+  vec4 c = scaleScreen(v_uv * size, fwidth(v_uv) * size);
+  colour = vec4(c.rgb / max(c.a, 1.0 / 255.0), c.a);  // (its colours are premultiplied)
+})";
+// The upscaling's texels stay inside clip too: its neighbours would bring in the rest of the picture.
+const char* kScreenTexel =
+    "ivec2 size = textureSize(screen, 0); "
+    "t = clip_on ? clamp(t, ivec2(clip.xy * vec2(size)), ivec2(clip.zw * vec2(size))) : clamp(t, ivec2(0), size - 1); "
+    "vec4 c = texelFetch(screen, t, 0); return keep_alpha ? vec4(c.rgb * c.a, c.a) : vec4(c.rgb, 1.0);";
+
+// The finished picture as a tube monitor shows it: light added up as light (not as stored colours), a soft
+// glow round bright parts, scan lines that widen where it is bright, and the tube's coloured stripes. The
+// lines follow a cosine and there are at least three pixels to each, so they make no moire.
+const char* kCrtFs = R"(#version 330 core
+uniform sampler2D screen;
+uniform vec2 area;       // the 4:3 picture's lowest row and its height, in pixels
+uniform float lines;     // scan lines over that height
+uniform float strength;  // 0..1
+out vec4 colour;
+vec3 light(ivec2 at) {
+  vec3 c = texelFetch(screen, clamp(at, ivec2(0), textureSize(screen, 0) - 1), 0).rgb;
+  return c * c;
+}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  float dot_ = area.y / 480.0;  // a game pixel
+  int side = max(1, int(dot_ * 0.5 + 0.5));
+  vec3 c = light(at) * 0.6 + (light(at - ivec2(side, 0)) + light(at + ivec2(side, 0))) * 0.2;
+  // the glow from reduced copies of the picture, which have no single points to show as ghosts
+  vec2 size = vec2(textureSize(screen, 0));
+  vec3 glow = vec3(0);
+  for (int k = 0; k < 8; ++k) {
+    float a = float(k) * 0.7853982;
+    vec3 g = textureLod(screen, (gl_FragCoord.xy + 2.0 * dot_ * vec2(cos(a), sin(a))) / size, log2(2.5 * dot_)).rgb;
+    glow += g * g;
+  }
+  c = mix(c, glow / 8.0, 0.10 + 0.08 * strength);
+  float per_line = area.y / lines;
+  float depth = strength * clamp((per_line - 1.5) / 1.5, 0.0, 1.0);
+  float bright = sqrt(max(c.r, max(c.g, c.b)));
+  float line = 0.5 - 0.5 * cos(6.2831853 * (area.x + area.y - gl_FragCoord.y) / per_line);
+  float dip = depth * mix(0.85, 0.4, bright);
+  c *= (1.0 - dip * (1.0 - line)) / (1.0 - 0.5 * dip);
+  int stripe = max(1, int(area.y / 1080.0 + 0.5));  // pixels
+  int which = (at.x / stripe) % 3;
+  float mask = 0.35 * strength;
+  vec3 tint = vec3(1.0 - mask);
+  tint[which] = 1.0 + 2.0 * mask;
+  c *= mix(tint, vec3(1), 0.5 * bright);
+  colour = vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0);
 })";
 
 // 480 logical rows, projected straight onto the drawable. Only the interface
@@ -323,13 +466,17 @@ void main() {
   if (num.x < 0) p.x = -1 - ((-1 - num.x) / int(sizePx.x));
   ivec2 q = p + ivec2((textureSize(ui,0).x - 640) / 2, 0);
   bool room = p.x >= 0 && p.x < 640;
+  vec2 roomAt = vec2(num) / sizePx, roomStep = vec2(640,480) / sizePx;  // p before rounding, texels per pixel
   vec3 base = vec3(0);
   if (shipSize.x > 0) {
     room = false;
     ivec2 at = pos - ivec2(shipOrigin);
     if (all(greaterThanEqual(at,ivec2(0))) && all(lessThan(at,ivec2(shipSize)))) {
       ivec2 uv = (at*2+1)*textureSize(sides,0)/(2*ivec2(shipSize));
-      base = resolve(texelFetch(sides,uv,0).r+1u).rgb;
+      sideLow = 0;
+      sideHigh = textureSize(sides,0).x-1;
+      vec2 scale = vec2(textureSize(sides,0))/shipSize;
+      base = upscaling == 0 ? fetchSides(uv).rgb : scaleSides((vec2(at)+.5)*scale,scale).rgb;
       if (spriteOrder != 0) {
         p = uv-ivec2((textureSize(sides,0).x-640)/2,0);
         room = p.x >= 0 && p.x < 640 && p.y < 289;
@@ -341,28 +488,56 @@ void main() {
   } else if (away.z > 0) {
     int x = pos.x - int(away.x), w = int(away.y), s = int(away.z);
     room = x >= 0 && x < w;
-    if (room) p = ivec2((2*x+1)*320/w, (2*pos.y+1)*200/int(sizePx.y));
+    if (room) {
+      p = ivec2((2*x+1)*320/w, (2*pos.y+1)*200/int(sizePx.y));
+      roomStep = vec2(640./float(w), 400./sizePx.y);
+      roomAt = (vec2(x,pos.y)+.5)*roomStep;
+      roomRows = 400;
+    }
     else if (x >= -s && x < w+s) {
       ivec2 dim = textureSize(sides,0);
       int u = (2*(x < 0 ? x+s : x-w)+1)*dim.x/(4*s) + (x < 0 ? 0 : dim.x/2);
       int v = (2*pos.y+1)*dim.y/(2*int(sizePx.y));
-      base = resolve(texelFetch(sides,ivec2(u,v),0).r+1u).rgb;
+      if (upscaling == 0) base = fetchSides(ivec2(u,v)).rgb;
+      else {
+        sideLow = x < 0 ? 0 : dim.x/2;
+        sideHigh = sideLow+dim.x/2-1;
+        vec2 scale = vec2(float(dim.x)/(2.*away.z), float(dim.y)/sizePx.y);
+        base = scaleSides((vec2(x < 0 ? x+s : x-w, pos.y)+.5)*scale+vec2(sideLow,0),scale).rgb;
+      }
     }
   }
-  if (room && spriteOrder == 0) base = resolve(texelFetch(background,p,0).r+1u).rgb;
   uint actor = room ? texelFetch(actors,p,0).r : 0u;
-  vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x) ? resolve(texelFetch(ui,q,0).r) : vec4(0);
+  float uiLeft = float((textureSize(ui,0).x - 640) / 2);
+  vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x)
+      ? upscaling == 0 ? fetchUi(q) : scaleUi(vec2(num)/sizePx+vec2(uiLeft,0), vec2(640,480)/sizePx) : vec4(0);
   if (spriteOrder != 0) {
-    if (!room || overlay.a != 0 || actor > uint(spriteOrder)*256u) discard;
+    if (!room || overlay.a >= 1. || actor > uint(spriteOrder)*256u) discard;
     ivec2 at = pos-ivec2(spriteOrigin);
     colour = spritePixel(at);
     if (transport.x >= 0.) colour = energize(colour,at);
+    colour *= 1.-overlay.a;  // (upscaled) the interface's soft edges stay in front
     return;
   }
-  if (interfaceOnly != 0 && overlay.a == 0) discard;
-  vec3 world = actor == 0u ? base : resolve(((actor-1u)&255u)+1u).rgb;
-  colour = vec4(mix(world, overlay.rgb, overlay.a), 1);
+  if (interfaceOnly != 0) {  // blended over the 3D
+    if (overlay.a == 0) discard;
+    colour = overlay;
+    return;
+  }
+  // Off keeps the whole-number positions, which are exact at every window size.
+  vec3 world = !room ? base : upscaling == 0 ? fetchRoom(p).rgb : scaleRoom(roomAt, roomStep).rgb;
+  colour = vec4(world*(1.-overlay.a) + overlay.rgb, 1);
 })";
+// Its pictures for the upscaling: the room with its actors, the side panels (away missions keep both in one
+// texture: only the columns sideLow..sideHigh belong together) and the interface.
+std::string layers_shader() {
+  return before_main(kLayersFs, std::string(kScaleCommon) + "int roomRows = 480, sideLow = 0, sideHigh = 0;\n" +
+      scaler("Room", "t = clamp(t, ivec2(0), ivec2(639, roomRows - 1)); uint a = texelFetch(actors, t, 0).r; "
+                     "return resolve(a == 0u ? texelFetch(background, t, 0).r + 1u : ((a - 1u) & 255u) + 1u);") +
+      scaler("Sides", "t = clamp(t, ivec2(sideLow, 0), ivec2(sideHigh, textureSize(sides, 0).y - 1)); "
+                      "return resolve(texelFetch(sides, t, 0).r + 1u);") +
+      scaler("Ui", "t = clamp(t, ivec2(0), textureSize(ui, 0) - 1); return resolve(texelFetch(ui, t, 0).r);"));
+}
 
 // The 3D: positions in the game's screen pixels; the depth is the game's 1/z (greater is nearer).
 const char* kSceneVs = R"(#version 330 core
@@ -903,11 +1078,14 @@ bool GlView::init(SDL_Window* window) {
     error_ = "OpenGL function missing: " + missing;
     return false;
   }
-  screen_prog_ = compile(kScreenVs, kScreenFs, error_);
+  screen_prog_ = compile(kScreenVs, before_main(kScreenFs, kScaleCommon + scaler("Screen", kScreenTexel)).c_str(), error_);
   scene_prog_ = screen_prog_ ? compile(kSceneVs, kSceneFs, error_) : 0;
   if (!scene_prog_) return false;
-  layers_prog_ = compile(kScreenVs, kLayersFs, error_);
-  if (!layers_prog_) return false;
+  layers_prog_ = compile(kScreenVs, layers_shader().c_str(), error_);
+  crt_prog_ = layers_prog_ ? compile(kScreenVs, kCrtFs, error_) : 0;
+  if (!crt_prog_) return false;
+  gl.UseProgram(crt_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(crt_prog_, "screen"), 0);
   gl.UseProgram(layers_prog_);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "background"), 0);
   gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "actors"), 1);
@@ -1190,13 +1368,50 @@ void fit(int w, int h, int& x, int& y, int& pw, int& ph) {
 }
 }  // namespace
 
+unsigned GlView::frame_target(int w, int h) {
+  if (!crt_ || w < 1 || h < 1) return 0;
+  if (!frame_fb_ || w != frame_w_ || h != frame_h_) {
+    if (frame_tex_) gl.DeleteTextures(1, &frame_tex_);
+    if (!frame_fb_) gl.GenFramebuffers(1, &frame_fb_);
+    gl.ActiveTexture(GL_TEXTURE0);
+    frame_tex_ = make_texture(GL_RGBA8, w, h, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);  // (for the glow)
+    gl.GenerateMipmap(GL_TEXTURE_2D);
+    frame_w_ = w;
+    frame_h_ = h;
+    gl.BindFramebuffer(GL_FRAMEBUFFER, frame_fb_);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, frame_tex_, 0);
+    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) crt_ = 0;  // shown without it
+  }
+  return crt_ ? frame_fb_ : 0;
+}
+
+void GlView::finish_frame(int y, int h) {
+  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (!crt_ || h < 1) return;
+  gl.Viewport(0, 0, frame_w_, frame_h_);
+  gl.Disable(GL_SCISSOR_TEST);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_BLEND);
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, frame_tex_);
+  gl.GenerateMipmap(GL_TEXTURE_2D);
+  gl.UseProgram(crt_prog_);
+  gl.Uniform2f(gl.GetUniformLocation(crt_prog_, "area"), float(y), float(h));
+  gl.Uniform1f(gl.GetUniformLocation(crt_prog_, "lines"), h >= 3 * 480 ? 480.f : 240.f);
+  gl.Uniform1f(gl.GetUniformLocation(crt_prog_, "strength"), crt_ == 1 ? 0.45f : 1.f);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  gl.BindVertexArray(0);
+}
+
 void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th,
                             const int* panel) {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   if (w < 2 || h < 2) return;
   const auto view = sprite::Layout::fit(w, h);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
   gl.Disable(GL_SCISSOR_TEST);
   gl.Disable(GL_DEPTH_TEST);
   gl.Disable(GL_BLEND);
@@ -1204,6 +1419,7 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.Viewport(0, h - view.y - view.h, w, view.h);
   gl.UseProgram(layers_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(layers_prog_, "upscaling"), upscaling_);
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "origin"), float(view.x), float(h - view.y));
   gl.Uniform2f(gl.GetUniformLocation(layers_prog_, "sizePx"), float(view.w), float(view.h));
   const auto& av = layers.away;
@@ -1303,8 +1519,13 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
                            GL_COLOR_BUFFER_BIT,GL_NEAREST);
     gl.BindFramebuffer(GL_READ_FRAMEBUFFER,0);
     gl.Uniform1i(interface_only,1);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     gl.DrawArrays(GL_TRIANGLES,0,6);
+    gl.Disable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
   }
+  finish_frame(h - view.y - view.h, view.h);
   draw_overlay(view.x, h - view.y - view.h, view.w, view.h);
   SDL_GL_SwapWindow(window_);
 }
@@ -1315,8 +1536,14 @@ void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuF
   drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
+  const int upscaling = gl.GetUniformLocation(screen_prog_, "upscaling");  // (off for the other uses)
+  gl.UseProgram(screen_prog_);
+  gl.Uniform1i(upscaling, upscaling_);
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
+  gl.UseProgram(screen_prog_);
+  gl.Uniform1i(upscaling, 0);
+  finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }
@@ -2266,15 +2493,16 @@ void GlView::present_scene(const uint32_t* rgb, const space::CapturedFrame& scen
     gl.BlitFramebuffer(0, 0, tw, th, 0, 0, tw, th, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     from = resolve_fb_;
   }
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  const unsigned frame = frame_target(w, h);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, frame);
   gl.Viewport(0, 0, w, h);
   gl.ClearColor(0, 0, 0, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
-  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
   if (station) return present_layers(*station, palette, from, tw, th, panel[2] > 0 ? panel : nullptr);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }
@@ -2509,15 +2737,16 @@ void GlView::show_target(int tw, int th, const sprite::Layers* station, const ui
     gl.BlitFramebuffer(0, 0, tw, th, 0, 0, tw, th, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     from = resolve_fb_;
   }
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  const unsigned frame = frame_target(w, h);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, frame);
   gl.Viewport(0, 0, w, h);
   gl.ClearColor(0, 0, 0, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, from);
-  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, frame);
   if (station) return present_layers(*station,palette,from,tw,th);
   gl.BlitFramebuffer(0, 0, tw, th, x, h - y - ph, x + pw, h - y, GL_COLOR_BUFFER_BIT, tw == pw ? GL_NEAREST : GL_LINEAR);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
 }

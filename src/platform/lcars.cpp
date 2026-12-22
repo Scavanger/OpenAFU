@@ -32,6 +32,14 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
       {"GENERAL", "TNG TRANSPORTER", [g] { return std::string(g->tng_transporter ? "ON" : "OFF"); },
        [g] { g->tng_transporter = !g->tng_transporter; },
        "Fine rays sweep down and dissolve into a silver shimmer that follows each figure as it fades. Off restores the original pixel dissolve."},
+      {"GENERAL", "UPSCALING", [g] { return std::string(g->upscaling == 1 ? "LANCZOS" : g->upscaling == 2 ? "XBR" : "OFF"); },
+       [g] { g->upscaling = (g->upscaling + 1) % 3; },
+       "How rooms, panels, dialogue and films are enlarged. Lanczos: smooth and natural. xBR: clean curves instead of "
+       "stair-steps, like a drawing. Off: the original's square dots."},
+      {"GENERAL", "CRT SCREEN", [g] { return std::string(g->crt == 1 ? "SOFT" : g->crt == 2 ? "STRONG" : "OFF"); },
+       [g] { g->crt = (g->crt + 1) % 3; },
+       "The look of a 1990s tube monitor: scan lines, coloured stripes and a soft glow. Works with every upscaling "
+       "setting. Best on large windows."},
       {"SPACE COMBAT", "PERSPECTIVE", [g] { return std::string(g->perspective ? "ON" : "OFF"); },
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "

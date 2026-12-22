@@ -49,6 +49,13 @@ The same widescreen settings apply to incoming hails and the ship's stations.
 - **Engineering** shows one system tab at a time. Drag a gauge to adjust it.
 - **Holodeck** lists films you've seen. Select a title, then click **Play** or press **Enter**. The wheel and scrollbar browse the list without changing the selection. The arrow keys, **Page Up**, **Page Down**, **Home** and **End** change the selection.
 
+## Upscaling and CRT screen
+
+Both are under **Enhancements → Display** and are off by default. You can combine them. They need Enhanced mode.
+
+- **Upscaling** changes how rooms, panels, dialogue and films are enlarged. **Lanczos** is smooth and natural. **xBR** turns stair-steps into clean curves, like a drawing. It suits people and lettering best and can make the dithered backgrounds look painted. Sprites drawn by **Sprite Scaling**, the battle's own 4:3 view and the star maps are not upscaled.
+- **CRT Screen** gives the whole picture scan lines, coloured stripes and a soft glow, like a 1990s monitor. Choose **Soft** or **Strong**. It looks best in a large window.
+
 ## Away missions
 
 **Enhancements → Display → TNG Transporter** starts standard beam-ins and beam-outs with descending shafts of light. A silver shimmer follows each silhouette as the sprite fades in or out. The switch defaults to on in Enhanced mode. Turn it off to restore the pixel dissolve. Classic mode and Chodak transports keep their original effects.
@@ -104,6 +111,8 @@ All other keys and the mouse work as in the original game, with two additions in
 | `sidecontrols=on` or `off` | Move away mission controls to the sides on wide displays. Requires Wide Canvas. |
 | `tngtransporter=on` or `off` | Smooth fades and procedural transporter light in Enhanced mode. On by default. |
 | `spritescaling=on` or `off` | Draw scaled away mission sprites directly from the original artwork at display resolution. Enabled by default in Enhanced mode. |
+| `upscaling=off`, `lanczos` or `xbr` | Enhanced: how rooms, panels, dialogue and films are enlarged. Off by default. |
+| `crt=off`, `soft` or `strong` | Enhanced: the picture as on a tube monitor. Off by default. |
 | `expandedchoices=on` or `off` | Fit dialogue replies to the available space and enable numbered shortcuts and wheel scrolling. |
 | `extraslots=on` or `off` | Enhanced mode shows additional save slots. Switching this off hides them and keeps the files. |
 | `remembercrew=on` or `off` | Enhanced mode remembers the selected away team member. |

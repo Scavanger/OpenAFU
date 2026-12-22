@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
+
 ## 0.3.1-alpha
 
 - Choose text and voices independently in the launcher. OpenAFU now reads optional PO translations, captions for standalone announcements, bitmap graphics, fonts and WAV or VAC recordings. Includes a partial German example and a template exporter for translators.
