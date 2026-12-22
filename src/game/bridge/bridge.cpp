@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The bridge screen; see afu/bridge/bridge.h. Addresses refer to the original program.
+#include "afu/language.h"
 #include "afu/bridge/bridge.h"
 
 #include <algorithm>
@@ -147,8 +148,8 @@ bool open_bridge(BridgeScreen& b, LoadedRoom& r, const ShipState& ship, std::vec
   if (auto p = parse_mrg(*t)) b.transp = std::move(*p);
   if (auto p = parse_mrg(*s)) b.sensor = std::move(*p);
   if (b.transp.size() < 0x14 || b.sensor.size() < 4) return false;
-  if (auto f = away::find_game_file(r.folders, "font2.fon")) b.font = parse_font(*f);
-  if (auto f = away::find_game_file(r.folders, "font3.fon")) b.lit = parse_font(*f);
+  if (auto f = away::find_game_file(r.folders, "font2.fon")) b.font = language::font(*f);
+  if (auto f = away::find_game_file(r.folders, "font3.fon")) b.lit = language::font(*f);
   if (auto f = away::find_game_file(r.folders, "sector.ast")) {  // 0x48ec6: lines
     std::string line;
     for (std::uint8_t ch : *f) {
@@ -220,7 +221,7 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
   if (!b.font) return;
   // the status line (0x60ac3)
   const int sector = sector_of(b.ship);
-  std::string text = "SECTOR: " + (sector >= 0 && sector < int(b.sectors.size()) ? b.sectors[std::size_t(sector)] : std::string());
+  std::string text = language::pack.get("SECTOR:") + " " + (sector >= 0 && sector < int(b.sectors.size()) ? b.sectors[std::size_t(sector)] : std::string());
   away::draw_text(c, *b.font, kTextX + 5, 0x187 + kTextY, text);
   char w[32];
   if (b.show_ly) std::snprintf(w, sizeof w, "LY:%5.1f", double((1.0f - b.ship.progress) * float(b.ship.length)));

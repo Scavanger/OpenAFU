@@ -510,6 +510,16 @@ void GameFiles::index_data_archive() const {
   }
 }
 
+std::vector<std::string> GameFiles::resource_names() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!indexed_) index_data_archive();
+  std::vector<std::string> names;
+  for (const auto& [name, entry] : files_) if (name.find('/') == name.npos) names.push_back(name);
+  for (const auto& [name, member] : members_) if (!files_.count(name)) names.push_back(name);
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
 std::optional<std::vector<uint8_t>> GameFiles::resource(const std::string& name) const {
   std::lock_guard<std::mutex> lock(mu_);  // (CD images are read through one shared file)
   const std::string k = key(name);

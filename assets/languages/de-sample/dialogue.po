@@ -1,0 +1,74 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenAFU\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Mr. Data, any suggestions?"
+msgstr "Mr. Data, haben Sie Vorschläge?"
+
+msgid "Unfortunately, Captain, I do not currently have any suggestions."
+msgstr "Leider habe ich im Augenblick keine Vorschläge, Captain."
+
+msgid "On screen."
+msgstr "Auf den Schirm."
+
+msgid "Open a channel."
+msgstr "Öffnen Sie einen Kanal."
+
+msgid "Thank you for your time."
+msgstr "Vielen Dank für Ihre Zeit."
+
+msgid "By the Lawgiver's wisdom, what is happening here?"
+msgstr "Bei der Weisheit des Gesetzgebers, was geschieht hier?"
+
+msgid "If it hadn't been for you, I would have no time."
+msgstr "Ohne Sie hätte ich keine Zeit mehr."
+
+msgid "Captain's log supplemental. A Garidian warbird has violated the Neutral Zone in pursuit of a scout ship. The fugitives may be seeking political asylum, but as yet we have been unable to confirm their intentions."
+msgstr "Nachtrag zum Logbuch des Captains. Ein garidianischer Warbird hat bei der Verfolgung eines Aufklärers die Neutrale Zone verletzt. Die Flüchtlinge suchen möglicherweise politisches Asyl. Ihre Absichten sind noch unklar."
+
+msgid "Aye, sir."
+msgstr "Aye, Sir."
+
+msgid "Can we beam the crew off the scout ship?"
+msgstr "Können wir die Besatzung des Aufklärers an Bord beamen?"
+
+msgid "Do you think the Romulans are involved in this somehow?"
+msgstr "Glauben Sie, dass die Romulaner etwas damit zu tun haben?"
+
+msgid "Evasive maneuvers."
+msgstr "Ausweichmanöver."
+
+msgid "Hail the other ship."
+msgstr "Rufen Sie das andere Schiff."
+
+msgid "Hail the scout ship."
+msgstr "Rufen Sie den Aufklärer."
+
+msgid "I cannot raise them. The Warbird is jamming their communications."
+msgstr "Ich erreiche sie nicht. Der Warbird stört ihre Kommunikation."
+
+msgid "Mr. Worf, inform Starfleet."
+msgstr "Mr. Worf, informieren Sie die Sternenflotte."
+
+msgid "Not at this time. The Warbird's tractor beam is creating too much interference."
+msgstr "Im Moment nicht. Der Traktorstrahl des Warbirds verursacht zu starke Interferenzen."
+
+msgid "That's always a possibility."
+msgstr "Das ist immer möglich."
+
+msgid "They are firing..."
+msgstr "Sie eröffnen das Feuer..."
+
+msgid "They are not responding."
+msgstr "Sie antworten nicht."
+
+msgid "There is no response to our hail"
+msgstr "Wir erhalten keine Antwort auf unseren Ruf."
+
+msgid "The room is empty."
+msgstr "Der Raum ist leer."
+
+msgid "No records"
+msgstr "Keine Einträge"

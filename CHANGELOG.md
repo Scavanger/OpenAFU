@@ -1,7 +1,8 @@
 # Changes
 
-## Unreleased
+## 0.3.1-alpha
 
+- Choose text and voices independently in the launcher. OpenAFU now reads optional PO translations, captions for standalone announcements, bitmap graphics, fonts and WAV or VAC recordings. Includes a partial German example and a template exporter for translators.
 - Tactical now opens with the German CD release (issue #7). An unrecognized game program now returns to the bridge with a message instead of crashing during combat cleanup.
 - Bug reports now include the Git commit and GitHub Actions build number in `openafu.log`. Away missions also log crew positions, floor regions and health.
 - On Frigis, changing the floor pattern now checks where each crew member is standing after a room change or reload. Crew on the main platform stay safe.

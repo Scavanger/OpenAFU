@@ -4,6 +4,10 @@
 
 OpenAFU is a new engine written from scratch that plays the original game's own data: its rooms, scripts, conversations, voices, music and films. It aims to behave exactly like the original. It contains **no game files**: you need your own copy of the game.
 
+## Language packs
+
+On **Game Source**, use **Text** and **Voices** to choose a language pack or return to **Original**. The included **Deutsch (Demo)** is a partial translation for an English game copy. Try talking to Data on the bridge. See the [translator guide](https://github.com/raistlen007/OpenAFU/blob/main/assets/languages/README.md) for the catalogue exporter, custom graphics and voice recordings. In a player download, the guide is in `languages/README.md`.
+
 ## Getting started
 
 1. Download the zip for your system from the [Releases](https://github.com/raistlen007/OpenAFU/releases) page.

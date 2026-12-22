@@ -1,0 +1,89 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenAFU\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Look at {item}"
+msgstr "{item} ansehen"
+
+msgid "Talk to {item}"
+msgstr "Mit {item} sprechen"
+
+msgid "Walk to {item}"
+msgstr "Zu {item} gehen"
+
+msgid "Use {item}"
+msgstr "{item} benutzen"
+
+msgid "Put back {item}"
+msgstr "{item} zurücklegen"
+
+msgid "Use {item} on {target}"
+msgstr "{item} bei {target} anwenden"
+
+msgid "Get {item}"
+msgstr "{item} nehmen"
+
+msgid "Open {item}"
+msgstr "{item} öffnen"
+
+msgid " {item}"
+msgstr "{item}"
+
+msgid "Activate {item}"
+msgstr "{item} aktivieren"
+
+msgid "Deactivate {item}"
+msgstr "{item} deaktivieren"
+
+msgid "Examine {item}"
+msgstr "{item} untersuchen"
+
+msgid "Exit {item}"
+msgstr "{item} verlassen"
+
+msgid "Fire {item}"
+msgstr "{item} abfeuern"
+
+msgid "Fire {item} at {target}"
+msgstr "Mit {item} auf {target} schießen"
+
+msgid "Help {item}"
+msgstr "{item} helfen"
+
+msgid "Initiate {item}"
+msgstr "{item} starten"
+
+msgid "Insert {item}"
+msgstr "{item} einsetzen"
+
+msgid "Insert {item} into {target}"
+msgstr "{item} in {target} einsetzen"
+
+msgid "Move {item}"
+msgstr "{item} bewegen"
+
+msgid "Pick up {item}"
+msgstr "{item} aufheben"
+
+msgid "Pick {item}"
+msgstr "{item} auswählen"
+
+msgid "Press {item}"
+msgstr "{item} drücken"
+
+msgid "Remove {item}"
+msgstr "{item} entfernen"
+
+msgid "Select {item}"
+msgstr "{item} wählen"
+
+msgid "Separate {item}"
+msgstr "{item} trennen"
+
+msgid "Shut down {item}"
+msgstr "{item} ausschalten"
+
+msgid "pick up {item}"
+msgstr "{item} aufheben"

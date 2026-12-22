@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/language.h"
 #include "afu/away/side_controls.h"
 
 namespace afu::away {
@@ -108,7 +109,7 @@ void SideControls::draw(sprite::Layers& layers, LoadedRoom& r, const Panel& pane
     return mouse.area == sprite::AwayView::Area::Side && mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h;
   };
   if (!caps.width) {
-    if (auto f = find_game_file(r.folders, "font5.fon")) heading = parse_font(*f);
+    if (auto f = find_game_file(r.folders, "font5.fon")) heading = language::font(*f);
     caps = tile(r, make_static(r, "adminmnu.spr", 320, 480), 0, 155, 255, 329, 18);
   }
   const auto& title = heading ? *heading : lit;

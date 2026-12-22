@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The pause menu (main/adminmnu.cpp). Positions are the original's: the windows of 0x115fe are relative to
 // the menu sprite's left (112) and top (0); clicks in the list window (0x1093f) use screen coordinates.
+#include "afu/language.h"
 #include "afu/away/pause_menu.h"
 
 #include <algorithm>
@@ -81,8 +82,8 @@ bool open_pause_menu(PauseMenu& m, LoadedRoom& r, const std::vector<std::uint8_t
     auto pics = parse_mrg(*f);
     if (!pics || pics->size() < 29) return false;
     m.pictures = std::move(*pics);
-    if (auto ff = find_game_file(r.folders, "font2.fon")) m.list_font = parse_font(*ff);
-    if (auto ff = find_game_file(r.folders, "font3.fon")) m.header_font = parse_font(*ff);
+    if (auto ff = find_game_file(r.folders, "font2.fon")) m.list_font = language::font(*ff);
+    if (auto ff = find_game_file(r.folders, "font3.fon")) m.header_font = language::font(*ff);
   }
   m.sprite = make_static(r, "adminmnu.spr", 320, 480);
   if (!m.sprite) return false;
@@ -187,6 +188,7 @@ void pause_menu_draw(sprite::Canvas& c, PauseMenu& m, LoadedRoom& r) {
         header = std::to_string(m.first + 1) + "-" + std::to_string(m.first + 9) + " of " +
                  std::to_string(m.names.size() - (m.state == 1));
     }
+    header = language::pack.get(header);
     const int w = text_width(*m.header_font, header);
     draw_text(c, *m.header_font, 0xd8 + kLeft + (0xa0 - w) / 2 + kHeaderDx, 0x15 + kHeaderDy, header);
   }

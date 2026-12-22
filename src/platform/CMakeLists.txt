@@ -23,7 +23,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
-add_executable(openafu WIN32 game.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
+add_executable(openafu WIN32 game.cpp language_export.cpp film_player.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 # HEAD can change without reconfiguring. Only rewrite the header when its contents change.
 find_package(Git QUIET)

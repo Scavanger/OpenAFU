@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/bridge/computer.h"
+#include "afu/language.h"
 
 #include <algorithm>
 #include <cctype>
@@ -249,6 +250,17 @@ Library load_library(const std::vector<std::uint8_t>& db) {
 bool open_computer(Computer& c, away::LoadedRoom& r, const std::vector<std::uint8_t>& db, const away::ComputerState& state) {
   c = Computer{};
   c.lib = load_library(db);
+  // Localize only the open display copy. Place coordinates, state and
+  // topic IDs remain those of the player's computer.db.
+  if (!language::pack.messages.empty()) {
+    for (auto& node : c.lib.nodes) {
+      node.name = language::pack.get(node.name, "computer");
+      node.heading = language::pack.get(node.heading, "computer");
+      node.text = language::pack.get(node.text, "computer");
+      std::replace(node.text.begin(), node.text.end(), '\n', '\r');
+      std::replace(node.heading.begin(), node.heading.end(), '\n', '\r');
+    }
+  }
   if (c.lib.nodes.empty()) return false;
   if (auto f = away::find_game_file(r.folders, "compute1.pic"))
     if (auto p = parse_mrg(*f)) c.pictures = std::move(*p);

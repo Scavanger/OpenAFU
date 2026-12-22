@@ -9,6 +9,7 @@
 #include <fstream>
 #include <unordered_map>
 
+#include "afu/language.h"
 #include "afu/background.h"
 #include "afu/records.h"
 
@@ -60,7 +61,7 @@ GameFileSource& game_file_source() {
 
 void set_game_file_source(GameFileSource source) { game_file_source() = std::move(source); }
 
-std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+static std::optional<std::vector<std::uint8_t>> original_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
   const auto path = locate_game_file(folders, name);
   if (!path) {
     if (const auto& source = game_file_source()) return source(name);
@@ -69,6 +70,29 @@ std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::f
   std::ifstream in(*path, std::ios::binary);
   if (!in) return std::nullopt;
   return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::filesystem::path>& folders, const std::string& name) {
+  auto file = language::pack.resource(name);
+  if (file.empty()) return original_file(folders, name);
+  std::ifstream in(file, std::ios::binary);
+  std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), {});
+  if (!data.empty() && file.extension() == ".vac") return data;
+  auto original = original_file(folders, name);
+  if (!original || data.empty()) return original;
+  // Keep the layout expected by the original controls and art blitters.
+  if (file.extension() == ".mrg" || file.filename() == "compute1.pic") {
+    auto a = parse_mrg(*original), b = parse_mrg(data);
+    if (!a || !b || a->size() != b->size()) return original;
+    for (std::size_t i = 0; i < a->size(); ++i)
+      if ((*a)[i].width != (*b)[i].width || (*a)[i].height != (*b)[i].height) return original;
+  } else if (file.extension() == ".fon") {
+    auto a = parse_font(*original), b = parse_font(data);
+    if (!a || !b || a->height != b->height || b->first > a->first ||
+        b->first + b->glyphs.size() < a->first + a->glyphs.size()) return original;
+    for (const auto& g : b->glyphs) if (g.width > 32) return original;
+  } else if (data.size() != original->size()) return original;
+  return data;
 }
 
 std::string icon_file(const LoadedRoom& r, std::int32_t id) {

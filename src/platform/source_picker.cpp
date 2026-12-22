@@ -166,6 +166,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     kPopupOpen,
     kPopupLater,
     kPage = 20,
+    kLanguage = 80, kVoices,
     kToggle = 100,
     kSave = 1000
   };
@@ -259,6 +260,14 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     if (id == kClassic || id == kEnhanced) {
       gs.enhanced = gl_ok && id == kEnhanced;
       tone(gs.enhanced ? ConsoleAudio::Select : ConsoleAudio::Deselect);
+      return;
+    }
+    if (id == kLanguage || id == kVoices) {
+      const auto& list = id == kLanguage ? io.text_packs : io.voice_packs;
+      auto& current = id == kLanguage ? io.language : io.voices;
+      auto it = std::find(list.begin(), list.end(), current);
+      current = it == list.end() || ++it == list.end() ? list.front() : *it;
+      tone(ConsoleAudio::Select);
       return;
     }
     if (id == kDefaults) {
@@ -504,8 +513,23 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       pill(kFolder, "CHOOSE FOLDER", {left, 550, bw, 58}, kLilac, !busy);
       pill(kImage, "CHOOSE CD IMAGE", {left + bw + 16, 550, bw, 58}, kBlue, !busy);
       if (ready || places.empty()) {
-        mode(668);
-        if (!gl_ok) text(small, "Enhanced requires OpenGL 3.3. " + gl_problem, left, 753, field, kRed, 1);
+        const bool languages = io.text_packs.size() > 1 || io.voice_packs.size() > 1;
+        mode(languages ? 622 : 668);
+        if (languages) {
+          auto selector = [&](int id, float x, std::string caption, std::string value, bool enabled) {
+            if (value.empty() || value == "original") value = "ORIGINAL";
+            else if (value == "de") value = "DEUTSCH";
+            else if (value == "de-sample") value = "DEUTSCH (DEMO)";
+            if (body.width(caption + value) > bw - 24) {
+              while (value.size() > 1 && body.width(caption + value + "...") > bw - 24) value.pop_back();
+              value += "...";
+            }
+            pill(id, caption + value, {x, 685, bw, 48}, kTan, enabled && !busy);
+          };
+          selector(kLanguage, left, "TEXT   ", io.language, io.text_packs.size() > 1);
+          selector(kVoices, left + bw + 16, "VOICES   ", io.voices, io.voice_packs.size() > 1);
+        }
+        if (!gl_ok) text(small, "Enhanced requires OpenGL 3.3. " + gl_problem, left, 765, field, kRed, 1);
       } else {
         label(small, "DETECTED LOCATIONS", left, 645, kSky);
         for (int i = 0; i < int(places.size()); ++i) {

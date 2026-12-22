@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/language.h"
 #include "afu/engineering/screen.h"
 
 #include <algorithm>
@@ -168,8 +169,8 @@ bool open_screen(Screen& s, const std::vector<std::uint8_t>& pic, const std::vec
   s.canvas.width = 640;
   s.canvas.height = 480;
   s.canvas.pixels = s.background;
-  if (font0) s.font0 = parse_font(*font0);
-  if (font2) s.font2 = parse_font(*font2);
+  if (font0) s.font0 = language::font(*font0);
+  if (font2) s.font2 = language::font(*font2);
   s.ship = &ship;
   make_bars(ship);  // 0x70220
   for (int k = 0; k < 70; ++k) {

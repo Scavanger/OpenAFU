@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The script system on the native away-team screen; see afu/away/script_host.h.
+#include "afu/language.h"
 #include "afu/away/script_host.h"
 
 #include <algorithm>
@@ -156,6 +157,7 @@ void ScriptRunner::say(Speech s) {
   said.push_back(s);
   if (auto_answer) return;
   if (wrong_thread(*this, on_wrong_thread, ("say: " + s.text.substr(0, 60)).c_str())) return;
+  s.text = language::pack.get(s.text, s.voice_file);
   line_ = std::move(s);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -179,6 +181,7 @@ int ScriptRunner::choose(std::vector<std::string> options) {
     std::fprintf(stderr, "%s\n", t.c_str());
   }
   if (wrong_thread(*this, on_wrong_thread, "choose")) return 0;
+  for (auto& item : options) item = language::pack.get(item, "choice");
   menu_ = std::move(options);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -195,6 +198,8 @@ int ScriptRunner::request(Ask a) {
     return 0;
   }
   if (wrong_thread(*this, on_wrong_thread, ("request: " + a.text.substr(0, 60)).c_str())) return 0;
+  a.text = language::pack.get(a.text);
+  for (auto& item : a.buttons) item = language::pack.get(item);
   ask_ = std::move(a);
   answered_ = false;
   while (!answered_) wait_frame();
@@ -2080,7 +2085,7 @@ void ScriptHost::show_screen_text(const std::string& t) {
       char font_name[32];
       std::snprintf(font_name, sizeof font_name, "font%d.fon", font_id & 0xff);
       std::optional<Font> font;
-      if (auto ff = find_game_file(r_.folders, font_name)) font = parse_font(*ff);
+      if (auto ff = find_game_file(r_.folders, font_name)) font = language::font(*ff);
       int cur_y = y;
       while (p < n && data[p] != '@') {
         std::string line;

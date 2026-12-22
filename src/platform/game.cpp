@@ -16,6 +16,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <functional>
+#include "afu/language.h"
+#include "language_export.h"
 
 #include <algorithm>
 #include <cmath>
@@ -95,6 +97,36 @@ long process_id() {
 
 namespace {
 
+// Normalize replacement recordings to the format used by the voice stream,
+// including replay and the shared sound player used by Tactical.
+std::optional<afu::AudioClip> load_clip(const std::vector<fs::path>& folders, const std::string& name) {
+  const auto dot = name.rfind('.');
+  const std::string ext = dot == name.npos ? ".mac" : name.substr(dot);
+  if (!afu::language::pack.voice_dir.empty() && SDL_strcasecmp(ext.c_str(), ".vac") == 0) {
+    auto file = afu::language::pack.resource(name.substr(0, dot) + ".wav");
+    if (!file.empty()) {
+      auto utf8 = file.u8string();
+      SDL_AudioSpec src{}, dst{SDL_AUDIO_S16, 1, 22050};
+      Uint8 *buf = nullptr, *converted = nullptr;
+      Uint32 len = 0;
+      int count = 0;
+      afu::AudioClip result;
+      if (SDL_LoadWAV(reinterpret_cast<const char*>(utf8.c_str()), &src, &buf, &len) &&
+          len > 0 && len <= 64000000 && src.freq >= 8000 &&
+          SDL_ConvertAudioSamples(&src, buf, int(len), &dst, &converted, &count) && count > 1) {
+        result.samples.resize(count / 2);
+        std::memcpy(result.samples.data(), converted, result.samples.size() * 2);
+      }
+      SDL_free(buf);
+      SDL_free(converted);
+      if (!result.samples.empty()) return result;
+    }
+  }
+  auto data = afu::away::find_game_file(folders, name);
+  if (!data) return std::nullopt;
+  return afu::decode_audio_by_extension(*data, ext);
+}
+
 // The sprites' sounds (.mac/.vac files or sound data inside the sprite), each on its own stream.
 class SdlSounds : public afu::away::SoundPlayer {
  public:
@@ -104,10 +136,7 @@ class SdlSounds : public afu::away::SoundPlayer {
     if (bed_stream_) SDL_DestroyAudioStream(bed_stream_);
   }
   std::uint32_t play_file(const std::string& name, int, int volume) override {
-    auto f = afu::away::find_game_file(folders_, name);
-    if (!f) return 0;
-    const auto dot = name.rfind('.');
-    auto clip = afu::decode_audio_by_extension(*f, dot == std::string::npos ? ".mac" : name.substr(dot));
+    auto clip = load_clip(folders_, name);
     if (!clip) return 0;
     const std::uint32_t h = add(name, std::move(*clip));
     play(h, volume);
@@ -115,10 +144,7 @@ class SdlSounds : public afu::away::SoundPlayer {
   }
   // loaded, not started (0x21f54); `loop`: it repeats once started
   std::uint32_t load(const std::string& name, bool loop) {
-    auto f = afu::away::find_game_file(folders_, name);
-    if (!f) return 0;
-    const auto dot = name.rfind('.');
-    auto clip = afu::decode_audio_by_extension(*f, dot == std::string::npos ? ".mac" : name.substr(dot));
+    auto clip = load_clip(folders_, name);
     if (!clip) return 0;
     const std::uint32_t h = add(name, std::move(*clip));
     sounds_[h].loop = loop;
@@ -413,19 +439,21 @@ static std::vector<afu::platform::SavedGame> launcher_saves(const fs::path& dir)
 // drawing (classic or enhanced) in the launcher, shown on every start; they are remembered as "game=" and
 // "graphics=" in openafu.ini. Tests and sweeps pass the launcher with launcher=off or AFU_NO_LAUNCHER (when
 // the remembered copy works). False if the player closed the launcher.
-static bool choose_game() {
+static bool choose_game(bool exporting) {
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? from_utf8(base_c) : fs::current_path();
   const fs::path ini = base / "openafu.ini";
   g.window_ini = ini;
   std::vector<std::string> lines;
-  std::string picked;
+  std::string picked, text_id = "original", voice_id = "original";
   bool developer = false, skip = SDL_getenv("AFU_NO_LAUNCHER") != nullptr;
   if (std::ifstream in(ini); in)
     for (std::string line; std::getline(in, line);) {
       while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
       if (line.rfind("data=", 0) == 0) developer = true;
       if (line.rfind("game=", 0) == 0) picked = line.substr(5);
+      if (line.starts_with("language=")) text_id = line.substr(9);
+      if (line.starts_with("voices=")) voice_id = line.substr(7);
       if (line == "launcher=off") skip = true;
       if (line.starts_with("launcherwindow=")) g.launcher_window = afu::platform::WindowState::parse(line.substr(15));
       if (line.starts_with("gamewindow=")) g.game_window = afu::platform::WindowState::parse(line.substr(11));
@@ -433,13 +461,17 @@ static bool choose_game() {
       lines.push_back(line);
     }
   g.graphics.after_reading();
-  if (developer) return true;
+  if (const char* id = SDL_getenv("AFU_LANGUAGE")) text_id = id;
+  if (const char* id = SDL_getenv("AFU_VOICES")) voice_id = id;
+  if (!exporting) afu::language::pack.load(base / "languages", text_id, voice_id);
+  if (developer && !exporting) return true;
   std::string problem;
   if (!picked.empty()) {
     std::string report;
     g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
     if (!g.game) problem = "The game copy used before (" + picked + ") could not be used: " + report;
   }
+  if (exporting) return bool(g.game);
   if (!g.game || !skip) {
     if (!SDL_Init(SDL_INIT_VIDEO)) return false;
     make_window(std::string("OpenAFU ") + AFU_VERSION);
@@ -448,6 +480,23 @@ static bool choose_game() {
     choice.game = g.game;
     choice.picked = from_utf8(picked);
     choice.graphics = g.graphics;
+    std::error_code lang_error;
+    for (const auto& entry : fs::directory_iterator(base / "languages", lang_error)) {
+      const auto dir = entry.path();
+      const auto id = to_utf8(dir.filename());
+      if (id == "original" || id.size() > 64 ||
+          id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != id.npos) continue;
+      if (fs::is_regular_file(dir / "captions.po", lang_error) || fs::is_regular_file(dir / "dialogue.po", lang_error) || fs::is_regular_file(dir / "interface.po", lang_error) ||
+          fs::is_regular_file(dir / "actions.po", lang_error) || fs::is_directory(dir / "graphics", lang_error) ||
+          fs::is_directory(dir / "fonts", lang_error)) choice.text_packs.push_back(id);
+      if (fs::is_directory(dir / "voices", lang_error)) choice.voice_packs.push_back(id);
+    }
+    std::sort(choice.text_packs.begin()+1, choice.text_packs.end());
+    std::sort(choice.voice_packs.begin()+1, choice.voice_packs.end());
+    if (std::find(choice.text_packs.begin(), choice.text_packs.end(), text_id) == choice.text_packs.end()) text_id = "original";
+    if (std::find(choice.voice_packs.begin(), choice.voice_packs.end(), voice_id) == choice.voice_packs.end()) voice_id = "original";
+    choice.language = text_id;
+    choice.voices = voice_id;
     {
       fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
       if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
@@ -468,12 +517,20 @@ static bool choose_game() {
                               std::none_of(lines.begin(), lines.end(), afu::platform::GraphicsSettings::is_setting);
     g.game = choice.game;
     if (g.display.gl_available() || !choice.graphics.enhanced) g.graphics = choice.graphics;
-    if (new_copy || new_graphics) {
+    const bool language_changed = choice.language != text_id || choice.voices != voice_id;
+    if (language_changed) afu::language::pack.load(base / "languages", choice.language, choice.voices);
+    if (new_copy || new_graphics || language_changed) {
       std::ofstream out(ini);
       out << "game=" << to_utf8(new_copy ? choice.picked : from_utf8(picked)) << "\n";
       for (const auto& l : g.graphics.lines()) out << l << "\n";
-      for (const auto& l : lines)
+      if (language_changed) {
+        out << "language=" << (choice.language.empty() ? "original" : choice.language) << "\n";
+        out << "voices=" << (choice.voices.empty() ? "original" : choice.voices) << "\n";
+      }
+      for (const auto& l : lines) {
+        if (language_changed && (l.starts_with("language=") || l.starts_with("voices="))) continue;
         if (l.rfind("game=", 0) != 0 && !afu::platform::GraphicsSettings::is_setting(l)) out << l << "\n";
+      }
     }
     g.launcher_window.finish(ini, "launcherwindow");
     if (choice.load > 0) {
@@ -502,6 +559,11 @@ static int session(int argc, char** argv) {
     g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
     if (g.log) {
       std::fprintf(g.log, "OpenAFU %s, %s\n", AFU_VERSION, AFU_BUILD_INFO);
+      const auto& pack = afu::language::pack;
+      std::fprintf(g.log, "language: %s, voices: %s, %zu translations, %u rejected\n",
+                   pack.text_dir.empty() ? "original" : pack.text_dir.filename().string().c_str(),
+                   pack.voice_dir.empty() ? "original" : pack.voice_dir.filename().string().c_str(),
+                   pack.messages.size(), pack.rejected);
       if (g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
       std::fflush(g.log);
     }
@@ -1187,7 +1249,7 @@ static int session(int argc, char** argv) {
     auto text = find_game_file(folders, text_file);
     auto font_file = find_game_file(folders, "font8.fon");
     if (!text || !font_file) return;
-    std::optional<afu::Font> font = afu::parse_font(*font_file);
+    std::optional<afu::Font> font = afu::language::font(*font_file);
     if (!font) return;
     if (sounds) sounds->set_bed("", 0, false);  // 0x22828: the music stops
     afu::sprite::Canvas page;
@@ -1435,8 +1497,8 @@ static int session(int argc, char** argv) {
       }
     }
     const std::string a = host.object_name(first);
-    if (second < 0 || prep.empty()) return verb + " " + a;
-    return verb + " " + a + " " + prep + " " + host.object_name(second);
+    if (second < 0 || prep.empty()) return afu::language::action(verb, a);
+    return afu::language::action(verb, a, prep, host.object_name(second));
   };
   auto show_current = [&] {  // 0x36f51's sprite part: the portrait follows the current person
     if (shown_person == host.current_person()) return;
@@ -1487,7 +1549,7 @@ static int session(int argc, char** argv) {
       } else if (mode == Mode::Use) {
         if (id > 0x10) status = use_text(id, -1);
       } else {
-        status = (mode == Mode::Look ? "Look at " : mode == Mode::Talk ? "Talk to " : "Walk to ") + name;
+        status = afu::language::action(mode == Mode::Look ? "Look at" : mode == Mode::Talk ? "Talk to" : "Walk to", name);
       }
     }
     const std::int8_t exit = std::int8_t(o->m[0x32]);
@@ -1498,9 +1560,9 @@ static int session(int argc, char** argv) {
   std::vector<std::uint8_t> computer_db;
   if (auto f = find_game_file(folders, "computer.db")) computer_db = std::move(*f);
   std::optional<afu::Font> number_font;
-  if (auto f = find_game_file(folders, "font3.fon")) number_font = afu::parse_font(*f);
+  if (auto f = find_game_file(folders, "font3.fon")) number_font = afu::language::font(*f);
   if (ship)
-    if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::parse_font(*f);
+    if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::language::font(*f);
   auto open_tricorder = [&](int reading) {
     if (tric.pictures.empty())
       if (auto f = find_game_file(folders, "tricord.mrg"))
@@ -1607,12 +1669,27 @@ static int session(int argc, char** argv) {
     else log_line(std::string("sound not played: ") + name);
   };
   std::int32_t voice_end_clock = 0;  // (tests: when the last voice ends on the game's clock)
+  // Queue positions are measured from the end of the same PCM stream.
+  // A dubbed clip may be longer or shorter than the original recording.
+  struct Caption { int bytes_after; std::vector<std::string> lines; };
+  std::deque<Caption> captions;
   auto play_voice = [&](const std::string& name, bool after = false) {  // 0x43197(name, 1): a voice file
     if (!voice) { log_line("voice " + name + ": no voice output"); return; }
-    if (auto f = find_game_file(folders, name)) {
-      if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
+    if (auto clip = load_clip(folders, name)) {
+      if (!clip->samples.empty()) {
         if (!after) SDL_ClearAudioStream(voice);
-        SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+        const int bytes = int(clip->samples.size() * 2);
+        if (art && !afu::language::pack.messages.empty()) {
+          const int queued = SDL_GetAudioStreamQueued(voice);
+          while (!captions.empty() && queued <= captions.front().bytes_after) captions.pop_front();
+          if (queued > 0 && captions.empty()) captions.push_back({0, {}});
+          for (auto& caption : captions) caption.bytes_after += bytes;
+          std::string key = name;
+          for (auto& c : key) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+          const auto translated = afu::language::pack.get(key, "caption");
+          captions.push_back({0, translated == key ? std::vector<std::string>{} : wrap(art->font, translated, 560)});
+        }
+        SDL_PutAudioStreamData(voice, clip->samples.data(), bytes);
         voice_end_clock = (after && r.room.clock - voice_end_clock < 0 ? voice_end_clock : r.room.clock) +
                           std::int32_t(double(clip->samples.size()) * 0x123 / 22050.0);
         SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
@@ -1822,9 +1899,9 @@ static int session(int argc, char** argv) {
       if (db && names) universe = afu::astro::load_universe(*db, *names);
       if (auto m = find_game_file(folders, "astro.mrg"))
         if (auto p = afu::parse_mrg(*m)) astro_pics = std::move(*p);
-      if (auto f = find_game_file(folders, "font0.fon")) font0 = afu::parse_font(*f);
+      if (auto f = find_game_file(folders, "font0.fon")) font0 = afu::language::font(*f);
       if (!font4)
-        if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::parse_font(*f);
+        if (auto f = find_game_file(folders, "font4.fon")) font4 = afu::language::font(*f);
     }
     if (!universe) return;
     if (!(drop_title(), afu::bridge::begin_ship_room(astro_room, r, "astropnl.ast"))) return;
@@ -4378,12 +4455,12 @@ static int session(int argc, char** argv) {
       status_fresh = true;  // 0x3b13f ends with 0x37b64: the line made again for what is under the pointer now
     }
     if (!voice_replay.empty() && voice && (!host.runner.line() || line_spoken) && SDL_GetAudioStreamQueued(voice) == 0) {
+      captions.clear();
       const std::string name = voice_replay.front();
       voice_replay.erase(voice_replay.begin());
-      if (auto f = find_game_file(folders, name))
-        if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty())
-          SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
-        SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
+      if (auto clip = load_clip(folders, name); clip && !clip->samples.empty())
+        SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+      SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
     }
     auto stop_view_speaking = [&] {  // 0x1e0f6: their mouth closes (set 1) once the line is spoken or gone
       if (!view_speaking) return;
@@ -4435,19 +4512,20 @@ static int session(int argc, char** argv) {
         if (art) line_text = speech_lines(*art, line->text);
         voice_playing = false;
         if (voice) SDL_ClearAudioStream(voice);
+        captions.clear();
+        auto clip = line->voice_file.empty() ? std::nullopt : load_clip(folders, line->voice_file);
         log_line("line [" + host.object_name(line->speaker) + "] " + line->text.substr(0, 60) + " | voice " +
-                 (line->voice_file.empty() ? std::string("(none)") : line->voice_file + (find_game_file(folders, line->voice_file) ? "" : " (file not found)")) +
-                 (voice ? "" : " (no voice output)"));
-        if (voice && !line->voice_file.empty())
-          if (auto f = find_game_file(folders, line->voice_file))
-            if (auto clip = afu::decode_audio_by_extension(*f, ".vac"); clip && !clip->samples.empty()) {
-              SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
-        SDL_FlushAudioStream(voice);  // (so that it empties: the line ends)
-              voice_playing = true;
-              host.last_voices[2] = host.last_voices[1];  // 0xb04fb / 0x1e3d0: the last three voices
-              host.last_voices[1] = host.last_voices[0];
-              host.last_voices[0] = line->voice_file;
-            }
+                 (line->voice_file.empty() ? std::string("(none)") : line->voice_file + (clip ? "" : " (file not found)")) +
+                 (voice ? "" : " (no voice output)") +
+                 (clip && !afu::language::pack.voice_dir.empty() ? " samples=" + std::to_string(clip->samples.size()) : ""));
+        if (voice && clip && !clip->samples.empty()) {
+          SDL_PutAudioStreamData(voice, clip->samples.data(), int(clip->samples.size() * 2));
+          SDL_FlushAudioStream(voice);
+          voice_playing = true;
+          host.last_voices[2] = host.last_voices[1];  // 0xb04fb / 0x1e3d0: the last three voices
+          host.last_voices[1] = host.last_voices[0];
+          host.last_voices[0] = line->voice_file;
+        }
       }
       // the line goes when its voice has been spoken, or after its time when it has none (0x1e3d0)
       // 0x1e310: when the voice has been spoken (or after its time without one) the voice is let go
@@ -4751,16 +4829,16 @@ static int session(int argc, char** argv) {
             } else if (panel->mode == Mode::Use) {
               if (id > 0x10) status = use_text(id, -1);  // (the crew: the line stays)
             } else {
-              const char* verb = panel->mode == Mode::Look ? "Look at " : panel->mode == Mode::Talk ? "Talk to " : "Walk to ";
-              status = verb + name;
+              const char* verb = panel->mode == Mode::Look ? "Look at" : panel->mode == Mode::Talk ? "Talk to" : "Walk to";
+              status = afu::language::action(verb, name);
             }
           }
         } else if (const int slot = slot_at(mouse_x, mouse_y); slot != status_slot) {  // 0x37a0a: on entering a slot
           status_slot = slot;
           if (slot >= 0 && item_ids[std::size_t(slot)] != held) {
             const std::string name = host.object_name(item_ids[std::size_t(slot)]);
-            if (panel->mode == Mode::Look) status = "Look at " + name;
-            else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? use_text(held, item_ids[std::size_t(slot)]) : status) : "Use " + name;
+            if (panel->mode == Mode::Look) status = afu::language::action("Look at", name);
+            else if (panel->mode == Mode::Use) status = held >= 0 ? (held > 0x10 ? use_text(held, item_ids[std::size_t(slot)]) : status) : afu::language::action("Use", name);
           }
         }
       }
@@ -4768,7 +4846,7 @@ static int session(int argc, char** argv) {
         status_mouse_x = mouse_x;
         status_mouse_y = mouse_y;
         bridge.hover = afu::bridge::hotspot_at(bridge, ship_mouse.x, ship_mouse.y);
-        bridge.status = bridge.hover >= 0 ? afu::bridge::kHotspots[std::size_t(bridge.hover)].name : "";
+        bridge.status = bridge.hover >= 0 ? afu::language::pack.get(afu::bridge::kHotspots[std::size_t(bridge.hover)].name) : "";
       }
       if (ship && bmenu) {
         int lit = -1;
@@ -4778,8 +4856,10 @@ static int session(int argc, char** argv) {
             lit = int(k);
         std::array<int, 4> f{};
         canvas.floating = bmenu->moved && layered;
+        auto labels = bmenu->items;
+        for (auto& label : labels) label = afu::language::pack.get(label, "object");
         bmenu_boxes = afu::bridge::draw_menu(canvas, *art, bridge.lit ? &*bridge.lit : nullptr, bmenu->x, bmenu->y,
-                                             bmenu->items, lit, &f);
+                                             labels, lit, &f);
         canvas.floating = false;
         frames.push_back({Win::Menu, f, 40, 16, 16, 16});  // style 0x102f34's insets
       }
@@ -4801,6 +4881,22 @@ static int session(int argc, char** argv) {
         frames.push_back({Win::Replay, {replay_box->x, replay_box->y, replay_box->x + replay_box->width - 1,
                                         replay_box->y + replay_box->height - 1}, 8, 8, 8, 8});
       }
+      if (voice && !captions.empty()) {
+        const int queued = SDL_GetAudioStreamQueued(voice);
+        while (!captions.empty() && queued <= captions.front().bytes_after) captions.pop_front();
+        if (text_on && !captions.empty() && !captions.front().lines.empty() && !host.runner.line()) {
+          const auto& lines = captions.front().lines;
+          int w = 0;
+          for (auto& s : lines) w = std::max(w, text_width(art->font, s));
+          const int h = 20 * int(lines.size()) + 20;
+          draw_frame(canvas, *art, 304-w/2, 374-h, w+32, h);
+          int y = 386-h;
+          for (auto& s : lines) {
+            draw_text(canvas, art->font, 320-text_width(art->font,s)/2, y, s);
+            y += 20;
+          }
+        }
+      }
       if (ship && !notice.empty() && r.room.clock < notice_until) {
         const int w = text_width(art->font, notice) + 48;
         draw_frame(canvas, *art, 320 - w / 2, 170, w, 56);
@@ -4811,16 +4907,16 @@ static int session(int argc, char** argv) {
         play_sound("doorclos.mac");
         door_closing = -1;
       }
-      if (!ship && !av && !status.empty()) draw_status(canvas, *art, status);
+      if (!ship && !av && !status.empty()) draw_status(canvas, *art, afu::language::pack.get(status));
       if (side_input() && !host.runner.busy() && !host.keys_blocked) {
         const auto over = sides.hit(point);
         std::string tip;
         if (over.kind == Control::Item) {
           if (hover_item >= 0) {
-            if (in_hand == hover_item) tip = "Put back " + host.object_name(hover_item);
+            if (in_hand == hover_item) tip = afu::language::action("Put back", host.object_name(hover_item));
             else if (in_hand >= 0) tip = use_text(in_hand, hover_item);
-            else if (panel->mode == Mode::Look) tip = "Look at " + host.object_name(hover_item);
-            else tip = "Use " + host.object_name(hover_item);  // the room verb can be "Get" for a carried item
+            else if (panel->mode == Mode::Look) tip = afu::language::action("Look at", host.object_name(hover_item));
+            else tip = afu::language::action("Use", host.object_name(hover_item));  // the room verb can be "Get" for a carried item
           } else if (in_hand >= 0 && sides.at(display_order, over.value) < 0) tip = "Move here";
         } else if (in_scene && status_object >= 0) {
           tip = sides.dragging >= 0 ? use_text(sides.dragging, status_object) : status;
@@ -4834,6 +4930,7 @@ static int session(int argc, char** argv) {
           }
         }
         if (!tip.empty()) {
+          tip = afu::language::pack.get(tip);
           const int w = text_width(art->font,tip)+24;
           const int tx = layout.bounds(afu::sprite::Layout::Area::Canvas).place(mouse_x > 320 ? mouse_x-w-42 : mouse_x+32,w);
           const int ty = std::clamp(mouse_y-16,0,444);
@@ -5108,7 +5205,10 @@ static int session(int argc, char** argv) {
 int main(int argc, char** argv) {
   if (const char* d = SDL_getenv("AFU_DIFFICULTY")) g.difficulty = std::atoi(d);  // tests
   if (SDL_getenv("AFU_BEAMIN")) g.beam_down = true;  // tests: AFU_SAVE is a game saved as the team beams down
-  if (!choose_game()) return 0;
+  const bool exporting = argc > 1 && std::string_view(argv[1]) == "--export-language";
+  if (exporting && argc != 3) return 2;
+  if (!choose_game(exporting)) return exporting ? 3 : 0;
+  if (exporting) return afu::language::export_catalogue(*g.game, from_utf8(argv[2])) ? 0 : 4;
   int rc;
   do rc = session(argc, argv);
   while (rc == kReload);

@@ -1,0 +1,11 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenAFU\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "fe090081.vac"
+msgstr "Zugriff auf den Hauptkern freigegeben."
+
+msgid "fe090082.vac"
+msgstr "Systeme online."

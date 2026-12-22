@@ -65,6 +65,7 @@ class GameFiles {
   // (installed folder or CD) before the copy inside the CD's STTNG.ZIP. Whole file; nullopt if there is
   // none. Safe to call from several threads.
   std::optional<std::vector<uint8_t>> resource(const std::string& name) const;
+  std::vector<std::string> resource_names() const;
   // A short description of where the game was found, for the log and the settings screen.
   const std::string& description() const { return description_; }
 

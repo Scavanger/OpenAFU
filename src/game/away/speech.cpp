@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "afu/language.h"
 #include "afu/away/speech.h"
 
 #include <cstring>
@@ -14,8 +15,8 @@ std::optional<SpeechArt> load_speech_art(const LoadedRoom& r) {
   auto f0 = find_game_file(r.folders, "font0.fon");
   if (!d || !f || !f0) return std::nullopt;
   auto pics = parse_mrg(*d);
-  auto font = parse_font(*f);
-  auto small = parse_font(*f0);
+  auto font = language::font(*f);
+  auto small = language::font(*f0);
   if (!pics || pics->size() < 9 || !font || !small) return std::nullopt;
   SpeechArt a;
   a.dialog = std::move(*pics);

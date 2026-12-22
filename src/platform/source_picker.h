@@ -34,6 +34,8 @@ struct LauncherChoice {
   std::filesystem::path picked;               // what to remember in openafu.ini (game=)
   GraphicsSettings graphics;                  // in and out
   std::vector<SavedGame> saves;               // in: the saves that can be loaded
+  std::vector<std::string> text_packs{"original"}, voice_packs{"original"};
+  std::string language, voices;
   int load = -1;                              // out: the slot to start from (-1: start as usual)
 };
 

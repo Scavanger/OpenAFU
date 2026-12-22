@@ -1,0 +1,215 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenAFU\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Game paused"
+msgstr "Spiel pausiert"
+
+msgid "Select game to load"
+msgstr "Spiel laden"
+
+msgid "Scroll for new save"
+msgstr "Für neuen Platz scrollen"
+
+msgid "Select slot to save"
+msgstr "Speicherplatz wählen"
+
+msgid "Press Enter to save"
+msgstr "Eingabe zum Speichern"
+
+msgid "Start new game"
+msgstr "Neues Spiel"
+
+msgid "Quit game"
+msgstr "Spiel beenden"
+
+msgid "Select sound volume"
+msgstr "Lautstärke"
+
+msgid "SECTOR:"
+msgstr "SEKTOR:"
+
+msgid "Bridge"
+msgstr "Brücke"
+
+msgid "Engineering"
+msgstr "Maschinenraum"
+
+msgid "Transporter"
+msgstr "Transporterraum"
+
+msgid "Holodeck"
+msgstr "Holodeck"
+
+msgid "Move here"
+msgstr "Hier ablegen"
+
+msgid "Menu"
+msgstr "Menü"
+
+msgid "Look"
+msgstr "Ansehen"
+
+msgid "Talk"
+msgstr "Sprechen"
+
+msgid "Use"
+msgstr "Benutzen"
+
+msgid "Walk"
+msgstr "Gehen"
+
+msgid "Hail"
+msgstr "Rufen"
+
+msgid "On Screen"
+msgstr "Auf den Schirm"
+
+msgid "Ignore That"
+msgstr "Ignorieren"
+
+msgid "Open Channels"
+msgstr "Kanal öffnen"
+
+msgid "Phaser on stun"
+msgstr "Phaser auf Betäubung"
+
+msgid "Phaser on low setting"
+msgstr "Phaser auf niedriger Stufe"
+
+msgid "Phaser on medium setting"
+msgstr "Phaser auf mittlerer Stufe"
+
+msgid "Phaser on high setting"
+msgstr "Phaser auf hoher Stufe"
+
+msgid "Captain, we are being hailed."
+msgstr "Captain, wir werden gerufen."
+
+msgid "Captain, we are picking up something on a subspace frequency."
+msgstr "Captain, wir empfangen ein Signal auf einer Subraumfrequenz."
+
+msgid "Captain, we are being hailed by the planet."
+msgstr "Captain, wir werden vom Planeten gerufen."
+
+msgid "Captain, we are picking up something from a beacon."
+msgstr "Captain, wir empfangen das Signal einer Boje."
+
+msgid "Conf. Lounge"
+msgstr "Konferenz"
+
+msgid "Turbolift"
+msgstr "Turbolift"
+
+msgid "Comms"
+msgstr "Funk"
+
+msgid "Tactical"
+msgstr "Taktik"
+
+msgid "Astrogation"
+msgstr "Navigation"
+
+msgid "Computer"
+msgstr "Computer"
+
+msgid "Talk to Riker"
+msgstr "Riker rufen"
+
+msgid "Talk to Data"
+msgstr "Data rufen"
+
+msgid "Talk to Troi"
+msgstr "Troi rufen"
+
+msgid "Talk to Worf"
+msgstr "Worf rufen"
+
+msgid "Replay Conv"
+msgstr "Wiederholen"
+
+msgid "door"
+msgstr "Tür"
+
+msgid "doorway"
+msgstr "Durchgang"
+
+msgid "med kit"
+msgstr "Medikit"
+
+msgid "med tricorder"
+msgstr "Medizinischer Tricorder"
+
+msgid "phaser"
+msgstr "Phaser"
+
+msgid "phaser beamer"
+msgstr "Phaserstrahler"
+
+msgid "table"
+msgstr "Tisch"
+
+msgid "tricorder"
+msgstr "Tricorder"
+
+msgid "window"
+msgstr "Fenster"
+
+msgid "floor panel"
+msgstr "Bodenplatte"
+
+msgid "console 1"
+msgstr "Konsole 1"
+
+msgid "console 2"
+msgstr "Konsole 2"
+
+msgid "console 3"
+msgstr "Konsole 3"
+
+msgid "Primary Core"
+msgstr "Hauptkern"
+
+msgid "U.S.S. Enterprise Computer"
+msgstr "Computer der U.S.S. Enterprise"
+
+msgid "Select any topic from the list on the left to display information here."
+msgstr "Wählen Sie links ein Thema aus, um hier weitere Informationen anzuzeigen."
+
+msgid "Sciences"
+msgstr "Wissenschaft"
+
+msgid "Starfleet"
+msgstr "Sternenflotte"
+
+msgid "Cultures"
+msgstr "Kulturen"
+
+msgid "Local Area"
+msgstr "Umgebung"
+
+msgid "Missions"
+msgstr "Missionen"
+
+msgid "Analyses"
+msgstr "Analysen"
+
+msgid "Systems"
+msgstr "Systeme"
+
+msgid "Enterprise Systems"
+msgstr "Systeme der Enterprise"
+
+msgid "Structure"
+msgstr "Struktur"
+
+msgid "Hull"
+msgstr "Hülle"
+
+msgid "Gravity"
+msgstr "Schwerkraft"
+
+msgid "Destinations"
+msgstr "Reiseziele"
