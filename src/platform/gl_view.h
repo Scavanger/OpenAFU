@@ -153,7 +153,10 @@ class GlView {
                    const uint32_t palette[256], const ChartOptions& options, int w, int h);
   // draws the classic screen and returns the window's pixels per game pixel
   void draw_screen(const uint32_t* rgb, int w, int h);
-  // solid squares over game pixels (over / leftover), drawn with the chart program
+  // the quad with the screen or over program and the upscaling chosen; over_rgb_ over the picture so far
+  void draw_upscaled(unsigned program);
+  void draw_over();
+  // solid squares over game pixels (over / leftover), drawn with the chart program (upscaled: draw_over)
   void draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels);
   unsigned planet_prog_ = 0;
   void glow(const space::CapturedFrame& f, int w, int h);

@@ -11,7 +11,10 @@ It works on the game's own pixels, so it sits in the shaders that enlarge them, 
 - Off uses the whole-number texel positions, which are exact at every window size. A picture shown reduced keeps its nearest texels.
 - Lanczos has two lobes and is held within the four nearest texels (no rims). xBR follows Hyllian's published edge rules, levels 1 and 2, and is our own code.
 
-Not filtered yet: `layers.scaled` sprites (`spritePixel`), the preview thumbnail, and the 2D parts of `draw_scene`, `draw_chart` and `draw_planet`. In wide combat the console around the 3D is filtered, because it comes from `present_layers`.
+- `layers.scaled` sprites: `scaleSprite` when enlarged, still `spritePixel` (exact area average) when reduced. `scaleFront` is the shape of what stands in front of the sprite in the room, so that edge is soft too.
+- `draw_scene`, `draw_chart`, `draw_planet`: the picture below goes through `draw_upscaled(screen_prog_)`. What the game drew over it (panels, lettering, pointer) is gathered in `over_rgb_` and blended by `draw_over`. With upscaling off, the chart and planet still draw those pixels as squares.
+
+Not filtered: the preview thumbnail, and 3D, chart lines and planets, which are drawn in full resolution anyway.
 
 ## CRT screen
 

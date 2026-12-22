@@ -478,6 +478,8 @@ void main() {
       vec2 scale = vec2(textureSize(sides,0))/shipSize;
       base = upscaling == 0 ? fetchSides(uv).rgb : scaleSides((vec2(at)+.5)*scale,scale).rgb;
       if (spriteOrder != 0) {
+        roomStep = scale;
+        roomAt = (vec2(at)+.5)*scale-vec2((textureSize(sides,0).x-640)/2,0);
         p = uv-ivec2((textureSize(sides,0).x-640)/2,0);
         room = p.x >= 0 && p.x < 640 && p.y < 289;
       }
@@ -512,11 +514,22 @@ void main() {
   vec4 overlay = (q.x >= 0 && q.x < textureSize(ui,0).x)
       ? upscaling == 0 ? fetchUi(q) : scaleUi(vec2(num)/sizePx+vec2(uiLeft,0), vec2(640,480)/sizePx) : vec4(0);
   if (spriteOrder != 0) {
-    if (!room || overlay.a >= 1. || actor > uint(spriteOrder)*256u) discard;
+    if (!room || overlay.a >= 1.) discard;
     ivec2 at = pos-ivec2(spriteOrigin);
-    colour = spritePixel(at);
+    if (upscaling == 0) {
+      if (actor > uint(spriteOrder)*256u) discard;
+      colour = spritePixel(at);
+      if (transport.x >= 0.) colour = energize(colour,at);
+      return;
+    }
+    // What stands in front (the interface, nearer scenery) keeps its soft edges.
+    float hidden = scaleFront(roomAt, roomStep).a;
+    if (hidden >= 1.) discard;
+    vec2 texels = spriteStep/spritePitch;  // per screen pixel: a reduced sprite keeps the exact average
+    colour = all(lessThan(texels,vec2(1))) ? scaleSprite(((vec2(at)+.5)*spriteStep+spriteOffset)/spritePitch, texels)
+                                           : spritePixel(at);
     if (transport.x >= 0.) colour = energize(colour,at);
-    colour *= 1.-overlay.a;  // (upscaled) the interface's soft edges stay in front
+    colour *= (1.-overlay.a)*(1.-hidden);
     return;
   }
   if (interfaceOnly != 0) {  // blended over the 3D
@@ -529,13 +542,18 @@ void main() {
   colour = vec4(world*(1.-overlay.a) + overlay.rgb, 1);
 })";
 // Its pictures for the upscaling: the room with its actors, the side panels (away missions keep both in one
-// texture: only the columns sideLow..sideHigh belong together) and the interface.
+// texture: only the columns sideLow..sideHigh belong together), the interface, and during a sprite pass the
+// sprite and the shape of the scenery in front of it.
 std::string layers_shader() {
   return before_main(kLayersFs, std::string(kScaleCommon) + "int roomRows = 480, sideLow = 0, sideHigh = 0;\n" +
       scaler("Room", "t = clamp(t, ivec2(0), ivec2(639, roomRows - 1)); uint a = texelFetch(actors, t, 0).r; "
                      "return resolve(a == 0u ? texelFetch(background, t, 0).r + 1u : ((a - 1u) & 255u) + 1u);") +
       scaler("Sides", "t = clamp(t, ivec2(sideLow, 0), ivec2(sideHigh, textureSize(sides, 0).y - 1)); "
                       "return resolve(texelFetch(sides, t, 0).r + 1u);") +
+      scaler("Front", "t = clamp(t, ivec2(0), ivec2(639, roomRows - 1)); "
+                      "return vec4(texelFetch(actors, t, 0).r > uint(spriteOrder) * 256u ? 1.0 : 0.0);") +
+      scaler("Sprite", "if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, textureSize(background, 0)))) return vec4(0); "
+                       "uint i = texelFetch(background, t, 0).r; return i == 13u ? vec4(0) : resolve(i + 1u);") +
       scaler("Ui", "t = clamp(t, ivec2(0), textureSize(ui, 0) - 1); return resolve(texelFetch(ui, t, 0).r);"));
 }
 
@@ -1007,10 +1025,18 @@ uniform vec4 clip;
 in vec2 v_uv;
 out vec4 colour;
 void main() {
+  if (upscaling != 0) {  // blended, with soft edges
+    vec2 size = vec2(textureSize(screen, 0));
+    colour = scaleOver(v_uv * size, fwidth(v_uv) * size);
+    return;
+  }
   vec4 c = texture(screen, clip_on ? clamp(v_uv, clip.xy, clip.zw) : v_uv);
   if (c.a < 0.5) discard;
   colour = vec4(c.rgb, 1.0);
 })";
+const char* kOverTexel =
+    "ivec2 size = textureSize(screen, 0); "
+    "return texelFetch(screen, clip_on ? clamp(t, ivec2(clip.xy * vec2(size)), ivec2(clip.zw * vec2(size))) : clamp(t, ivec2(0), size - 1), 0);";
 
 // OpenAFU's own menus over the picture: their colours with their own see-through.
 const char* kPanelFs = R"(#version 330 core
@@ -1125,7 +1151,7 @@ bool GlView::init(SDL_Window* window) {
   gl.BindVertexArray(0);
   gl.GetFloatv(0x84FF, &max_anisotropy_);  // GL_MAX_TEXTURE_MAX_ANISOTROPY (0 if the driver has none)
   if (gl.GetError() != GL_NO_ERROR) max_anisotropy_ = 0;
-  over_prog_ = compile(kScreenVs, kOverFs, error_);
+  over_prog_ = compile(kScreenVs, before_main(kOverFs, kScaleCommon + scaler("Over", kOverTexel)).c_str(), error_);
   panel_prog_ = compile(kScreenVs, kPanelFs, error_);
   star_prog_ = compile(kStarVs, kStarFs, error_);
   chart_prog_ = compile(kChartVs, kChartFs, error_);
@@ -1294,9 +1320,7 @@ void GlView::draw(const uint32_t* rgb, int width, int height, const dos::GpuFram
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
   gl.Disable(GL_DEPTH_TEST);
   gl.Disable(GL_BLEND);
-  gl.UseProgram(screen_prog_);
-  gl.BindVertexArray(quad_vao_);
-  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_upscaled(screen_prog_);
 
   if (!frame || frame->triangles.empty() || frame->hidden.size() != 640 * 480) return;
   // Textures into the atlas (emptied and filled again when they no longer fit).
@@ -1537,12 +1561,7 @@ void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuF
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
-  const int upscaling = gl.GetUniformLocation(screen_prog_, "upscaling");  // (off for the other uses)
-  gl.UseProgram(screen_prog_);
-  gl.Uniform1i(upscaling, upscaling_);
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
-  gl.UseProgram(screen_prog_);
-  gl.Uniform1i(upscaling, 0);
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);
@@ -2046,9 +2065,8 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   gl.UseProgram(screen_prog_);
   gl.Uniform1i(gl.GetUniformLocation(screen_prog_, "keep_alpha"), sky ? 1 : 0);
   scene_layer_clip(screen_prog_, true);
-  gl.BindVertexArray(quad_vao_);
   scene_layer_viewport(h);
-  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_upscaled(screen_prog_);
   gl.Uniform1i(gl.GetUniformLocation(screen_prog_, "keep_alpha"), 0);
   scene_layer_clip(screen_prog_, false);
   gl.Disable(GL_BLEND);
@@ -2348,14 +2366,10 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
   // What the game drew over the 3D (its panels, text, the pointer).
   over_rgb_.resize(kPixels);
   for (std::size_t i = 0; i < kPixels; ++i) over_rgb_[i] = f.over[i] ? (rgb[i] | 0xff000000u) : 0u;
-  gl.ActiveTexture(GL_TEXTURE0);
-  gl.BindTexture(GL_TEXTURE_2D, over_tex_);
-  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, over_rgb_.data());
   gl.UseProgram(over_prog_);
   scene_layer_clip(over_prog_, true);
-  gl.BindVertexArray(quad_vao_);
   scene_layer_viewport(h);
-  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_over();
   scene_layer_clip(over_prog_, false);
   gl.Viewport(0, 0, w, h);
   gl.Disable(GL_SCISSOR_TEST);
@@ -2373,6 +2387,28 @@ void GlView::draw_scene(const uint32_t* rgb, const space::CapturedFrame& f, cons
       }
       gl.BindFramebuffer(GL_FRAMEBUFFER, target_fb_);
     }
+  }
+}
+
+void GlView::draw_upscaled(unsigned program) {
+  gl.UseProgram(program);
+  gl.Uniform1i(gl.GetUniformLocation(program, "upscaling"), upscaling_);
+  gl.BindVertexArray(quad_vao_);
+  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+void GlView::draw_over() {
+  gl.ActiveTexture(GL_TEXTURE0);
+  gl.BindTexture(GL_TEXTURE_2D, over_tex_);
+  gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, over_rgb_.data());
+  if (upscaling_) {
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  }
+  draw_upscaled(over_prog_);
+  if (upscaling_) {
+    gl.Disable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   }
 }
 
@@ -2551,9 +2587,7 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
   }
   gl.BindTexture(GL_TEXTURE_2D, screen_tex_);
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
-  gl.UseProgram(screen_prog_);
-  gl.BindVertexArray(quad_vao_);
-  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_upscaled(screen_prog_);
 
   // the chart's window, cleared to its background
   const float s = float(w) / 640.0f;  // window pixels per game pixel
@@ -2566,6 +2600,7 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
   gl.ClearColor(bgr, bgg, bgb, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
 
+  if (upscaling_) over_rgb_.assign(640 * 480, 0);
   chart_vertices_.clear();
   chart_runs_.clear();
   unsigned run_texture = 0;
@@ -2682,6 +2717,13 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
         break;
       }
       case astro::ChartItem::Pixels:
+        if (upscaling_) {  // lettering: filtered as one picture, over the rest of the chart
+          for (int k = 0; k < it.ix1; ++k) {
+            const auto& [i, v] = ch.pixels[size_t(it.ix0 + k)];
+            if (i < 640u * 480u) over_rgb_[i] = palette[v] | 0xff000000u;
+          }
+          break;
+        }
         mark(0, false);
         for (int k = 0; k < it.ix1; ++k) {
           const auto& [i, v] = ch.pixels[size_t(it.ix0 + k)];
@@ -2696,6 +2738,10 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
   for (const std::vector<uint32_t>* list : {&ch.leftover, &over})
     for (uint32_t i : *list) {
       if (i >= 640u * 480u) continue;
+      if (upscaling_) {
+        over_rgb_[i] = rgb[i] | 0xff000000u;
+        continue;
+      }
       rgb_of(rgb[i], c);
       square(float(i % 640), float(i / 640), float(i % 640 + 1), float(i / 640 + 1), c);
     }
@@ -2721,6 +2767,7 @@ void GlView::draw_chart(const uint32_t* rgb, const astro::ChartScene& ch, const 
   }
   gl.ActiveTexture(GL_TEXTURE0);
   gl.Disable(GL_BLEND);
+  if (upscaling_) draw_over();
   gl.Disable(GL_SCISSOR_TEST);
   gl.BindVertexArray(0);
 }
@@ -2925,12 +2972,18 @@ void GlView::draw_screen(const uint32_t* rgb, int w, int h) {
   }
   gl.BindTexture(GL_TEXTURE_2D, screen_tex_);
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 480, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
-  gl.UseProgram(screen_prog_);
-  gl.BindVertexArray(quad_vao_);
-  gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  draw_upscaled(screen_prog_);
 }
 
 void GlView::draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels) {
+  if (upscaling_) {
+    if (pixels.empty()) return;
+    over_rgb_.assign(640 * 480, 0);
+    for (uint32_t i : pixels)
+      if (i < 640u * 480u) over_rgb_[i] = rgb[i] | 0xff000000u;
+    draw_over();
+    return;
+  }
   chart_vertices_.clear();
   for (uint32_t i : pixels) {
     if (i >= 640u * 480u) continue;

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
+- New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, characters, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
 
 ## 0.3.1-alpha
 
