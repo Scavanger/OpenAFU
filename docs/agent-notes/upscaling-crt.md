@@ -18,8 +18,15 @@ Not filtered: the preview thumbnail, and 3D, chart lines and planets, which are 
 
 ## CRT screen
 
-With `crt` on, `frame_target` gives a window-sized texture to draw into instead of the window, and `finish_frame` draws it to the window through `kCrtFs`. Every way of showing a picture must go through both. `draw_overlay` comes after, so OpenAFU's F1 menu stays clear. There are 480 scan lines when each gets at least three pixels, else 240. The picture is not bent: that would need the same bend in `to_game`.
+With `crt` on, `frame_target` gives a window-sized texture to draw into instead of the window, and `finish_frame` draws it to the window through `kCrtFs`. Every way of showing a picture must go through both. `draw_overlay` comes after, so OpenAFU's F1 menu stays clear. The look joins two shaders (2026-12-23): ST25 Refit's `crt.gdshader` (beam-shaped scan lines, staggered dots, light in sRGB, two glows) and the first version of this one (Soft and Strong, dots that grow with the window and fade in bright parts).
+
+- 480 scan lines, one to a game row, from three pixels a line (1440 rows). They fade out below that: from 2.6 pixels down there are none.
+- Below that, Strong shades 240 lines over the finished picture. Do not draw 240 beams: each takes its colour from one row, which loses every second row (faces fall apart).
+- The wide glow is kept very faint, or black areas turn grey.
+- Lines, dots and glow each keep the average brightness.
+
+ The picture is not bent: that would need the same bend in `to_game`.
 
 ## Checking
 
-`afu-gl-test --filters <prefix> <width> <height>` shows a made-up picture with every combination in a hidden window, saves the pictures, prints the times and fails if "off" is not the classic picture. In the game, `AFU_LAYER_SHOT="ms,file.bmp"` saves the window as shown. `AFU_SHOTS` saves the 640 x 480 picture, without the filters. Its prefix cannot contain a colon, so no `C:/`.
+`afu-gl-test --filters <prefix> <width> <height>` shows a made-up picture (plain, layered and as a widescreen away mission with side panels) with every combination in a hidden window, saves the pictures, prints the times and fails if "off" is not the classic picture. In the game, `AFU_LAYER_SHOT="ms,file.bmp"` saves the window as shown. `AFU_SHOTS` saves the 640 x 480 picture, without the filters. Its prefix cannot contain a colon, so no `C:/`.

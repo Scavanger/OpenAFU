@@ -241,46 +241,83 @@ const char* kScreenTexel =
     "t = clip_on ? clamp(t, ivec2(clip.xy * vec2(size)), ivec2(clip.zw * vec2(size))) : clamp(t, ivec2(0), size - 1); "
     "vec4 c = texelFetch(screen, t, 0); return keep_alpha ? vec4(c.rgb * c.a, c.a) : vec4(c.rgb, 1.0);";
 
-// The finished picture as a tube monitor shows it: light added up as light (not as stored colours), a soft
-// glow round bright parts, scan lines that widen where it is bright, and the tube's coloured stripes. The
-// lines follow a cosine and there are at least three pixels to each, so they make no moire.
+// The finished picture as a 1990s VGA monitor shows it, worked out in light (not in stored colours). The scan
+// lines, dots and glow come from Star Trek 25th Anniversary Refit's CRT shader; the two strengths, dots that grow
+// with the window and fade in bright parts, and the lines for small windows from Scavanger's.
 const char* kCrtFs = R"(#version 330 core
 uniform sampler2D screen;
 uniform vec2 area;       // the 4:3 picture's lowest row and its height, in pixels
-uniform float lines;     // scan lines over that height
-uniform float strength;  // 0..1
+uniform float strength;  // 0: soft, 1: strong
 out vec4 colour;
-vec3 light(ivec2 at) {
-  vec3 c = texelFetch(screen, clamp(at, ivec2(0), textureSize(screen, 0) - 1), 0).rgb;
-  return c * c;
+const float kLines = 480.0;  // the game's 640 x 480 reached the monitor one scan line to a row
+vec3 to_light(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 to_stored(vec3 l) {
+  l = clamp(l, 0.0, 1.0);
+  return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
 }
-void main() {
-  ivec2 at = ivec2(gl_FragCoord.xy);
-  float dot_ = area.y / 480.0;  // a game pixel
-  int side = max(1, int(dot_ * 0.5 + 0.5));
-  vec3 c = light(at) * 0.6 + (light(at - ivec2(side, 0)) + light(at + ivec2(side, 0))) * 0.2;
-  // the glow from reduced copies of the picture, which have no single points to show as ghosts
-  vec2 size = vec2(textureSize(screen, 0));
-  vec3 glow = vec3(0);
-  for (int k = 0; k < 8; ++k) {
-    float a = float(k) * 0.7853982;
-    vec3 g = textureLod(screen, (gl_FragCoord.xy + 2.0 * dot_ * vec2(cos(a), sin(a))) / size, log2(2.5 * dot_)).rgb;
-    glow += g * g;
+vec3 light(vec2 at, float level) { return to_light(textureLod(screen, at / vec2(textureSize(screen, 0)), level).rgb); }
+// The picture with its edges softened across, as the monitor's amplifier and beam did.
+vec3 softened(vec2 at, float sigma) {
+  vec3 sum = vec3(0);
+  float total = 0.0;
+  for (int i = -2; i <= 2; ++i) {
+    float w = exp(-0.5 * float(i * i));
+    sum += light(at + vec2(float(i) * sigma, 0), 0.0) * w;
+    total += w;
   }
-  c = mix(c, glow / 8.0, 0.10 + 0.08 * strength);
-  float per_line = area.y / lines;
-  float depth = strength * clamp((per_line - 1.5) / 1.5, 0.0, 1.0);
-  float bright = sqrt(max(c.r, max(c.g, c.b)));
-  float line = 0.5 - 0.5 * cos(6.2831853 * (area.x + area.y - gl_FragCoord.y) / per_line);
-  float dip = depth * mix(0.85, 0.4, bright);
-  c *= (1.0 - dip * (1.0 - line)) / (1.0 - 0.5 * dip);
-  int stripe = max(1, int(area.y / 1080.0 + 0.5));  // pixels
-  int which = (at.x / stripe) % 3;
-  float mask = 0.35 * strength;
+  return sum / total;
+}
+// The glass's glow: a reduced copy, with four taps of the next finer one so that its squares do not show.
+vec3 glow(vec2 at, float level) {
+  float t = exp2(level - 1.0);
+  return (light(at, level) * 2.0 + light(at + vec2(t, t), level - 1.0) + light(at + vec2(-t, t), level - 1.0) +
+          light(at + vec2(t, -t), level - 1.0) + light(at + vec2(-t, -t), level - 1.0)) / 6.0;
+}
+float brightness(vec3 c) { return sqrt(clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0)); }
+void main() {
+  vec2 at = gl_FragCoord.xy;
+  float top = area.x + area.y, down = top - at.y, pitch = area.y / kLines;  // a scan line's height
+  float sigma = mix(0.22, 0.24, strength) * pitch;
+  vec3 plain = softened(at, sigma), c = plain;
+
+  // The scan lines: each is a beam, wider where the picture is bright. Under three pixels to a line they
+  // would beat against the screen's own rows.
+  float drawn = smoothstep(2.6, 3.0, pitch);
+  if (drawn > 0.0) {
+    float line = down / pitch, first = floor(line), half_pixel = 0.25 / pitch;
+    vec3 sum = vec3(0);
+    for (int i = -1; i <= 1; ++i) {
+      float k = first + float(i);
+      if (k < 0.0 || k >= kLines) continue;
+      vec3 l = softened(vec2(at.x, top - (k + 0.5) * pitch), sigma);
+      float s = mix(mix(0.33, 0.27, strength), mix(0.44, 0.38, strength), sqrt(clamp(dot(l, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0)));
+      vec2 d = vec2(line - half_pixel, line + half_pixel) - (k + 0.5);
+      vec2 w = exp(-d * d / (2.0 * s * s));
+      sum += l * (w.x + w.y) * 0.5 / (s * 2.5066283);
+    }
+    c = mix(plain, sum, drawn);
+  }
+  // Too small for them: Strong shades every second line over the picture instead, which keeps its detail.
+  if (drawn < 1.0 && strength > 0.0) {
+    float dip = 0.62 * strength * (1.0 - drawn) * clamp(2.0 * pitch - 2.0, 0.0, 1.0) * mix(0.85, 0.4, brightness(plain));
+    c *= (1.0 - dip * (0.5 + 0.5 * cos(3.14159265 * down / pitch))) / (1.0 - 0.5 * dip);
+  }
+
+  // The shadow mask: dots of red, green and blue, every second row moved by one, fainter where it is bright.
+  int dot_ = max(1, int(area.y / 1440.0 + 0.5));  // pixels
+  ivec2 cell = ivec2(at.x, max(down, 0.0)) / dot_;
+  float mask = mix(0.20, 0.32, strength);
+  float gap = dot_ == 1 ? 0.35 * mask : 0.0;  // between the rows; with larger dots it would beat against the lines
   vec3 tint = vec3(1.0 - mask);
-  tint[which] = 1.0 + 2.0 * mask;
-  c *= mix(tint, vec3(1), 0.5 * bright);
-  colour = vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0);
+  tint[(cell.x + (cell.y / 2) % 2) % 3] = 1.0;
+  if (cell.y % 2 == 1) tint *= 1.0 - gap;
+  tint /= (1.0 - mask * 2.0 / 3.0) * (1.0 - gap * 0.5);  // (takes no light away on average)
+  c *= mix(tint, vec3(1), 0.5 * brightness(c));
+
+  // Bright parts light their surroundings, near and (barely: black stays black) wide.
+  float size = area.y / 1440.0, near = 0.07, wide = 0.007;
+  c = c * (1.0 - near - wide) + glow(at, max(1.0, log2(31.0 * size))) * near + glow(at, max(1.0, log2(138.0 * size))) * wide;
+  colour = vec4(to_stored(c), 1.0);
 })";
 
 // 480 logical rows, projected straight onto the drawable. Only the interface
@@ -500,10 +537,10 @@ void main() {
       ivec2 dim = textureSize(sides,0);
       int u = (2*(x < 0 ? x+s : x-w)+1)*dim.x/(4*s) + (x < 0 ? 0 : dim.x/2);
       int v = (2*pos.y+1)*dim.y/(2*int(sizePx.y));
+      sideLow = x < 0 ? 0 : dim.x/2;
+      sideHigh = sideLow+dim.x/2-1;
       if (upscaling == 0) base = fetchSides(ivec2(u,v)).rgb;
       else {
-        sideLow = x < 0 ? 0 : dim.x/2;
-        sideHigh = sideLow+dim.x/2-1;
         vec2 scale = vec2(float(dim.x)/(2.*away.z), float(dim.y)/sizePx.y);
         base = scaleSides((vec2(x < 0 ? x+s : x-w, pos.y)+.5)*scale+vec2(sideLow,0),scale).rgb;
       }
@@ -1422,8 +1459,7 @@ void GlView::finish_frame(int y, int h) {
   gl.GenerateMipmap(GL_TEXTURE_2D);
   gl.UseProgram(crt_prog_);
   gl.Uniform2f(gl.GetUniformLocation(crt_prog_, "area"), float(y), float(h));
-  gl.Uniform1f(gl.GetUniformLocation(crt_prog_, "lines"), h >= 3 * 480 ? 480.f : 240.f);
-  gl.Uniform1f(gl.GetUniformLocation(crt_prog_, "strength"), crt_ == 1 ? 0.45f : 1.f);
+  gl.Uniform1f(gl.GetUniformLocation(crt_prog_, "strength"), crt_ == 1 ? 0.f : 1.f);
   gl.BindVertexArray(quad_vao_);
   gl.DrawArrays(GL_TRIANGLES, 0, 6);
   gl.BindVertexArray(0);

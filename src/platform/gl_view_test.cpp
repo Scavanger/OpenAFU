@@ -2,10 +2,11 @@
 // afu-gl-test <stem> <scale> <out.ppm>: draws <stem>.gpu (a GpuFrame) over <stem>.screen (640 x 480
 // colour indices, then 256 palette entries 0xAARRGGBB) with OpenGL at scale x 640 x 480.
 // afu-gl-test --filters <prefix> <width> <height>: a made-up picture shown with every upscaling and CRT
-// setting in a hidden window of that size, as <prefix>_<plain|layers>_<upscaling>_<crt>.bmp, with the time
+// setting in a hidden window of that size, as <prefix>_<plain|layers|away>_<upscaling>_<crt>.bmp, with the time
 // each takes. Fails if "off" is not the classic picture pixel by pixel.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -64,8 +65,20 @@ int filters(const std::string& prefix, int w, int h) {
     }
   const char* const up[] = {"off", "lanczos", "xbr"};
   const char* const crt[] = {"off", "soft", "strong"};
-  long bad[2] = {}, ties = 0;
-  for (int way = 0; way < 2; ++way)
+  long bad[3] = {}, ties = 0;
+  const char* const ways[] = {"_plain_", "_layers_", "_away_"};
+  const auto away = afu::sprite::AwayView::fit(layout);  // (none in a window that is not wide)
+  for (int way = 0; way < (away ? 3 : 2); ++way) {
+    if (way == 2) {  // a widescreen away mission: the room between two side panels, each its own half of one picture
+      layers.away = away;
+      std::fill(layers.ui.begin(), layers.ui.end(), uint16_t(0));
+      layers.sides.width = 2 * away.panel;
+      layers.sides.height = away.rows;
+      layers.sides.pixels.resize(size_t(layers.sides.width) * size_t(away.rows));
+      for (int y = 0; y < away.rows; ++y)
+        for (int x = 0; x < layers.sides.width; ++x)
+          layers.sides.pixels[size_t(y * layers.sides.width + x)] = uint8_t(x < away.panel ? 40 + (x + y) % 60 : 140 + (x + 2 * y) % 60);
+    }
     for (int u = 0; u < 3; ++u)
       for (int c = 0; c < 3; ++c) {
         view.set_filters(u, c);
@@ -97,21 +110,29 @@ int filters(const std::string& prefix, int w, int h) {
               if ((2 * (x - layout.x) + 1) * 320 % layout.w && (2 * (y - layout.y) + 1) * 240 % layout.h) ++bad[0];
               else ++ties;
             }
-        if (!u && !c && way)
+        if (!u && !c && way == 1)
           for (int y = layout.y; y < layout.y + layout.h; ++y)
             for (int x = layout.x; x < layout.x + layout.w; ++x) {
               const int sx = (2 * (x - layout.x) + 1) * 320 / layout.w, sy = (2 * (y - layout.y) + 1) * 240 / layout.h;
               const uint16_t v = layers.ui[size_t(sy * layers.width() + sx + layers.pad)];
               if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ (v ? palette[v - 1] : rgb[size_t(sy * 640 + sx)])) & 0xffffff) ++bad[1];
             }
-        const std::string file = prefix + (way ? "_layers_" : "_plain_") + up[u] + "_" + crt[c] + ".bmp";
+        if (!u && !c && way == 2)
+          for (int y = 0; y < oh; ++y)
+            for (int x = 0; x < ow; ++x) {
+              const auto at = away.pixel(x, y);
+              if (at.area != afu::sprite::AwayView::Area::Side) continue;
+              if ((out[size_t(y) * size_t(ow) + size_t(x)] ^ palette[layers.sides.pixels[size_t(at.y * layers.sides.width + at.x)]]) & 0xffffff) ++bad[2];
+            }
+        const std::string file = prefix + ways[way] + up[u] + "_" + crt[c] + ".bmp";
         SDL_Surface* s = SDL_CreateSurfaceFrom(ow, oh, SDL_PIXELFORMAT_XRGB8888, out.data(), ow * 4);
         const bool saved = s && SDL_SaveBMP(s, file.c_str());
         SDL_DestroySurface(s);
         std::printf("%s  %d x %d  %.2f ms%s\n", file.c_str(), ow, oh, ms, saved ? "" : "  NOT SAVED");
       }
-  std::printf("off: %ld plain and %ld layered pixels differ from the classic picture (%ld ties)\n", bad[0], bad[1], ties);
-  return bad[0] || bad[1];
+  }
+  std::printf("off: %ld plain, %ld layered and %ld side panel pixels differ from the classic picture (%ld ties)\n", bad[0], bad[1], bad[2], ties);
+  return bad[0] || bad[1] || bad[2];
 }
 
 }  // namespace

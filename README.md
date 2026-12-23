@@ -54,7 +54,7 @@ The same widescreen settings apply to incoming hails and the ship's stations.
 Both are under **Enhancements → Display** and are off by default. You can combine them. They need Enhanced mode.
 
 - **Upscaling** changes how rooms, characters, panels, dialogue and films are enlarged. **Lanczos** is smooth and natural. **xBR** turns stair-steps into clean curves, like a drawing. It suits people and lettering best and can make the dithered backgrounds look painted. The ships, planets and star map lines are not affected, since they are already drawn in full resolution.
-- **CRT Screen** gives the whole picture scan lines, coloured stripes and a soft glow, like a 1990s monitor. Choose **Soft** or **Strong**. It looks best in a large window.
+- **CRT Screen** gives the whole picture fine scan lines, coloured dots and a soft glow, like a 1990s monitor. Choose **Soft** or **Strong**. It looks best in a window at least 1440 pixels high. In a smaller one, Soft leaves out the scan lines and Strong draws fewer.
 
 ## Away missions
 
