@@ -36,7 +36,9 @@ int main() {
   }
   CHECK(s.read_line("upscaling=XBR\r") && s.upscaling == 2);
   CHECK(s.read_line("upscaling=nonsense") && s.upscaling == 0);
+  CHECK(s.smooth_loops && s.read_line("smoothloops=off") && !s.smooth_loops && has(s, "smoothloops=off"));
   s.reset_enhancements();
+  CHECK(s.smooth_loops);
   CHECK(s.upscaling == 0 && s.crt == 0);
   if (!failures) std::puts("settings: ok");
   return failures != 0;

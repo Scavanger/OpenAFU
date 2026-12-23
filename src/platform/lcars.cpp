@@ -176,6 +176,10 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->remember_items = !g->remember_items; },
        "Keep the order of your carried items when you load a saved game.",
        [g] { return g->enhanced; }, "GAMEPLAY"},
+      {"SOUND", "SMOOTH LOOPS", [g] { return std::string(g->smooth_loops ? "ON" : "OFF"); },
+       [g] { g->smooth_loops = !g->smooth_loops; },
+       "Repeating background sounds, such as the bridge's hum, go round without a click. The original clicks.",
+       [g] { return g->enhanced; }, "GAMEPLAY"},
   };
 }
 
