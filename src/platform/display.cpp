@@ -13,15 +13,9 @@
 #include <unordered_map>
 
 #include "afu/astro/astro.h"
-#include "afu/enhance/image_io.h"
 #include "afu/space/gpu_capture.h"
 #include "gl_view.h"
 #include "window_state.h"
-
-#ifndef _WIN32
-extern "C" const unsigned char afu_window_icon[];  // assets/openafu-icon.png
-extern "C" const unsigned int afu_window_icon_size;
-#endif
 
 namespace afu::platform {
 
@@ -41,19 +35,6 @@ void ask_for_gl33() {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-}
-
-// On Windows SDL takes the icon from the program's resources (openafu.rc). Without an icon the game still runs.
-void set_window_icon([[maybe_unused]] SDL_Window* window) {
-#ifndef _WIN32
-  int w = 0, h = 0;
-  std::vector<std::uint8_t> rgba;
-  if (!enhance::decode_image({afu_window_icon, afu_window_icon + afu_window_icon_size}, w, h, rgba)) return;
-  if (SDL_Surface* icon = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4)) {
-    SDL_SetWindowIcon(window, icon);
-    SDL_DestroySurface(icon);
-  }
-#endif
 }
 
 }  // namespace
@@ -231,7 +212,6 @@ bool Display::open(const std::string& title) {
   }
   if (!window_) window_ = SDL_CreateWindow(title.c_str(), 1280, 960, SDL_WINDOW_RESIZABLE | hidden);
   if (!window_) return false;
-  set_window_icon(window_);
 
   // Can this computer do OpenGL 3.3? (A context is made and put away again; the game's own comes in start().)
   if (gl_window_) {

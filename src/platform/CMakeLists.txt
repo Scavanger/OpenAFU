@@ -24,7 +24,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
 # The window's icon: on Windows a resource with a picture for each size (SDL finds it by itself); elsewhere
-# a PNG built into the program, which display.cpp gives to the window.
+# a PNG built into the program, which game.cpp gives to the window.
 if(WIN32)
   enable_language(RC)
   set(AFU_ICON openafu.rc)
