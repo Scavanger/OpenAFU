@@ -4739,7 +4739,16 @@ static int session(int argc, char** argv) {
     if (ship && holo.room.on && bridge.sensor.size() > 1)  // the BRIDGE button: sensor.mrg 1, 0 while held
       afu::away::blit(canvas, bridge.sensor[holo.pressed ? 0 : 1], 0x1e4, 0x1aa);
     if (layered && station.view) {
-      if (astro.open) chart_base=canvas.pixels;
+      if (astro.open) {
+        chart_base=canvas.pixels;
+        const auto& sel = astro.sel;
+        station.sister = station.crowded = false;
+        if (astro.u && sel.sector >= 0 && std::size_t(sel.sector) < astro.u->sectors.size() && sel.system >= 0) {
+          const auto& systems = astro.u->sectors[std::size_t(sel.sector)].systems;
+          station.sister = std::size_t(sel.system) < systems.size() && (systems[std::size_t(sel.system)].flags & 2);
+        }
+        for (const auto& e : astro.list) station.crowded = station.crowded || e.x + std::max(e.w / 2, 12) > 350;
+      }
       if (holo.phase==2 && station_input()) station.film_move(station.locate(layout,mouse_x,mouse_y));
       int mode = astro_loading_until && astro.open ? 0 :
           astro.open && astro.view == 1 && astro.chart.valid ? 3 : astro.view;
@@ -5193,6 +5202,12 @@ static int session(int argc, char** argv) {
       if (wide) {
         // Keep the native overlay marks, but not the pointer and dialogue
         // that are already on the separate UI plane.
+        // The planet's scene reaches past its window: clear it there too, or a second pointer shows.
+        if (planet_now) for (const auto& p : layers.scenes)
+          for (int y=p.sy;y<p.sy+p.sh;++y) for (int x=p.sx;x<p.sx+p.sw;++x) {
+            const std::size_t i=std::size_t(y)*640+std::size_t(x);
+            rgb[i]=colours[chart_base[i]];
+          }
         chart_over.clear();
         for (int y=wy0;y<=wy1;++y) for (int x=wx0;x<=wx1;++x) {
           int i=y*640+x;
