@@ -122,8 +122,14 @@ int main(int argc, char** argv) {
     CopyProgress p;
     const auto r = install_video_packs(found, zips, p);
     CHECK(r.message.empty() && r.ids.size() == 2 && p.done == video_pack_bytes(found) && empty_but(zips, 2));
-    for (const char* pack : {"video_pack", "stored"})
-      for (const char* name : {"0000ABCD_testclip.mkv", "0000ABCD_testclip.toml"}) CHECK(get(zips / pack / name) == get(data / name));
+    auto lines = [](std::string s) {  // (Git gives the .toml the system's line ends; the one in the ZIP file has its own)
+      std::erase(s, '\r');
+      return s;
+    };
+    for (const char* pack : {"video_pack", "stored"}) {
+      CHECK(get(zips / pack / "0000ABCD_testclip.mkv") == get(data / "0000ABCD_testclip.mkv"));
+      CHECK(lines(get(zips / pack / "0000ABCD_testclip.toml")) == lines(get(data / "0000ABCD_testclip.toml")));
+    }
     std::string text;  // (longer than the unpacker's memory)
     for (int i = 0; i < 4000; ++i) text += "line " + std::to_string(i) + " of the text, squared " + std::to_string(i * i) + "\n";
     CHECK(get(zips / "video_pack" / "README.md") == text && !fs::exists(zips / "video_pack" / "program.exe") && !fs::exists(work / "escape.txt"));
