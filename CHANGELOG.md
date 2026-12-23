@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: started from a command line such as PowerShell, OpenAFU no longer writes over the prompt. Its message about the update check goes to `openafu.log`.
 - Background sounds on away missions, in astrogation and in the library computer now repeat from the same place as in the original. They used to start over from their quiet beginning, so the sound dipped each time round.
 - Enhanced mode: repeating background sounds, such as the bridge's hum, no longer click where they start again, as they do in the original (**Enhancements → Gameplay → Smooth Loops**).
 - Wide screens, astrogation's system view: systems with many planets are no longer cut apart, the star's magnitude shows whole, the planets' line reaches the star, and the pointer no longer shows twice around the turning planet. The thin line left of the planet is gone.

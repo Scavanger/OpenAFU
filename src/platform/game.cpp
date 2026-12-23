@@ -31,6 +31,7 @@
 #include <sstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <thread>
@@ -359,6 +360,31 @@ struct Shared {
 Shared g;
 constexpr int kReload = 2;
 
+// What SDL and the update check report goes to openafu.log. SDL's own output attaches to the console the
+// program was started from, where it lands behind the prompt that is already back (Windows).
+struct LogLines {
+  std::mutex lock;
+  std::vector<std::string> early;  // from before openafu.log is open (the launcher)
+};
+LogLines& log_lines() {
+  static LogLines* lines = new LogLines;  // never freed: the update check's thread may outlive main
+  return *lines;
+}
+void SDLCALL log_message(void*, int category, SDL_LogPriority priority, const char* message) {
+#ifndef _WIN32
+  SDL_GetDefaultLogOutputFunction()(nullptr, category, priority, message);
+#else
+  (void)category, (void)priority;
+#endif
+  std::lock_guard<std::mutex> l(log_lines().lock);
+  if (g.log) {
+    std::fprintf(g.log, "%s\n", message);
+    std::fflush(g.log);
+  } else if (log_lines().early.size() < 100) {
+    log_lines().early.push_back(message);
+  }
+}
+
 // combat's sounds on the mixer
 class CombatSoundsOn final : public CombatSounds {
  public:
@@ -581,6 +607,7 @@ static int session(int argc, char** argv) {
   const char* base_c = SDL_GetBasePath();
   const fs::path base = base_c ? fs::path(base_c) : fs::current_path();
   if (!g.log) {
+    std::lock_guard<std::mutex> l(log_lines().lock);
     g.log = std::fopen((base / "openafu.log").string().c_str(), "w");
     if (g.log) {
       std::fprintf(g.log, "OpenAFU %s, %s\n", AFU_VERSION, AFU_BUILD_INFO);
@@ -590,6 +617,8 @@ static int session(int argc, char** argv) {
                    pack.voice_dir.empty() ? "original" : pack.voice_dir.filename().string().c_str(),
                    pack.messages.size(), pack.rejected);
       if (g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
+      for (const auto& line : log_lines().early) std::fprintf(g.log, "%s\n", line.c_str());
+      log_lines().early.clear();
       std::fflush(g.log);
     }
   }
@@ -5259,6 +5288,7 @@ static int session(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  SDL_SetLogOutputFunction(log_message, nullptr);
   if (const char* d = SDL_getenv("AFU_DIFFICULTY")) g.difficulty = std::atoi(d);  // tests
   if (SDL_getenv("AFU_BEAMIN")) g.beam_down = true;  // tests: AFU_SAVE is a game saved as the team beams down
   const bool exporting = argc > 1 && std::string_view(argv[1]) == "--export-language";
