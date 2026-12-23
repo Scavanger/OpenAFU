@@ -16,3 +16,5 @@ CMakeUserPresets.json
 *.cue
 Study/
 Extracted/
+# Video packs are made from the game's films
+assets/Enhancements/Videos/

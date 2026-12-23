@@ -1357,7 +1357,17 @@ void GlView::draw(const uint32_t* rgb, int width, int height, const dos::GpuFram
   gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, rgb);
   gl.Disable(GL_DEPTH_TEST);
   gl.Disable(GL_BLEND);
-  draw_upscaled(screen_prog_);
+  if (detailed_) {
+    const int upscaling = std::exchange(upscaling_, 0);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    draw_upscaled(screen_prog_);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    upscaling_ = upscaling;
+  } else {
+    draw_upscaled(screen_prog_);
+  }
 
   if (!frame || frame->triangles.empty() || frame->hidden.size() != 640 * 480) return;
   // Textures into the atlas (emptied and filled again when they no longer fit).
@@ -1591,13 +1601,15 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
 }
 
 void GlView::present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame,
-                     const uint32_t palette[256]) {
+                     const uint32_t palette[256], bool detailed) {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   int x, y, pw, ph;
   fit(w, h, x, y, pw, ph);
   gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
+  detailed_ = detailed;
   draw(rgb, width, height, frame, palette, x, h - y - ph, pw, ph, w, h);
+  detailed_ = false;
   finish_frame(h - y - ph, ph);
   draw_overlay(x, h - y - ph, pw, ph);
   SDL_GL_SwapWindow(window_);

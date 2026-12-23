@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/enhance/video_pack.h"
 #include "afu/space/help.h"
 #include "display.h"
 
@@ -27,7 +28,8 @@ class OptionsMenu {
  public:
   // `graphics`: the drawing settings the switches change (the caller shows and saves them when
   // graphics_changed() says so). `scan_code`: SDL's key positions to the PC keyboard's scan codes.
-  OptionsMenu(GraphicsSettings& graphics, std::uint8_t (*scan_code)(SDL_Scancode));
+  // `videos`: the video packs to choose from (must outlive the menu).
+  OptionsMenu(GraphicsSettings& graphics, const std::vector<afu::enhance::VideoPack>& videos, std::uint8_t (*scan_code)(SDL_Scancode));
   ~OptionsMenu();
   OptionsMenu(const OptionsMenu&) = delete;
   OptionsMenu& operator=(const OptionsMenu&) = delete;

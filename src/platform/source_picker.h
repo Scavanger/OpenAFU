@@ -7,7 +7,8 @@
 //  - LOAD GAME (a button beside ENGAGE): the player's saved games, newest first; picking one starts the
 //    game straight from that save, as the pause menu's Load does.
 // The GAME SOURCE page also carries the update check (update_check.h) and INSTALL LANGUAGE PACK
-// (afu/language_install.h): a finished pack, or one made here from a translated release of the game.
+// (afu/language_install.h): a finished pack, or one made here from a translated release of the game. DISPLAY has
+// INSTALL VIDEO PACK (afu/enhance/video_pack.h), which copies packs of new film pictures.
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "afu/dos/game_files.h"
+#include "afu/enhance/video_pack.h"
 #include "display.h"
 
 namespace afu::platform {
@@ -38,6 +40,8 @@ struct LauncherChoice {
   std::vector<std::string> text_packs{"original"}, voice_packs{"original"};
   std::string language, voices;
   std::filesystem::path languages_dir;        // in: where INSTALL LANGUAGE PACK puts a pack
+  std::vector<afu::enhance::VideoPack> videos;  // in: the video packs there are; out: with those installed here
+  std::filesystem::path videos_dir;           // in: where INSTALL VIDEO PACK puts them
   int load = -1;                              // out: the slot to start from (-1: start as usual)
 };
 

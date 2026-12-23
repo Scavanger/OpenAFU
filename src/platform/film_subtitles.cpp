@@ -28,9 +28,12 @@ bool FilmSubtitles::at(std::uint64_t ms) {
 }
 
 void FilmSubtitles::draw(const std::uint32_t*& rgb, int& width, int& height) {
-  const int w = width * 2, h = height * 2;
+  const bool large = width >= 640;
+  const int w = large ? width : width * 2, h = large ? height : height * 2;
+  const int k = std::max(1, (w + 320) / 640);  // the picture's pixels to a letter's
   out_.resize(std::size_t(w) * std::size_t(h));
-  for (int y = 0; y < h; ++y)
+  if (large) std::copy(rgb, rgb + out_.size(), out_.begin());
+  for (int y = 0; y < h && !large; ++y)
     for (int x = 0; x < w; ++x) {
       std::uint32_t& to = out_[std::size_t(y) * std::size_t(w) + std::size_t(x)];
       if (!smooth_) { to = rgb[std::size_t(y / 2) * std::size_t(width) + std::size_t(x / 2)]; continue; }
@@ -43,14 +46,15 @@ void FilmSubtitles::draw(const std::uint32_t*& rgb, int& width, int& height) {
         to |= ((((a >> s) & 255) * 9 + ((b >> s) & 255) * 3 + ((c >> s) & 255) * 3 + ((d >> s) & 255) + 8) / 16) << s;
     }
   auto put = [&](int x, int y, std::uint32_t colour) {
-    if (x >= 0 && x < w && y >= 0 && y < h) out_[std::size_t(y) * std::size_t(w) + std::size_t(x)] = colour;
+    for (int py = std::max(0, y); py < std::min(h, y + k); ++py)
+      for (int px = std::max(0, x); px < std::min(w, x + k); ++px) out_[std::size_t(py) * std::size_t(w) + std::size_t(px)] = colour;
   };
   const int step = font_->height + 2;
   // calls f(x, y, level) for the letters' pixels; a letter's darkest colours are its cell, not the letter
   auto letters = [&](auto f) {
-    int y = h - 14 - step * int(lines_.size());
+    int y = h - k * (14 + step * int(lines_.size()));
     for (const std::string& line : lines_) {
-      int x = (w - away::text_width(*font_, line)) / 2;
+      int x = (w - k * away::text_width(*font_, line)) / 2;
       for (const char ch : line) {
         const FontGlyph* g = font_->glyph(static_cast<unsigned char>(ch));
         if (!g) continue;
@@ -60,16 +64,16 @@ void FilmSubtitles::draw(const std::uint32_t*& rgb, int& width, int& height) {
             if (!v) continue;
             const Rgb& c = palette_[v];
             const int level = font_->type == 0 ? 255 : std::max({int(c.r), int(c.g), int(c.b)});
-            if (level >= 64) f(x + gx, y + gy, level);
+            if (level >= 64) f(x + k * gx, y + k * gy, level);
           }
-        x += g->width;
+        x += k * g->width;
       }
-      y += step;
+      y += k * step;
     }
   };
   letters([&](int x, int y, int) {
     for (int dy = -1; dy <= 1; ++dy)
-      for (int dx = -1; dx <= 1; ++dx) put(x + dx, y + dy, 0);
+      for (int dx = -1; dx <= 1; ++dx) put(x + k * dx, y + k * dy, 0);
   });
   letters([&](int x, int y, int level) { put(x, y, std::uint32_t(std::min(level, 255)) * 0x010101u); });
   rgb = out_.data();

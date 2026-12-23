@@ -55,8 +55,11 @@
 #include "afu/away/tricorder.h"
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
+#include "afu/enhance/video_pack.h"
+#include "afu/fvf.h"
 #include "film_player.h"
 #include "film_subtitles.h"
+#include "hd_film.h"
 #include "watchdog.h"
 #include "combat_screen.h"
 #include "display.h"
@@ -317,6 +320,8 @@ struct Shared {
   afu::platform::WindowState launcher_window, game_window;
   fs::path window_ini;
   afu::platform::GraphicsSettings graphics;  // graphics= in openafu.ini, chosen in the launcher
+  std::vector<afu::enhance::VideoPack> videos;  // the packs in Enhancements/Videos
+  std::vector<std::string> video_notes;      // what was left out of them, for the log
   SDL_AudioStream* voice = nullptr;
   SDL_AudioDeviceID sound_device = 0;
   fs::path next_save;     // the save the menu chose
@@ -466,6 +471,7 @@ static bool choose_game(bool exporting) {
   if (const char* id = SDL_getenv("AFU_LANGUAGE")) text_id = id;
   if (const char* id = SDL_getenv("AFU_VOICES")) voice_id = id;
   if (!exporting) afu::language::pack.load(base / "languages", text_id, voice_id);
+  if (!exporting) g.videos = afu::enhance::scan_video_packs(base / "Enhancements" / "Videos", &g.video_notes);
   if (developer && !exporting) return true;
   std::string problem;
   if (!picked.empty()) {
@@ -501,6 +507,8 @@ static bool choose_game(bool exporting) {
     choice.language = text_id;
     choice.voices = voice_id;
     choice.languages_dir = base / "languages";
+    choice.videos = g.videos;
+    choice.videos_dir = base / "Enhancements" / "Videos";
     {
       fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
       if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
@@ -520,6 +528,7 @@ static bool choose_game(bool exporting) {
     const bool new_graphics = choice.graphics.lines() != g.graphics.lines() ||
                               std::none_of(lines.begin(), lines.end(), afu::platform::GraphicsSettings::is_setting);
     g.game = choice.game;
+    g.videos = choice.videos;
     if (g.display.gl_available() || !choice.graphics.enhanced) g.graphics = choice.graphics;
     const bool language_changed = choice.language != text_id || choice.voices != voice_id;
     if (language_changed) afu::language::pack.load(base / "languages", choice.language, choice.voices);
@@ -569,6 +578,8 @@ static int session(int argc, char** argv) {
                    pack.voice_dir.empty() ? "original" : pack.voice_dir.filename().string().c_str(),
                    pack.messages.size(), pack.rejected);
       if (g.game) std::fprintf(g.log, "game: %s\n", g.game->description().c_str());
+      for (const auto& note : g.video_notes) std::fprintf(g.log, "video packs: %s\n", note.c_str());
+      for (const auto& v : g.videos) std::fprintf(g.log, "video pack: %s (\"%s\"), %zu films\n", v.id.c_str(), v.name.c_str(), v.films.size());
       std::fflush(g.log);
     }
   }
@@ -1096,10 +1107,33 @@ static int session(int argc, char** argv) {
     // the language pack's subtitles (the pause menu's TEXT turns them off, as it does the captions)
     afu::FilmSubtitles subtitles(text_on ? afu::language::pack.subtitles(name) : std::vector<afu::Subtitle>{}, folders, r.palette, g.display.enhanced());
     if (subtitles) opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
+    // a video pack's pictures for exactly this file (Enhanced only)
+    std::unique_ptr<afu::HdFilm> hd;
+    auto hd_note = [&](const std::string& t) {
+      if (g.log) { std::fprintf(g.log, "%8.1f s  film %s: %s\n", double(SDL_GetTicks()) / 1000.0, name.c_str(), t.c_str()); std::fflush(g.log); }
+    };
+    const auto* pack = g.display.enhanced() ? afu::enhance::select_video_pack(g.videos, g.graphics.hd_videos) : nullptr;
+    if (pack) {
+      afu::FvfDecoder about;
+      const bool film = about.open(*f);
+      if (const auto* entry = film ? pack->find(afu::enhance::crc32(*f), about.frame_count()) : nullptr) {
+        hd = std::make_unique<afu::HdFilm>();
+        if (hd->open(*entry)) {
+          hd_note("pictures from video pack " + pack->id);
+          opt.hd = hd.get();
+          opt.hd_failed = [&] { hd_note("video pack " + pack->id + " failed (" + hd->error() + "), the original's pictures from here"); };
+        } else {
+          hd_note("video pack " + pack->id + " cannot be used (" + hd->error() + "), the original's pictures");
+        }
+      } else {
+        hd_note("not in video pack " + pack->id + ", the original's pictures");
+      }
+    }
     watchdog->hold(true);
     const afu::FilmResult res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
+      const bool detailed = w != 320;
       if (subtitles) subtitles.draw(p, w, h);
-      g.display.present(p, w, h);
+      g.display.present(p, w, h, detailed);
     }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
@@ -2001,7 +2035,7 @@ static int session(int argc, char** argv) {
   std::unique_ptr<CombatSession> combat;
   enum class CombatStep { Running, Engineering, Conversation, Options } combat_step = CombatStep::Running;
   // F1 in combat with enhanced drawing: OpenAFU's menu over the paused battle
-  afu::platform::OptionsMenu options_menu(g.graphics, combat_scan_code);
+  afu::platform::OptionsMenu options_menu(g.graphics, g.videos, combat_scan_code);
   std::uint64_t menu_shown = ~0ull;  // the menu's picture last given to the display
   // tests: AFU_MENUSHOTS="prefix:ms,..." saves the window (menu and battle) at those times while the menu is open
   std::vector<int> menu_shots;

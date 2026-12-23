@@ -32,6 +32,15 @@ if(AFU_BUILD_PLATFORM)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(SDL3)
+  # The AV1 decoder for video packs. It has no CMake files of its own: cmake/dav1d builds it.
+  set(DAV1D_RELEASE 1.5.5)
+  FetchContent_Declare(dav1d
+    GIT_REPOSITORY https://code.videolan.org/videolan/dav1d.git
+    GIT_TAG ${DAV1D_RELEASE}
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(dav1d)
+  set(DAV1D_SOURCE_DIR ${dav1d_SOURCE_DIR})
+  add_subdirectory(cmake/dav1d)
   add_subdirectory(src/platform)
 endif()
 

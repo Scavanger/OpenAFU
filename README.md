@@ -56,6 +56,15 @@ Both are under **Enhancements → Display** and are off by default. You can comb
 - **Upscaling** changes how rooms, characters, panels, dialogue and films are enlarged. **Lanczos** is smooth and natural. **xBR** turns stair-steps into clean curves, like a drawing. It suits people and lettering best and can make the dithered backgrounds look painted. The ships, planets and star map lines are not affected, since they are already drawn in full resolution.
 - **CRT Screen** gives the whole picture fine scan lines, coloured dots and a soft glow, like a 1990s monitor. Choose **Soft** or **Strong**. It looks best in a window at least 1440 pixels high. In a smaller one, Soft leaves out the scan lines and Strong draws fewer.
 
+## HD videos
+
+In Enhanced mode, OpenAFU can show the films with new pictures from a video pack. It comes with no pack, because the films belong to their owners.
+
+- **Install Video Pack** under **Enhancements → Display** takes a pack's folder, a folder that holds several, or a ZIP file, and copies the packs into `Enhancements/Videos` beside `openafu.exe`. You can also copy a pack's folder there yourself.
+- **HD Videos** on the same page goes through the packs and **Off**. Until you choose, the first pack by folder name is used.
+
+Sound, length, subtitles and **Esc** work as before. Films a pack lacks are shown with the original pictures, and `openafu.log` says which pictures each film used. How a pack is built is described in `docs/formats/video-packs.md`.
+
 ## Away missions
 
 **Enhancements → Display → TNG Transporter** starts standard beam-ins and beam-outs with descending shafts of light. A silver shimmer follows each silhouette as the sprite fades in or out. The switch defaults to on in Enhanced mode. Turn it off to restore the pixel dissolve. Classic mode and Chodak transports keep their original effects.
@@ -146,6 +155,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
 | `newstars=on` or `off` | Not in the original: space combat's stars made by OpenAFU, a whole sky that turns with the view and lights the new ship models (off: the game's own stars) |
 | `data=<folder>` | For developers: read the game's files from these folders instead (several lines allowed; the installed game, the CD's files and the unpacked contents of its `STTNG.ZIP`) |
+| `hdvideos=<folder>` or `off` | Enhanced: the films' pictures from this video pack in `Enhancements/Videos` (without this line: the first pack there) |
 | `movies=off` | No films |
 | `startup=off` | Skip the logo and opening films |
 
@@ -206,7 +216,7 @@ On Linux you also need the usual SDL3 development packages: X11/Wayland, ALSA/Pu
 
 GPL-3.0-or-later. See `LICENSE`.
 
-OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain).
+OpenAFU's own screens use the Antonio typeface by Vernon Adams (SIL Open Font License 1.1, `src/platform/assets/Antonio-OFL.txt`; the Thin, Light, Regular, SemiBold and Bold weights are in `src/platform/assets`) and stb_truetype by Sean Barrett (public domain). HD videos are decoded with dav1d by VideoLAN and the dav1d authors (BSD 2-Clause, `dav1d-LICENSE.txt` in the packages).
 
 The Enterprise-D model in `Enhancements/Models/Enterprise-D` is "Big D" by Chris Kuhn (Kuhn Industries), [Blend Swap #81407](https://www.blendswap.com/blends/view/81407), adapted under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial fan art, under its own licence (not the GPL), with its credits and changes in that folder's `README.md`. Models load with cgltf by Johannes Kuhlmann (MIT) and stb_image by Sean Barrett (public domain).
 

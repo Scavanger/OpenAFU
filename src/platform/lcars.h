@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "afu/enhance/video_pack.h"
 #include "display.h"
 #include "third_party/stb_truetype.h"
 
@@ -219,8 +220,8 @@ struct Toggle {
   const char* section = "GRAPHICS";
 };
 inline constexpr const char* kGraphics = "GRAPHICS";
-// The switches, changing `settings` (which must outlive them).
-std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings);
+// The switches, changing `settings`; `videos` are the video packs to choose from (both must outlive the switches).
+std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings, const std::vector<afu::enhance::VideoPack>& videos);
 // The sections the switches belong to, in their order.
 std::vector<std::string> toggle_sections(const std::vector<Toggle>& toggles);
 // The big heading of a section's page.

@@ -46,7 +46,7 @@ const char* const kSettingKeys[] = {"graphics=",    "resolution=",     "antialia
                                     "smoothlines=", "filteredpictures=", "depthfade=", "wheelzoom=", "smoothturning=",
                                     "planets=", "smoothsurface=", "smoothspin=", "glow=", "newtextures=",
                                     "planetlight=", "planetrelief=", "planetair=", "shipmodels=", "weaponeffects=", "modeltextures=", "newstars=", "smoothframes=", "widecanvas=", "sidecontrols=", "expandedchoices=",
-                                    "upscaling=", "crt=", "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
+                                    "upscaling=", "crt=", "hdvideos=", "extraslots=", "remembercrew=", "rememberitems=", "launchermotion=", "launchersound=", "updatecheck=", "settings="};
 // The values of upscaling= and crt=, by the settings' numbers.
 const char* const kUpscaling[] = {"off", "lanczos", "xbr"};
 const char* const kCrt[] = {"off", "soft", "strong"};
@@ -82,7 +82,11 @@ bool GraphicsSettings::read_line(const std::string& line) {
   else if (starts_with(line, "depthfade=")) depth_fade = on("depthfade=");
   else if (starts_with(line, "upscaling=")) upscaling = choice(value_of(line, "upscaling="), kUpscaling);
   else if (starts_with(line, "crt=")) crt = choice(value_of(line, "crt="), kCrt);
-  else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
+  else if (starts_with(line, "hdvideos=")) {
+    hd_videos = line.substr(std::strlen("hdvideos="));  // a folder's name: its capitals matter on Linux
+    while (!hd_videos.empty() && (hd_videos.back() == '\r' || hd_videos.back() == ' ')) hd_videos.pop_back();
+    if (value_of(line, "hdvideos=") == "off") hd_videos = "off";
+  } else if (starts_with(line, "widecanvas=")) wide_canvas = on("widecanvas=");
   else if (starts_with(line, "tngtransporter=")) tng_transporter = on("tngtransporter=");
   else if (starts_with(line, "spritescaling=")) sprite_scaling = on("spritescaling=");
   else if (starts_with(line, "sidecontrols=")) side_controls = on("sidecontrols=");
@@ -145,6 +149,7 @@ std::vector<std::string> GraphicsSettings::lines() const {
     out.push_back("antialiasing=" + (antialiasing ? std::to_string(antialiasing) : std::string("off")));
   if (upscaling != d.upscaling) out.push_back(std::string("upscaling=") + kUpscaling[upscaling]);
   if (crt != d.crt) out.push_back(std::string("crt=") + kCrt[crt]);
+  if (hd_videos != d.hd_videos) out.push_back("hdvideos=" + hd_videos);
   onoff("subpixel=", subpixel, d.subpixel);
   onoff("perspective=", perspective, d.perspective);
   onoff("truecolour=", true_colour, d.true_colour);
@@ -279,15 +284,15 @@ SDL_Texture* Display::texture_for(int width, int height) {
   return t;
 }
 
-void Display::present(const std::uint32_t* rgb, int width, int height) {
+void Display::present(const std::uint32_t* rgb, int width, int height, bool detailed) {
   if (!started_) start(GraphicsSettings{}.enhanced);
   last_.assign(rgb, rgb + std::size_t(width) * std::size_t(height));
   last_w_ = width;
   last_h_ = height;
   if (gl_) {
-    if (check_report_) check(rgb, width, height);
+    if (check_report_ && !detailed) check(rgb, width, height);
     static const std::uint32_t no_palette[256] = {};
-    gl_->present(rgb, width, height, nullptr, no_palette);
+    gl_->present(rgb, width, height, nullptr, no_palette, detailed);
     return;
   }
   if (!renderer_) return;

@@ -19,6 +19,14 @@
 - openafu.ini: `play_film=<file>` (several allowed) plays films before the away screen — used now to watch the opening films; `movies=off` turns films off.
 - Tests: AFU_FILM=<file>, AFU_FILMID=<movie.map id>, AFU_FILMSKIP=<ms>, AFU_FILMSHOTS=<prefix>.
 
+## Video packs (2026-12-23)
+- Format: `docs/formats/video-packs.md`. Finding, choosing and installing packs: `src/enhance/video_pack.cpp`. Matroska reader: `src/enhance/mkv_reader.cpp`. ZIP files: `src/enhance/zip_reader.cpp`. Decoder thread (dav1d): `src/platform/hd_film.cpp`.
+- `play_film` decodes the FVF as always (sound, length, Esc). With `FilmOptions::hd` it shows the pack's picture for the elapsed time instead. The picture never waits for the decoder; if the pack fails, the film goes on with its own pictures.
+- Pack pictures reach `GlView::present` with `detailed`: linear filter, no Lanczos or xBR. The CRT screen still applies.
+- dav1d has only Meson files, so `cmake/dav1d/CMakeLists.txt` builds it. When changing `DAV1D_RELEASE`, compare its source lists with dav1d's `src/meson.build`, and `config.h` with `meson.build`. nasm is optional.
+- Speed, 1280x800 10 bits, plain C, on the development machine: 125 to 159 pictures a second (30 are needed). Decoding alone takes about 30 ms of processor time a picture in plain C and 4 ms with nasm's assembly; the conversion to RGB comes on top.
+- Tests: `video_pack`, `hd_film`. In the game: AFU_FILM, AFU_FILMSHOTS. In the launcher: AFU_PICKERVIDEOS=<folder or .zip> (as picked for INSTALL VIDEO PACK).
+
 ## Not done (as of 2026-12-06)
 - The opening sequence itself (teaser → title → bridge) needs the native game start; the player is ready for it.
 - Seen-film marks (for the computer's film list) are not kept.

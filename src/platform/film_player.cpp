@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "film_player.h"
+#include "hd_film.h"
 #include "window_state.h"
 
 #include "afu/fvf.h"
+
+#include <algorithm>
 
 namespace afu {
 
@@ -21,6 +24,9 @@ FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDevic
       SDL_BindAudioStream(device, sound);
     }
   }
+  HdFilm* hd = options.hd;
+  int hd_shown = -1;
+  if (hd) hd->wait_first(500);  // (so that the film does not begin with a picture of the old kind)
   const Uint64 start = SDL_GetTicks();
   const double frame_ms = film.us_per_frame() / 1000.0;
   bool shown_any = false, more = true;
@@ -43,9 +49,25 @@ FilmResult play_film(SDL_Window* window, const ShowPicture& show, SDL_AudioDevic
       if (sound && !film.audio().empty()) SDL_PutAudioStreamData(sound, film.audio().data(), int(film.audio().size()));
       changed |= film.picture_changed();
     }
-    if (options.overlay_changed && options.overlay_changed(std::uint64_t(elapsed))) changed = true;
+    const bool overlay = options.overlay_changed && options.overlay_changed(std::uint64_t(elapsed));
+    changed |= overlay;
+    // A video pack's picture for this moment. The film itself is decoded all the same: its sound, its length and
+    // Esc are the original's, and its pictures take over should the pack's fail.
+    const HdFilm::Picture* better = nullptr;
+    if (hd) {
+      better = hd->picture(std::min(int(elapsed * hd->per_source() / frame_ms), hd->pictures() - 1));
+      if (better) {
+        changed = overlay || better->index != hd_shown;
+        hd_shown = better->index;
+      } else if (hd_shown >= 0 || !hd->error().empty()) {
+        if (options.hd_failed) options.hd_failed();
+        hd = nullptr;
+        changed = true;
+      }
+    }
     if (changed || !shown_any) {
-      show(film.rgb().data(), 320, 200);  // the 320x200 film filled the 4:3 monitor
+      if (better) show(better->rgb.data(), better->width, better->height);
+      else show(film.rgb().data(), 320, 200);  // the 320x200 film filled the 4:3 monitor
       shown_any = true;
       if (options.each_frame) options.each_frame();
     }

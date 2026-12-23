@@ -1,0 +1,14 @@
+[pack]
+version = 1
+name = "testclip"
+source_crc = "0000ABCD"
+source_frames = 20
+frames_per_source_frame = 2
+fps = 30
+width = 128
+height = 80
+video = "0000ABCD_testclip.mkv"
+model = "test"
+blend = 0.0
+rife = "none"
+cuts = []

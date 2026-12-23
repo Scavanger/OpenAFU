@@ -5,10 +5,13 @@
 
 #include <cstring>
 
+#include "afu/ui_text.h"
+
 namespace afu::platform::lcars {
 
-std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
+std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings, const std::vector<afu::enhance::VideoPack>& videos) {
   GraphicsSettings* g = &settings;
+  const auto* packs = &videos;
   return {
       {"GENERAL", "3D RESOLUTION", [g] { return std::string(g->full_resolution ? "FULL" : "640 X 480"); },
        [g] { g->full_resolution = !g->full_resolution; },
@@ -40,6 +43,19 @@ std::vector<Toggle> enhancement_toggles(GraphicsSettings& settings) {
        [g] { g->crt = (g->crt + 1) % 3; },
        "The look of a 1990s tube monitor: scan lines, coloured stripes and a soft glow. Works with every upscaling "
        "setting. Best on large windows."},
+      {"GENERAL", "HD VIDEOS",
+       [g, packs] {
+         const auto* pack = afu::enhance::select_video_pack(*packs, g->hd_videos);
+         return pack ? afu::language::upper_utf8(pack->name) : std::string(packs->empty() ? "NONE" : "OFF");
+       },
+       [g, packs] {  // each pack in turn, then off
+         const auto* pack = afu::enhance::select_video_pack(*packs, g->hd_videos);
+         const std::size_t next = pack ? std::size_t(pack - packs->data()) + 1 : 0;
+         g->hd_videos = next < packs->size() ? (*packs)[next].id : std::string("off");
+       },
+       "New pictures for the films from a video pack in the Enhancements/Videos folder; sound and length stay the "
+       "original's. OpenAFU comes with no pack. Films a pack lacks are shown as they were.",
+       [packs] { return !packs->empty(); }},
       {"SPACE COMBAT", "PERSPECTIVE", [g] { return std::string(g->perspective ? "ON" : "OFF"); },
        [g] { g->perspective = !g->perspective; },
        "Hull textures and shading follow the ship's shape in depth, instead of sliding and bending as ships "

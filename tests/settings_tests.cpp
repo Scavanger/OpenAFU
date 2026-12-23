@@ -36,8 +36,12 @@ int main() {
   }
   CHECK(s.read_line("upscaling=XBR\r") && s.upscaling == 2);
   CHECK(s.read_line("upscaling=nonsense") && s.upscaling == 0);
+  // hdvideos= names a folder, whose capitals count
+  CHECK(GraphicsSettings::is_setting("hdvideos=video-Lanczos") && s.hd_videos.empty() && !has(s, "hdvideos="));
+  CHECK(s.read_line("hdvideos=video-Lanczos\r") && s.hd_videos == "video-Lanczos" && has(s, "hdvideos=video-Lanczos"));
+  CHECK(s.read_line("hdvideos=OFF") && s.hd_videos == "off" && has(s, "hdvideos=off"));
   s.reset_enhancements();
-  CHECK(s.upscaling == 0 && s.crt == 0);
+  CHECK(s.upscaling == 0 && s.crt == 0 && s.hd_videos.empty());
   if (!failures) std::puts("settings: ok");
   return failures != 0;
 }

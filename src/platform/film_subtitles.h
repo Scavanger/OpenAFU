@@ -22,7 +22,8 @@ class FilmSubtitles {
   // Goes to that time; true if another subtitle (or none) shows now.
   bool at(std::uint64_t ms);
   // Makes the picture to show from the film's: twice its size, so that the letters are legible, with the subtitle at
-  // the bottom. Changes the arguments to it; it stays valid until the next call.
+  // the bottom. A video pack's picture keeps its size; the letters are enlarged to look the same. Changes the
+  // arguments to the new picture, which stays valid until the next call.
   void draw(const std::uint32_t*& rgb, int& width, int& height);
 
  private:

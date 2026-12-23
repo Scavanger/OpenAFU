@@ -16,6 +16,7 @@
 - The last row of switches in combat's F1 menu is no longer covered by **Defaults** and **Resume**.
 - The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering, the program's labels, pictures and film subtitles. See the translator guide in `languages/README.md`.
 - New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, characters, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
+- Films can be shown with new HD pictures from a video pack. OpenAFU comes with none. **Install Video Pack** under **Enhancements → Display** copies a pack from a folder or a ZIP file into `Enhancements/Videos`, and **HD Videos** chooses between the packs there or turns them off. Without a choice the first pack is used. Sound, length and subtitles stay as they were, and films a pack lacks are shown with the original pictures. Needs Enhanced mode.
 
 ## 0.3.1-alpha
 

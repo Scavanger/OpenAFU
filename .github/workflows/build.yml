@@ -30,7 +30,12 @@ jobs:
           echo "NAME=OpenAFU-$version-${{ matrix.package }}" >> "$GITHUB_ENV"
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev libpulse-dev libgl1-mesa-dev libegl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev libpulse-dev libgl1-mesa-dev libegl1-mesa-dev nasm
+      # Makes dav1d (HD films) faster. The build works without it.
+      - name: Windows dependencies
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: choco install nasm -y --no-progress
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
@@ -40,6 +45,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "pkg/$env:NAME" | Out-Null
           Copy-Item build/src/platform/Release/openafu.exe, build/src/platform/Release/openafu-modelview.exe, build/src/tools/Release/afu-lang.exe, README.md, LICENSE, CHANGELOG.md, src/platform/assets/Antonio-OFL.txt "pkg/$env:NAME/"
+          Copy-Item build/_deps/dav1d-src/COPYING "pkg/$env:NAME/dav1d-LICENSE.txt"
           Copy-Item -Recurse assets/languages "pkg/$env:NAME/languages"
           Copy-Item -Recurse assets/Enhancements "pkg/$env:NAME/Enhancements"
           Compress-Archive -Path "pkg/$env:NAME" -DestinationPath "$env:NAME.zip"
@@ -48,6 +54,7 @@ jobs:
         run: |
           mkdir -p "pkg/$NAME"
           cp build/src/platform/openafu build/src/platform/openafu-modelview build/src/tools/afu-lang README.md LICENSE CHANGELOG.md src/platform/assets/Antonio-OFL.txt "pkg/$NAME/"
+          cp build/_deps/dav1d-src/COPYING "pkg/$NAME/dav1d-LICENSE.txt"
           cp -r assets/languages "pkg/$NAME/languages"
           cp -r assets/Enhancements "pkg/$NAME/Enhancements"
           strip "pkg/$NAME/openafu" "pkg/$NAME/openafu-modelview" "pkg/$NAME/afu-lang"

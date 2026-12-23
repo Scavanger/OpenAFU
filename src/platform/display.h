@@ -53,6 +53,8 @@ struct GraphicsSettings {
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
   int upscaling = 0;            // upscaling=off | lanczos | xbr: the 2D pictures enlarged smoothly (kUpscaling)
   int crt = 0;                  // crt=off | soft | strong: the finished picture as on a tube monitor (kCrt)
+  std::string hd_videos;        // hdvideos=<folder> | off: the films' pictures from that pack in Enhancements/Videos
+                                // (empty: the first pack there is; afu::enhance::select_video_pack)
   bool wide_canvas = true;
   bool sprite_scaling = true;
   bool tng_transporter = true;
@@ -120,7 +122,8 @@ class Display {
 
   // Shows a whole picture (0x00RRGGBB, width x height), filling the 4:3 screen: the game's 640 x 480 or
   // a film's 320 x 200.
-  void present(const std::uint32_t* rgb, int width, int height);
+  // detailed: a video pack's picture, which is smoothed when enlarged but not put through the upscaling.
+  void present(const std::uint32_t* rgb, int width, int height, bool detailed = false);
   sprite::Layout layout() const;
   void present_layers(const sprite::Layers& layers, const std::uint32_t* palette, const std::uint32_t* rgb);
   // Shows a space combat frame (640 x 480 with the pointer); with enhanced drawing and a scene (the

@@ -62,9 +62,9 @@ struct OptionsMenu::Impl {
   }
 };
 
-OptionsMenu::OptionsMenu(GraphicsSettings& graphics, std::uint8_t (*scan_code)(SDL_Scancode))
+OptionsMenu::OptionsMenu(GraphicsSettings& graphics, const std::vector<afu::enhance::VideoPack>& videos, std::uint8_t (*scan_code)(SDL_Scancode))
     : impl_(std::make_unique<Impl>()), graphics_(graphics), scan_code_(scan_code) {
-  impl_->toggles = enhancement_toggles(graphics_);
+  impl_->toggles = enhancement_toggles(graphics_, videos);
   impl_->sections = toggle_sections(impl_->toggles);
   impl_->layouts.resize(impl_->sections.size());
   for (std::size_t i = 0; i < impl_->sections.size(); ++i)
@@ -299,8 +299,9 @@ void OptionsMenu::draw() {
     }
     return at;
   };
-  auto pill_with = [&](const SDL_FRect& b, Colour c, std::string name, const std::string& value) {
+  auto pill_with = [&](const SDL_FRect& b, Colour c, std::string name, std::string value) {
     p.pill(b.x, b.y, b.w, b.h, c);
+    while (!value.empty() && small.width(value) > b.w * 0.6f) chop_utf8(value);  // (a video pack's name)
     const Font& f = body.width(name) + body.width(value) + 80 > b.w ? small : body;
     while (!name.empty() && f.width(name) + f.width(value) + 74 > b.w) chop_utf8(name);
     f.draw(r, name, b.x + 34, middle(f, b.y, b.h), kBlack);

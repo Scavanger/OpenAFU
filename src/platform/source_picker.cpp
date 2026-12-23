@@ -147,9 +147,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   bool dialog_open = false;
 
   // INSTALL LANGUAGE PACK: what was picked is looked at, the player is asked, and then the pack is made
-  enum class Install { Off, Choose, Reading, AskPack, AskGame, Working, Done, Failed };
+  enum class Install { Off, Choose, Reading, AskPack, AskGame, AskVideos, Working, Done, Failed };
   Install install = Install::Off;
   bool dialog_for_install = false;
+  bool install_videos = false, dialog_for_videos = false;  // the same for INSTALL VIDEO PACK
   std::thread install_work;
   std::atomic<bool> install_done{false};
   fs::path install_path;
@@ -174,6 +175,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     });
   };
   auto install_look = [&](const fs::path& path) {
+    install_videos = false;
     install_path = path;
     install_start(Install::Reading, [&, path, game = io.game] {
       install_next = Install::Failed;
@@ -211,6 +213,22 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     });
   };
 
+  // INSTALL VIDEO PACK goes the same way: looked at, asked, copied (with its progress shown, and CANCEL)
+  std::vector<afu::enhance::VideoPack> videos_found;
+  std::uint64_t videos_bytes = 0;
+  afu::enhance::CopyProgress videos_copy;
+  afu::enhance::InstalledVideos videos_installed;
+  auto videos_look = [&](const fs::path& path) {
+    install_videos = true;
+    install_start(Install::Reading, [&, path] {
+      videos_found = afu::enhance::video_packs_at(path);
+      videos_bytes = afu::enhance::video_pack_bytes(videos_found);
+      std::error_code ec;
+      install_text = fs::is_directory(path, ec) ? "This folder holds no video pack." : "This ZIP file holds no video pack, or it is damaged.";
+      install_next = videos_found.empty() ? Install::Failed : Install::AskVideos;
+    });
+  };
+
   auto start_scan = [&](const fs::path& path) {
     if (scan.joinable()) scan.join();
     scan_path = path;
@@ -227,7 +245,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   };
 
   GraphicsSettings& gs = io.graphics;
-  const auto toggles = enhancement_toggles(gs);
+  const auto toggles = enhancement_toggles(gs, io.videos);
   const char* pages[] = {"GAME SOURCE", "DISPLAY", "SPACE COMBAT", "STAR MAPS", "PLANETS", "GAMEPLAY"};
   constexpr int page_count = int(std::size(pages));
   enum {
@@ -248,7 +266,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     kPopupOpen,
     kPopupLater,
     kPage = 20,
-    kLanguage = 80, kVoices, kInstall, kInstallFolder, kInstallImage, kInstallGo, kInstallClose,
+    kLanguage = 80, kVoices, kInstall, kInstallFolder, kInstallImage, kInstallGo, kInstallClose, kInstallVideos,
     kToggle = 100,
     kSave = 1000
   };
@@ -288,10 +306,11 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     dialog.done = false;
     dialog.path.clear();
     static std::string images, all;  // (kept while the dialog is open)
+    const bool zip = dialog_for_videos;
     static SDL_DialogFileFilter filters[2];
-    images = ui("CD images");
+    images = ui(zip ? "ZIP files" : "CD images");
     all = ui("All files");
-    filters[0] = {images.c_str(), "cue;iso;bin;img;gog;inst;dat"};
+    filters[0] = {images.c_str(), zip ? "zip" : "cue;iso;bin;img;gog;inst;dat"};
     filters[1] = {all.c_str(), "*"};
     if (folder)
       SDL_ShowOpenFolderDialog(dialog_done, &dialog, window, nullptr, false);
@@ -303,8 +322,20 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     if (install != Install::Off) {  // only the panel's own buttons
       if (id == kInstallFolder || id == kInstallImage) {
         tone(ConsoleAudio::Select);
-        dialog_for_install = true;
+        dialog_for_install = !install_videos;
+        dialog_for_videos = install_videos;
         open_dialog(id == kInstallFolder);
+      } else if (id == kInstallGo && install_videos) {
+        tone(ConsoleAudio::Select);
+        videos_copy.done = 0;
+        videos_copy.cancel = false;
+        install_start(Install::Working, [&] {
+          videos_installed = afu::enhance::install_video_packs(videos_found, io.videos_dir, videos_copy);
+          install_text = videos_installed.message;
+          install_next = videos_installed.message.empty() ? Install::Done : Install::Failed;
+        });
+      } else if (id == kInstallClose && install_videos && install == Install::Working) {
+        videos_copy.cancel = true;  // (the copy ends itself, and says so)
       } else if (id == kInstallGo) {
         tone(ConsoleAudio::Select);
         install_start(Install::Working, [&, pack = install == Install::AskPack] {
@@ -403,6 +434,13 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     if (state == State::Scanning) return;
     if (id == kInstall) {
       tone(ConsoleAudio::Select);
+      install_videos = false;
+      install = Install::Choose;
+      return;
+    }
+    if (id == kInstallVideos) {
+      tone(ConsoleAudio::Select);
+      install_videos = true;
       install = Install::Choose;
       return;
     }
@@ -427,7 +465,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       engaging = SDL_GetTicks() + (gs.launcher_sound ? 210 : gs.launcher_motion ? 140 : 0);
     } else if (id == kFolder || id == kImage) {
       tone(ConsoleAudio::Select);
-      dialog_for_install = false;
+      dialog_for_install = dialog_for_videos = false;
       open_dialog(id == kFolder);
     } else if (id >= kPlace && id < kPlace + int(places.size())) {
       start_scan(places[id - kPlace].second);
@@ -437,6 +475,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
   // Hidden smoke tests use the same layout, buttons and actions as the visible launcher.
   if (const char* s = SDL_getenv("AFU_PICKERSCAN")) start_scan(from_utf8(s));
   if (const char* s = SDL_getenv("AFU_PICKERINSTALL")) install_look(from_utf8(s));  // as picked for INSTALL LANGUAGE PACK
+  if (const char* s = SDL_getenv("AFU_PICKERVIDEOS")) videos_look(from_utf8(s));  // as picked for INSTALL VIDEO PACK
   if (const char* s = SDL_getenv("AFU_LAUNCHERPAGE")) page = std::clamp(std::atoi(s) - 1, 0, page_count);  // 7: LOAD GAME
   if (const char* s = SDL_getenv("AFU_PICKERMOUSE")) std::sscanf(s, "%f,%f", &mx, &my);
   int shot_ms = -1;
@@ -451,7 +490,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     if (dialog_open && dialog.done) {
       dialog_open = false;
       if (!dialog.path.empty()) {
-        if (dialog_for_install) install_look(from_utf8(dialog.path));
+        if (dialog_for_videos) videos_look(from_utf8(dialog.path));
+        else if (dialog_for_install) install_look(from_utf8(dialog.path));
         else start_scan(from_utf8(dialog.path));
       }
     }
@@ -460,7 +500,10 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       install = install_next;
       pressed = 0;
       tone(install == Install::Failed ? ConsoleAudio::Failed : ConsoleAudio::Found);
-      if (install == Install::Done) {  // offered and selected at once; remembered on Engage, as a choice by hand
+      if (install_videos) {  // what is there is looked up again even after a failure: some may be done
+        if (install == Install::Done || install == Install::Failed) io.videos = afu::enhance::scan_video_packs(io.videos_dir);
+        if (install == Install::Done) gs.hd_videos = videos_installed.ids.front();
+      } else if (install == Install::Done) {  // offered and selected at once; remembered on Engage, as a choice by hand
         auto offer = [&](std::vector<std::string>& list) {
           if (std::find(list.begin(), list.end(), installed.id) == list.end()) list.push_back(installed.id);
           std::sort(list.begin() + 1, list.end());
@@ -763,6 +806,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
       int on_page = 0;
       for (const auto& option : toggles)
         if (page != 5 && std::string(option.group) == (page == 1 ? "GENERAL" : pages[page])) ++on_page;
+      if (page == 1) ++on_page;  // INSTALL VIDEO PACK
       const int rows = (on_page + 1) / 2;
       const float row_step = rows > 5 ? std::floor(455.f / float(rows)) : 91.f, row_h = rows > 5 ? row_step - 20 : 68.f;
       for (int i = 0; i < int(toggles.size()); ++i) {
@@ -788,7 +832,8 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
         Colour base = value == "OFF" ? kLilac : kPeach;
         Colour c = control(kToggle + i, b, base, enabled);
         std::string shown = ui(option.name);
-        const std::string shown_value = ui(value);
+        std::string shown_value = ui(value);
+        while (!shown_value.empty() && small.width(shown_value) > bw * .55f) chop_utf8(shown_value);  // (a video pack's name)
         const Font& first = bw < 340 ? small : body;
         const Font& f = first.width(shown) + first.width(shown_value) + 60 > b.w ? small : first;
         while (!shown.empty() && f.width(shown) + f.width(shown_value) + 50 > b.w) chop_utf8(shown);
@@ -813,7 +858,9 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                 first = "Enable Smooth Textures first.";
               else
                 first = "Enable Smooth Edges under Display.";
-            } else if (name == "SCREEN")
+            } else if (name == "GENERAL")
+              first = "Install a video pack first.";
+            else if (name == "SCREEN")
               first = "Enable Wide Canvas first.";
             else if (name == "PLANETS" && gs.planets)
               first = "Enable Sunlight first.";
@@ -823,6 +870,16 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           }
         }
         if (++count % 2 == 0) y += page == 5 ? 73 : row_step;
+      }
+      if (page == 1) {
+        const float bw = (field - 16) / 2;
+        const SDL_FRect b{left + (count % 2) * (bw + 16), y, bw, row_h};
+        pill(kInstallVideos, ui("INSTALL VIDEO PACK"), b, kSky, !busy);
+        if (inside(b, mx, my)) {
+          subject = ui("INSTALL VIDEO PACK");
+          about = ui("Install a video pack from its folder, a folder that holds several, or a ZIP file. OpenAFU copies it into "
+                     "Enhancements/Videos. The films belong to their owners: please do not pass packs on.");
+        }
       }
       globe.draw(aside + span / 2, 295, std::min(112.f, span / 3.66f), time);
       stripe(aside, 490, span, kBlue);
@@ -860,15 +917,38 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                                    : install_done && install_language == "it" ? "Italian"
                                                                               : "translated");
       const bool working = install == Install::Reading || install == Install::Working;
-      const char* heading = "LANGUAGE PACK";
+      const char* heading = install_videos ? "VIDEO PACK" : "LANGUAGE PACK";
       std::string message;
       switch (install) {
         case Install::Choose:
-          message = ui("Choose the folder of a finished language pack, or your own copy of a translated release: its folder "
+          message = install_videos ? ui("Choose a video pack: its folder, a folder that holds several, or a ZIP file.") :
+                    ui("Choose the folder of a finished language pack, or your own copy of a translated release: its folder "
                        "(a complete translation patch works too), CD drive or CD image. OpenAFU can make a pack from it.");
           break;
         case Install::Reading: message = ui("Reading..."); break;
-        case Install::Working: message = ui("Making the pack..."); break;
+        case Install::Working:
+          message = install_videos ? ui("Copying... {percent} %", {{"{percent}", std::to_string(int(double(videos_copy.done) * 100 / double(std::max<std::uint64_t>(videos_bytes, 1))))}})
+                                   : ui("Making the pack...");
+          break;
+        case Install::AskVideos: {
+          heading = "INSTALL THIS PACK?";
+          std::string names;
+          std::size_t films = 0;
+          bool replaces = false;
+          for (const auto& v : videos_found) {
+            names += (names.empty() ? "" : ", ") + v.name;
+            films += v.films.size();
+            replaces = replaces || std::any_of(io.videos.begin(), io.videos.end(), [&](const auto& there) { return there.id == v.id; });
+          }
+          while (names.size() > 160) {  // (many packs at once)
+            chop_utf8(names);
+            if (names.size() <= 160) names += "...";
+          }
+          message = ui("{packs}: {films} films, {size} MB. They are copied into Enhancements/Videos; the files you chose stay as they are.",
+                       {{"{packs}", names}, {"{films}", std::to_string(films)}, {"{size}", std::to_string((videos_bytes + 999999) / 1000000)}});
+          if (replaces) message += " " + ui("An installed pack with the same folder name is replaced.");
+          break;
+        }
         case Install::AskPack:
           heading = "INSTALL THIS PACK?";
           message = to_utf8(install_path) + "   " + ui("The pack is copied into the languages folder. Install only packs from people you trust.");
@@ -879,16 +959,18 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
                        "copy. Both copies stay as they are, and nothing is uploaded. The translation belongs to its owners: "
                        "the pack is for your own use, please do not pass it on.", {{"{language}", language}});
           break;
-        case Install::Done: heading = "INSTALLED"; message = afu::language::ui_counted(install_text) + " " + ui("The pack is selected. Press ENGAGE to play with it."); break;
+        case Install::Done: heading = "INSTALLED"; message = install_videos ? ui("The video pack is selected. You can change it under HD Videos.") : afu::language::ui_counted(install_text) + " " + ui("The pack is selected. Press ENGAGE to play with it."); break;
         default: heading = "NOT INSTALLED"; message = ui(install_text, {{"{why}", afu::language::ui_source(install_why)}}); break;
       }
-      const SDL_FPoint at = panel(ui(heading), message, install == Install::AskGame || install == Install::Choose || install == Install::Failed ? 5 : 3);
+      const SDL_FPoint at = panel(ui(heading), message, install == Install::AskGame || install == Install::AskVideos || install == Install::Choose || install == Install::Failed ? 5 : 3);
       if (install == Install::Choose) {
         pill(kInstallFolder, ui("CHOOSE FOLDER"), {at.x, at.y, 220, 58}, kOrange, !dialog_open);
-        pill(kInstallImage, ui("CHOOSE CD IMAGE"), {at.x + 236, at.y, 230, 58}, kOrange, !dialog_open);
+        pill(kInstallImage, ui(install_videos ? "CHOOSE ZIP FILE" : "CHOOSE CD IMAGE"), {at.x + 236, at.y, 230, 58}, kOrange, !dialog_open);
         pill(kInstallClose, ui("CANCEL"), {at.x + 482, at.y, 150, 58}, kLilac, !dialog_open);
-      } else if (install == Install::AskPack || install == Install::AskGame) {
-        pill(kInstallGo, ui(install == Install::AskPack ? "INSTALL" : "CREATE PACK"), {at.x, at.y, 320, 58}, kOrange);
+      } else if (install_videos && install == Install::Working) {
+        pill(kInstallClose, ui("CANCEL"), {at.x, at.y, 180, 58}, kLilac, !videos_copy.cancel);
+      } else if (install == Install::AskPack || install == Install::AskGame || install == Install::AskVideos) {
+        pill(kInstallGo, ui(install != Install::AskGame ? "INSTALL" : "CREATE PACK"), {at.x, at.y, 320, 58}, kOrange);
         pill(kInstallClose, ui("CANCEL"), {at.x + 336, at.y, 180, 58}, kLilac);
       } else if (!working) {
         pill(kInstallClose, ui("OK"), {at.x, at.y, 180, 58}, kOrange);
@@ -952,7 +1034,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
           break;
         } else if (e.type == SDL_EVENT_KEY_DOWN && !dialog_open && !e.key.repeat) {
           if (install != Install::Off) {  // Enter only closes a result: making a pack is asked for by its button
-            if (install != Install::Reading && install != Install::Working &&
+            if (install != Install::Reading && (install != Install::Working || install_videos) &&
                 (e.key.key == SDLK_ESCAPE ||
                  ((install == Install::Done || install == Install::Failed) && (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER))))
               click(kInstallClose);
@@ -983,6 +1065,7 @@ bool run_launcher(SDL_Window* window, SDL_Renderer* renderer, const std::string&
     }
   }
   if (scan.joinable()) scan.join();
+  videos_copy.cancel = true;
   if (install_work.joinable()) install_work.join();
   afu::language::ui_pack(nullptr);
   SDL_SetRenderLogicalPresentation(renderer, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);

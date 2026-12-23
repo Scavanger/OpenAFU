@@ -11,6 +11,8 @@
 
 namespace afu {
 
+class HdFilm;
+
 struct FilmResult {
   bool played = false;    // the file was found and started
   bool skipped = false;   // Esc
@@ -23,9 +25,11 @@ struct FilmOptions {
   std::function<bool(std::uint64_t ms)> overlay_changed;  // subtitles: whether what is drawn over the picture is new now
   std::function<void()> each_frame;        // tests: called after each shown picture
   std::function<bool()> skip_now;          // tests: true skips (as Esc)
+  HdFilm* hd = nullptr;                    // a video pack's pictures, shown in place of the film's own
+  std::function<void()> hd_failed;         // called when they fail: the film goes on with its own pictures
 };
 
-// Shows one whole picture (0x00RRGGBB, width x height) filling the 4:3 screen.
+// Shows one whole picture (0x00RRGGBB, width x height) filling the 4:3 screen: the film's own are 320 x 200.
 using ShowPicture = std::function<void(const std::uint32_t* rgb, int width, int height)>;
 
 // Blocks until the film ends, is skipped or the window closes (the original's loop does the same).

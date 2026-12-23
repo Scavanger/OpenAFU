@@ -1,2 +1,4 @@
 # Binary assets (external models)
 *.glb binary
+*.mkv binary
+*.zip binary

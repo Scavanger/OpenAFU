@@ -79,7 +79,9 @@ class GlView {
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
-  void present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256]);
+  // detailed: a picture with more pixels than the game's (a video pack's): smoothed, without the upscaling.
+  void present(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256],
+               bool detailed = false);
   // The same picture into an image of out_w x out_h pixels (for tests).
   bool capture(const uint32_t* rgb, int width, int height, const dos::GpuFrame* frame, const uint32_t palette[256],
                int out_w, int out_h, std::vector<uint32_t>& out);
@@ -120,6 +122,7 @@ class GlView {
 
  private:
   int upscaling_ = 0, crt_ = 0;
+  bool detailed_ = false;  // (while present() draws) see there
   unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
   int frame_w_ = 0, frame_h_ = 0;
   // Where the window's w x h picture is drawn: the window (0), or a texture the CRT screen is made from.

@@ -23,7 +23,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp
   COMMAND ${CMAKE_COMMAND} -DIN=${AFU_FONT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp -DNAME=afu_font_antonio
           -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake
   DEPENDS ${AFU_FONT} ${CMAKE_CURRENT_SOURCE_DIR}/embed_file.cmake)
-add_executable(openafu WIN32 game.cpp language_export.cpp film_player.cpp film_subtitles.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
+add_executable(openafu WIN32 game.cpp language_export.cpp film_player.cpp film_subtitles.cpp hd_film.cpp combat_screen.cpp watchdog.cpp source_picker.cpp update_check.cpp launcher_fx.cpp lcars.cpp options_menu.cpp loading_screen.cpp display.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/font_antonio.cpp)
 # HEAD can change without reconfiguring. Only rewrite the header when its contents change.
 find_package(Git QUIET)
@@ -35,7 +35,7 @@ add_custom_target(afu-build-info
   VERBATIM)
 add_dependencies(openafu afu-build-info)
 target_include_directories(openafu PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview SDL3::SDL3)
+target_link_libraries(openafu PRIVATE afu-game afu-dos afu-glview afu-dav1d SDL3::SDL3)
 if(WIN32)
   target_link_libraries(openafu PRIVATE dbghelp winhttp)  # the watchdog's stack traces; the launcher's update check
 endif()
