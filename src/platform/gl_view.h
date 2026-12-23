@@ -111,11 +111,21 @@ class GlView {
   // A picture shown over every picture from now on (0xAARRGGBB, width x height, see-through where
   // alpha is low), stretched over the 4:3 area: OpenAFU's own menus. Null: none.
   void set_overlay(const uint32_t* argb, int width, int height);
+  // upscaling: 0 off, 1 Lanczos, 2 xBR, for the 2D pictures. crt: 0 off, 1 soft, 2 strong, over the
+  // finished picture (OpenAFU's own menus stay clear of it).
+  void set_filters(int upscaling, int crt) { upscaling_ = upscaling; crt_ = crt; }
   // Tests: the next picture shown is also kept (0x00RRGGBB, as the window shows it, top row first).
   void keep_next() { keep_next_ = true; }
   bool kept(std::vector<uint32_t>& out, int& width, int& height);
 
  private:
+  int upscaling_ = 0, crt_ = 0;
+  unsigned crt_prog_ = 0, frame_fb_ = 0, frame_tex_ = 0;
+  int frame_w_ = 0, frame_h_ = 0;
+  // Where the window's w x h picture is drawn: the window (0), or a texture the CRT screen is made from.
+  unsigned frame_target(int w, int h);
+  // The picture drawn into frame_target() to the window; the 4:3 area's rows start at y (from below), h high.
+  void finish_frame(int y, int h);
   void draw_overlay(int x, int y, int w, int h);  // into the window's 4:3 area (OpenGL's y, from below)
   std::vector<uint32_t> overlay_;
   int overlay_w_ = 0, overlay_h_ = 0, overlay_tex_w_ = 0, overlay_tex_h_ = 0;
@@ -143,7 +153,10 @@ class GlView {
                    const uint32_t palette[256], const ChartOptions& options, int w, int h);
   // draws the classic screen and returns the window's pixels per game pixel
   void draw_screen(const uint32_t* rgb, int w, int h);
-  // solid squares over game pixels (over / leftover), drawn with the chart program
+  // the quad with the screen or over program and the upscaling chosen; over_rgb_ over the picture so far
+  void draw_upscaled(unsigned program);
+  void draw_over();
+  // solid squares over game pixels (over / leftover), drawn with the chart program (upscaled: draw_over)
   void draw_pixels(const uint32_t* rgb, const std::vector<uint32_t>& pixels);
   unsigned planet_prog_ = 0;
   void glow(const space::CapturedFrame& f, int w, int h);

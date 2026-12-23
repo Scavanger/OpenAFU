@@ -15,6 +15,7 @@
 - Space combat no longer stops at the first key press with German copies of the game that lack some of its model files. The names of keys and actions on its F1 screen are complete again.
 - The last row of switches in combat's F1 menu is no longer covered by **Defaults** and **Resume**.
 - The new `afu-lang` program makes a language pack from a translated release you own: conversations, descriptions, object names, actions, the library computer, consoles, star charts, engineering, the program's labels, pictures and film subtitles. See the translator guide in `languages/README.md`.
+- New under **Enhancements → Display**: **Upscaling** smooths enlarged rooms, characters, panels, dialogue and films with Lanczos or xBR. **CRT Screen** adds the scan lines and glow of a 1990s monitor. Both are off by default and need Enhanced mode.
 
 ## 0.3.1-alpha
 

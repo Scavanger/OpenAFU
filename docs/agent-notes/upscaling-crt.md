@@ -1,0 +1,25 @@
+# Upscaling and CRT screen in Enhanced mode
+
+Settings: `upscaling=off|lanczos|xbr`, `crt=off|soft|strong` (`GraphicsSettings`, both off by default). `Display::set_filters` hands them to `GlView`, and keeps both off while `AFU_GLCHECK` compares pictures.
+
+## Upscaling
+
+It works on the game's own pixels, so it sits in the shaders that enlarge them, not after them. `kScale` in `gl_view.cpp` is a GLSL template: `scaler(name, body)` makes `fetch<name>` (one texel, premultiplied colour) and `scale<name>(position, texels per pixel)` from it. Palette indices are resolved before filtering.
+
+- `kScreenFs` (`present`): films, logo, transitions, unlayered pictures.
+- `kLayersFs` (`present_layers`): the room with its actors, the side panels and the interface, each filtered on its own. The interface keeps its coverage, so its edges blend with what is behind.
+- Off uses the whole-number texel positions, which are exact at every window size. A picture shown reduced keeps its nearest texels.
+- Lanczos has two lobes and is held within the four nearest texels (no rims). xBR follows Hyllian's published edge rules, levels 1 and 2, and is our own code.
+
+- `layers.scaled` sprites: `scaleSprite` when enlarged, still `spritePixel` (exact area average) when reduced. `scaleFront` is the shape of what stands in front of the sprite in the room, so that edge is soft too.
+- `draw_scene`, `draw_chart`, `draw_planet`: the picture below goes through `draw_upscaled(screen_prog_)`. What the game drew over it (panels, lettering, pointer) is gathered in `over_rgb_` and blended by `draw_over`. With upscaling off, the chart and planet still draw those pixels as squares.
+
+Not filtered: the preview thumbnail, and 3D, chart lines and planets, which are drawn in full resolution anyway.
+
+## CRT screen
+
+With `crt` on, `frame_target` gives a window-sized texture to draw into instead of the window, and `finish_frame` draws it to the window through `kCrtFs`. Every way of showing a picture must go through both. `draw_overlay` comes after, so OpenAFU's F1 menu stays clear. There are 480 scan lines when each gets at least three pixels, else 240. The picture is not bent: that would need the same bend in `to_game`.
+
+## Checking
+
+`afu-gl-test --filters <prefix> <width> <height>` shows a made-up picture with every combination in a hidden window, saves the pictures, prints the times and fails if "off" is not the classic picture. In the game, `AFU_LAYER_SHOT="ms,file.bmp"` saves the window as shown. `AFU_SHOTS` saves the 640 x 480 picture, without the filters. Its prefix cannot contain a colon, so no `C:/`.

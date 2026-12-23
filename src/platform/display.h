@@ -51,6 +51,8 @@ struct GraphicsSettings {
   bool smooth_lines = true;     // smoothlines=on | off: (star maps) lines and dots smooth and where they really are
   bool filtered_pictures = true;  // filteredpictures=on | off: (star maps) the charts' pictures smoothed
   bool depth_fade = true;       // depthfade=on | off: (star maps) far parts of the charts fade
+  int upscaling = 0;            // upscaling=off | lanczos | xbr: the 2D pictures enlarged smoothly (kUpscaling)
+  int crt = 0;                  // crt=off | soft | strong: the finished picture as on a tube monitor (kCrt)
   bool wide_canvas = true;
   bool sprite_scaling = true;
   bool tng_transporter = true;
@@ -143,7 +145,7 @@ class Display {
   void convert_event(SDL_Event& e) const;
   void set_vsync(bool on);
   // The techniques enhanced drawing uses (from the launcher).
-  void set_settings(const GraphicsSettings& s) { settings_ = s; }
+  void set_settings(const GraphicsSettings& s);
   // A picture shown over everything from now on (enhanced drawing only): OpenAFU's F1 menu in combat.
   // 0xAARRGGBB, width x height, stretched over the 4:3 picture; null: none.
   void set_overlay(const std::uint32_t* argb, int width, int height);
@@ -172,6 +174,7 @@ class Display {
 
  private:
   SDL_Texture* texture_for(int width, int height);
+  void set_filters();
   struct SceneOptions scene_options() const;
   void check(const std::uint32_t* rgb, int width, int height);
   void report_check();
