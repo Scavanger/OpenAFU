@@ -90,7 +90,7 @@ static void test_crew_recovery() {
 // A minimal bound LE with the German object sizes and one data page. No game files needed.
 static void test_combat_program() {
   using namespace afu::space;
-  constexpr std::uint32_t le = 0x40, table = le + 0x90, page = 0x200, size = 0x70000;
+  constexpr std::uint32_t le = 0x40, table = le + 0x90, page = 0x200, size = 0x78000;
   std::vector<std::uint8_t> file(page + size);
   auto word = [&](std::size_t at, std::uint32_t v) { std::memcpy(file.data() + at, &v, 4); };
   word(0, 0x5a4d);  // MZ
@@ -114,6 +114,8 @@ static void test_combat_program() {
   word(table + 40, 1);
   word(page + 0x158adc - 0xf0000, 0x42);  // German clock
   std::memset(file.data() + page + 0x8209, 'X', 22);  // longer than the 15-byte English message
+  word(page + 0x168344 - 2688 + 4 - 0xf0000, 0x7ff0000 + 0xfdc10);  // the second action's name, as loaded
+  std::memset(file.data() + page + 0xfdc10 - 0xf0000, 'Y', 30);
   CHECK(program_release(file).starts_with("German"));
   const auto program = combat_program(file, 0x7ff0000);
   CHECK(program.image.objects.at(1).base == 0x80e0000);
@@ -122,6 +124,7 @@ static void test_combat_program() {
   for (const auto& t : program.literals)
     if (t.original == 0xf7e5f) found = t.text == std::string(22, 'X');
   CHECK(found);
+  CHECK(program.pointed.size() == 1 && program.pointed[0].original == 0x168348 && program.pointed[0].text == std::string(30, 'Y'));
   word(table, 0xd794b);  // same file length, unknown layout
   CHECK(program_release(file).starts_with("unknown"));
   bool rejected = false;

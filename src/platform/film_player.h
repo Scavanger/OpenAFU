@@ -20,6 +20,7 @@ struct FilmResult {
 
 struct FilmOptions {
   float volume = 1.0f;                     // the sound's level (0..1)
+  std::function<bool(std::uint64_t ms)> overlay_changed;  // subtitles: whether what is drawn over the picture is new now
   std::function<void()> each_frame;        // tests: called after each shown picture
   std::function<bool()> skip_now;          // tests: true skips (as Esc)
 };

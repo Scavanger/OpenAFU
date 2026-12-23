@@ -528,6 +528,8 @@ class ScriptHost : public script::EventHost {
   void put_away_screen(int sector, int old_screen);                         // 0xa2360
   void place_list(std::size_t list, bool no_team, bool at_entrance, int index);  // 0xa1c49
   void show_screen_text(const std::string& token);  // 0xb0644 ("^n")
+  // What a translation wrote beside its text's box (place and colour): the next text clears it, as the box is cleared.
+  std::vector<std::pair<std::size_t, int>> screen_text_beside_;
   std::vector<std::string> screen_texts_;  // world +0xe8: the lines kept (saved, said again on loading)
   int lying_screen(script::Object& o);  // the screen a member out of the team is kept on
   void cut_walk(Actor& a);  // 0x24d94

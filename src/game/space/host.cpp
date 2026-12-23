@@ -481,7 +481,15 @@ std::uint32_t CombatHost::call(std::uint32_t a, std::initializer_list<std::uint3
     case 0xb1b79: m_.w32(m_.g(0x1687f4), arg(0)); return 0;
     // --- the 3D library's file (one at a time)
     case 0x9a7ed: {
-      auto bytes = services_.game_file(text(arg(0)));
+      const std::string name = text(arg(0));
+      auto bytes = services_.game_file(name);
+      // Each billboard gets a name of its own, "aboard", "bboard", "cboard" ... (0x95298). The files are all
+      // the same, and some German copies have only bboard's: the original then stops with an error.
+      if (const auto k = name.rfind("board."); !bytes && k != name.npos && k > 0 && (k == 1 || name[k - 2] == '\\')) {
+        std::string first = name;
+        first[k - 1] = 'b';
+        if (first != name) bytes = services_.game_file(first);
+      }
       if (!bytes) return 0;
       file_ = std::move(*bytes);
       file_pos_ = 0;

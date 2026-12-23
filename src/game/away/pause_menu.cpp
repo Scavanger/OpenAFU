@@ -185,7 +185,7 @@ void pause_menu_draw(sprite::Canvas& c, PauseMenu& m, LoadedRoom& r) {
     if (m.extended && (m.state == 1 || m.state == 3) && m.slot < 0) {
       if (m.state == 3 && m.first == 0) header = "Scroll for new save";
       else if (m.first || m.names.size() > 10)
-        header = std::to_string(m.first + 1) + "-" + std::to_string(m.first + 9) + " of " +
+        header = std::to_string(m.first + 1) + "-" + std::to_string(m.first + 9) + " " + language::pack.get("of", "panel") + " " +
                  std::to_string(m.names.size() - (m.state == 1));
     }
     header = language::pack.get(header);

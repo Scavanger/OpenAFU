@@ -9,6 +9,7 @@
 #include <fstream>
 #include <unordered_map>
 
+#include "afu/asset_import.h"
 #include "afu/language.h"
 #include "afu/background.h"
 #include "afu/records.h"
@@ -91,6 +92,8 @@ std::optional<std::vector<std::uint8_t>> find_game_file(const std::vector<std::f
     if (!a || !b || a->height != b->height || b->first > a->first ||
         b->first + b->glyphs.size() < a->first + a->glyphs.size()) return original;
     for (const auto& g : b->glyphs) if (g.width > 32) return original;
+  } else if (file.extension() == ".spr") {
+    if (!same_sprite_layout(*original, data)) return original;
   } else if (data.size() != original->size()) return original;
   return data;
 }

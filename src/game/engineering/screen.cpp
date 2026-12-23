@@ -69,6 +69,8 @@ struct Tab { int lit, plain, x, y; };
 constexpr Tab kTabs[5] = {{17, 22, 139, 20}, {16, 21, 139, 54}, {15, 20, 139, 89}, {14, 19, 139, 124}, {13, 18, 139, 159}};
 constexpr int kShieldOrder[8] = {0, 6, 1, 7, 2, 4, 5, 3};  // 0x164bac
 
+std::string shown(const std::string& label) { return language::pack.get(label, "engineering"); }
+
 void put(sprite::Canvas& c, int x, int y, std::uint8_t v) {
   if (x >= 0 && y >= 0 && x < c.width && y < c.height) c.pixels[std::size_t(y) * std::size_t(c.width) + std::size_t(x)] = v;
 }
@@ -204,7 +206,7 @@ void draw_page(Screen& s) {
   for (int k = 0; k < 5; ++k) piece(s, k == s.page ? kTabs[k].lit : kTabs[k].plain, kTabs[k].x, kTabs[k].y);
   const Page& p = kPages[s.page];
   if (s.font2)
-    for (int k = p.label0; k <= p.label1; ++k) away::draw_text(c, *s.font2, kLabels[k].x0 + 1, kLabels[k].y0 + 2, kLabels[k].text);
+    for (int k = p.label0; k <= p.label1; ++k) away::draw_text(c, *s.font2, kLabels[k].x0 + 1, kLabels[k].y0 + 2, shown(kLabels[k].text));
   load_bars(s);
   for (int k = p.bar0; k <= p.bar1; ++k) {
     Bar& b = s.bars[std::size_t(k)];
@@ -377,32 +379,32 @@ void info_box(Screen& s, int k, bool first) {
   auto text = [&](int x, int y, const std::string& t, std::uint8_t ink) {
     if (s.font0) away::draw_text(s.canvas, *s.font0, x, y, t, ink);
   };
-  text(100, 0x18d, u.name(), 0xad);
+  text(100, 0x18d, shown(u.name()), 0xad);
   if (u.i32(0x60) != 0) {
-    text(100, 0x1d3, fmt("%3.4f minutes to repair", double(float(double(s.info_repair) / 60.0))), 0xff);
+    text(100, 0x1d3, fmt("%3.4f ", double(float(double(s.info_repair) / 60.0))) + shown("minutes to repair"), 0xff);
   } else if (type == 2) {
     text(100, 0x19d, std::to_string(u.i32(0x38)), 0xad);
-    text(0x86, 0x19d, "torps", 0xad);
+    text(0x86, 0x19d, shown("torps"), 0xad);
     text(100, 0x1a9, std::to_string(s.info_value), 0xad);
-    text(0x86, 0x1a9, "loaded", 0xad);
+    text(0x86, 0x1a9, shown("loaded"), 0xad);
     const float t = float(u.i32(0x38)) * float(float(u.i32(0x40)) / 291.0f);
     text(100, 0x1b5, fmt("%3.3f", double(t)), 0xad);
-    text(0x86, 0x1b5, "sec", 0xad);
+    text(0x86, 0x1b5, shown("sec"), 0xad);
     text(100, 0x1c2, "2.35", 0xad);
-    text(0x86, 0x1c2, "sec", 0xad);
-    text(100, 0x1d3, "100% OPERATIONAL", 0xa3);
+    text(0x86, 0x1c2, shown("sec"), 0xad);
+    text(100, 0x1d3, shown("100% OPERATIONAL"), 0xa3);
   } else {
     text(100, 0x19d, fmt("%3.2f", double((long double)u.i32(0x38) / 1.334L)), 0xad);
-    text(0x86, 0x19d, "MW", 0xad);
+    text(0x86, 0x19d, shown("MW"), 0xad);
     text(100, 0x1a9, fmt("%3.2f", double((long double)s.info_value / 1.334L)), 0xad);
-    text(0x86, 0x1a9, "MW", 0xad);
+    text(0x86, 0x1a9, shown("MW"), 0xad);
     float t = float(u.i32(0x38)) * float(float(u.i32(0x40)) / 291.0f);
     text(100, 0x1b5, fmt("%3.3f", double(t)), 0xad);
-    text(0x86, 0x1b5, "sec", 0xad);
+    text(0x86, 0x1b5, shown("sec"), 0xad);
     t = float(u.i32(0x38)) * float(float(u.i32(0x44)) / 291.0f);
     text(100, 0x1c2, fmt("%3.3f", double(t)), 0xad);
-    text(0x86, 0x1c2, "sec", 0xad);
-    text(100, 0x1d3, "100% OPERATIONAL", 0xa3);
+    text(0x86, 0x1c2, shown("sec"), 0xad);
+    text(100, 0x1d3, shown("100% OPERATIONAL"), 0xa3);
   }
 }
 

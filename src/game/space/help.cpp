@@ -88,16 +88,16 @@ void help_key_row(Mem& m, std::int32_t row, std::uint32_t key_name, std::uint32_
     clear_rows(m, 0x55, y, x - 1, y + 0xe, 0xac);
     clear_rows(m, x, y, x + 0x87, y + 0xe, 0xae);
     gfx_set_colours(m, 0xa9, 0xac);
-    gfx_text(m, 0x5a, std::uint32_t(y + 3), key_name);
+    gfx_text(m, 0x5a, std::uint32_t(y + 3), key_name, 0x77);
     gfx_set_colours(m, 0xa8, 0xae);
-    gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action);
+    gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action, 0xfe);
   } else {
     clear_rows(m, 0x55, y, x - 1, y + 0xe, 0xa8);
     clear_rows(m, x, y, x + 0x87, y + 0xe, 0xa9);
     gfx_set_colours(m, 0xac, 0xa8);
-    gfx_text(m, 0x5a, std::uint32_t(y + 3), key_name);
+    gfx_text(m, 0x5a, std::uint32_t(y + 3), key_name, 0x77);
     gfx_set_colours(m, 0xad, 0xa9);
-    gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action);
+    gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action, 0xfe);
   }
   hline(m, std::uint32_t(y), 0x55, 0xff, 0xaa);
   hline(m, std::uint32_t(y + 0xe), 0x55, 0xff, 0xaa);
@@ -109,9 +109,9 @@ void help_key_row_error(Mem& m, std::int32_t row) {
   clear_rows(m, 0x56, y + 1, x - 1, y + 0xd, 0xa2);
   clear_rows(m, x + 1, y + 1, x + 0x87, y + 0xd, 0xa7);
   gfx_set_colours(m, 0xa4, 0xa2);
-  gfx_text(m, 0x5a, std::uint32_t(y + 3), name);
+  gfx_text(m, 0x5a, std::uint32_t(y + 3), name, 0x77);
   gfx_set_colours(m, 0xa2, 0xa7);
-  gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action_name(m, row));
+  gfx_text(m, std::uint32_t(x + 5), std::uint32_t(y + 3), action_name(m, row), 0xfe);
 }
 
 bool help_duplicates(Mem& m, Fallback& fallback) {
@@ -139,15 +139,15 @@ void help_switch(Mem& m, std::int32_t y0, std::int32_t y1, std::uint32_t on, std
   if (on != 0) {
     clear_rows(m, 0x145, y0 + 1, 0x173, y1 - 1, 0xa9);
     gfx_set_colours(m, 0xac, 0xa8);
-    gfx_text(m, 0x11e, std::uint32_t(y0 + 3), left);
+    gfx_text(m, 0x11e, std::uint32_t(y0 + 3), left, 0x143);
     gfx_set_colours(m, 0xad, 0xa9);
-    gfx_text(m, 0x14c, std::uint32_t(y0 + 3), right);
+    gfx_text(m, 0x14c, std::uint32_t(y0 + 3), right, 0x173);
   } else {
     clear_rows(m, 0x117, y0 + 1, 0x143, y1 - 1, 0xa9);
     gfx_set_colours(m, 0xac, 0xa8);
-    gfx_text(m, 0x14c, std::uint32_t(y0 + 3), right);
+    gfx_text(m, 0x14c, std::uint32_t(y0 + 3), right, 0x173);
     gfx_set_colours(m, 0xad, 0xa9);
-    gfx_text(m, 0x11e, std::uint32_t(y0 + 3), left);
+    gfx_text(m, 0x11e, std::uint32_t(y0 + 3), left, 0x143);
   }
   vline(m, 0x144, std::uint32_t(y0), std::uint32_t(y1), 0xaa);
   mark_dirty_rows(m, 0x116, y0, 0x174, y1);

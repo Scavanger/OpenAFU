@@ -8,6 +8,8 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "afu/bitmaps.h"
+
 namespace afu::space {
 
 class Mem {
@@ -62,6 +64,8 @@ class Mem {
   }
   std::unordered_map<std::uint32_t, std::uint32_t> literals;
   std::uint32_t shift = 0;
+  // With a language pack: the fonts by their addresses, with accented letters, for translated text (gfx_text).
+  std::unordered_map<std::uint32_t, Font> fonts;
 };
 
 }  // namespace afu::space

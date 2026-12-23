@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/away/tricorder.h"
+#include "afu/language.h"
 
 #include <algorithm>
 #include <cstring>
@@ -45,7 +46,7 @@ void show_conversation(Tricorder& t) {
   t.first_lines = kLinesPerPage;
   const std::string all = t.conversation_text ? t.conversation_text(t.index) : std::string();
   if (all.empty()) {
-    t.lines = {"No available conversations."};
+    t.lines = {language::pack.get("No available conversations.")};
   } else {
     std::size_t p = 0;
     while (p < all.size()) {

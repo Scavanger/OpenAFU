@@ -56,6 +56,7 @@
 #include "afu/away/pause_menu.h"
 #include "afu/maps.h"
 #include "film_player.h"
+#include "film_subtitles.h"
 #include "watchdog.h"
 #include "combat_screen.h"
 #include "display.h"
@@ -71,6 +72,7 @@
 #include "afu/astro/astro.h"
 #include "afu/script/layout.h"
 #include "afu/worldfiles.h"
+#include "afu/ui_text.h"
 #include "build_info.h"
 
 namespace fs = std::filesystem;
@@ -469,7 +471,8 @@ static bool choose_game(bool exporting) {
   if (!picked.empty()) {
     std::string report;
     g.game = afu::dos::GameFiles::detect(from_utf8(picked), report);
-    if (!g.game) problem = "The game copy used before (" + picked + ") could not be used: " + report;
+    if (!g.game) problem = afu::language::ui("The game copy used before ({path}) could not be used: {why}",
+                                              {{"{path}", picked}, {"{why}", afu::language::ui_source(report)}});
   }
   if (exporting) return bool(g.game);
   if (!g.game || !skip) {
@@ -488,7 +491,7 @@ static bool choose_game(bool exporting) {
           id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != id.npos) continue;
       if (fs::is_regular_file(dir / "captions.po", lang_error) || fs::is_regular_file(dir / "dialogue.po", lang_error) || fs::is_regular_file(dir / "interface.po", lang_error) ||
           fs::is_regular_file(dir / "actions.po", lang_error) || fs::is_directory(dir / "graphics", lang_error) ||
-          fs::is_directory(dir / "fonts", lang_error)) choice.text_packs.push_back(id);
+          fs::is_directory(dir / "fonts", lang_error) || fs::is_directory(dir / "films", lang_error)) choice.text_packs.push_back(id);
       if (fs::is_directory(dir / "voices", lang_error)) choice.voice_packs.push_back(id);
     }
     std::sort(choice.text_packs.begin()+1, choice.text_packs.end());
@@ -497,6 +500,7 @@ static bool choose_game(bool exporting) {
     if (std::find(choice.voice_packs.begin(), choice.voice_packs.end(), voice_id) == choice.voice_packs.end()) voice_id = "original";
     choice.language = text_id;
     choice.voices = voice_id;
+    choice.languages_dir = base / "languages";
     {
       fs::path save_dir = base / "save" / "savegame";  // (as session() finds it)
       if (const char* d = SDL_getenv("AFU_SAVEDIR")) save_dir = fs::u8path(d);
@@ -707,7 +711,15 @@ static int session(int argc, char** argv) {
       why = "Could not load " + std::string(ship ? "the ship" : "world " + std::to_string(world) + " screen " + std::to_string(screen)) +
             ": its files are missing from the game's data.";
     if (g.log) { std::fprintf(g.log, "%8.1f s  FATAL %s\n", double(SDL_GetTicks()) / 1000.0, why.c_str()); std::fflush(g.log); }
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", why.c_str(), nullptr);
+    using afu::language::ui;
+    const std::string shown =
+        g.sessions > 0 && ship ? ui("Could not load the ship: its files are missing from the game's data.")
+        : g.sessions > 0       ? ui("Could not load world {world} screen {screen}: its files are missing from the game's data.",
+                                    {{"{world}", std::to_string(world)}, {"{screen}", std::to_string(screen)}})
+        : g.game               ? ui("Could not read the game's files from {path}. Choose your game copy again in the launcher when OpenAFU starts.",
+                                    {{"{path}", afu::language::ui_source(g.game->description())}})
+                               : ui("Could not find the game files (data= lines in openafu.ini).");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", shown.c_str(), nullptr);
     return 1;
   }
   LoadedRoom& r = *loaded;
@@ -1081,8 +1093,14 @@ static int session(int argc, char** argv) {
     if (const char* sk = SDL_getenv("AFU_FILMSKIP")) skip_at = std::atoi(sk);  // tests: Esc after n ms
     const Uint64 film_start = SDL_GetTicks();
     if (skip_at >= 0) opt.skip_now = [&] { return SDL_GetTicks() - film_start >= Uint64(skip_at); };
+    // the language pack's subtitles (the pause menu's TEXT turns them off, as it does the captions)
+    afu::FilmSubtitles subtitles(text_on ? afu::language::pack.subtitles(name) : std::vector<afu::Subtitle>{}, folders, r.palette, g.display.enhanced());
+    if (subtitles) opt.overlay_changed = [&](std::uint64_t ms) { return subtitles.at(ms); };
     watchdog->hold(true);
-    const afu::FilmResult res = afu::play_film(window, [](const std::uint32_t* p, int w, int h) { g.display.present(p, w, h); }, sound_device, std::move(*f), opt);
+    const afu::FilmResult res = afu::play_film(window, [&](const std::uint32_t* p, int w, int h) {
+      if (subtitles) subtitles.draw(p, w, h);
+      g.display.present(p, w, h);
+    }, sound_device, std::move(*f), opt);
     watchdog->hold(false);
     const long ticks = long(double(res.ms) * 72.8 / 1000.0);
     r.room.clock += std::int32_t(ticks * 4);
@@ -1412,7 +1430,7 @@ static int session(int argc, char** argv) {
         if (menu.extended && menu.slot == int(menu.names.size()) - 1) {
           std::error_code ec;
           if (fs::exists(slot_path(save_dir, number), ec) || ec) {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Cannot create this slot. Reopen Save and try again.", window);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Cannot create this slot. Reopen Save and try again.").c_str(), window);
             break;
           }
         }
@@ -1433,11 +1451,11 @@ static int session(int argc, char** argv) {
         const auto index = number <= 9 ? pause_menu_index(menu) : std::vector<std::uint8_t>{};
         const auto result = write_slot(save_dir, number, bytes, index, remember || number > 9 || info.speech_x || info.choice_x ? &info : nullptr);
         if (result == SaveResult::Failed) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", "Could not write the saved game. Check the save folder and available space.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU", afu::language::ui("Could not write the saved game. Check the save folder and available space.").c_str(), window);
           break;
         }
         if (result == SaveResult::Incomplete)
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenAFU", "Game saved, but the name or extra details could not be written.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenAFU", afu::language::ui("Game saved, but the name or extra details could not be written.").c_str(), window);
         close_menu();
         break;
       }
@@ -1453,7 +1471,7 @@ static int session(int argc, char** argv) {
           break;
         }
         if ((parsed->sector < 0 || parsed->sector >= 0x10) && parsed->sector != 0x5f) {
-          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", "That saved game is from a part of the game this build does not play yet.", window);
+          SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "OpenAFU", afu::language::ui("That saved game is from a part of the game this build does not play yet.").c_str(), window);
           menu.state = 1;
           menu.header = "Select game to load";
           break;
@@ -1711,7 +1729,7 @@ static int session(int argc, char** argv) {
     });
   };
   auto show_notice = [&](const std::string& what) {
-    notice = what + " is not in the native engine yet.";
+    notice = afu::language::game_letters(afu::language::ui("{what} is not in the native engine yet.", {{"{what}", what}}));
     notice_until = r.room.clock + 0x123 * 3;
   };
   // the transporter room: what it needs from the game, opening (0x696db), leaving
@@ -1720,7 +1738,7 @@ static int session(int argc, char** argv) {
     afu::script::Object* o = host.object_find(id);
     if (!o) return std::string();
     const char* p = reinterpret_cast<const char*>(&o->m[0x48]);
-    return std::string(p, strnlen(p, 0x20));
+    return afu::language::pack.get(std::string(p, strnlen(p, 0x20)), "object");
   };
   tp_io.health = [&](std::int32_t id, int& health, int& stun) {
     afu::script::Object* o = host.object_find(id);
@@ -2056,7 +2074,7 @@ static int session(int argc, char** argv) {
     }
     if (!combat->error().empty()) {
       log_line("combat stopped: " + combat->error());
-      notice = "Combat stopped: " + combat->error();
+      notice = afu::language::game_letters(afu::language::ui("Combat stopped: {why}", {{"{why}", combat->error()}}));
       notice_until = std::int32_t(g.combat.clock) + 0x123 * 5;
     }
     combat.reset();
@@ -2129,7 +2147,7 @@ static int session(int argc, char** argv) {
     host.ship_hold = false;
     if (result == 9) open_engineering();
     else if (result == 0xb) {
-      notice = "Beaming down is not in the native engine yet.";
+      notice = afu::language::game_letters(afu::language::ui("Beaming down is not in the native engine yet."));
       notice_until = r.room.clock + 0x123 * 3;
     } else if (result == 10) {  // the holodeck, as from the turbolift
       if (ship_systems() < 0x50) play_voice("fe090098.vac");
@@ -2598,9 +2616,9 @@ static int session(int argc, char** argv) {
           say("No records", -1, -1, -1);
           break;
         }
-        BridgeMenu m{4, 10, 10, {"Previous conversation"}, {0}};
+        BridgeMenu m{4, 10, 10, {afu::language::pack.get("Previous conversation")}, {0}};
         for (int k = 1; k < n; ++k) {
-          m.items.push_back("Conversation " + std::to_string(k));
+          m.items.push_back(afu::language::pack.get("Conversation") + " " + std::to_string(k));
           m.values.push_back(k);
         }
         bmenu = m;
@@ -3860,7 +3878,7 @@ static int session(int argc, char** argv) {
           txt << "world " << host.current_sector() << " screen " << host.current_screen() << (host.runner.busy() ? " (a script was running)" : "") << "\n";
           for (const auto& u : host.unhandled) txt << "UNHANDLED " << u << "\n";
         }
-        notice = "Snapshot saved for a bug report.";
+        notice = afu::language::game_letters(afu::language::ui("Snapshot saved for a bug report."));
         notice_until = r.room.clock + 0x123;
         continue;
       }
@@ -4653,7 +4671,7 @@ static int session(int argc, char** argv) {
         holo.ids.clear();
         for (std::size_t k = 0; k < movies.size() && titles.size() < 0x28; ++k)  // 0x19e34: seen ones, at most 40
           if (k < host.movie_seen.size() && host.movie_seen[k]) {
-            titles.push_back(movies[k].comment);
+            titles.push_back(afu::language::pack.get(movies[k].comment, "film"));
             holo.ids.push_back(movies[k].id);
           }
         if (art) {
@@ -4692,7 +4710,7 @@ static int session(int argc, char** argv) {
     }
     if (ship && !bridge.talk.on && !holo.room.on && !comp_room.on && !tp_room.on && !astro_room.on && !end_room.on) afu::bridge::draw_panel(canvas, bridge, r, r.room.clock);
     if (ship && astro.open && astro_loading_until) {
-      if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, "ACCESSING ASTROGATION CHARTS");
+      if (font4) afu::away::draw_text(canvas, *font4, 0x50, 0x8c, afu::language::pack.get("ACCESSING ASTROGATION CHARTS", "chart"));
     } else if (ship && astro.open && art) {
       afu::astro::draw_astro(canvas, astro, {font0 ? &*font0 : nullptr, &art->font, font4 ? &*font4 : nullptr});
       chart_shown = astro.chart.valid;
@@ -4930,7 +4948,7 @@ static int session(int argc, char** argv) {
           }
         }
         if (!tip.empty()) {
-          tip = afu::language::pack.get(tip);
+          tip = afu::language::pack.get(tip, "panel");
           const int w = text_width(art->font,tip)+24;
           const int tx = layout.bounds(afu::sprite::Layout::Area::Canvas).place(mouse_x > 320 ? mouse_x-w-42 : mouse_x+32,w);
           const int ty = std::clamp(mouse_y-16,0,444);
@@ -5007,7 +5025,8 @@ static int session(int argc, char** argv) {
       std::array<int, 4> ask_frame{};
       canvas.floating = layered && (ask_dx < -320 || (layout.pad && ask_dx != 0));
       if (asking_ship)
-        ask_boxes = draw_requester(canvas, *art, "Do you wish to contact the ship?", {"Hail", "Ignore"}, ask_icon ? &*ask_icon : nullptr,
+        ask_boxes = draw_requester(canvas, *art, afu::language::pack.get("Do you wish to contact the ship?", "contact"),
+                                   {afu::language::pack.get("Hail", "contact"), afu::language::pack.get("Ignore", "contact")}, ask_icon ? &*ask_icon : nullptr,
                                    *r.bank, nearest(r.palette, 32, 142, 227), 320 + ask_dx, 200 + ask_dy,
                                    number_font ? &*number_font : nullptr, mouse_x, mouse_y, &ask_frame);
       if (asking_ship) frames.push_back({Win::Ask, ask_frame, 8, 8, 8, 8});

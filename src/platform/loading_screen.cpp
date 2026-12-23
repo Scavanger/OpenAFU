@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "afu/ui_text.h"
 #include "lcars.h"
 
 namespace afu::platform {
@@ -33,8 +34,8 @@ std::vector<std::uint32_t> loading_picture(int w, int h, const std::string& titl
     p.elbow(x, y + 160 * k, fw * 0.55f, 120 * k, 60 * k, 22 * k, 40 * k, 18 * k, kBlue, true);
     p.pill(x + fw * 0.55f + 10 * k, y + 258 * k, fw * 0.45f - 10 * k, 22 * k, kTan, false, true);
     if (fonts) {
-      big.draw(r, title, x + 100 * k, y + 110 * k, kPeach);
-      small.draw(r, detail, x + 100 * k, y + 170 * k, kLilac);
+      big.draw(r, afu::language::ui(title), x + 100 * k, y + 110 * k, kPeach);
+      small.draw(r, afu::language::ui(detail), x + 100 * k, y + 170 * k, kLilac);
     }
   }
   SDL_RenderPresent(r);

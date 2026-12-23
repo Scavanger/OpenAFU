@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/astro/astro.h"
+#include "afu/chart_text.h"
+#include "afu/language.h"
 
 #include <algorithm>
 #include <cmath>
@@ -978,7 +980,8 @@ void draw_sector(sprite::Canvas& c, Astro& a) {
 void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   const StarSystem* st = system_of(a, a.sel);
   if (!st) {  // (the original reads the record before the sector's first system; it says NO PLANETS)
-    text(c, f.f4, 0xc3 - width(f.f4, "NO PLANETS") / 2, 0xb9, "NO PLANETS");
+    const std::string none = language::pack.get("NO PLANETS", "chart");
+    text(c, f.f4, 0xc3 - width(f.f4, none) / 2, 0xb9, none);
     return;
   }
   fill(c, 10, 0x158, 0x183, 0x16c, 0x80);
@@ -1007,9 +1010,9 @@ void draw_system(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     pic = 31;
     x = 0x15e;
   }
-  if (!(known(a, st->id) & 1)) text(c, f.f4, 0x92, 0x83, "UNCHARTED");
+  if (!(known(a, st->id) & 1)) text(c, f.f4, 0x92, 0x83, language::pack.get("UNCHARTED", "chart"));
   if (a.list.empty()) {
-    const std::string s = (known(a, st->id) & 4) ? "NO PLANETS" : "UNSCANNED STAR SYSTEM";
+    const std::string s = language::pack.get((known(a, st->id) & 4) ? "NO PLANETS" : "UNSCANNED STAR SYSTEM", "chart");
     text(c, f.f4, 0xc3 - width(f.f4, s) / 2, 0xb9, s);  // 0x54b5c: centred
     return;
   }
@@ -1228,6 +1231,8 @@ void draw_info(sprite::Canvas& c, const Astro& a, const AstroFonts& f) {
     }
   }
   if (!any) return;
+  title = language::chart(title);
+  body = language::chart(body);
   if (!sub.empty()) title += " ( " + sub + " )";
   text(c, f.f2, 399, 0x62, title);
   if (!f.f2) return;
@@ -1467,7 +1472,7 @@ void draw_display(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
   blit(c, a, 78, 0x185, 0xa4);
   static const char* kNames[9] = {"STARS", "GRID", "FEDERATION", "ROMULAN", "NEUTRAL", "NEBULA", "NONALIGNED", "INHABITED", "STARBASES"};
   static constexpr int kRows[9] = {0x66, 0x7e, 0xa9, 0xc1, 0xd9, 0xf1, 0x109, 0x134, 0x14c};
-  for (int k = 0; k < 9; ++k) text(c, f.f4, 0x210, kRows[k], kNames[k]);
+  for (int k = 0; k < 9; ++k) text(c, f.f4, 0x210, kRows[k], language::pack.get(kNames[k], "chart"));
   fill(c, 0x18e, 0x66, 0x208, 0x78, (a.display & 2) ? 0x90 : 0xac);
   fill(c, 0x18e, 0x7e, 0x208, 0x90, (a.display & 1) ? 0x90 : 0xac);
   for (int k = 0; k < 5; ++k) fill(c, 0x1a7, k * 0x18 + 0xa9, 0x208, k * 0x18 + 0xbb, ((a.kinds >> k) & 1) ? 0x90 : 0xac);
@@ -1563,6 +1568,7 @@ void draw_panel(sprite::Canvas& c, Astro& a, const AstroFonts& f) {
     std::string sel_name;
     if (const StarSystem* st = system_of(a, a.sel); st && a.sel.system != -1) sel_name = !st->text[0].empty() ? st->text[0] : st->name;
     else if (const SpecialPlace* q = special_of(a, a.sel); q && a.sel.special != -1) sel_name = q->name;
+    sel_name = language::chart(sel_name);
     text(c, f.f2, 0xc7 - int(sel_name.size() >> 1) * 4, 0x1e, sel_name);
   }
   fill(c, 0x29, 0x158, 0x43, 0x16b, 0x80);

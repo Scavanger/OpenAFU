@@ -374,6 +374,8 @@ std::string planet_text(const StarSystem& st, const Planet& p, std::uint16_t kno
   return p.type >= 0 && p.type < 16 ? kPlanetTexts[p.type] : "";
 }
 
+std::span<const char* const> planet_texts() { return kPlanetTexts; }
+
 std::string moon_text(const Moon& m) {
   static const char* kLetters = "ABCDEFGHIJKLMN";
   const char c = m.type >= 0 && m.type < 14 ? kLetters[m.type] : (m.type == 14 ? 'S' : 'T');

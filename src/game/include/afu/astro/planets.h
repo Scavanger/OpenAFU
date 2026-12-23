@@ -5,6 +5,7 @@
 // Also the texts the info panel shows for a star, a planet and a moon (0x5c20f, 0x5c6b6, 0x5c84e).
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,7 @@ std::string magnitude_text(int magnitude);
 // The info panel's texts (before wrapping)
 std::string star_text(const StarSystem& st, std::uint16_t known, const std::string& place);  // 0x5c20f (place: its list B place's name)
 std::string planet_text(const StarSystem& st, const Planet& p, std::uint16_t known);  // 0x5c6b6 ("" when none)
+std::span<const char* const> planet_texts();  // 0x159e68: by planet type
 std::string moon_text(const Moon& m);                                       // 0x5c84e
 int inhabited_planets(const StarSystem& st, const std::vector<Planet>& planets, std::uint16_t known);  // 0x5ce7a
 

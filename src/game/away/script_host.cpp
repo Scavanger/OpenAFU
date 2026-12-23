@@ -3,6 +3,8 @@
 #include "afu/language.h"
 #include "afu/away/script_host.h"
 
+#include "afu/away/screen_text.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -2056,62 +2058,37 @@ void ScriptHost::show_screen_text(const std::string& t) {
   std::snprintf(fname, sizeof fname, "t_%02x%02x00.bst", unsigned(r32(world_, 0x24)), unsigned(r32(world_, 0x20)));
   auto f = find_game_file(r_.folders, fname);
   if (!f) { note("Cannot find attext file"); return; }
-  const std::size_t n = f->size();
-  const char* data = reinterpret_cast<const char*>(f->data());
-  std::size_t p = 0;
-  while (p < n) {
-    while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
-    if (p >= n || data[p] == 0x1a) break;
-    if (data[p] == '#') {
-      while (p < n && data[p] != '\n') ++p;
-      if (p < n) ++p;
-      continue;
-    }
-    int rec = -1, x = 0, y = 0, w = 0, h = 0, font_id = 0;
-    std::string header;
-    std::size_t at = p;
-    while (at < n && data[at] != '@') header += data[at++];
-    if (at >= n) break;
-    p = at + 1;
-    const bool ok = std::sscanf(header.c_str(), "%d %d %d %d %d %d", &rec, &x, &y, &w, &h, &font_id) == 6;
-    if (ok && rec == target_idx) {
-      auto& layer = r_.room.screen_text;
-      if (layer.size() != 640 * 480) layer.assign(640 * 480, -1);
-      const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(639, x + w), y1 = std::min(479, y + h);
-      sprite::Canvas c;
-      c.width = 640;
-      c.height = 480;
-      c.pixels.assign(640 * 480, 0);
-      char font_name[32];
-      std::snprintf(font_name, sizeof font_name, "font%d.fon", font_id & 0xff);
-      std::optional<Font> font;
-      if (auto ff = find_game_file(r_.folders, font_name)) font = language::font(*ff);
-      int cur_y = y;
-      while (p < n && data[p] != '@') {
-        std::string line;
-        while (p < n && data[p] != '\r' && data[p] != '\n' && data[p] != '@') line += data[p++];
-        if (font) draw_text(c, *font, x, cur_y, line, 0x8f);
-        cur_y += 16;
-        if (p < n && data[p] == '\r') {
-          ++p;
-          if (p < n && data[p] == '\n') ++p;
-        } else if (p < n && data[p] == '\n') {
-          ++p;
-        }
+  for (const ScreenText& rec : parse_screen_texts(*f)) {
+    if (rec.record != target_idx) continue;
+    auto& layer = r_.room.screen_text;
+    if (layer.size() != 640 * 480) layer.assign(640 * 480, -1);
+    for (const auto& [at, colour] : screen_text_beside_) if (layer[at] == colour) layer[at] = -1;
+    screen_text_beside_.clear();
+    const int x0 = std::max(0, rec.x), y0 = std::max(0, rec.y), x1 = std::min(639, rec.x + rec.w), y1 = std::min(479, rec.y + rec.h);
+    sprite::Canvas c;
+    c.width = 640;
+    c.height = 480;
+    c.pixels.assign(640 * 480, 0);
+    char font_name[32];
+    std::snprintf(font_name, sizeof font_name, "font%d.fon", rec.font & 0xff);
+    std::optional<Font> font;
+    if (auto ff = find_game_file(r_.folders, font_name)) font = language::font(*ff);
+    const std::string text = language::pack.get(rec.text, "console");
+    if (font) {
+      int cur_y = rec.y;
+      for (std::size_t from = 0; from <= text.size(); cur_y += 16) {
+        const std::size_t to = std::min(text.find('\n', from), text.size());
+        draw_text(c, *font, rec.x, cur_y, text.substr(from, to - from), 0x8f);
+        from = to + 1;
       }
-      for (int cy = 0; cy < 480; ++cy)
-        for (int cx = 0; cx < 640; ++cx) {
-          const std::size_t k = std::size_t(cy) * 640 + std::size_t(cx);
-          const bool in_box = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
-          if (in_box || c.pixels[k] != 0) layer[k] = c.pixels[k];
-        }
-      if (p < n && data[p] == '@') ++p;
-    } else {
-      while (p < n && data[p] != '@') ++p;
-      if (p >= n) break;
-      ++p;
     }
-    while (p < n && (data[p] == '\r' || data[p] == '\n')) ++p;
+    for (int cy = 0; cy < 480; ++cy)
+      for (int cx = 0; cx < 640; ++cx) {
+        const std::size_t k = std::size_t(cy) * 640 + std::size_t(cx);
+        const bool in_box = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+        if (!in_box && c.pixels[k] != 0 && layer[k] == -1 && text != rec.text) screen_text_beside_.emplace_back(k, c.pixels[k]);
+        if (in_box || c.pixels[k] != 0) layer[k] = c.pixels[k];
+      }
   }
 }
 
@@ -2371,9 +2348,9 @@ std::string ScriptHost::replay_text(int index) {
   const std::vector<std::uint8_t>& b = list[std::size_t(index)];
   std::string out;
   auto name_of = [&](int id) -> std::string {
-    if (id >= 0x10) return "Chorus";
+    if (id >= 0x10) return language::pack.get("Chorus");
     Object* o = object_find(id);
-    return o ? std::string(reinterpret_cast<const char*>(&o->m[0x48])) : std::string();
+    return o ? language::pack.get(reinterpret_cast<const char*>(&o->m[0x48]), "object") : std::string();
   };
   auto trim_voice = [](std::string t) {  // a trailing "@...@" (the voice) is cut, with the spaces before it
     if (!t.empty() && t.back() == '@') {
@@ -2391,6 +2368,8 @@ std::string ScriptHost::replay_text(int index) {
     if (p + 1 < b.size() && b[p + 1] == 0xff) {
       std::string t;
       for (p += 2; p < b.size() && b[p]; ++p) t += char(b[p]);
+      if (const auto colon = t.find(": "); colon != std::string::npos)  // "Name: text" (0x9cfb2)
+        t = language::pack.get(t.substr(0, colon), "object") + ": " + language::pack.get(t.substr(colon + 2));
       out += t + "\n";
       ++p;
       continue;
@@ -2409,14 +2388,23 @@ std::string ScriptHost::replay_text(int index) {
       for (const ConvResponse& r : conv.situations[std::size_t(situation)].responses) {
         if (r.id != response) continue;
         const std::string said = trim_voice(r.text);
-        if (!said.empty()) out += name_of(speaker) + ": " + said + "\n";
+        if (!said.empty()) out += name_of(speaker) + ": " + language::pack.get(said) + "\n";
         if (reply < int(r.texts.size()) && !r.texts[std::size_t(reply)].text.empty()) {
           int who = r.f34;
           if (who >= 0x20 && who <= 0x30) who -= 0x20;
           else if (who >= 0x30 && who < 0x41) who -= 0x30;
           Object* responder = object_find(who);  // not found: no name, the line starts with a space
-          const std::string n = responder ? std::string(reinterpret_cast<const char*>(&responder->m[0x48])) + ":" : std::string();
-          out += n + " " + trim_voice(r.texts[std::size_t(reply)].text) + "\n";
+          const std::string n = responder ? language::pack.get(reinterpret_cast<const char*>(&responder->m[0x48]), "object") + ":" : std::string();
+          std::string answer = trim_voice(r.texts[std::size_t(reply)].text);
+          if (!language::pack.messages.empty()) {
+            // a text ending in '>' goes on in the next one (step.cpp); packs translate them as one
+            const std::string& first = r.texts[0].text;
+            const std::string whole = reply == 0 && r.texts.size() > 1 && first.size() == 0xfe && first.back() == '>'
+                                          ? first.substr(0, 0xfd) + r.texts[1].text : answer;
+            const std::string voice = voice_file_name(0, who, r.texts[std::size_t(reply)].f08, r.texts[std::size_t(reply)].f0c, r.texts[std::size_t(reply)].f04);
+            if (const std::string t = language::pack.get(whole, voice); t != whole) answer = t;
+          }
+          out += n + " " + answer + "\n";
         }
         break;
       }

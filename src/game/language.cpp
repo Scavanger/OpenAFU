@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/language.h"
+#include "afu/font_letters.h"
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 
 namespace afu::language {
 Pack pack;
@@ -56,6 +58,9 @@ void read_po(Pack& p, std::istream& in) {
   std::string* field = nullptr;
   bool skip = false, bad = false;
   auto finish = [&] {
+    if (id.empty() && context.empty() && p.language.empty())  // the header
+      if (const auto at = value.find("Language: "); at != value.npos && (at == 0 || value[at - 1] == '\n'))
+        p.language = value.substr(at + 10, value.find_first_of("_-@\r\n ", at + 10) - at - 10);
     if (!skip && !id.empty() && !value.empty()) {
       if (bad || value.size() > 4096 || !encode(id) || !encode(value)) ++p.rejected;
       else p.messages[context.empty() ? id : context + '\004' + id] = value;
@@ -84,6 +89,29 @@ void read_po(Pack& p, std::istream& in) {
   }
   finish();
 }
+// The description of a ship ("Garidian Shuttle.\\nPilot unknown.", with a written \n) goes into the battle's log in
+// pieces (0x932db), each cut off at 50 characters.
+std::vector<std::string> log_lines(const std::string& text) {
+  std::vector<std::string> out;
+  for (std::size_t at = 0; at < text.size();) {
+    const std::size_t end = std::min(text.find("\\n", at), text.size());
+    if (end > at) out.push_back(text.substr(at, end - at));
+    at = end + 2;
+    while (at < text.size() && text[at] == ' ') ++at;
+  }
+  return out;
+}
+
+void add_log_lines(Pack& p) {
+  std::vector<std::pair<std::string, std::string>> lines;
+  for (const auto& [id, text] : p.messages) {
+    if (id.find('\004') != id.npos || id.find("\\n") == id.npos) continue;
+    const auto from = log_lines(id), to = log_lines(text);
+    if (from.size() != to.size()) continue;
+    for (std::size_t k = 0; k < from.size(); ++k) lines.emplace_back("tactical\004" + from[k].substr(0, 50), to[k]);
+  }
+  for (auto& [id, text] : lines) p.messages.emplace(std::move(id), std::move(text));
+}
 }  // namespace
 
 void Pack::load(const fs::path& root, std::string text_id, std::string voice_id) {
@@ -99,16 +127,18 @@ void Pack::load(const fs::path& root, std::string text_id, std::string voice_id)
     std::ifstream in(text_dir / name);
     if (in) read_po(*this, in);
   }
+  add_log_lines(*this);
+  own = own_texts(language);
 }
 
 std::string Pack::get(const std::string& source, std::string_view context) const {
   if (messages.empty() || source.empty()) return source;
-  if (!context.empty()) {
-    auto it = messages.find(std::string(context) + '\004' + source);
-    if (it != messages.end()) return it->second;
+  const std::string key = context.empty() ? source : std::string(context) + '\004' + source;
+  for (const auto* texts : {&messages, &own}) {
+    if (auto it = texts->find(key); it != texts->end()) return it->second;
+    if (auto it = texts->find(source); it != texts->end()) return it->second;
   }
-  auto it = messages.find(source);
-  return it != messages.end() ? it->second : source;
+  return source;
 }
 
 fs::path Pack::resource(std::string name) const {
@@ -120,12 +150,25 @@ fs::path Pack::resource(std::string name) const {
   fs::path file;
   if ((ext == ".wav" || ext == ".vac") && !voice_dir.empty()) file = voice_dir / "voices" / name;
   if (ext == ".fon" && !text_dir.empty()) file = text_dir / "fonts" / name;
-  if ((ext == ".mrg" || ext == ".img" || ext == ".pic" || ext == ".rm" ||
+  if ((ext == ".mrg" || ext == ".spr" || ext == ".ast" || ext == ".img" || ext == ".pic" || ext == ".rm" ||
        (ext == ".scr" && name.starts_with("sb") && dot == 8 && name.find_first_not_of("0123456789", 2) == dot)) && !text_dir.empty()) file = text_dir / "graphics" / name;
   std::error_code ec;
   if (file.empty() || !fs::is_regular_file(file, ec)) return {};
   auto size = fs::file_size(file, ec);
   return !ec && size && size <= 32 * 1024 * 1024 ? file : fs::path{};
+}
+
+std::vector<Subtitle> Pack::subtitles(const std::string& film) const {
+  std::string name = film.substr(0, film.find('.'));
+  for (auto& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  if (text_dir.empty() || !identifier(name)) return {};
+  std::error_code ec;
+  const auto path = text_dir / "films" / (name + ".srt");
+  if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) > 1024 * 1024 || ec) return {};
+  std::ifstream in(path, std::ios::binary);
+  auto list = parse_srt(std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+  std::erase_if(list, [](Subtitle& s) { return s.text.size() > 4096 || !encode(s.text); });
+  return list;
 }
 
 std::string action(const std::string& verb, const std::string& item,
@@ -214,6 +257,7 @@ std::optional<Font> font(std::span<const std::uint8_t> bytes) {
       put(223, std::move(g));
     }
   }
+  add_accented_letters(f);
   return result;
 }
 }  // namespace afu::language

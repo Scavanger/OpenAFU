@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The bridge screen; see afu/bridge/bridge.h. Addresses refer to the original program.
 #include "afu/language.h"
+#include "afu/chart_text.h"
 #include "afu/bridge/bridge.h"
 
 #include <algorithm>
@@ -207,6 +208,16 @@ std::string fit(const Font& f, std::string s, int width) {
 }
 }  // namespace
 
+std::string shown_destination(const BridgeScreen& b) {
+  const std::string& d = b.ship.destination;
+  if (language::pack.messages.empty()) return d;
+  if (d.size() == 0x13)
+    for (const SensorRecord& rec : b.records)
+      if (rec.title.size() > d.size() && rec.title.compare(0, d.size(), d) == 0)
+        if (std::string whole = language::chart(rec.title); whole != rec.title) return whole;
+  return language::chart(d);
+}
+
 void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t clock) {
   (void)r;
   const bool held = b.pressed >= 0 && clock < b.pressed_until;
@@ -224,13 +235,14 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
   std::string text = language::pack.get("SECTOR:") + " " + (sector >= 0 && sector < int(b.sectors.size()) ? b.sectors[std::size_t(sector)] : std::string());
   away::draw_text(c, *b.font, kTextX + 5, 0x187 + kTextY, text);
   char w[32];
-  if (b.show_ly) std::snprintf(w, sizeof w, "LY:%5.1f", double((1.0f - b.ship.progress) * float(b.ship.length)));
-  else if (!b.ship.impulse) std::snprintf(w, sizeof w, "WARP: %.1f", double(b.ship.warp) / 100.0);
-  else std::snprintf(w, sizeof w, "IMPL: %.1f", double(b.ship.warp) / 10.0);
-  away::draw_text(c, *b.font, kTextX + 0xa4, 0x187 + kTextY, w);
+  const char* unit = b.show_ly ? "LY:" : b.ship.impulse ? "IMPL:" : "WARP:";
+  if (b.show_ly) std::snprintf(w, sizeof w, "%5.1f", double((1.0f - b.ship.progress) * float(b.ship.length)));
+  else if (!b.ship.impulse) std::snprintf(w, sizeof w, " %.1f", double(b.ship.warp) / 100.0);
+  else std::snprintf(w, sizeof w, " %.1f", double(b.ship.warp) / 10.0);
+  away::draw_text(c, *b.font, kTextX + 0xa4, 0x187 + kTextY, language::pack.get(unit) + w);
   if (b.ship.travelling || !b.ship.destination.empty()) {
     if (b.ship.travelling || b.dest_seen) {
-      const std::string d = std::string(b.ship.travelling ? "DEST: " : "ARR: ") + b.ship.destination;
+      const std::string d = language::pack.get(b.ship.travelling ? "DEST:" : "ARR:") + " " + shown_destination(b);
       away::draw_text(c, *b.font, kTextX + 0xfb, 0x187 + kTextY, fit(*b.font, d, 0xd0));
     }
   }
@@ -239,7 +251,7 @@ void draw_panel(sprite::Canvas& c, BridgeScreen& b, LoadedRoom& r, std::int32_t 
   for (int k = 0; k < 3; ++k) {
     const int i = b.list_offset + k;
     if (i >= n) break;
-    away::draw_text(c, *b.font, 0xab + kRowX, 0x1a7 + 0x14 * k + kRowY, fit(*b.font, b.records[std::size_t(i)].title, 0x122));
+    away::draw_text(c, *b.font, 0xab + kRowX, 0x1a7 + 0x14 * k + kRowY, fit(*b.font, language::chart(b.records[std::size_t(i)].title), 0x122));
   }
   // the name of the place under the pointer, centred in (0x1ec,0x188)-(0x251,0x197) (0x5f459)
   if (!b.status.empty()) {

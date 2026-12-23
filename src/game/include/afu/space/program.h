@@ -25,6 +25,7 @@ struct CombatProgram {
     std::string text;
   };
   std::vector<Literal> literals;
+  std::vector<Literal> pointed;  // whole texts for the pointers at `original` (the options screen's tables)
 };
 CombatProgram combat_program(const std::vector<std::uint8_t>& file, std::uint32_t shift);
 

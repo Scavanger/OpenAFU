@@ -47,7 +47,11 @@ The German OVL has 2,001,151 bytes, code size 0xd794a and data size 0x1816f0. Ge
 only positions and lengths. Keep the OVL outside the repository.
 
 Some German messages span multiple English slots. Use `m.literal(address)` for those strings.
-The arena allocates them from the original German data before combat starts. Numeric globals and
+The arena allocates them from the original German data before combat starts. The options screen reads its
+key and action names through pointer tables: `CombatProgram::pointed` gives those pointers whole texts.
+0x95298 names the ships' billboards `aboard`, `bboard`, `cboard` ... One German copy has only
+`bboard.3dv` and `bboard.mtl`, so the host opens these for the others (all ten are equal in the English
+release). The original waits for a key after its error message, so the battle seemed to stop on F1. Numeric globals and
 other data still use `m.g(address)`. When adding another release, check the translated format
 arguments and compare data fixups against 1.01a as well as testing a battle.
 

@@ -3,14 +3,16 @@
 // picture of its own, in the launcher's manner (lcars.h).
 #include "options_menu.h"
 
-#include <cctype>
 #include <cstring>
 
+#include "afu/ui_text.h"
 #include "lcars.h"
 
 namespace afu::platform {
 
 using namespace lcars;
+using afu::language::chop_utf8;
+using afu::language::ui;
 
 namespace {
 
@@ -28,10 +30,8 @@ const char* const kDetailName[3] = {"HIGH", "MEDIUM", "LOW"};
 const char* const kDetailLines[3] = {"GOURAUD SHADING ON, TEXTURE MAPPING ON", "GOURAUD SHADING ON, TEXTURE MAPPING OFF",
                                      "GOURAUD SHADING OFF, TEXTURE MAPPING OFF"};
 
-std::string upper(std::string s) {
-  for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
-  return s;
-}
+// The name of a key or an action, from the game's program.
+std::string upper(const std::string& s) { return afu::language::upper_utf8(afu::language::ui_battle(s)); }
 
 bool inside(const SDL_FRect& b, float x, float y) { return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h; }
 
@@ -68,7 +68,7 @@ OptionsMenu::OptionsMenu(GraphicsSettings& graphics, std::uint8_t (*scan_code)(S
   impl_->sections = toggle_sections(impl_->toggles);
   impl_->layouts.resize(impl_->sections.size());
   for (std::size_t i = 0; i < impl_->sections.size(); ++i)
-    lay_out_toggles(impl_->toggles, impl_->sections[i], content_x, 322, content_w, 3, 34, impl_->layouts[i].boxes,
+    lay_out_toggles(impl_->toggles, impl_->sections[i], content_x, 298, content_w, 3, 34, impl_->layouts[i].boxes,
                     impl_->layouts[i].heads);
 }
 
@@ -145,7 +145,7 @@ void OptionsMenu::key(const SDL_KeyboardEvent& k) {
       return;
     }
     if (code == 0x3b00) {
-      message_ = "F1 CANNOT BE GIVEN: IT OPENS THIS MENU.";
+      message_ = ui("F1 CANNOT BE GIVEN: IT OPENS THIS MENU.");
       return;
     }
     if (code == 0) return;  // (a key the game does not know: Shift, Ctrl, ...)
@@ -156,12 +156,12 @@ void OptionsMenu::key(const SDL_KeyboardEvent& k) {
         break;
       }
     if (name.empty()) {
-      message_ = "THAT KEY CANNOT BE GIVEN.";
+      message_ = ui("THAT KEY CANNOT BE GIVEN.");
       return;
     }
     for (int r = 0; r < 16; ++r)
       if (r != waiting_row_ && settings_.keys[std::size_t(r)] == code) {
-        message_ = name + " IS ALREADY GIVEN TO " + upper(info_.actions[std::size_t(r)]) + ".";
+        message_ = ui("{key} IS ALREADY GIVEN TO {action}.", {{"{key}", name}, {"{action}", upper(info_.actions[std::size_t(r)])}});
         return;
       }
     settings_.keys[std::size_t(waiting_row_)] = code;
@@ -270,7 +270,7 @@ void OptionsMenu::draw() {
   p.elbow(fx, 24, 700, 250, cw, 56, 72, 30, kOrange, false);
   p.rect(fx + 712, 24, 70, 56, kLilac);
   p.rect(fx + 794, 24, 24, 56, kPeach);
-  const std::string heading = "OPTIONS";
+  const std::string heading = ui("OPTIONS");
   const float hw = title.width(heading);
   p.pill(kW - 24 - 44, 24, 44, 56, kOrange, false, true);
   title.draw(r, heading, kW - 24 - 44 - 14 - hw, 24 + 28 + title.cap() / 2, kOrange);
@@ -278,18 +278,19 @@ void OptionsMenu::draw() {
   // left column: the pages, then a block with its number
   if (648 - tabs_end >= 30) {
     p.rect(fx, tabs_end, cw, 648 - tabs_end, kBlue);
-    small.draw(r, "TACTICAL", fx + cw - 10 - small.width("TACTICAL"), 648 - 8, kBlack);
+    const std::string tactical = ui("TACTICAL");
+    small.draw(r, tactical, fx + cw - 10 - small.width(tactical), 648 - 8, kBlack);
   }
   p.rect(fx, 660, cw, 44, kTan);
   small.draw(r, "F1", fx + cw - 10 - small.width("F1"), 660 + 44 - 8, kBlack);
   // bottom: corner and bar with the keys
   p.elbow(fx, 716, kW - 48 - 44, 220, cw, 50, 72, 30, kLilac, true);
   p.pill(kW - 24 - 44, 936 - 50, 44, 50, kLilac, false, true);
-  const std::string hint = "F1 OR ESC  RESUME     TAB  NEXT PAGE";
+  const std::string hint = ui("F1 OR ESC  RESUME     TAB  NEXT PAGE");
   p.rect(kW - 24 - 52 - small.width(hint) - 28, 886, small.width(hint) + 36, 50, kBlack);
   small.draw(r, hint, kW - 24 - 52 - small.width(hint) - 10, 886 + 25 + small.cap() / 2, kLilac);
 
-  auto paragraph = [&](const std::string& text, float at, Colour c, int max_lines = 2, float w = content_w) {
+  auto paragraph = [&](const std::string& text, float at, Colour c, int max_lines = 3, float w = content_w) {
     int n = 0;
     for (const auto& line : body.wrap(text, w)) {
       if (++n > max_lines) break;
@@ -298,32 +299,35 @@ void OptionsMenu::draw() {
     }
     return at;
   };
-  auto pill_with = [&](const SDL_FRect& b, Colour c, const std::string& name, const std::string& value) {
+  auto pill_with = [&](const SDL_FRect& b, Colour c, std::string name, const std::string& value) {
     p.pill(b.x, b.y, b.w, b.h, c);
-    body.draw(r, name, b.x + 34, middle(body, b.y, b.h), kBlack);
-    if (!value.empty()) body.draw(r, value, b.x + b.w - 30 - body.width(value), middle(body, b.y, b.h), kBlack);
+    const Font& f = body.width(name) + body.width(value) + 80 > b.w ? small : body;
+    while (!name.empty() && f.width(name) + f.width(value) + 74 > b.w) chop_utf8(name);
+    f.draw(r, name, b.x + 34, middle(f, b.y, b.h), kBlack);
+    if (!value.empty()) f.draw(r, value, b.x + b.w - 30 - f.width(value), middle(f, b.y, b.h), kBlack);
   };
-  small.draw(r, "THE BATTLE IS PAUSED", kW - 24 - small.width("THE BATTLE IS PAUSED"), 112, kSky);
+  const std::string paused = ui("THE BATTLE IS PAUSED");
+  small.draw(r, paused, kW - 24 - small.width(paused), 112, kSky);
   const bool on_defaults = inside(SDL_FRect{846, 826, 180, 52}, mx_, my_);
   const std::string defaults_about =
-      page_ == Page::Section ? "DEFAULTS: every enhancement on."
-                             : "DEFAULTS: the original's settings and keys, as its DEFAULT button gives them.";
+      ui(page_ == Page::Section ? "DEFAULTS: every enhancement on."
+                                : "DEFAULTS: the original's settings and keys, as its DEFAULT button gives them.");
 
   std::string intro;
   Colour intro_c = kPeach;
   if (page_ == Page::Section) {
     const bool graphics = impl_->sections[section_] == kGraphics;
-    big.draw(r, section_heading(impl_->sections[section_]), content_x, 146, kOrange);
-    intro = graphics ? "Each improvement of enhanced drawing, on or off; a change shows at once and is remembered. "
+    big.draw(r, ui(section_heading(impl_->sections[section_])), content_x, 146, kOrange);
+    intro = ui(graphics ? "Each improvement of enhanced drawing, on or off; a change shows at once and is remembered. "
                        "Classic or enhanced is chosen in the launcher."
-                     : "Each enhancement, on or off; a change takes effect at once and is remembered.";
+                     : "Each enhancement, on or off; a change takes effect at once and is remembered.");
     for (std::size_t k = 0; k < impl_->toggles.size(); ++k)
       if (inside(toggle_box[k], mx_, my_)) {
-        intro = std::string(impl_->toggles[k].name) + ": " + impl_->toggles[k].about;
+        intro = ui(impl_->toggles[k].name) + ": " + ui(impl_->toggles[k].about);
         intro_c = kOrange;
       }
     paragraph(on_defaults ? defaults_about : intro, 196, on_defaults ? kOrange : intro_c);
-    for (const auto& [name, at] : impl_->layouts[section_].heads) small.draw(r, name, content_x, at, kLilac);
+    for (const auto& [name, at] : impl_->layouts[section_].heads) small.draw(r, ui(name), content_x, at, kLilac);
     for (std::size_t k = 0; k < impl_->toggles.size(); ++k) {
       const SDL_FRect& b = toggle_box[k];
       if (b.w <= 0) continue;
@@ -333,14 +337,12 @@ void OptionsMenu::draw() {
       Colour c = value == "OFF" ? kLilac : kOrange;
       if (!live) c = dimmed(dimmed(c));
       else if (inside(b, mx_, my_)) c = lighter(c);
-      p.pill(b.x, b.y, b.w, b.h, c);
-      body.draw(r, t.name, b.x + 34, middle(body, b.y, b.h), kBlack);
-      body.draw(r, value, b.x + b.w - 30 - body.width(value), middle(body, b.y, b.h), kBlack);
+      pill_with(b, c, ui(t.name), ui(value));
     }
   } else if (page_ == Page::Battle) {
-    big.draw(r, "THE BATTLE'S OWN SETTINGS", content_x, 146, kOrange);
-    intro = "The settings of the original's F1 screen that change the picture. A change takes effect at once and "
-            "is saved as the original saves it.";
+    big.draw(r, ui("THE BATTLE'S OWN SETTINGS"), content_x, 146, kOrange);
+    intro = ui("The settings of the original's F1 screen that change the picture. A change takes effect at once and "
+               "is saved as the original saves it.");
     const char* names[4] = {"RENDERING DETAIL", "STARS", "RADAR", "3D RESOLUTION"};
     const std::string values[4] = {kDetailName[settings_.detail % 3], settings_.stars ? "ON" : "OFF",
                                    settings_.radar ? "ON" : "OFF", settings_.half_size ? "2X" : "1X"};
@@ -357,19 +359,19 @@ void OptionsMenu::draw() {
       Colour c = off ? kLilac : kOrange;
       if (inside(b, mx_, my_)) {
         c = lighter(c);
-        intro = std::string(names[k]) + ": " + about[k];
+        intro = ui(names[k]) + ": " + ui(about[k]);
         intro_c = kOrange;
       }
-      pill_with(b, c, names[k], values[k]);
+      pill_with(b, c, ui(names[k]), ui(values[k]));
     }
-    small.draw(r, kDetailLines[settings_.detail % 3], content_x + 500, 330 + 24 + small.cap() / 2, kPeach);
+    small.draw(r, ui(kDetailLines[settings_.detail % 3]), content_x + 500, 330 + 24 + small.cap() / 2, kPeach);
     paragraph(on_defaults ? defaults_about : intro, 196, on_defaults ? kOrange : intro_c);
   } else {
-    big.draw(r, "FLIGHT CONTROLS", content_x, 146, kOrange);
+    big.draw(r, ui("FLIGHT CONTROLS"), content_x, 146, kOrange);
     intro = waiting_row_ >= 0
-                ? "Press the key for " + upper(info_.actions[std::size_t(waiting_row_)]) + ". Esc: leave it as it is."
-                : "Click an action, then press its new key. Each key can serve one action; F1 and Esc cannot be "
-                  "given.";
+                ? ui("Press the key for {action}. Esc: leave it as it is.", {{"{action}", upper(info_.actions[std::size_t(waiting_row_)])}})
+                : ui("Click an action, then press its new key. Each key can serve one action; F1 and Esc cannot be "
+                     "given.");
     paragraph(on_defaults ? defaults_about : intro, 196, on_defaults ? kOrange : waiting_row_ >= 0 ? kSky : kPeach);
     for (int row = 0; row < 16; ++row) {
       const SDL_FRect* b = nullptr;
@@ -385,7 +387,7 @@ void OptionsMenu::draw() {
       Colour c = row % 2 ? kPeach : kOrange;
       if (row == waiting_row_) {
         c = impl_->blink == 1 ? lighter(kSky) : kSky;
-        key_name = "PRESS A KEY";
+        key_name = ui("PRESS A KEY");
       } else if (inside(*b, mx_, my_)) {
         c = lighter(c);
       }
@@ -411,6 +413,7 @@ void OptionsMenu::draw() {
     else if (b.id == kDefaults) { c = kTan; label = "DEFAULTS"; }
     else if (b.id == kResume) { c = kOrange; label = "RESUME"; }
     if (hover) c = lighter(c);
+    label = ui(label);
     if (column) {
       p.rect(b.box.x, b.box.y, b.box.w, b.box.h, c);
       small.draw(r, label, b.box.x + b.box.w - 10 - small.width(label), b.box.y + b.box.h - 8, kBlack);

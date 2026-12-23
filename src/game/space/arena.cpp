@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "afu/language.h"
 #include "afu/le_image.h"
 #include "afu/space/program.h"
 #include "afu/space/setup.h"
@@ -89,8 +90,10 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
   }
 
   m.literals.clear();
+  m.fonts.clear();
   for (const auto& literal : loaded.literals)
     m.literals.emplace(literal.original, put_string(m, host, literal.text));
+  for (const auto& text : loaded.pointed) m.w32(m.g(text.original), put_string(m, host, text.text));
 
   // The settings (0x13b6e from the options file).
   m.w32(m.g(0x18955c), std::uint32_t(st.difficulty));
@@ -113,8 +116,12 @@ void build_arena(ArenaMem& m, CombatHost& host, const std::vector<std::uint8_t>&
 
   // The fonts FONT0.FON .. FONT9.FON (0x1673e), font 0 current.
   for (std::uint32_t k = 0; k < 10; ++k) {
-    const std::uint32_t name = put_string(m, host, "FONT" + std::to_string(k) + ".FON");
+    const std::string file = "FONT" + std::to_string(k) + ".FON";
+    const std::uint32_t name = put_string(m, host, file);
     m.w32(m.g(0x1052fc) + 4 * k, host.call(0x2160c, {name, 0}));
+    if (language::pack.messages.empty() || m.r32(m.g(0x1052fc) + 4 * k) == 0) continue;
+    if (const auto bytes = host.game_file(file))
+      if (auto font = language::font(*bytes)) m.fonts[m.r32(m.g(0x1052fc) + 4 * k)] = std::move(*font);
   }
   if (m.r32(m.g(0x1052fc)) == 0) throw std::runtime_error("combat: FONT0.FON is missing");
   m.w32(m.g(0x1052f8), m.r32(m.g(0x1052fc)));

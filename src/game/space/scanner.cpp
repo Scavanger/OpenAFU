@@ -29,7 +29,7 @@ float degrees(Mem& m, std::int32_t angle) { return float(double(angle) * m.rd(m.
 
 void text_box(Mem& m, Fallback& fallback, std::uint32_t box, std::uint32_t text, std::uint32_t colour) {
   clear_rows(m, ri(m, box) + 1, ri(m, box + 4) + 1, ri(m, box + 8), ri(m, box + 0xc), std::uint8_t(colour));
-  if (text != 0) gfx_text(m, m.r32(box) + 1, m.r32(box + 4) + 2, text);
+  if (text != 0) gfx_text(m, m.r32(box) + 1, m.r32(box + 4) + 2, text, m.r32(box + 8));
   mark_dirty_rows(m, ri(m, box) + 1, ri(m, box + 4) + 2, ri(m, box + 8) + 1, ri(m, box + 0xc) + 2);
 }
 
@@ -230,9 +230,9 @@ void message_log_display(Mem& m, Fallback& fallback, std::uint32_t log) {
   mark_dirty_rows(m, 0x82, 0x1b8, 0x17f, 0x1da);  // 0x345ba
   clear_rows(m, 0x82, 0x1b8, 0x17f, 0x1da, 0);    // 0x14a94
   const std::uint32_t cur = b + m.r32(b + 0x308) * 0x33;
-  if (m.r8(cur) != 0) gfx_text(m, 0x82, 0x1d0, cur);
-  if (m.r8(b + std::uint32_t(prev) * 0x33) != 0) gfx_text(m, 0x82, 0x1c4, b + std::uint32_t(prev) * 0x33);
-  if (m.r8(b + std::uint32_t(prev2) * 0x33) != 0) gfx_text(m, 0x82, 0x1b8, b + std::uint32_t(prev2) * 0x33);
+  if (m.r8(cur) != 0) gfx_text(m, 0x82, 0x1d0, cur, 0x17f);
+  if (m.r8(b + std::uint32_t(prev) * 0x33) != 0) gfx_text(m, 0x82, 0x1c4, b + std::uint32_t(prev) * 0x33, 0x17f);
+  if (m.r8(b + std::uint32_t(prev2) * 0x33) != 0) gfx_text(m, 0x82, 0x1b8, b + std::uint32_t(prev2) * 0x33, 0x17f);
   std::int32_t gap;
   if (si(b + 0x300) - clock() > 0) gap = si(b + 0x300) - clock();
   else gap = -(si(b + 0x300) - clock());
@@ -302,7 +302,7 @@ void target_display(Mem& m, Fallback& fallback, std::uint32_t mode, std::uint32_
     if (facing >= 0 && facing <= 5) {
       const std::uint32_t sys = eng + std::uint32_t(facing) * 0x9c;
       fallback.call(0xb0b03, {buf, m.g(0xfc719), sys});  // "%s"
-      gfx_text(m, 0xea, 0x1a6, buf);
+      gfx_text(m, 0xea, 0x1a6, buf, 0x13d);
       std::uint32_t lo, hi;
       split(double(std::int32_t(m.r32(sys + 0x30))) / m.rd(m.g(0xfc72a)), lo, hi);
       fallback.call(0xb0b03, {buf, m.g(0xfc71c), lo, hi});  // "Pwr: %3.2f MW"

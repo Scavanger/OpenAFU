@@ -1,6 +1,9 @@
 add_executable(afu-language-tests language_tests.cpp)
 target_link_libraries(afu-language-tests PRIVATE afu-game)
 add_test(NAME language COMMAND afu-language-tests)
+add_executable(afu-language-import-tests language_import_tests.cpp)
+target_link_libraries(afu-language-import-tests PRIVATE afu-game)
+add_test(NAME language_import COMMAND afu-language-import-tests)
 
 add_executable(afu-unit-tests unit_tests.cpp)
 target_link_libraries(afu-unit-tests PRIVATE afu-game)

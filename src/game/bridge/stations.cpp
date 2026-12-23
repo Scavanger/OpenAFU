@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "afu/bridge/stations.h"
 #include "afu/away/panel.h"
+#include "afu/language.h"
 
 namespace afu::bridge {
 namespace {
@@ -112,6 +113,7 @@ struct Deck {
   }
   void label(int x,int y,std::string t,int width,bool white=false,bool centre=false,bool head=false) {
     const auto& font = head ? title : white ? lit : art.font;
+    t = language::pack.get(t,"panel");
     while (!t.empty() && away::text_width(font,t)>width) t.pop_back();
     if (centre) x += (width-away::text_width(font,t))/2;
     away::draw_text(c,font,x,y,t);
@@ -131,7 +133,8 @@ struct Deck {
     slice(sx,sy,sw,sh,x,y,dw,dh);
     layers.scenes.push_back(s.slices_.back());
   }
-  void heading(int x,int y,int width,const std::string& name) {
+  void heading(int x,int y,int width,std::string name) {
+    name = language::pack.get(name,"panel");
     for(int j=0;j<=9;++j) {
       constexpr int edge[]={0,0,0,0,1,1,2,3,4,6};
       int a=edge[j];
@@ -189,10 +192,11 @@ struct Deck {
     }
     if (s.films.empty()) { label(x+20,70,"No programs",width);return; }
     int ax=ultra?34:253,ay=ultra?381:418;
-    label(ax,ay,"PROGRAM "+two(s.selected+1),111);
+    label(ax,ay,language::pack.get("PROGRAM","panel")+" "+two(s.selected+1),111);
     label(ax+116,ay,s.films[s.selected],ultra?450:277,true,true);
   }
   void engineering(int page) {
+    auto shown=[](const char* t) { return language::pack.get(t,"engineering"); };
     if (ultra) {
       slice(0,0,640,365,0,10);
       box(646,0,250,h,src.pixels[397*640+269]);
@@ -214,7 +218,7 @@ struct Deck {
     };
     pair(24,194);
     box(367,32,471,23);
-    label(370,37,"Repair",200);label(611,37,"Power",200);
+    label(370,37,shown("Repair"),200);label(611,37,shown("Power"),200);
     if (!page) {
       slice(0,218,317,147,0,218);
       for(int i=0;i<2;++i) {
@@ -222,16 +226,16 @@ struct Deck {
         slice(sx,218,4,147,x,218);
         slice(sx+4,218,120,147,x+4,218,227,147);
         slice(sx+124,218,i?9:66,147,x+231,218);
-        box(x,242,226,22);label(x,246,"Repair",220);
-        box(x,299,226,24);label(x,304,"Reactor Output",220);
+        box(x,242,226,22);label(x,246,shown("Repair"),220);
+        box(x,299,226,24);label(x,304,shown("Reactor Output"),220);
       }
       box(255,218,579,21);
-      label(258,223,"Matter/Antimatter Reactor",285);label(556,223,"Fusion Reactors",270);
+      label(258,223,shown("Matter/Antimatter Reactor"),285);label(556,223,shown("Fusion Reactors"),270);
     } else {
       slice(0,218,367,147,0,218);
       pair(218,147);
       if (page==1) {
-        box(367,245,471,31);label(370,257,"Repair",207);label(611,257,"Loaded",200);
+        box(367,245,471,31);label(370,257,shown("Repair"),207);label(611,257,shown("Loaded"),200);
         for(int y : {279,306}) {
           box(610,y,221,20);
           for(int j=0;j<10;++j) slice(511+10*j,y,10,20,612+j*22,y);

@@ -190,6 +190,8 @@ class CombatHost final : public Fallback {
   // A native by its original address (the space natives, the panel buttons); 0 and on_missing if none.
   std::uint32_t run_native(std::uint32_t original, const std::vector<std::uint32_t>& args);
 
+  std::optional<std::vector<std::uint8_t>> game_file(const std::string& name) { return services_.game_file(name); }
+
   // The heap the host allocates from (zero-filled, never reused within a battle).
   std::uint32_t alloc(std::uint32_t size);
   void free(std::uint32_t p);

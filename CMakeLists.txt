@@ -20,6 +20,7 @@ add_subdirectory(src/machine)
 add_subdirectory(src/dos)
 add_subdirectory(src/game)
 add_subdirectory(src/enhance)
+add_subdirectory(src/tools)
 
 if(AFU_BUILD_PLATFORM)
   include(FetchContent)
