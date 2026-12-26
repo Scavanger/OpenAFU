@@ -100,17 +100,43 @@ def main():
     lit = lamps.max(2)
     green = nd.binary_dilation((lamps[..., 1] > 60) & (lamps[..., 1] > 1.6 * lamps[..., 0]), iterations=2)
     cabin = (lit > 40) & ~green
-    base = np.where(cabin[..., None], base * .4 + 60, base)
-    glow = np.zeros_like(base)
-    glow[cabin] = (lit[cabin] / 255)[:, None] * np.array([255, 232, 196])
+    # not everybody is at home: some two in five cabins are lit, in groups and unevenly, the others are dark panes
+    rooms, count = nd.label(nd.binary_dilation(cabin, iterations=1))
+    rng = np.random.default_rng(9)
+    middle = np.array(nd.center_of_mass(cabin, rooms, np.arange(1, count + 1))).astype(int)
+    crowd = nd.gaussian_filter(rng.random((SIZE // 16, SIZE // 16)), 2.2)[middle[:, 0] // 16, middle[:, 1] // 16]
+    luck = rng.random(count) + (crowd - crowd.mean()) / crowd.std() * .28
+    home = luck > np.quantile(luck, .58)
+    tint = np.array([[255, 222, 170], [255, 238, 208], [226, 236, 255]])[rng.choice(3, count, p=[.55, .33, .12])]
+    tint = np.concatenate([[[0, 0, 0]], tint * (rng.uniform(.45, 1, count) * home)[:, None]])
+    print('cabins', count, 'lit', int(home.sum()))
+    pane = np.array([26, 27, 30.])
+    base = np.where(cabin[..., None], pane + tint[rooms] * .25, base)
+    glow = np.where(cabin[..., None], np.clip(lit * 1.3 / 255, 0, 1)[..., None] * tint[rooms], 0)
     strength = (lamps[..., 1] / 255)[..., None]
-    grille = np.stack([20 + 26 * np.cos(y * .9), 214 + 26 * np.cos(y * .9), 206 + 26 * np.cos(y * .9)], -1)
-    lines = (np.abs((z + 1000) % 19 - 9.5) > 8.8) | (np.abs((y + 1000) % 9.4 - 4.7) > 4.35)
-    grille = np.where(lines[..., None], np.array([42, 190, 128.]), grille)
+    # the nacelle's inner side, which tracbloc shows close up. Its upper and lower halves share the map, so go by the
+    # height from the middle, and close the dark seam there
+    high = np.abs(y + 12)
+    inner = (x > 340) & (x < 353.5)
+    seam = inner & (high < 1.6) & (z > -109) & (z < 118.6)
+    green |= seam
+    strength[seam] = 1
+    streak = (18 * np.cos(high * .95) + 12 * np.cos(high * 2.3 + 1))[..., None]
+    grille = np.array([24, 214, 208.]) + streak * np.array([1.3, 1, 1])
+    lines = np.maximum(soft(np.abs((z + 1000) % 15 - 7.5) - 7.1, .35), soft(.4 - np.abs(high - 11.2), .35))[..., None]
+    grille += (np.array([42, 190, 128.]) - grille) * lines
+    frame = (x > 340) & (x < 358) & (z > 155) & (z < 189) & (high < 13)
+    green |= frame
+    strength[frame] = 1
+    green &= ~((x > 335) & (x < 362) & (z > 121) & (z < 153))  # stray lamps between the two
     front = np.array([12, 142, 235.])
     engine = np.where((z > 190)[..., None], front, np.where((x < 335)[..., None] | (z > 128)[..., None], front * .8, grille))
+    engine = np.where(frame[..., None], np.array([84, 232, 150.]), engine)
     glow = np.where(green[..., None], engine * strength, glow)
     base = np.where(green[..., None], base * (1 - strength) + engine * .25 * strength, base)
+    bars = (inner & ~green & (high < 13.5)) * np.maximum(soft(1 - np.abs(z - 146), .4), soft(1 - np.abs(z - 127), .4))
+    base += (np.array([176, 206, 192.]) - base) * bars[..., None]
+    glow += (np.array([52, 74, 65.]) - glow) * bars[..., None]
 
     # roughness in green, metal in blue
     s = shine.mean(2) / 255

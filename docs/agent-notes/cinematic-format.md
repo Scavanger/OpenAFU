@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) and the warning shot at the Garidian warbird (`warnshot.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) and the Enterprise blocking its tractor beam (`tracbloc.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -51,6 +51,16 @@ The blue line is the warbird's tractor beam, which holds a Garidian scout (compa
 The scout's proportions come from the first pictures of `scoutblo`, where it is near: its outline fits a ship 40 m wide (a guess) with a length and height of about 0.75 and 0.5 of the source model's.
 Our model uses 0.78 and 0.65, so that its round nacelles do not look squashed.
 The film leaves a dark mark where the beam struck; the scene does not.
+
+`tracbloc` has two shots with a cut at picture 141 (9.4 s). In both the camera's turn comes from the stars. In the first the camera stands at the origin and tilts by 26 degrees, and the
+warbird stands still. The Enterprise flies off and banks to port from about picture 55; its track is its outline, fitted in every fifth picture and smoothed. In the second the camera
+is inside the warbird, between its head and its starboard engine, and moves by some 60 m. It was fitted to the warbird's outline, which our model does not meet everywhere: the film's engines lie at another angle to its head.
+So the warbird turns by 7 degrees between pictures 210 and 250, when the head has left the picture or is about to, to show the engine as the film does.
+The Enterprise comes between the warbird and the scout: from picture 196 to 229 the beam ends on its hull. The scene works that out from the model:
+`tractor.end`, `strike.position` (in the ship's frame) and `strike_light.position` hold where the beam meets it, so they must be found again if a ship's track changes.
+The scout must therefore be further off than the Enterprise. 3,300 m fits the way from the spot of light to the scout, and there it needs a scale of about 3 to look as large as in the film.
+How the scout lies cannot be told from the film's few points. In the second shot it is turned by 38 degrees, so that a glowing engine shows, and `scout_light` lights it from the camera's side.
+The beam's root differs between the shots, because the film's does. The blue light over the Enterprise's stern and the lights in the warbird are tracks that ride with the ships.
 
 ## Coordinates and units
 

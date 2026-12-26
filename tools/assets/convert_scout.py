@@ -275,6 +275,23 @@ def main():
     glow = np.maximum(glow, window * np.array([214, 255, 214.]) * (.75 + .25 * wear[..., None]))
     base = base * (1 - window * .6)
     print('windows', int(lit.sum()), 'points')
+    # cabin windows: two rows on the head's sides, one on the tail's; some are lit, unevenly, the others are dark panes
+    rng = np.random.default_rng(21)
+    for y0, z0, z1, x0 in ((1.3, 15.8, 29.4, 6.5), (-1.5, 14.8, 30.4, 6.5), (-.7, -43.0, -30.5, 2.6)):
+        step = 1.55
+        cell = np.floor((z - z0) / step).astype(int)
+        number = int((z1 - z0) / step)
+        inside = (wide == 4) & (near > -1e8) & (x > x0) & (x < 11) & (cell >= 0) & (cell < number)
+        shape = soft(.42 - np.abs((z - z0) / step % 1 - .5) * step, .1) * soft(.36 - np.abs(y - y0), .12) * inside
+        there = rng.random(number) < .85                          # (gaps in the row)
+        home = there & (rng.random(number) + .35 * np.sin(np.arange(number) * 1.1 + y0) > .52)
+        tint = np.array([[255, 222, 170], [255, 238, 208], [226, 236, 255]])[rng.choice(3, number, p=[.55, .33, .12])]
+        tint = tint * (rng.uniform(.5, 1, number) * home)[:, None]
+        cell = cell.clip(0, number - 1)
+        shape = (shape * there[cell])[..., None]
+        base = base * (1 - shape) + (np.array([26, 27, 30.]) + tint[cell] * .25) * shape
+        glow = np.maximum(glow, tint[cell] * shape)
+        print('cabins', int(there.sum()), 'lit', int(home.sum()))
     base[SIZE - 170:, 3260:3440] = slate
     rows = np.arange(SIZE - 170, SIZE) + .5
     base[SIZE - 170:, 3440:SIZE - 200] = (beige * .8 + (wine - beige * .8) * soft(rows - (SIZE - 66), 4)[:, None])[:, None]
