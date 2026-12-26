@@ -45,6 +45,7 @@ class SceneView {
   std::vector<int> handles_;  // per object (-1: not a model, or missing)
   std::vector<const enhance::ShipConfig*> configs_;
   std::vector<unsigned> textures_;  // per object (planets)
+  std::vector<PlanetSurface> surfaces_;  // per object (planets painted by a shader)
   std::vector<int> backdrops_;      // per object: the renderer's handles (-1: none)
   std::vector<enhance::Lettering> letters_;  // per object (texts)
   // the texts' pictures, drawn for one window size at a time

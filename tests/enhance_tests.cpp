@@ -269,6 +269,27 @@ static void cinematic_tests() {
 }
 
 // Painted skies and on-screen text in scenes, and the letters.
+static void planet_tests() {
+  Json j;
+  std::string err;
+  CinematicScene sc;
+  std::vector<std::string> warn;
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [
+    {"id":"plain","planet":{"radius":10}},
+    {"id":"moon","rotation":[90,0,0],"planet":{"radius":5,"surface":"moon.glsl","size":99999,"seed":2,"features":0,"sun":[0,0,-1],
+      "relief":0.5,"detail":0.25,"atmosphere_density":0.01,"haze":0.2,"cloud_colour":[0.1,0.2,0.3]}},
+    {"id":"tinted","planet":{"surface":"moon.glsl","colour":[0.5,0.25,1]}}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  const ScenePlanet &plain = sc.objects[0].planet, &moon = sc.objects[1].planet;
+  CHECK(plain.surface.empty() && near(plain.colour[0], 0.4f) && plain.features == 1 && length(plain.sun) == 0);
+  CHECK(moon.surface == "moon.glsl" && moon.size == 4096 && near(moon.features, 0.1f) && moon.sun.z == -1 && length(moon.seed) > 0);
+  CHECK(moon.colour[0] == 1 && moon.colour[2] == 1 && near(sc.objects[2].planet.colour[1], 0.25f));  // painted: not tinted unless asked
+  CHECK(near(moon.relief, 0.5f) && near(moon.detail, 0.25f) && near(moon.atmosphere_density, 0.01f) && near(moon.haze, 0.2f) && near(moon.cloud[2], 0.3f));
+  SceneState st;
+  evaluate(sc, 1, st);
+  CHECK(std::fabs(st.objects[1].rotation.y) > 0.5f);  // planets turn as other objects do
+}
+
 static void title_tests() {
   Json j;
   std::string err;
@@ -345,7 +366,8 @@ static void shipped_scene_tests() {
   CHECK(cl.messages.empty());
   const std::pair<const char*, float> films[] = {  // with the films' lengths
       {"WARPOUT1.FVF", 6.27f}, {"WARPOUT2.FVF", 8.6f}, {"WARPOUT3.FVF", 6.07f},
-      {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f}};
+      {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f},
+      {"ADMARRIV.FVF", 23.67f}, {"ZOOARRIV.FVF", 32.47f}, {"HO3ARRIV.FVF", 22.0f}, {"5THARRIV.FVF", 17.33f}};
   for (const auto& [film, seconds] : films) {
     CinematicScene sc;
     std::vector<std::string> warn;
@@ -377,6 +399,7 @@ int main() {
   damaged_tests();
   config_tests();
   cinematic_tests();
+  planet_tests();
   title_tests();
   shipped_scene_tests();
   convention_tests();

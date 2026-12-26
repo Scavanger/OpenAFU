@@ -76,15 +76,29 @@ struct RenderEnvironment {
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
 };
 
+// A planet's surface painted by a shader (ModelRenderer::paint_planet): cube maps, `size` texels to a side.
+struct PlanetSurface {
+  unsigned paint = 0;            // the colour's square root; alpha: the cloud cover
+  unsigned height = 0;           // in planet radii
+  int size = 0;
+};
+
 struct RenderPlanet {
   enhance::Vec3 position;
   float radius = 6000;
   float colour[3] = {0.4f, 0.5f, 0.7f};      // linear
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
-  float atmosphere_thickness = 0;
-  float spin = 0;                // radians about +Y
+  float atmosphere_thickness = 0;            // part of the radius
+  float atmosphere_density = 0.12f;          // how much of the light the air scatters, straight down
+  float haze = 0.3f;                         // glow around the sun
+  float cloud[3] = {0.8f, 0.8f, 0.8f};
+  float relief = 1, detail = 0.5f;
+  enhance::Vec3 sun{0, 0, 0};    // the way its sunlight travels, if not the scene's
+  enhance::Quat rotation;
+  float spin = 0;                // radians about its own +Y
   float night = 0.05f;
-  unsigned texture = 0;          // 0: plain colour (equirectangular otherwise)
+  unsigned texture = 0;          // 0: plain colour (equirectangular otherwise; colour tints it)
+  PlanetSurface surface;         // instead of a texture
 };
 
 // A burst of light facing the camera (enhance::SceneFlare): sizes are parts of the picture's height.
@@ -122,6 +136,10 @@ class ModelRenderer {
   // An RGBA8 picture as a texture (planets, overlays): sRGB colour or not. 0 on failure.
   unsigned texture_rgba(const std::uint8_t* rgba, int w, int h, bool srgb, bool mipmaps, bool repeat);
   void delete_texture(unsigned t);
+  // Paints a planet with a surface shader (its contract is in docs/agent-notes/cinematic-format.md). Empty with error if it
+  // does not compile. seed: moves its noise. features: how many times smaller everything on it is.
+  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, std::string& error);
+  void delete_surface(PlanetSurface& s);
   // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
   int load_backdrop(const std::string& source, std::string& error);
   void delete_backdrop(int handle);

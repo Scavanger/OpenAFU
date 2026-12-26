@@ -34,11 +34,21 @@ struct Track {
 struct ScenePlanet {
   float radius = 6000;           // metres
   std::string texture;           // relative to Enhancements/Environments ("" : plain colour)
+  std::string surface;           // a shader in Enhancements/Planets that paints it, instead of a texture
+  int size = 2048;               // the painted surface's detail: texels along a quarter of the way round
+  Vec3 seed;                     // moves the shader's noise: another planet of the same kind
+  float features = 1;            // how many times smaller everything on it is than the shader draws it (a close view)
   float colour[3] = {0.4f, 0.5f, 0.7f};
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
   float atmosphere_thickness = 0;  // part of the radius (0: none)
+  float atmosphere_density = 0.12f; // how much light the air scatters, straight down
+  float haze = 0.3f;             // glow of the air around the sun
+  float cloud[3] = {0.8f, 0.8f, 0.8f};
+  float relief = 1;              // the heights' strength
+  float detail = 0.5f;           // roughness finer than the painted surface
   float spin_period = 0;         // seconds per turn (0: still)
   float light_wrap = 0.05f;      // night side ambient
+  Vec3 sun{0, 0, 0};             // the way its sunlight travels, if not the scene's (a moon with a phase of its own)
 };
 
 // A burst of light: a hot core with spikes, always facing the camera (the flash as a ship goes to warp).

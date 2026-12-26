@@ -35,6 +35,7 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
   handles_.assign(scene_.objects.size(), -1);
   configs_.assign(scene_.objects.size(), nullptr);
   textures_.assign(scene_.objects.size(), 0);
+  surfaces_.assign(scene_.objects.size(), {});
   backdrops_.assign(scene_.objects.size(), -1);
   letters_.assign(scene_.objects.size(), {});
   drawn_.assign(scene_.objects.size(), {});
@@ -78,6 +79,17 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
         problems.push_back(err);
         whole = false;
       }
+    } else if (o.kind == SceneObject::Kind::Planet && !o.planet.surface.empty()) {
+      const std::string file = u8(enhance::utf8_path(root) / "Planets" / enhance::utf8_path(o.planet.surface));
+      std::vector<std::uint8_t> source;
+      std::string err;
+      const int cap = options.max_texture_size > 0 ? std::max(256, options.max_texture_size / 2) : o.planet.size;  // (a quarter turn, not a whole picture)
+      if (!enhance::read_binary_file(file, source)) err = "cannot be read";
+      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, err);
+      if (!surfaces_[i].paint) {
+        problems.push_back(file + ": " + err);
+        whole = false;
+      }
     } else if (o.kind == SceneObject::Kind::Planet && !o.planet.texture.empty()) {
       std::vector<std::uint8_t> bytes, rgba;
       int w = 0, h = 0;
@@ -94,6 +106,8 @@ void SceneView::unload(ModelRenderer& r) {
   for (unsigned t : textures_)
     if (t) r.delete_texture(t);
   textures_.clear();
+  for (PlanetSurface& s : surfaces_) r.delete_surface(s);
+  surfaces_.clear();
   for (int b : backdrops_) r.delete_backdrop(b);
   backdrops_.clear();
   for (const DrawnText& d : drawn_)
@@ -177,9 +191,17 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       std::copy(o.planet.colour, o.planet.colour + 3, p.colour);
       std::copy(o.planet.atmosphere, o.planet.atmosphere + 3, p.atmosphere);
       p.atmosphere_thickness = o.planet.atmosphere_thickness;
+      p.atmosphere_density = o.planet.atmosphere_density;
+      p.haze = o.planet.haze;
+      std::copy(o.planet.cloud, o.planet.cloud + 3, p.cloud);
+      p.relief = o.planet.relief;
+      p.detail = o.planet.detail;
+      p.sun = o.planet.sun;
+      p.rotation = o.rotation;
       p.night = o.planet.light_wrap;
       p.spin = o.planet.spin_period > 0 ? float(t / o.planet.spin_period * 6.283185307) : 0;
       p.texture = i < textures_.size() ? textures_[i] : 0;
+      if (i < surfaces_.size()) p.surface = surfaces_[i];
       r.add(p);
       continue;
     }

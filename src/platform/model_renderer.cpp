@@ -132,7 +132,9 @@ struct Gl {
   AFU_GL(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))
   AFU_GL(GLenum, CheckFramebufferStatus, (GLenum))
   AFU_GL(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
+  AFU_GL(void, Flush, ())
   AFU_GL(void, DrawBuffer, (GLenum))
+  AFU_GL(void, DrawBuffers, (GLsizei, const GLenum*))
   AFU_GL(void, ReadBuffer, (GLenum))
   // optional (timer queries)
   AFU_GL(void, GenQueries, (GLsizei, GLuint*))
@@ -166,7 +168,7 @@ bool load_gl(std::string& missing) {
   R(VertexAttrib4f) R(EnableVertexAttribArray) R(DisableVertexAttribArray) R(DrawArrays) R(DrawElements) R(ReadPixels)
   R(GenFramebuffers) R(DeleteFramebuffers) R(BindFramebuffer) R(GenRenderbuffers) R(DeleteRenderbuffers) R(BindRenderbuffer)
   R(RenderbufferStorage) R(RenderbufferStorageMultisample) R(FramebufferRenderbuffer) R(FramebufferTexture2D)
-  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(ReadBuffer)
+  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(DrawBuffers) R(Flush) R(ReadBuffer)
   O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v)
 #undef R
 #undef O
@@ -698,53 +700,149 @@ void main() {
   o_col = vec4(to_srgb(tone_aces(c)), 1.0);
 })";
 
-const char* kPlanetVs = R"(
-layout(location = 0) in vec3 a_pos;
-layout(location = 3) in vec2 a_uv;
-uniform mat4 u_model, u_view, u_proj;
-out vec3 v_wpos;
-out vec3 v_nrm;
-out vec2 v_uv;
-void main() {
-  vec4 w = u_model * vec4(a_pos, 1.0);
-  v_wpos = w.xyz;
-  v_nrm = normalize(mat3(u_model) * a_pos);
-  v_uv = a_uv;
-  gl_Position = u_proj * u_view * w;
-})";
+// Planets are drawn point by point: each pixel's ray meets a perfect sphere (round at any size), wrapped in air. The
+// surface is a pair of cube maps painted once by a shader (kSurfaceMain), or an equirectangular picture, or one colour.
 const char* kPlanetFs = R"(
-uniform sampler2D u_tex;
-uniform bool u_has_tex;
-uniform vec3 u_colour, u_atmo, u_eye, u_sun_dir, u_sun_col;
-uniform float u_night;
-uniform bool u_air;            // the atmosphere shell
-uniform bool u_ldr;
-uniform int u_tonemap;
-uniform float u_exposure;
-in vec3 v_wpos;
-in vec3 v_nrm;
-in vec2 v_uv;
+#define PI 3.14159265
+uniform vec2 u_size;                // the picture in pixels
+uniform mat3 u_axes;                // the camera's right, up and forward
+uniform float u_zoom;               // 1 / tan(half the vertical field of view)
+uniform vec3 u_eye;                 // the camera from the planet's centre, in radii
+uniform mat3 u_turn;                // the world -> the planet
+uniform bool u_solid;               // the ground, or only the air around it
+uniform vec2 u_depth;               // the projection's depth terms, for a distance ahead in radii
+uniform sampler2D u_tex;            // equirectangular
+uniform samplerCube u_paint, u_height;  // painted: the colour's square root and the cloud cover; the height
+uniform int u_kind;                 // 0 one colour, 1 u_tex, 2 painted
+uniform float u_texels;             // of a face
+uniform vec3 u_colour, u_cloud, u_atmo, u_sun_dir, u_sun_col;
+uniform float u_relief, u_detail, u_night, u_thick, u_dense, u_haze;
 out vec4 o_col;
-void main() {
-  vec3 n = normalize(v_nrm);
-  vec3 v = normalize(u_eye - v_wpos);
-  float day = dot(n, u_sun_dir);
-  vec3 c;
-  float a = 1.0;
-  if (u_air) {
-    float rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.5);
-    float lit = smoothstep(-0.3, 0.35, day);
-    c = u_atmo * u_sun_col * rim * lit * 0.6;
-    a = 0.0;  // added
-  } else {
-    vec3 albedo = u_has_tex ? texture(u_tex, v_uv).rgb : u_colour;
-    float l = max(day, 0.0);
-    c = albedo / 3.14159265 * (u_sun_col * l + vec3(u_night));  // Lambert, as the models
-    float limb = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
-    c += u_atmo * u_sun_col * limb * smoothstep(-0.2, 0.4, day) * 0.25;
+float h1(vec3 p) {
+  p = fract(p * .1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x),
+                 mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+// roughness finer than the maps, as far as the picture can show it (foot: a pixel on the surface, in radii)
+float fine(vec3 n, float foot) {
+  float s = 0., f = u_texels * .30, a = 1.;
+  for (int i = 0; i < 3; i++) {
+    float w = smoothstep(.5, .16, foot * f);
+    if (w > 0.) s += a * w * (n3(n * f + float(i) * 17.) - .5);
+    f *= 2.1;
+    a *= .5;
   }
-  if (u_ldr) c = to_srgb(tone(c * u_exposure, u_tonemap));
+  return s;
+}
+float high(vec3 n, float lod, float foot) {
+  float h = textureLod(u_height, n, lod).r;
+  return h + (u_detail > 0. ? u_detail * fine(n, foot) / u_texels : 0.);
+}
+// the air between two points of the ray, x from the point nearest the centre: (light towards the camera, depth)
+vec4 air(vec3 q, vec3 d, float from, float to, float m2) {
+  const int N = 8;
+  float hs = u_thick * .22, mu = dot(d, u_sun_dir);
+  float g = .76, mie = u_haze * (1. - g * g) / pow(1. + g * g - 2. * g * mu, 1.5) * .25;
+  vec3 light = u_atmo * (.75 * (1. + mu * mu)) + mix(u_atmo, vec3(1.), .55) * mie;
+  vec4 s = vec4(0.);
+  for (int i = 0; i < N; i++) {
+    float a = float(i) / float(N), b = float(i + 1) / float(N), x = (a + b) * .5;
+    float at = to + (from - to) * x * x, wide = abs(from - to) * (b * b - a * a);
+    float r = sqrt(m2 + at * at);
+    float dn = exp(-max(r - 1., 0.) / hs) * smoothstep(1. + u_thick, 1. + u_thick * .7, r) * wide / hs * u_dense;
+    vec3 p = q + d * at;
+    float up = dot(p, u_sun_dir) / r, k = length(p - u_sun_dir * dot(p, u_sun_dir));
+    float seen = up > 0. ? 1. : smoothstep(1. - hs, 1. + hs * 4., k);
+    seen *= smoothstep(-.30, .12, up);
+    vec3 red = exp(-vec3(.25, .7, 1.5) * u_dense * exp(-max(r - 1., 0.) / hs) / (max(up, 0.) + .07));
+    s += vec4(light * red * seen, 1.) * dn;
+  }
+  return s;
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2. - u_size) / u_size.y;
+  vec3 d = normalize(u_axes * vec3(p, u_zoom));
+  float b = dot(u_eye, d);
+  vec3 q = u_eye - d * b;                     // where the ray passes nearest the centre
+  float m2 = dot(q, q), m = sqrt(m2), px = max(-b, 0.) * 2. / (u_size.y * u_zoom);
+  if (b > 0. || m > 1. + max(u_thick, px)) discard;
+  float cover = clamp((1. - m) / px + .5, 0., 1.);
+  if ((cover > .5) != u_solid) discard;
+  float into = sqrt(max(1. - m2, 0.));
+  vec3 n = normalize(q - d * into), v = -d;
+  vec3 l = u_turn * n;                        // the same point on the planet itself
+  float day = dot(n, u_sun_dir), facing = max(dot(n, v), 0.), foot = px / max(facing, .08);
+  vec3 c = u_colour;
+  float cloud = 0., lit = max(day, 0.);
+  if (u_kind == 1) c *= texture(u_tex, vec2(atan(-l.z, l.x) / (2. * PI), acos(clamp(l.y, -1., 1.)) / PI)).rgb;
+  if (u_kind == 2) {
+    vec4 t = texture(u_paint, l);
+    c *= t.rgb * t.rgb;
+    vec3 s = u_turn * u_sun_dir;
+    vec3 a = normalize(cross(l, abs(l.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(l, a);
+    float texel = 1.5708 / u_texels, e = max(texel * .8, foot * .7), lod = max(0., log2(foot / texel));
+    float h = high(l, lod, foot);
+    vec2 g = vec2(high(normalize(l + a * e), lod, foot), high(normalize(l + e2 * e), lod, foot)) - h;
+    vec3 bump = normalize(l - (a * g.x + e2 * g.y) / e * u_relief * smoothstep(0., .25, facing));
+    // the heights towards the sun throw shadows where it stands low
+    vec3 along = normalize(s - l * dot(s, l));
+    float shade = 1.;
+    for (int i = 1; i <= 5; i++) {
+      float w = texel * 1.6 * float(i * i);
+      float over = (textureLod(u_height, normalize(l + along * w), max(lod, float(i) * .5)).r - h) * u_relief - w * max(day, 0.);
+      shade = min(shade, 1. - smoothstep(0., w * .30 + texel * .4, over));
+    }
+    float rough = max(dot(bump, s), 0.) * smoothstep(-.03, .10, day) * mix(1., shade, .8);
+    if (u_detail > 0.) c *= 1. + .5 * u_detail * fine(l + 3., foot);
+    // clouds stand a little above the ground: their shadow falls away from the sun
+    float under = texture(u_paint, normalize(l + along * .004)).a;
+    cloud = t.a;
+    lit = mix(rough * (1. - .45 * under), max(mix(day, dot(bump, s), .35), 0.), cloud);
+    c = mix(c, u_cloud, cloud);
+  }
+  c = c / PI * (u_sun_col * lit + vec3(u_night));  // Lambert, as the models
+  c *= cover;
+  float a = cover;
+  if (u_thick > 0. && u_dense > 0.) {
+    float top = (1. + u_thick) * (1. + u_thick), edge = sqrt(max(top - m2, 0.));
+    vec4 front = air(q, d, -edge, -into, m2), back = cover < 1. ? air(q, d, edge, 0., m2) * (1. - cover) : vec4(0.);
+    float t1 = exp(-front.a), t2 = exp(-back.a);
+    vec3 f = front.rgb / max(front.a, 1e-5) * (1. - t1), k = back.rgb / max(back.a, 1e-5) * (1. - t2);
+    c = c * t1 + (f + k * t1) * u_sun_col / PI;
+    a = 1. - (1. - cover) * t1 * t2;
+  }
+  if (a < .002) discard;
   o_col = vec4(c, a);
+  float ahead = (-b - into) * dot(d, u_axes[2]);
+  gl_FragDepth = clamp((u_depth.x + u_depth.y / max(ahead, 1e-6)) * .5 + .5, 0., .9999999);
+})";
+// Paints a planet's surface (Enhancements/Planets/*.glsl) into one face of the two cube maps.
+const char* kSurfaceHead = R"(
+uniform int u_face;
+uniform float u_texels;
+uniform vec3 u_seed;                // moves the noise: another planet of the same kind
+uniform float u_features;           // how many times smaller everything is than on the planet the shader describes
+layout(location = 0) out vec4 o_paint;
+layout(location = 1) out float o_height;
+#define PI 3.14159265
+)";
+const char* kSurfaceMain = R"(
+void main() {
+  vec2 p = gl_FragCoord.xy / u_texels * 2. - 1.;
+  vec3 n = u_face == 0 ? vec3(1, -p.y, -p.x) : u_face == 1 ? vec3(-1, -p.y, p.x) : u_face == 2 ? vec3(p.x, 1, p.y)
+         : u_face == 3 ? vec3(p.x, -1, -p.y) : u_face == 4 ? vec3(p.x, -p.y, 1) : vec3(-p.x, -p.y, -1);
+  vec3 colour = vec3(.5);
+  float height = 0., cloud = 0.;
+  surface(normalize(n) * u_features, colour, height, cloud);
+  o_paint = vec4(sqrt(clamp(colour, 0., 1.)), clamp(cloud, 0., 1.));
+  o_height = height / u_features;
 })";
 
 const char* kLineVs = R"(
@@ -797,6 +895,9 @@ uniform float u_opacity;
 out vec4 o_col;
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
+)";
+// noise for the painted skies and planets
+const char* kNoise = R"(
 float h1(vec3 p) {
   p = fract(p * .1031);
   p += dot(p, p.zyx + 31.32);
@@ -835,6 +936,8 @@ float ridge(vec3 p, int o) {
   }
   return s;
 }
+)";
+const char* kBackdropTools = R"(
 // round star field on the sky sphere: one star at most per cell
 vec3 stars(vec3 d, float px) {
   vec3 c = vec3(0);
@@ -1126,9 +1229,6 @@ struct ModelRenderer::Impl {
   GLuint glow_fb[kLevelsGlow] = {}, glow_tex[kLevelsGlow] = {};
   int glow_w[kLevelsGlow] = {}, glow_h[kLevelsGlow] = {};
   int glow_levels = 0, glow_src_w = 0, glow_src_h = 0;
-  // planet sphere
-  GLuint sphere_vao = 0, sphere_vbo = 0, sphere_ibo = 0;
-  GLsizei sphere_count = 0;
   // lines
   GLuint line_vao = 0, line_vbo = 0;
   std::vector<float> line_data;  // x y z r g b a
@@ -1154,26 +1254,6 @@ struct ModelRenderer::Impl {
       if (max_aniso > 1) gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, std::min(16.0f, max_aniso));
     }
     return t;
-  }
-
-  void make_sphere() {
-    const int seg = 96, rings = 48;
-    std::vector<float> v;
-    std::vector<std::uint32_t> idx;
-    for (int y = 0; y <= rings; ++y)
-      for (int x = 0; x <= seg; ++x) {
-        const float th = 3.14159265f * float(y) / rings, ph = 6.2831853f * float(x) / seg;
-        const float px = std::sin(th) * std::cos(ph), py = std::cos(th), pz = -std::sin(th) * std::sin(ph);
-        const float row[kFloats] = {px, py, pz, px, py, pz, 1, 0, 0, 1, float(x) / seg, float(y) / rings, 0, 0, 1, 1, 1, 1};
-        v.insert(v.end(), row, row + kFloats);
-      }
-    for (int y = 0; y < rings; ++y)
-      for (int x = 0; x < seg; ++x) {
-        const std::uint32_t a = std::uint32_t(y * (seg + 1) + x), b = a + 1, c = a + seg + 1, d = c + 1;
-        idx.insert(idx.end(), {a, c, b, b, c, d});
-      }
-    upload_mesh(v, idx, sphere_vao, sphere_vbo, sphere_ibo);
-    sphere_count = GLsizei(idx.size());
   }
 
   void upload_mesh(const std::vector<float>& v, const std::vector<std::uint32_t>& idx, GLuint& vao, GLuint& vbo, GLuint& ibo) {
@@ -1336,7 +1416,7 @@ bool ModelRenderer::init(std::string& error) {
   const Source progs[] = {
       {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
-      {&P.planet, kPlanetVs, kPlanetFs},
+      {&P.planet, kFullVs, kPlanetFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
@@ -1357,7 +1437,6 @@ bool ModelRenderer::init(std::string& error) {
   gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
   gl.GenVertexArrays(1, &P.empty_vao);
-  P.make_sphere();
   gl.GenVertexArrays(1, &P.line_vao);
   gl.GenBuffers(1, &P.line_vbo);
   gl.BindVertexArray(P.line_vao);
@@ -1393,7 +1472,7 @@ unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h, bool 
   return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, mipmaps, false);
 }
 int ModelRenderer::load_backdrop(const std::string& source, std::string& error) {
-  const std::string fs = std::string(kBackdropHead) + "#line 1\n" + source + kBackdropMain;
+  const std::string fs = std::string(kBackdropHead) + kNoise + kBackdropTools + "#line 1\n" + source + kBackdropMain;
   Prog prog;
   prog.id = program(kFullVs, fs.c_str(), error);
   if (!prog.id) return -1;
@@ -1406,6 +1485,92 @@ void ModelRenderer::delete_backdrop(int handle) {
   if (prog.id) gl.DeleteProgram(prog.id);
   prog = Prog{};
   while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
+}
+PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, std::string& error) {
+  const std::string fs = std::string(kSurfaceHead) + kNoise + "#line 1\n" + source + kSurfaceMain;
+  Prog prog;
+  prog.id = program(kFullVs, fs.c_str(), error);
+  if (!prog.id) return {};
+  GLint draw_fb = 0, read_fb = 0, vao = 0, vp[4] = {}, box[4] = {};
+  gl.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+  gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+  gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+  gl.GetIntegerv(GL_VIEWPORT, vp);
+  gl.GetIntegerv(GL_SCISSOR_BOX, box);
+  const bool on[4] = {gl.IsEnabled(GL_SCISSOR_TEST) != 0, gl.IsEnabled(GL_DEPTH_TEST) != 0, gl.IsEnabled(GL_CULL_FACE) != 0, gl.IsEnabled(GL_BLEND) != 0};
+  PlanetSurface s;
+  s.size = size;
+  auto cube = [&](GLenum internal, GLenum format, GLenum type) {
+    GLuint t = 0;
+    gl.GenTextures(1, &t);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, t);
+    for (int f = 0; f < 6; ++f) gl.TexImage2D(GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f), 0, GLint(internal), size, size, 0, format, type, nullptr);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return t;
+  };
+  gl.ActiveTexture(GL_TEXTURE0);
+  s.paint = cube(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+  if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
+  s.height = cube(GL_R16F, GL_RED, GL_FLOAT);
+  GLuint fb = 0;
+  gl.GenFramebuffers(1, &fb);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, fb);
+  gl.Viewport(0, 0, size, size);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_CULL_FACE);
+  gl.Disable(GL_BLEND);
+  gl.Enable(GL_SCISSOR_TEST);
+  gl.UseProgram(prog.id);
+  gl.Uniform1f(prog["u_texels"], float(size));
+  set3(prog["u_seed"], seed);
+  gl.Uniform1f(prog["u_features"], features);
+  gl.BindVertexArray(p_->empty_vao);
+  const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
+  bool whole = true;
+  for (int f = 0; f < 6 && whole; ++f) {
+    const GLenum face = GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, s.paint, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, s.height, 0);
+    gl.DrawBuffers(2, both);
+    whole = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl.Uniform1i(prog["u_face"], f);
+    // in pieces, so that a slow card is never busy with one of them for long
+    for (int y = 0; y < size && whole; y += 512)
+      for (int x = 0; x < size; x += 512) {
+        gl.Scissor(x, y, 512, 512);
+        gl.DrawArrays(GL_TRIANGLES, 0, 3);
+        gl.Flush();
+      }
+  }
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw_fb));
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read_fb));
+  gl.DeleteFramebuffers(1, &fb);
+  gl.DeleteProgram(prog.id);
+  for (GLuint t : {s.paint, s.height}) {
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, t);
+    gl.GenerateMipmap(GL_TEXTURE_CUBE_MAP);
+  }
+  gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+  gl.BindVertexArray(GLuint(vao));
+  gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
+  gl.Scissor(box[0], box[1], box[2], box[3]);
+  const GLenum caps[4] = {GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND};
+  for (int k = 0; k < 4; ++k)
+    if (on[k]) gl.Enable(caps[k]);
+    else gl.Disable(caps[k]);
+  if (!whole) {
+    error = "the graphics card cannot paint into a cube map";
+    delete_surface(s);
+  }
+  return s;
+}
+void ModelRenderer::delete_surface(PlanetSurface& s) {
+  if (s.paint) gl.DeleteTextures(1, &s.paint);
+  if (s.height) gl.DeleteTextures(1, &s.height);
+  s = {};
 }
 void ModelRenderer::delete_texture(unsigned t) {
   if (t) gl.DeleteTextures(1, &t);
@@ -1949,40 +2114,69 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   }
   gl.Enable(GL_DEPTH_TEST);
   gl.DepthFunc(GL_LEQUAL);
-  // planets (opaque sphere, then the air shell added)
+  // planets, the farthest first
+  std::stable_sort(P.planets.begin(), P.planets.end(), [&](const RenderPlanet& a, const RenderPlanet& b) {
+    return enhance::length(a.position - P.cam.eye) > enhance::length(b.position - P.cam.eye);
+  });
   for (const RenderPlanet& pl : P.planets) {
-    gl.UseProgram(P.planet.id);
-    const Mat4 model = Mat4::translation(pl.position) * Mat4::rotation(Quat::axis_angle({0, 1, 0}, pl.spin)) * Mat4::scale({pl.radius, pl.radius, pl.radius});
-    set_mat4(P.planet["u_model"], model);
-    set_mat4(P.planet["u_view"], P.cam.view);
-    set_mat4(P.planet["u_proj"], P.cam.projection);
-    set3(P.planet["u_eye"], P.cam.eye);
+    if (pl.radius <= 0) continue;
+    Prog& prog = P.planet;
+    gl.UseProgram(prog.id);
+    gl.Uniform2f(prog["u_size"], float(w), float(h));
+    const Mat4& v = P.cam.view;
+    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+    gl.UniformMatrix3fv(prog["u_axes"], 1, GL_FALSE, axes);
+    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+    set3(prog["u_eye"], (P.cam.eye - pl.position) * (1 / pl.radius));
+    const Mat4 turn = Mat4::rotation(pl.rotation) * Mat4::rotation(Quat::axis_angle({0, 1, 0}, pl.spin));
+    float back[9];  // its inverse: the columns are the rotation's rows
+    for (int c = 0; c < 3; ++c)
+      for (int r = 0; r < 3; ++r) back[c * 3 + r] = turn.at(c, r);
+    gl.UniformMatrix3fv(prog["u_turn"], 1, GL_FALSE, back);
+    gl.Uniform2f(prog["u_depth"], -P.cam.projection.at(2, 2), P.cam.projection.at(2, 3) / pl.radius);
     Vec3 sd{0, 1, 0}, sc{1, 1, 1};
     if (sun) { sd = -enhance::normalized(sun->direction); sc = {sun->colour[0], sun->colour[1], sun->colour[2]}; }
-    set3(P.planet["u_sun_dir"], sd);
-    set3(P.planet["u_sun_col"], sc);
-    gl.Uniform3f(P.planet["u_colour"], pl.colour[0], pl.colour[1], pl.colour[2]);
-    gl.Uniform3f(P.planet["u_atmo"], pl.atmosphere[0], pl.atmosphere[1], pl.atmosphere[2]);
-    gl.Uniform1f(P.planet["u_night"], pl.night);
-    gl.Uniform1i(P.planet["u_has_tex"], pl.texture ? 1 : 0);
-    gl.Uniform1i(P.planet["u_tex"], 0);
-    gl.Uniform1i(P.planet["u_ldr"], 0);
+    if (enhance::length(pl.sun) > 0) sd = -enhance::normalized(pl.sun);
+    set3(prog["u_sun_dir"], sd);
+    set3(prog["u_sun_col"], sc);
+    gl.Uniform3f(prog["u_colour"], pl.colour[0], pl.colour[1], pl.colour[2]);
+    gl.Uniform3f(prog["u_cloud"], pl.cloud[0], pl.cloud[1], pl.cloud[2]);
+    gl.Uniform3f(prog["u_atmo"], pl.atmosphere[0], pl.atmosphere[1], pl.atmosphere[2]);
+    gl.Uniform1f(prog["u_thick"], pl.atmosphere_thickness);
+    gl.Uniform1f(prog["u_dense"], pl.atmosphere_density);
+    gl.Uniform1f(prog["u_haze"], pl.haze);
+    gl.Uniform1f(prog["u_night"], pl.night);
+    gl.Uniform1f(prog["u_relief"], pl.relief);
+    gl.Uniform1f(prog["u_detail"], pl.detail);
+    gl.Uniform1i(prog["u_kind"], pl.surface.paint ? 2 : pl.texture ? 1 : 0);
+    gl.Uniform1f(prog["u_texels"], float(std::max(1, pl.surface.size)));
+    gl.Uniform1i(prog["u_tex"], 0);
+    gl.Uniform1i(prog["u_paint"], 1);
+    gl.Uniform1i(prog["u_height"], 2);
     bind_texture(0, pl.texture ? pl.texture : P.white_srgb);
-    gl.Uniform1i(P.planet["u_air"], 0);
+    gl.ActiveTexture(GL_TEXTURE0 + 1);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.paint ? pl.surface.paint : P.black_cube);
+    gl.ActiveTexture(GL_TEXTURE0 + 2);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.height ? pl.surface.height : P.black_cube);
+    const GLboolean seams = gl.IsEnabled(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    gl.Enable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     gl.Disable(GL_CULL_FACE);
-    gl.BindVertexArray(P.sphere_vao);
-    gl.DrawElements(GL_TRIANGLES, P.sphere_count, GL_UNSIGNED_INT, nullptr);
-    if (pl.atmosphere_thickness > 0) {
-      const float s = pl.radius * (1 + pl.atmosphere_thickness);
-      set_mat4(P.planet["u_model"], Mat4::translation(pl.position) * Mat4::scale({s, s, s}));
-      gl.Uniform1i(P.planet["u_air"], 1);
-      gl.Enable(GL_BLEND);
-      gl.BlendFunc(GL_ONE, GL_ONE);
-      gl.DepthMask(GL_FALSE);
-      gl.DrawElements(GL_TRIANGLES, P.sphere_count, GL_UNSIGNED_INT, nullptr);
-      gl.DepthMask(GL_TRUE);
-      gl.Disable(GL_BLEND);
-    }
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.BindVertexArray(P.empty_vao);
+    // the air hides behind what is nearer, but hides nothing itself (a sun can rise through it)
+    gl.Uniform1i(prog["u_solid"], 0);
+    gl.DepthMask(GL_FALSE);
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    gl.DepthMask(GL_TRUE);
+    gl.Uniform1i(prog["u_solid"], 1);
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    gl.Disable(GL_BLEND);
+    if (!seams) gl.Disable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    gl.ActiveTexture(GL_TEXTURE0 + 1);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    gl.ActiveTexture(GL_TEXTURE0);
   }
   // models
   model_uniforms(P, q, 0, int(q.tone_map), q.exposure * P.env.exposure, shadows, false, 1, debug);

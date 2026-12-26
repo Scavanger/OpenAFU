@@ -219,7 +219,18 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       const Json& p = o["planet"];
       so.planet.radius = float(p.num("radius", 6000));
       so.planet.texture = p.str("texture");
+      so.planet.surface = p.str("surface");
+      so.planet.size = std::clamp(int(p.num("size", 2048)), 64, 4096);
+      if (p["seed"].is_number()) { const float s = float(p.num("seed", 0)); so.planet.seed = {s * 7.31f, s * -3.17f, s * 5.77f}; }
+      if (!so.planet.texture.empty() || !so.planet.surface.empty()) std::fill(so.planet.colour, so.planet.colour + 3, 1.0f);  // (a tint)
       p.vec("colour", so.planet.colour, 3) || p.vec("color", so.planet.colour, 3);
+      p.vec("cloud_colour", so.planet.cloud, 3) || p.vec("cloud_color", so.planet.cloud, 3);
+      so.planet.features = std::clamp(float(p.num("features", 1)), 0.1f, 20.0f);
+      if (float sun[3] = {}; p.vec("sun", sun, 3)) so.planet.sun = {sun[0], sun[1], sun[2]};
+      so.planet.relief = float(p.num("relief", 1));
+      so.planet.detail = float(p.num("detail", 0.5));
+      so.planet.atmosphere_density = float(p.num("atmosphere_density", 0.12));
+      so.planet.haze = float(p.num("haze", 0.3));
       p.vec("atmosphere", so.planet.atmosphere, 3);
       so.planet.atmosphere_thickness = float(p.num("atmosphere_thickness", 0));
       so.planet.spin_period = float(p.num("spin_period", 0));

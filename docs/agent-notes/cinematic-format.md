@@ -67,8 +67,16 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `rotation`: yaw (about +Y), pitch (about +X), roll (about +Z) in degrees, applied roll first.
   `orientation`: a quaternion `[x, y, z, w]` instead.
 - `emission`: levels per group pattern, multiplying `ship.json`'s (§13 of the asset contract).
-- `planet.texture`: an equirectangular PNG or JPEG in `Enhancements/Environments` (longitude
-  across, north at the top). Without one, `colour` is used.
+- `planet`: a ball drawn exactly at any size, lit by the first directional light. `texture`: an equirectangular PNG or
+  JPEG in `Enhancements/Environments` (longitude across, north at the top). `surface`: a shader in `Enhancements/Planets`
+  that paints it instead (see "Planet shaders" below). With either, `colour` tints it (1, 1, 1 if left out). With neither, the planet has that one colour.
+  - The surface: `size` (texels along a quarter of the way round, 2048; 64 to 4096. 2048 takes about 200 MB of graphics
+    memory, four times that at 4096), `seed` (a number: another planet of the same kind), `features` (how many times smaller everything on it is,
+    for close views), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
+  - The air: `atmosphere` (its colour), `atmosphere_thickness` (part of the radius, 0: none), `atmosphere_density` (how much
+    light it scatters, 0.12; the films use 0.004 to 0.02) and `haze` (its glow towards the sun).
+  - `night_light`: how bright the night side is. `sun`: the way its sunlight travels, if not the light's own (a moon with the
+    phase a shot needs). `spin_period`: seconds a turn. The object's `rotation` or `orientation` turns the planet, `scale` its radius.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
@@ -138,6 +146,15 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_progress`, `u_eye`, `u_view` (the camera's
 right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
 sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+
+## Planet shaders
+
+`Enhancements/Planets/<name>.glsl` defines `void surface(vec3 n, inout vec3 colour, inout float height, inout float cloud)` for
+the point in direction `n` from the planet's middle: the linear `colour` of the ground, the `height` in planet radii (0.005 is
+already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
+engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
+`n3`, `fbm` and `ridge`. `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
+`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world).
 
 ## Lettering
 
