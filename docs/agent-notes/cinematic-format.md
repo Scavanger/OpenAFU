@@ -85,7 +85,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
-  `fov` (vertical degrees). `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
+  `fov` (vertical degrees). `frame`: the picture's shape (width / height) the shots are composed for. In a
+  narrower window the camera opens up, so that nothing is cut off at the sides. `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
   looks along its own +Z with +Y up, and `target`, `look_at` and `roll` are ignored. Use it where a shot passes straight up or down.
 
 ## Tracks
@@ -137,7 +138,11 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 `p` in halves of the picture's height from its middle (y up), `dir` the way the camera looks there. The engine
 puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_progress`, `u_eye`, `u_view` (the camera's
 right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
-sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+sphere). `n3` reads a table (`u_lattice`) and repeats every 128 units. A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+
+A shader may also define `vec4 soft(vec2 p, vec3 dir)` for the costly parts without sharp edges, such as clouds and
+glows. It is drawn first at half size (at most 600 lines), and `backdrop` reads it with `soft_at(p)`. Keep the sum of
+noise calls small: these shaders run for every pixel, also at 3840 x 2160. For slopes, work out slowly changing parts once.
 
 ## Lettering
 

@@ -3,6 +3,7 @@
 // is marched through, so near wisps slide over far ones and hide them, and the stars light it from inside.
 // u_progress 0 to 1 flies at the cluster's brightest star, through the gas around it, until it fills the picture.
 // Places are from that star: x right, y up, z away; a picture's half height is half the distance.
+// The way there is the film's, measured picture by picture.
 const int N = 9;
 const vec4 S[N] = vec4[](vec4(0., 0., 0., 1.0), vec4(-.113, -.018, .0, .5), vec4(-.052, -.050, -.25, .6),   // place, light
                          vec4(-.037, -.082, .05, .3), vec4(.066, -.035, -.23, 1.6), vec4(.057, -.095, .0, .3),
@@ -34,25 +35,29 @@ float dust(vec2 u, float g, float px, float seed) {
   return b * exp(-dot(v, v) / (r * r) * 1.6);
 }
 // the arm: along it, across it and through it
-const vec3 A0 = vec3(-1.98, .38, 1.81), AD = vec3(.274, -.962, 0.);
+const vec3 A0 = vec3(-3.35, .38, 0.), AD = vec3(.287, -.958, 0.);
 vec3 along(vec3 p) { p -= A0; return vec3(dot(p, AD), dot(p, vec3(-AD.y, AD.x, 0.)), p.z); }
-vec3 backdrop(vec2 screen, vec3 dir) {
-  float p = u_progress, D = 1.9 - 1.68 * pow(p, 1.5);
-  vec2 goal = mix(mix(vec2(.80, .62), vec2(.40, .70), p), mix(vec2(.40, .70), vec2(.02, .06), p), p);  // the star flown at
-  vec3 ro = vec3(0., 0., -D), rd = vec3((screen - goal) * .5, 1.);
-  float px = 1. / u_size.y;
-  vec3 c = stars(normalize(vec3((screen - goal) * (.9 + .1 * D) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 2.0;
+float away() { return max(4.16 - 4.33 * u_progress, .16); }  // how far the star still is
+vec2 goal() { float p = u_progress; return vec2(1.00 - 1.03 * p + .20 * p * p, .65 - .58 * p + .25 * p * p); }  // the star flown at
+// all that is soft, worked out in a smaller picture: its light, and what it lets through of the stars behind
+vec4 soft(vec2 screen, vec3 dir) {
+  float p = u_progress, D = away();
+  vec2 to = goal();
+  vec3 ro = vec3(0., 0., -D), rd = vec3((screen - to) * .5, 1.);
 
-  // the arm, front to back
+  float px = 1. / u_size.y;
+
+  // the arm, front to back. It is so far off that the flight brings it hardly nearer
   vec3 col = vec3(0);
   float T = 1.;
-  vec3 mid = along(ro + rd * (D + A0.z));
+  float DA = 3.71 + .20 * p;
+  vec3 mid = along(vec3(rd.xy * DA, 0.));
   if (abs(mid.y) < 1.25) {
     const int K = 22;
     float dt = 1.10 / float(K);
     for (int i = 0; i < K && T > .04; i++) {
       float z = A0.z - .55 + (float(i) + .5) * dt;
-      vec3 at = ro + rd * (D + z), a = along(at);
+      vec3 at = vec3(rd.xy * (DA + z), z), a = along(at);
       vec3 q = vec3(a.x * 1.9, a.y * 3.4, a.z * 3.0);
       vec3 w = vec3(n3(q + 5.), n3(q + 14.), n3(q + 23.)) - .5;
       float y = a.y + .26 * w.x + .10 * (n3(q * 3.1) - .5);
@@ -66,7 +71,7 @@ vec3 backdrop(vec2 screen, vec3 dir) {
       float black = smoothstep(.085, .02, abs(m)) + 1.1 * smoothstep(.52, .70, ridge(q * vec3(1.3, 1.5, 1.3) + w * 2. + 70., 4)) * smoothstep(.55, .10, abs(m));
       float lit = clamp(.50 + 5.2 * (n - n2), .05, 2.1);
       vec3 hue = mix(vec3(.034, .032, .115), vec3(.105, .044, .062), smoothstep(.45, 2.1, a.x + .5 * w.y));
-      float an = float(i) * 2.4, sc = px * (D + z);
+      float an = float(i) * 2.4, sc = px * (DA + z);
       vec2 du = mat2(cos(an), sin(an), -sin(an), cos(an)) * at.xy;
       float grain = dust(du, 34., sc, float(i)) + dust(du + 7.3, 21., sc, float(i) + 40.) * 1.2;
       float d = den * body;
@@ -75,7 +80,8 @@ vec3 backdrop(vec2 screen, vec3 dir) {
       T *= keep;
     }
   }
-  c = c * mix(1., T, .85) + col;
+  vec3 arm = col;
+  float behind = mix(1., T, .85);
 
   // the blue gas, front to back
   col = vec3(0); T = 1.;
@@ -104,13 +110,20 @@ vec3 backdrop(vec2 screen, vec3 dir) {
     col += T * li * a * .95;
     T *= 1. - a * .80;
   }
-  c = c * T + col;
+  return vec4(arm * T + col, behind * T);
+}
+vec3 backdrop(vec2 screen, vec3 dir) {
+  float p = u_progress, D = away();
+  vec2 to = goal();
+  vec4 s = soft_at(screen);
+  vec3 c = stars(normalize(vec3((screen - to) * (.9 + .1 * D) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 2.0;
+  c = c * s.a + s.rgb;
 
   // the stars of the cluster: soft and warm, growing more slowly than the way to them shrinks
   for (int i = 0; i < N; i++) {
     float t = S[i].z + D;
     if (t < .04) continue;
-    vec2 v = screen - goal - S[i].xy * 2. / t;
+    vec2 v = screen - to - S[i].xy * 2. / t;
     float grow = .62 * pow(t, -.75), a = float(i) * 1.3;
     v = mat2(cos(a), sin(a), -sin(a), cos(a)) * v * vec2(1., 1.2) / grow;
     float l = dot(v, v), w = .5 + .6 * S[i].w;
@@ -118,7 +131,7 @@ vec3 backdrop(vec2 screen, vec3 dir) {
          (vec3(1., .84, .80) * 1.7 * exp(-l * 7600. / w) + vec3(.72, .55, .70) * .30 * exp(-l * 1000. / w) +
           vec3(.30, .28, .72) * .07 * exp(-l * 110. / w));
   }
-  float l = dot(screen - goal, screen - goal);
+  float l = dot(screen - to, screen - to);
   c += vec3(.34, .46, 1.) * 3. * pow(p, 16.) * (exp(-l * 7.) + .05);
   return c;
 }

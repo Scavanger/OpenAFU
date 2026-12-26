@@ -76,6 +76,7 @@ struct Gl {
   AFU_GL(void, BindTexture, (GLenum, GLuint))
   AFU_GL(void, ActiveTexture, (GLenum))
   AFU_GL(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*))
+  AFU_GL(void, TexImage3D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*))
   AFU_GL(void, TexParameteri, (GLenum, GLenum, GLint))
   AFU_GL(void, TexParameterf, (GLenum, GLenum, GLfloat))
   AFU_GL(void, TexParameterfv, (GLenum, GLenum, const GLfloat*))
@@ -157,7 +158,7 @@ bool load_gl(std::string& missing) {
 #define O(name) load_one(gl.name, "gl" #name, false, missing);
   R(GetError) R(Viewport) R(Scissor) R(ClearColor) R(ClearDepth) R(Clear) R(Enable) R(Disable) R(IsEnabled) R(DepthFunc)
   R(DepthMask) R(ColorMask) R(BlendFunc) R(BlendFuncSeparate) R(CullFace) R(FrontFace) R(PolygonMode) R(PolygonOffset)
-  R(GetIntegerv) R(GetBooleanv) R(GetFloatv) R(GenTextures) R(DeleteTextures) R(BindTexture) R(ActiveTexture) R(TexImage2D) R(TexParameteri)
+  R(GetIntegerv) R(GetBooleanv) R(GetFloatv) R(GenTextures) R(DeleteTextures) R(BindTexture) R(ActiveTexture) R(TexImage2D) R(TexImage3D) R(TexParameteri)
   R(TexParameterf) R(TexParameterfv) R(PixelStorei) R(GenerateMipmap) R(CreateShader) R(DeleteShader) R(ShaderSource)
   R(CompileShader) R(GetShaderiv) R(GetShaderInfoLog) R(CreateProgram) R(DeleteProgram) R(AttachShader) R(BindAttribLocation)
   R(LinkProgram) R(GetProgramiv) R(GetProgramInfoLog) R(UseProgram) R(GetUniformLocation) R(Uniform1i) R(Uniform1f) R(Uniform2f)
@@ -794,6 +795,8 @@ uniform mat3 u_view;            // its right, up and forward
 uniform float u_zoom;           // 1 / tan(half the vertical field of view)
 uniform vec3 u_sun;             // the way to the sun
 uniform float u_opacity;
+uniform sampler3D u_lattice;    // h1 at whole numbers, -64 to 63 each way, repeating
+uniform sampler2D u_soft;       // soft()'s picture, if the shader has one
 out vec4 o_col;
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
@@ -807,14 +810,12 @@ vec3 h3(vec3 p) {
   p += dot(p, p.yxz + 33.33);
   return fract((p.xxy + p.yxx) * p.zyx);
 }
-float n3(vec3 x) {
-  vec3 i = floor(x), f = fract(x);
+float n3(vec3 x) {  // (the card blends the eight corners: one look-up instead of eight hashes)
+  vec3 i = floor(x), f = x - i;
   f = f * f * f * (f * (f * 6. - 15.) + 10.);
-  return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x),
-                 mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y),
-             f.z);
+  return textureLod(u_lattice, (i + f + .5) / 128., 0.).r;
 }
+vec4 soft_at(vec2 p) { return textureLod(u_soft, vec2(p.x * u_size.y / u_size.x, p.y) * .5 + .5, 0.); }
 const mat3 Q = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
 float fbm(vec3 p, int o) {
   float a = .5, s = 0.;
@@ -869,6 +870,23 @@ void main() {
   vec3 c = max(backdrop(p, normalize(u_view * vec3(p, u_zoom))), 0.0);
   o_col = vec4(c * u_opacity, cover * u_opacity);  // (colour already weighed by cover)
 })";
+
+// The shader's soft part (vec4 soft(vec2 p, vec3 dir)), drawn first into a smaller picture that soft_at() reads.
+const char* kBackdropSoftMain = R"(
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2.0 - u_size) / u_size.y;
+  o_col = max(soft(p, normalize(u_view * vec3(p, u_zoom))), 0.0);
+})";
+constexpr int kLattice = 128;  // (as in kBackdropHead)
+
+// kBackdropHead's h1
+float lattice_value(float x, float y, float z) {
+  auto fract = [](float v) { return v - std::floor(v); };
+  float a = fract(x * .1031f), b = fract(y * .1031f), c = fract(z * .1031f);
+  const float d = a * (c + 31.32f) + b * (b + 31.32f) + c * (a + 31.32f);
+  a += d, b += d, c += d;
+  return fract((a + b) * c);
+}
 
 GLuint compile(GLenum type, const char* body, std::string& error) {
   const std::string src = std::string("#version 330 core\n") + kCommon + body;
@@ -1087,7 +1105,11 @@ struct ModelRenderer::Impl {
   std::vector<RenderPlanet> planets;
   std::vector<RenderFlare> flares;
   std::vector<RenderBackdrop> backdrops;
-  std::vector<Prog> backdrop_progs;  // by handle (id 0: deleted)
+  struct BackdropProg { Prog main, soft; };  // (soft.id 0: the shader has no soft part)
+  std::vector<BackdropProg> backdrop_progs;  // by handle (main.id 0: deleted)
+  GLuint lattice = 0;                // the backdrops' noise
+  int soft_w = 0, soft_h = 0;        // the backdrops' soft parts
+  GLuint soft_fb = 0, soft_tex = 0;
   // HDR targets
   int hdr_w = 0, hdr_h = 0, hdr_samples = 0;
   GLuint msaa_fb = 0, msaa_colour = 0, msaa_depth = 0, resolve_fb = 0, resolve_tex = 0;
@@ -1291,6 +1313,38 @@ struct ModelRenderer::Impl {
     return true;
   }
 
+  void make_lattice() {
+    if (lattice) return;
+    std::vector<std::uint16_t> v(std::size_t(kLattice) * kLattice * kLattice);
+    auto at = [](int k) { return float(k < kLattice / 2 ? k : k - kLattice); };
+    std::size_t n = 0;
+    for (int z = 0; z < kLattice; ++z)
+      for (int y = 0; y < kLattice; ++y)
+        for (int x = 0; x < kLattice; ++x) v[n++] = std::uint16_t(lattice_value(at(x), at(y), at(z)) * 65535.0f + 0.5f);
+    gl.GenTextures(1, &lattice);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_3D, lattice);
+    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    gl.TexImage3D(GL_TEXTURE_3D, 0, GL_R16, kLattice, kLattice, kLattice, 0, GL_RED, GL_UNSIGNED_SHORT, v.data());
+    gl.TexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    for (const GLenum side : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) gl.TexParameteri(GL_TEXTURE_3D, side, GL_REPEAT);
+    gl.BindTexture(GL_TEXTURE_3D, 0);
+  }
+
+  // Half the picture's size, and never more than 600 high: what is drawn here has no sharp edges.
+  bool soft_target(int w, int h) {
+    const int sh = std::max(1, std::min(h / 2, 600)), sw = std::max(1, int(std::int64_t(w) * sh / h));
+    if (sw == soft_w && sh == soft_h && soft_fb) return true;
+    if (soft_fb) { gl.DeleteFramebuffers(1, &soft_fb); gl.DeleteTextures(1, &soft_tex); }
+    soft_w = sw, soft_h = sh;
+    gl.GenFramebuffers(1, &soft_fb);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, soft_fb);
+    soft_tex = make_tex(sw, sh, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, soft_tex, 0);
+    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  }
+
   bool shadow_target(int size) {
     if (size == shadow_size && shadow_fb) return true;
     if (shadow_fb) { gl.DeleteFramebuffers(1, &shadow_fb); gl.DeleteTextures(1, &shadow_tex); }
@@ -1393,19 +1447,25 @@ unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h, bool 
   return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, mipmaps, false);
 }
 int ModelRenderer::load_backdrop(const std::string& source, std::string& error) {
-  const std::string fs = std::string(kBackdropHead) + "#line 1\n" + source + kBackdropMain;
-  Prog prog;
-  prog.id = program(kFullVs, fs.c_str(), error);
-  if (!prog.id) return -1;
+  const std::string fs = std::string(kBackdropHead) + "#line 1\n" + source;
+  Impl::BackdropProg prog;
+  prog.main.id = program(kFullVs, (fs + kBackdropMain).c_str(), error);
+  if (!prog.main.id) return -1;
+  if (source.find("vec4 soft(") != std::string::npos) {
+    prog.soft.id = program(kFullVs, (fs + kBackdropSoftMain).c_str(), error);
+    if (!prog.soft.id) { gl.DeleteProgram(prog.main.id); return -1; }
+  }
+  p_->make_lattice();
   p_->backdrop_progs.push_back(std::move(prog));
   return int(p_->backdrop_progs.size()) - 1;
 }
 void ModelRenderer::delete_backdrop(int handle) {
   if (handle < 0 || std::size_t(handle) >= p_->backdrop_progs.size()) return;
-  Prog& prog = p_->backdrop_progs[std::size_t(handle)];
-  if (prog.id) gl.DeleteProgram(prog.id);
-  prog = Prog{};
-  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
+  Impl::BackdropProg& prog = p_->backdrop_progs[std::size_t(handle)];
+  if (prog.main.id) gl.DeleteProgram(prog.main.id);
+  if (prog.soft.id) gl.DeleteProgram(prog.soft.id);
+  prog = Impl::BackdropProg{};
+  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().main.id) p_->backdrop_progs.pop_back();
 }
 void ModelRenderer::delete_texture(unsigned t) {
   if (t) gl.DeleteTextures(1, &t);
@@ -1925,21 +1985,43 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   // painted skies, over the stars
   for (const RenderBackdrop& b : P.backdrops) {
     if (b.shader < 0 || std::size_t(b.shader) >= P.backdrop_progs.size() || b.opacity <= 0) continue;
-    Prog& prog = P.backdrop_progs[std::size_t(b.shader)];
-    if (!prog.id) continue;
-    gl.UseProgram(prog.id);
-    gl.Uniform2f(prog["u_size"], float(w), float(h));
-    gl.Uniform1f(prog["u_progress"], b.progress);
-    set3(prog["u_eye"], P.cam.eye);
-    const Mat4& v = P.cam.view;
-    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
-    gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
-    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
-    set3(prog["u_sun"], enhance::normalized(b.sun));
-    gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+    Impl::BackdropProg& both = P.backdrop_progs[std::size_t(b.shader)];
+    if (!both.main.id) continue;
+    auto use = [&](Prog& prog, int pw, int ph) {
+      gl.UseProgram(prog.id);
+      gl.Uniform2f(prog["u_size"], float(pw), float(ph));
+      gl.Uniform1f(prog["u_progress"], b.progress);
+      set3(prog["u_eye"], P.cam.eye);
+      const Mat4& v = P.cam.view;
+      const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+      gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
+      gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+      set3(prog["u_sun"], enhance::normalized(b.sun));
+      gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+      gl.Uniform1i(prog["u_lattice"], 0);
+      gl.Uniform1i(prog["u_soft"], 1);
+      gl.ActiveTexture(GL_TEXTURE0);
+      gl.BindTexture(GL_TEXTURE_3D, P.lattice);
+    };
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_CULL_FACE);
     gl.DepthMask(GL_FALSE);
+    if (both.soft.id) {
+      if (!P.soft_target(w, h)) {
+        gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+        continue;
+      }
+      gl.BindFramebuffer(GL_FRAMEBUFFER, P.soft_fb);
+      gl.Viewport(0, 0, P.soft_w, P.soft_h);
+      gl.Disable(GL_BLEND);
+      use(both.soft, P.soft_w, P.soft_h);
+      gl.BindVertexArray(P.empty_vao);
+      gl.DrawArrays(GL_TRIANGLES, 0, 3);
+      gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+      gl.Viewport(0, 0, w, h);
+    }
+    use(both.main, w, h);
+    bind_texture(1, both.soft.id ? P.soft_tex : P.black);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl.BindVertexArray(P.empty_vao);

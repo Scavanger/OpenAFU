@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New Cutscenes** now also play with a language pack that has subtitles, such as the German one. The subtitles show over the new pictures. Until now the original film played instead.
+- **New Cutscenes**: the title sequence runs much more smoothly, above all the nebula, the comet and the ringed planet at its start.
+- **New Cutscenes**: the camera in the title sequence and the five warp sequences now follows the original films, in smooth, even moves. The ship no longer stretches as it goes to warp, and the flash comes where and when it does in the film.
 - Starbases repair the ship again. Flying to Starbase 45 or Starbase 131 now plays the docking film, brings the starbase on the viewer and repairs every system, as in the original. OpenAFU had taken the starbase for an ordinary star system and only went into orbit. Tactical shows the starbase while the ship is there.
 
 ## 0.3.2-alpha

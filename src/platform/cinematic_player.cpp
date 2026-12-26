@@ -184,10 +184,24 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   q.samples = std::max(1, options.samples);
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts
   int x = 0, y = 0, pw = 0, ph = 0;
+  unsigned overlay = 0;  // the subtitle that shows now (a texture; 0: none)
   auto draw = [&](double t) {
+    if (film_options.overlay && film_options.overlay_changed && film_options.overlay_changed(std::uint64_t(t * 1000))) {
+      renderer_->delete_texture(overlay);
+      std::vector<std::uint8_t> rgba;
+      int ow = 0, oh = 0;
+      overlay = film_options.overlay(rgba, ow, oh) ? renderer_->texture_rgba(rgba.data(), ow, oh, false, true, false) : 0;
+    }
     const unsigned target = screen.begin(w, h);
     SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
     view.draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, options.shadows);
+    if (overlay) {  // over the largest 4:3 screen in the middle of the window: where and as large as on the film
+      const float sw = std::min(float(w), float(h) * 4 / 3), sh = sw * 3 / 4;
+      const float x0 = (float(w) - sw) / 2, y0 = (float(h) - sh) / 2, x1 = x0 + sw, y1 = y0 + sh;
+      auto v = [](float px, float py, float u, float s) { return ModelRenderer::Vertex2D{px, py, u, s, 1, 1, 1, 1}; };
+      renderer_->draw_2d_at(target, 0, 0, w, h,
+                            {v(x0, y0, 0, 0), v(x1, y0, 1, 0), v(x0, y1, 0, 1), v(x1, y0, 1, 0), v(x1, y1, 1, 1), v(x0, y1, 0, 1)}, overlay, true);
+    }
     screen.end();
   };
   draw(0);
@@ -242,6 +256,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   result.ms = (SDL_GetTicksNS() - start) / 1000000;
   if (sound) SDL_DestroyAudioStream(sound);
   SDL_GL_SetSwapInterval(interval);
+  renderer_->delete_texture(overlay);
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", pictures, double(result.ms) / 1000.0);

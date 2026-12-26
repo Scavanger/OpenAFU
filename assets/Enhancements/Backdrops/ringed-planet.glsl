@@ -2,11 +2,11 @@
 // A red planet of rock and fire with banded rings (radius 1 at the origin, rings in the xz plane), and its dark moon.
 // u_progress: the small sun has set by .35, and the moon, passed by then, is gone after .4.
 // The camera is placed in planet radii. The engine's own stars show behind it.
-const vec3 P = vec3(0), MO = vec3(1.3141, -1.2184, -3.6839);
-const float MR = 1.30;
-const vec3 MSUN = vec3(0.8595, -0.2413, 0.4506);  // the light on the moon comes from behind it
+const vec3 P = vec3(0), MO = vec3(0.3294, -0.3462, -4.3265);
+const float MR = 0.7790;
+const vec3 MSUN = vec3(0.7585, 0.2870, 0.5850);  // the light on the moon comes from behind it
 // where the small red sun stands in the sky (the light itself comes from u_sun)
-const vec3 DISC = vec3(0.4052, -0.9065, -0.1188);
+const vec3 DISC = vec3(0.5160, -0.5412, 0.6640);
 const vec3 RN = vec3(0., 1., 0.);
 // <fires>
 const int NF = 23;
@@ -26,11 +26,12 @@ vec3 lava(vec3 n) {
     f += FC[i].w * exp(-k * 1.25);
     wide += FC[i].w * exp(-k * .28);
   }
-  float fine = fbm(n * 21. + w * 4., 5), mid = fbm(n * 8. + w * 2. + 31., 5);
+  float fine = wide > .01 ? fbm(n * 21. + w * 4., 5) : 0., mid = fbm(n * 8. + w * 2. + 31., 5);
   float heart = smoothstep(.36, 1.05, f * (.35 + 1.35 * fine) + .3 * (mid - .47));
   float ragged = smoothstep(.16, .55, f * (.25 + 1.6 * mid) * (.35 + 1.4 * fine));
-  float sp = smoothstep(.66, .90, n3(n * vec3(86., 100., 86.) + w * 5.)) * smoothstep(.22, .60, wide) *
-             smoothstep(.45, .60, n3(n * 19. + 9.));
+  float sp = 0.;
+  if (wide > .22) sp = smoothstep(.66, .90, n3(n * vec3(86., 100., 86.) + w * 5.)) * smoothstep(.22, .60, wide) *
+                       smoothstep(.45, .60, n3(n * 19. + 9.));
   return vec3(.40, .006, .010) * ragged * .75 + vec3(1., .018, .026) * heart * 1.15 + vec3(1., .03, .02) * sp * .65 +
          vec3(.16, .003, .004) * wide * (.2 + 1.2 * mid) * .30 +
          vec3(.075, .002, .002) * smoothstep(.45, .75, fbm(n * vec3(2.2, 4.4, 2.2) + 71., 5)) * .55 +
@@ -38,7 +39,9 @@ vec3 lava(vec3 n) {
 }
 float seg(float r, float a, float b) { return smoothstep(a - .006, a + .006, r) * smoothstep(b + .006, b - .006, r); }
 // the bands, read off the frame at 28 s, from the inside out
+// (drawn from 1.42 to 2.62, and stretched to where the film has them: 1.685 to 2.766)
 vec4 bands(float r) {
+  r = 1.42 + (r - 1.6850) * 1.1097;
   const vec3 L = vec3(.150, .112, .145), P = vec3(.165, .092, .090), O = vec3(.215, .066, .012),
              B = vec3(.120, .036, .014);
   vec4 c = vec4(0);
@@ -62,7 +65,7 @@ vec4 rings(vec3 o, vec3 d, out float t) {
   if (t < 0.) return vec4(0);
   vec3 p = o + d * t;
   float r = length(p);
-  if (r < 1.4 || r > 2.64) return vec4(0);
+  if (r < 1.665 || r > 2.786) return vec4(0);
   vec4 b = bands(r);
   float sh = 1.;
   float bb = dot(p, u_sun);
@@ -71,16 +74,17 @@ vec4 rings(vec3 o, vec3 d, out float t) {
   vec3 c = b.rgb * min(1.1, .26 + 1.75 * abs(d.y)) * (.92 + .16 * gr) * sh * (.80 + .35 * smoothstep(-2.6, 2.6, -p.x));
   return vec4(c * b.a, b.a);
 }
-float dents(vec3 n, float g) {  // a few worn craters
-  vec3 q = n * g, i = floor(q);
-  float s = 0.;
+// a few worn craters: how their height changes along x, y and z
+vec3 dents(vec3 n, float g) {
+  vec3 q = n * g, i = floor(q), s = vec3(0.);
   for (int k = 0; k < 27; k++) {
-    vec3 j = i + vec3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1), h = h3(j + 17.);
-    if (h1(j + 5.) > .45) continue;
-    float r = .14 + .26 * h.x * h.y, m = length(q - j - h) / r;
-    s += r * (m < 1. ? (m * m - 1.) * .6 : 0.) + r * .25 * exp(-pow((m - 1.) * 4.5, 2.));
+    vec3 c = vec3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1), j = i + c, away = max(max(j - q, q - j - 1.), 0.);
+    if (dot(away, away) > .42 || h1(j + 5.) > .45) continue;  // (out of reach, or no crater here)
+    vec3 h = h3(j + 17.), v = q - j - h;
+    float r = .14 + .26 * h.x * h.y, l = max(length(v), 1e-4), m = l / r, w = (m - 1.) * 4.5;
+    s += v / l * ((m < 1. ? 1.2 * m : 0.) - 2.25 * w * exp(-w * w));
   }
-  return s / g;
+  return s;
 }
 // <plains>
 const int NP = 7;
@@ -93,19 +97,17 @@ float high(vec3 n) {  // the moon's rough country, 0 on the plains
   return f;
 }
 float hills(vec3 n, float g) { return smoothstep(.40, .72, n3(n * g)) / g; }  // crowded lumps, 1/g across
+// The heights of the ground, for its slopes: what changes only slowly (rough) is worked out once for a point,
+// and the craters give their slopes themselves.
 // the moon: smooth plains between crowded, broken hills
-float mh(vec3 n) {
-  float r = high(n);
+float mh(vec3 n, float rough) {
   vec3 q = n + .012 * (vec3(n3(n * 23.), n3(n * 23. + 7.), n3(n * 23. + 13.)) - .5);
-  return (.03 + .97 * r) * (hills(q, 41.) * .55 + hills(q + 3., 73.) * 1.15 + hills(q + 7., 131.) * 1.0) * (.35 + .95 * smoothstep(.35, .60, n3(n * 15. + 2.))) + .0022 * fbm(n * 9., 4) +
-         dents(n, 7.) * .05;
+  return rough * (hills(q, 41.) * .55 + hills(q + 3., 73.) * 1.15 + hills(q + 7., 131.) * 1.0) * (.35 + .95 * smoothstep(.35, .60, n3(n * 15. + 2.)));
 }
 // the planet's lit side: the same, finer, with small craters
-float rug(vec3 n) {
+float rug(vec3 n, float rough) {
   vec3 q = n + .010 * (vec3(n3(n * 23.), n3(n * 23. + 7.), n3(n * 23. + 13.)) - .5);
-  float r = smoothstep(.36, .60, fbm(n * 3.1 + 5., 4));
-  return (.25 + .75 * r) * (hills(q, 33.) * .45 + hills(q + 3., 58.) * .8 + hills(q + 7., 104.) * .9) + .0025 * fbm(n * 9., 5) +
-         dents(n, 11.) * .22 + dents(n + 5., 23.) * .28;
+  return rough * (hills(q, 33.) * .45 + hills(q + 3., 58.) * .8 + hills(q + 7., 104.) * .9);
 }
 vec3 backdrop(vec2 u, vec3 d) {
   vec3 o = u_eye;
@@ -113,8 +115,10 @@ vec3 backdrop(vec2 u, vec3 d) {
   vec3 c = vec3(0.);
   cover = 0.;
   float ds = acos(clamp(dot(d, DISC), -1., 1.));
+  if (u_progress < .35) cover = smoothstep(.057, .044, ds);  // (no star shines through the sun)
   c += (1. - smoothstep(.22, .35, u_progress)) * (vec3(1., .075, .045) * (1.25 * smoothstep(.057, .044, ds) + .35 * exp(-ds * 26.)) + vec3(.8, .32, .12) * smoothstep(.040, .0, ds));
-  vec2 hp = sph(o, d, 1.);
+  vec2 hp = sph(o, d, 1.), hm = u_progress < .4 ? sph(o - MO, d, MR) : vec2(-1.);
+  if (hm.x > 0.) hp.x = -1.;  // (the moon stands before the planet)
   float tr;
   vec4 rg = rings(o, d, tr);
   if (rg.a > 0. && (hp.x < 0. || tr > hp.x)) {
@@ -126,8 +130,10 @@ vec3 backdrop(vec2 u, vec3 d) {
     vec3 n = normalize(o + d * hp.x);
     vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
     float e = max(.0016, px * hp.x * .7);
-    float h = rug(n);
-    vec3 nn = normalize(n - (a * (rug(normalize(n + a * e)) - h) + b * (rug(normalize(n + b * e)) - h)) / e * .8 * smoothstep(-.05, .40, dot(n, -d)));
+    float rough = .25 + .75 * smoothstep(.36, .60, fbm(n * 3.1 + 5., 4)), h = rug(n, rough);
+    vec3 dd = dents(n, 11.) * .22 + dents(n + 5., 23.) * .28;
+    vec3 nn = normalize(n - (a * ((rug(normalize(n + a * e), rough) - h) / e + dot(dd, a)) + b * ((rug(normalize(n + b * e), rough) - h) / e + dot(dd, b))) *
+                                .8 * smoothstep(-.05, .40, dot(n, -d)));
     float g0 = dot(n, u_sun);
     float l = max(dot(nn, u_sun), 0.) * smoothstep(-.06, .30, g0);
     float rs = 1.;
@@ -144,17 +150,18 @@ vec3 backdrop(vec2 u, vec3 d) {
     c += vec3(1., .03, .02) * (exp(-(m - 1.) * 45.) * .006);
   }
   if (rg.a > 0. && hp.x > 0. && tr < hp.x) c = c * (1. - .42 * rg.a) + rg.rgb * .75;
-  vec2 hm = sph(o - MO, d, MR);
-  if (hm.x > 0. && u_progress < .4) {
+  if (hm.x > 0.) {
     cover = 1.;
     vec3 n = normalize(o + d * hm.x - MO);
     vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
     float e = max(.0012, px * hm.x * .6);
-    float h = mh(n);
-    vec3 nn = normalize(n - (a * (mh(normalize(n + a * e)) - h) + b * (mh(normalize(n + b * e)) - h)) / e * .62 * smoothstep(-.05, .40, dot(n, -d)));
+    float r = high(n), rough = .03 + .97 * r, h = mh(n, rough);
+    vec3 dd = dents(n, 7.) * .05;
+    vec3 nn = normalize(n - (a * ((mh(normalize(n + a * e), rough) - h) / e + dot(dd, a)) + b * ((mh(normalize(n + b * e), rough) - h) / e + dot(dd, b))) *
+                                .62 * smoothstep(-.05, .40, dot(n, -d)));
     // dim, bluish light from the camera's side shows its relief; the sun only catches its far edge
     vec3 L = normalize(MSUN - d * 1.5 * dot(MSUN, d));
-    float r = high(n), l = max(dot(nn, L), 0.), flat_ = max(dot(n, L), 0.);
+    float l = max(dot(nn, L), 0.), flat_ = max(dot(n, L), 0.);
     float sun = smoothstep(.0, .30, dot(normalize(n + .35 * nn), MSUN)) * smoothstep(-.02, .12, dot(n, MSUN));
     vec3 al = mix(vec3(.046, .046, .076), vec3(.040, .033, .046), r * .75);
     al = mix(al, vec3(.050, .036, .040), .6 * smoothstep(.50, .66, fbm(n * 3.4 + 40., 4))) * mix(1., .70 + .6 * n3(n * 41. + 3.), r) * mix(1., .80, r * smoothstep(.40, .64, fbm(n * 8. + 61., 4)));
