@@ -224,6 +224,11 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       f.vertical = o.flare.vertical * o.scale.y;
       f.horizontal = o.flare.horizontal * o.scale.x;
       f.beam = o.flare.beam;
+      if (o.flare.disc) {  // the disc shines as soon as it is there; the brightness is its glare's
+        f.disc = o.flare.brightness > 0;
+        f.glare = o.flare.brightness;
+        for (int k = 0; k < 3; ++k) f.colour[k] = f.disc ? o.flare.colour[k] : 0;
+      }
       r.add(f);
       continue;
     }

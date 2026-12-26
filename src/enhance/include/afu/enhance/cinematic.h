@@ -62,6 +62,7 @@ struct SceneFlare {
   float vertical = 0.6f;         // the spikes' lengths, also as parts of the picture's height
   float horizontal = 0.2f;
   bool beam = false;             // the show's burst: a tall, soft shaft of light and a fan of rays, instead of a star
+  bool disc = false;             // a sun: `size` is its radius, brightness that of its glare
 };
 
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).

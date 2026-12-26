@@ -253,6 +253,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.flare.vertical = float(f.num("vertical", 0.6));
       so.flare.horizontal = float(f.num("horizontal", 0.2));
       so.flare.beam = f.num("beam", 0) > 0;
+      so.flare.disc = f.num("disc", 0) > 0;
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];

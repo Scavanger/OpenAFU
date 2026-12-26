@@ -80,6 +80,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
     phase a shot needs). `spin_period`: seconds a turn. The object's `rotation` or `orientation` turns the planet, `scale` its radius.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
+  `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
+  as far as `vertical` and `horizontal`) that lies over everything; animate the brightness with the part of the disc in sight.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.

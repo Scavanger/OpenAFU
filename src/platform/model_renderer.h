@@ -112,6 +112,8 @@ struct RenderFlare {
   float colour[3] = {1, 1, 1};   // linear, brightness included
   float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
   bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
+  bool disc = false;             // a sun: a blinding disc that a planet's edge can cut, in a glare that it cannot
+  float glare = 1;               // of a disc: how strong the glare is
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.

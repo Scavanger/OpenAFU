@@ -633,6 +633,8 @@ out vec4 o_col;
 uniform vec3 u_colour;
 uniform float u_size, u_vertical, u_horizontal;
 uniform bool u_beam;
+uniform int u_sun;                      // 1 the disc of a sun, 2 its glare
+uniform float u_glare;
 float spike(float along, float across, float reach, float width) {
   float t = 1.0 - clamp(abs(along) / max(reach, 1e-4), 0.0, 1.0);
   float w = width * (0.12 + 0.88 * t * t);
@@ -658,7 +660,24 @@ vec3 beam() {
   float most = max(u_colour.r, max(u_colour.g, u_colour.b));
   return (u_colour * haze + mix(u_colour, vec3(most), 0.75) * core) * edge.x * edge.y;
 }
+// a sun as a camera sees it: far too bright for the picture, with a glare that thins out quickly and very faint, uneven rays
+vec3 sun() {
+  float r = length(v_p) / u_size, most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  if (u_sun == 1) {
+    float soft = fwidth(r), edge = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);
+    float mid = sqrt(max(1.0 - r * r, 0.0));
+    return mix(u_colour, vec3(most), 0.55 + 0.35 * mid) * (6.0 + 12.0 * mid) * edge;    // darker and redder towards its edge
+  }
+  float a = atan(v_p.y, v_p.x), rays = 0.0;
+  for (int i = 0; i < 4; ++i) rays += pow(abs(cos(a * (3.0 + 2.0 * float(i)) + float(i * i) * 1.7 + 0.6)), 22.0) * (0.42 - 0.07 * float(i));
+  float x = max(r, 0.6);
+  float near = 1.15 * exp(-(r - 1.0) * 0.95), halo = 0.72 / (1.0 + x * x * 0.50), wide = 0.040 * exp(-r * 0.085);
+  float ray = 0.15 * rays * exp(-r * 0.21) * smoothstep(0.8, 2.6, r);
+  vec2 rim = smoothstep(vec2(1.0), vec2(0.55), abs(v_p) / vec2(u_horizontal, u_vertical));
+  return (mix(u_colour, vec3(most), 0.40) * min(near, 1.6) + u_colour * (halo + wide + ray)) * u_glare * rim.x * rim.y;
+}
 void main() {
+  if (u_sun > 0) { o_col = vec4(sun(), 1.0); return; }
   if (u_beam) { o_col = vec4(beam(), 1.0); return; }
   float r2 = dot(v_p, v_p) / (u_size * u_size);
   float k = 3.0 * exp(-r2) + 0.30 / (1.0 + r2) * exp(-r2 * 0.05);
@@ -2281,12 +2300,20 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1f(P.flare["u_vertical"], f.vertical);
     gl.Uniform1f(P.flare["u_horizontal"], f.horizontal);
     gl.Uniform1i(P.flare["u_beam"], f.beam);
+    gl.Uniform1i(P.flare["u_sun"], f.disc ? 1 : 0);
+    gl.Uniform1f(P.flare["u_glare"], f.glare);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE);
     gl.DepthMask(GL_FALSE);
     gl.BindVertexArray(P.empty_vao);
     gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (f.disc) {  // the glare arises in the camera: it lies over everything
+      gl.Uniform1i(P.flare["u_sun"], 2);
+      gl.Disable(GL_DEPTH_TEST);
+      gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      gl.Enable(GL_DEPTH_TEST);
+    }
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   }
