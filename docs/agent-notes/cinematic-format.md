@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`) and Shonoisho Epsilon VI (`5tharriv.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`) and Allanor (`admarriv.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -20,6 +20,11 @@ In `5tharriv` the camera stands still at the origin and only tilts down (22.7 de
 as one with the stars), while the ship flies past it in a straight line at 32 to 40 m a film picture without turning. `match_camera.py`
 does not fit such a shot: the ship soon gets too small. Its line, attitude and speed were found from the ship's extents in all pictures at once.
 Our model's nacelles stand a little closer together than the film ship's. `gas-giant.glsl` lays its clouds out on a map (`chart`) of that still sky.
+In `admarriv` the camera flies past in a straight line at an even speed and turns after the ship. Its turn was measured from the stars, and
+its way from the edges of planet and moon (the planet grows from 18.2 to 20.9 degrees to each side). The scene keeps the camera at the origin:
+`sky.progress` moves the eye past planet and moon in `allanor.glsl`, in radii of the planet, and the ship's track is relative to the camera.
+The ship was fitted by its extents, the ends of its saucer and a few marks, with place and attitude as smooth curves: it gathers speed and is some
+12 km away at the end. The film's lamp stands close to the planet, so less than half of it is lit (`DAWN`). The blue light on the ship's stern is a point light whose `position` track rides along with the ship.
 
 ## Coordinates and units
 

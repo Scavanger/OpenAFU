@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **New Cutscenes**: the arrivals at Horst III and at Shonoisho Epsilon VI are drawn anew too: the high-detail Enterprise over the brown planet, and flying off below the gas giant. The camera is that of the original films.
+- **New Cutscenes**: the arrivals at Horst III, at Shonoisho Epsilon VI and at Allanor are drawn anew too: the high-detail Enterprise over the brown planet, flying off below the gas giant, and passing close by on its way to the green planet and its moon. The camera is that of the original films.
 - New under **Enhancements → Display**: **Scene Resolution** sets how many lines the new cutscenes are drawn with (full, 1440, 1080 or 720) before they are enlarged to the screen. Fewer lines run smoother and spare the graphics card. Lettering and subtitles stay sharp.
 - **New Cutscenes** ask less of the graphics card: the ships' soft shadows are worked out faster and look the same.
 - **New Cutscenes** now also play with a language pack that has subtitles, such as the German one. The subtitles show over the new pictures. Until now the original film played instead.
