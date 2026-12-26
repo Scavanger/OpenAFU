@@ -278,12 +278,13 @@ static void planet_tests() {
     {"id":"plain","planet":{"radius":10}},
     {"id":"moon","rotation":[90,0,0],"planet":{"radius":5,"surface":"moon.glsl","size":99999,"seed":2,"features":0,"sun":[0,0,-1],
       "relief":0.5,"detail":0.25,"atmosphere_density":0.01,"haze":0.2,"cloud_colour":[0.1,0.2,0.3]}},
-    {"id":"tinted","planet":{"surface":"moon.glsl","colour":[0.5,0.25,1]}}]})", j, err));
+    {"id":"tinted","planet":{"surface":"moon.glsl","colour":[0.5,0.25,1],"close":{"at":[0,0,2],"spread":200}}}]})", j, err));
   CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
   const ScenePlanet &plain = sc.objects[0].planet, &moon = sc.objects[1].planet;
   CHECK(plain.surface.empty() && near(plain.colour[0], 0.4f) && plain.features == 1 && length(plain.sun) == 0);
   CHECK(moon.surface == "moon.glsl" && moon.size == 4096 && near(moon.features, 0.1f) && moon.sun.z == -1 && length(moon.seed) > 0);
   CHECK(moon.colour[0] == 1 && moon.colour[2] == 1 && near(sc.objects[2].planet.colour[1], 0.25f));  // painted: not tinted unless asked
+  CHECK(plain.close_spread == 0 && sc.objects[2].planet.close_at.z == 2 && sc.objects[2].planet.close_spread == 60 && sc.objects[2].planet.close_size == 4096);
   CHECK(near(moon.relief, 0.5f) && near(moon.detail, 0.25f) && near(moon.atmosphere_density, 0.01f) && near(moon.haze, 0.2f) && near(moon.cloud[2], 0.3f));
   SceneState st;
   evaluate(sc, 1, st);

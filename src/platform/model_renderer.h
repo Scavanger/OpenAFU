@@ -81,6 +81,11 @@ struct PlanetSurface {
   unsigned paint = 0;            // the colour's square root; alpha: the cloud cover
   unsigned height = 0;           // in planet radii
   int size = 0;
+  // the part a close shot looks at, painted again much finer (flat, from the planet's middle onto a square)
+  unsigned close_paint = 0, close_height = 0;
+  int close_size = 0;
+  float close_axes[9] = {};      // the planet's axes -> the square's right, up and outwards
+  float close_reach = 0;         // half its side at distance 1
 };
 
 struct RenderPlanet {
@@ -138,7 +143,12 @@ class ModelRenderer {
   void delete_texture(unsigned t);
   // Paints a planet with a surface shader (its contract is in docs/agent-notes/cinematic-format.md). Empty with error if it
   // does not compile. seed: moves its noise. features: how many times smaller everything on it is.
-  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, std::string& error);
+  struct ClosePart {             // `spread`: degrees from its middle to its sides, 0: none
+    enhance::Vec3 at;
+    float spread = 0;
+    int size = 4096;
+  };
+  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, const ClosePart& close, std::string& error);
   void delete_surface(PlanetSurface& s);
   // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
   int load_backdrop(const std::string& source, std::string& error);

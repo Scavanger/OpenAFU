@@ -715,6 +715,9 @@ uniform sampler2D u_tex;            // equirectangular
 uniform samplerCube u_paint, u_height;  // painted: the colour's square root and the cloud cover; the height
 uniform int u_kind;                 // 0 one colour, 1 u_tex, 2 painted
 uniform float u_texels;             // of a face
+uniform sampler2D u_part_paint, u_part_height;  // the finely painted part
+uniform mat3 u_part;                // the planet -> its right, up and outwards
+uniform vec2 u_part_size;           // half its side at distance 1 (0: none), its texels
 uniform vec3 u_colour, u_cloud, u_atmo, u_sun_dir, u_sun_col;
 uniform float u_relief, u_detail, u_night, u_thick, u_dense, u_haze;
 out vec4 o_col;
@@ -731,8 +734,8 @@ float n3(vec3 x) {
                  mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 // roughness finer than the maps, as far as the picture can show it (foot: a pixel on the surface, in radii)
-float fine(vec3 n, float foot) {
-  float s = 0., f = u_texels * .30, a = 1.;
+float fine(vec3 n, float foot, float texel) {
+  float s = 0., f = .47 / texel, a = 1.;
   for (int i = 0; i < 3; i++) {
     float w = smoothstep(.5, .16, foot * f);
     if (w > 0.) s += a * w * (n3(n * f + float(i) * 17.) - .5);
@@ -741,9 +744,23 @@ float fine(vec3 n, float foot) {
   }
   return s;
 }
-float high(vec3 n, float lod, float foot) {
-  float h = textureLod(u_height, n, lod).r;
-  return h + (u_detail > 0. ? u_detail * fine(n, foot) / u_texels : 0.);
+// where a direction lies on the finely painted part, and how much it counts there
+vec3 part(vec3 n) {
+  if (u_part_size.x <= 0.) return vec3(0.);
+  vec3 k = u_part * n;
+  if (k.z <= 0.) return vec3(0.);
+  vec2 u = k.xy / (k.z * u_part_size.x);
+  return vec3(u * .5 + .5, 1. - smoothstep(.80, .98, max(abs(u.x), abs(u.y))));
+}
+float ground(vec3 n, float foot, float blur) {
+  vec3 k = part(n);
+  float h = 0.;
+  if (k.z < 1.) h = textureLod(u_height, n, max(blur, log2(foot * u_texels / 1.5708))).r;
+  if (k.z > 0.) h = mix(h, textureLod(u_part_height, k.xy, max(blur, log2(foot * u_part_size.y / (2. * u_part_size.x)))).r, k.z);
+  return h;
+}
+float high(vec3 n, float foot, float texel) {
+  return ground(n, foot, 0.) + (u_detail > 0. ? u_detail * fine(n, foot, texel) * texel / 1.5708 : 0.);
 }
 // the air between two points of the ray, x from the point nearest the centre: (light towards the camera, depth)
 vec4 air(vec3 q, vec3 d, float from, float to, float m2) {
@@ -784,25 +801,32 @@ void main() {
   if (u_kind == 1) c *= texture(u_tex, vec2(atan(-l.z, l.x) / (2. * PI), acos(clamp(l.y, -1., 1.)) / PI)).rgb;
   if (u_kind == 2) {
     vec4 t = texture(u_paint, l);
+    vec3 k = part(l);
+    vec2 kx = dFdx(k.xy), ky = dFdy(k.xy);
+    if (k.z > 0.) t = mix(t, textureGrad(u_part_paint, k.xy, kx, ky), k.z);
     c *= t.rgb * t.rgb;
     vec3 s = u_turn * u_sun_dir;
     vec3 a = normalize(cross(l, abs(l.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(l, a);
-    float texel = 1.5708 / u_texels, e = max(texel * .8, foot * .7), lod = max(0., log2(foot / texel));
-    float h = high(l, lod, foot);
-    vec2 g = vec2(high(normalize(l + a * e), lod, foot), high(normalize(l + e2 * e), lod, foot)) - h;
+    float texel = 1.5708 / u_texels;
+    if (k.z > 0.) texel = mix(texel, 2. * u_part_size.x / u_part_size.y, k.z);
+    float e = max(texel * .8, foot * .7);
+    float h = high(l, foot, texel);
+    vec2 g = vec2(high(normalize(l + a * e), foot, texel), high(normalize(l + e2 * e), foot, texel)) - h;
     vec3 bump = normalize(l - (a * g.x + e2 * g.y) / e * u_relief * smoothstep(0., .25, facing));
     // the heights towards the sun throw shadows where it stands low
     vec3 along = normalize(s - l * dot(s, l));
     float shade = 1.;
-    for (int i = 1; i <= 5; i++) {
+    for (int i = 1; i <= 7; i++) {
       float w = texel * 1.6 * float(i * i);
-      float over = (textureLod(u_height, normalize(l + along * w), max(lod, float(i) * .5)).r - h) * u_relief - w * max(day, 0.);
+      float over = (ground(normalize(l + along * w), foot, float(i) * .5) - h) * u_relief - w * max(day, 0.);
       shade = min(shade, 1. - smoothstep(0., w * .30 + texel * .4, over));
     }
     float rough = max(dot(bump, s), 0.) * smoothstep(-.03, .10, day) * mix(1., shade, .8);
-    if (u_detail > 0.) c *= 1. + .5 * u_detail * fine(l + 3., foot);
+    if (u_detail > 0.) c *= 1. + .5 * u_detail * fine(l + 3., foot, texel);
     // clouds stand a little above the ground: their shadow falls away from the sun
+    vec3 kl = part(normalize(l + along * .004));
     float under = texture(u_paint, normalize(l + along * .004)).a;
+    if (kl.z > 0.) under = mix(under, textureGrad(u_part_paint, kl.xy, kx, ky).a, kl.z);
     cloud = t.a;
     lit = mix(rough * (1. - .45 * under), max(mix(day, dot(bump, s), .35), 0.), cloud);
     c = mix(c, u_cloud, cloud);
@@ -829,6 +853,10 @@ uniform int u_face;
 uniform float u_texels;
 uniform vec3 u_seed;                // moves the noise: another planet of the same kind
 uniform float u_features;           // how many times smaller everything is than on the planet the shader describes
+uniform mat3 u_part;                // face 6: the finely painted part's right, up and outwards
+uniform float u_reach;
+uniform int u_more;                 // more octaves of noise there
+#define MORE u_more
 layout(location = 0) out vec4 o_paint;
 layout(location = 1) out float o_height;
 #define PI 3.14159265
@@ -837,7 +865,8 @@ const char* kSurfaceMain = R"(
 void main() {
   vec2 p = gl_FragCoord.xy / u_texels * 2. - 1.;
   vec3 n = u_face == 0 ? vec3(1, -p.y, -p.x) : u_face == 1 ? vec3(-1, -p.y, p.x) : u_face == 2 ? vec3(p.x, 1, p.y)
-         : u_face == 3 ? vec3(p.x, -1, -p.y) : u_face == 4 ? vec3(p.x, -p.y, 1) : vec3(-p.x, -p.y, -1);
+         : u_face == 3 ? vec3(p.x, -1, -p.y) : u_face == 4 ? vec3(p.x, -p.y, 1) : u_face == 5 ? vec3(-p.x, -p.y, -1)
+         : u_part * vec3(p * u_reach, 1.);
   vec3 colour = vec3(.5);
   float height = 0., cloud = 0.;
   surface(normalize(n) * u_features, colour, height, cloud);
@@ -895,6 +924,7 @@ uniform float u_opacity;
 out vec4 o_col;
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
+#define MORE 0
 )";
 // noise for the painted skies and planets
 const char* kNoise = R"(
@@ -919,8 +949,8 @@ float n3(vec3 x) {
 const mat3 Q = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
 float fbm(vec3 p, int o) {
   float a = .5, s = 0.;
-  for (int i = 0; i < o; i++) {
-    s += a * n3(p);
+  for (int i = 0; i < o + MORE; i++) {   // the finer octaves change the detail, not the level
+    s += a * (n3(p) - (i < o ? 0. : .5));
     p = Q * p * 2.03;
     a *= .5;
   }
@@ -928,9 +958,9 @@ float fbm(vec3 p, int o) {
 }
 float ridge(vec3 p, int o) {
   float a = .5, s = 0.;
-  for (int i = 0; i < o; i++) {
+  for (int i = 0; i < o + MORE; i++) {
     float n = 1. - abs(2. * n3(p) - 1.);
-    s += a * n * n;
+    s += a * (n * n - (i < o ? 0. : .5));
     p = Q * p * 2.07;
     a *= .5;
   }
@@ -1486,7 +1516,7 @@ void ModelRenderer::delete_backdrop(int handle) {
   prog = Prog{};
   while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
 }
-PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, std::string& error) {
+PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, const ClosePart& close, std::string& error) {
   const std::string fs = std::string(kSurfaceHead) + kNoise + "#line 1\n" + source + kSurfaceMain;
   Prog prog;
   prog.id = program(kFullVs, fs.c_str(), error);
@@ -1515,6 +1545,29 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
   s.paint = cube(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
   if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
   s.height = cube(GL_R16F, GL_RED, GL_FLOAT);
+  if (close.spread > 0) {
+    auto flat = [&](GLenum internal, GLenum format, GLenum type) {
+      GLuint t = 0;
+      gl.GenTextures(1, &t);
+      gl.BindTexture(GL_TEXTURE_2D, t);
+      gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(internal), close.size, close.size, 0, format, type, nullptr);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      return t;
+    };
+    s.close_size = close.size;
+    s.close_reach = std::tan(std::min(close.spread, 60.0f) * 3.14159265f / 180);
+    s.close_paint = flat(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
+    s.close_height = flat(GL_R16F, GL_RED, GL_FLOAT);
+    gl.BindTexture(GL_TEXTURE_2D, 0);
+    const Vec3 out = enhance::normalized(close.at);
+    const Vec3 right = enhance::normalized(enhance::cross(std::fabs(out.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, out)), up = enhance::cross(out, right);
+    const float axes[9] = {right.x, right.y, right.z, up.x, up.y, up.z, out.x, out.y, out.z};
+    std::copy(axes, axes + 9, s.close_axes);
+  }
   GLuint fb = 0;
   gl.GenFramebuffers(1, &fb);
   gl.BindFramebuffer(GL_FRAMEBUFFER, fb);
@@ -1530,16 +1583,24 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
   gl.BindVertexArray(p_->empty_vao);
   const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
   bool whole = true;
-  for (int f = 0; f < 6 && whole; ++f) {
-    const GLenum face = GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, s.paint, 0);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, s.height, 0);
+  for (int f = 0; f < (s.close_size ? 7 : 6) && whole; ++f) {
+    const bool part = f == 6;
+    const int side = part ? s.close_size : size;
+    const GLenum face = part ? GL_TEXTURE_2D : GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, part ? s.close_paint : s.paint, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, part ? s.close_height : s.height, 0);
+    gl.Viewport(0, 0, side, side);
+    gl.Uniform1f(prog["u_texels"], float(side));
+    gl.UniformMatrix3fv(prog["u_part"], 1, GL_FALSE, s.close_axes);
+    gl.Uniform1f(prog["u_reach"], s.close_reach);
+    // as many more octaves as its texels are finer
+    gl.Uniform1i(prog["u_more"], part ? std::clamp(int(std::lround(std::log2(1.5708f * float(side) / (2 * s.close_reach * float(size))))), 0, 5) : 0);
     gl.DrawBuffers(2, both);
     whole = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     gl.Uniform1i(prog["u_face"], f);
     // in pieces, so that a slow card is never busy with one of them for long
-    for (int y = 0; y < size && whole; y += 512)
-      for (int x = 0; x < size; x += 512) {
+    for (int y = 0; y < side && whole; y += 512)
+      for (int x = 0; x < side; x += 512) {
         gl.Scissor(x, y, 512, 512);
         gl.DrawArrays(GL_TRIANGLES, 0, 3);
         gl.Flush();
@@ -1554,6 +1615,12 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
     gl.GenerateMipmap(GL_TEXTURE_CUBE_MAP);
   }
   gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+  for (GLuint t : {s.close_paint, s.close_height}) {
+    if (!t) continue;
+    gl.BindTexture(GL_TEXTURE_2D, t);
+    gl.GenerateMipmap(GL_TEXTURE_2D);
+  }
+  if (s.close_paint) gl.BindTexture(GL_TEXTURE_2D, 0);
   gl.BindVertexArray(GLuint(vao));
   gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
   gl.Scissor(box[0], box[1], box[2], box[3]);
@@ -1570,6 +1637,8 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
 void ModelRenderer::delete_surface(PlanetSurface& s) {
   if (s.paint) gl.DeleteTextures(1, &s.paint);
   if (s.height) gl.DeleteTextures(1, &s.height);
+  if (s.close_paint) gl.DeleteTextures(1, &s.close_paint);
+  if (s.close_height) gl.DeleteTextures(1, &s.close_height);
   s = {};
 }
 void ModelRenderer::delete_texture(unsigned t) {
@@ -2158,6 +2227,12 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.paint ? pl.surface.paint : P.black_cube);
     gl.ActiveTexture(GL_TEXTURE0 + 2);
     gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.height ? pl.surface.height : P.black_cube);
+    gl.Uniform1i(prog["u_part_paint"], 3);
+    gl.Uniform1i(prog["u_part_height"], 4);
+    gl.UniformMatrix3fv(prog["u_part"], 1, GL_TRUE, pl.surface.close_axes);
+    gl.Uniform2f(prog["u_part_size"], pl.surface.close_reach, float(std::max(1, pl.surface.close_size)));
+    bind_texture(3, pl.surface.close_paint ? pl.surface.close_paint : P.white_srgb);
+    bind_texture(4, pl.surface.close_height ? pl.surface.close_height : P.white_srgb);
     const GLboolean seams = gl.IsEnabled(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     gl.Enable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     gl.Disable(GL_CULL_FACE);

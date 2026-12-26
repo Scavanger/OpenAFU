@@ -72,7 +72,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   that paints it instead (see "Planet shaders" below). With either, `colour` tints it (1, 1, 1 if left out). With neither, the planet has that one colour.
   - The surface: `size` (texels along a quarter of the way round, 2048; 64 to 4096. 2048 takes about 200 MB of graphics
     memory, four times that at 4096), `seed` (a number: another planet of the same kind), `features` (how many times smaller everything on it is,
-    for close views), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
+    for close views), `close` (`{ "at": [x, y, z], "spread": 20, "size": 4096 }`: the part around the direction `at`, in the planet's own axes and
+    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
   - The air: `atmosphere` (its colour), `atmosphere_thickness` (part of the radius, 0: none), `atmosphere_density` (how much
     light it scatters, 0.12; the films use 0.004 to 0.02) and `haze` (its glow towards the sun).
   - `night_light`: how bright the night side is. `sun`: the way its sunlight travels, if not the light's own (a moon with the
@@ -153,7 +154,7 @@ sphere). A shader can lower the global `cover` from 1 where the engine's stars s
 the point in direction `n` from the planet's middle: the linear `colour` of the ground, the `height` in planet radii (0.005 is
 already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
 engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
-`n3`, `fbm` and `ridge`. `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
+`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
 `allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world).
 
 ## Lettering

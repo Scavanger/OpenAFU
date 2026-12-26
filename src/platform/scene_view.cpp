@@ -83,9 +83,11 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
       const std::string file = u8(enhance::utf8_path(root) / "Planets" / enhance::utf8_path(o.planet.surface));
       std::vector<std::uint8_t> source;
       std::string err;
+      ModelRenderer::ClosePart close{o.planet.close_at, o.planet.close_spread, o.planet.close_size};
+      if (options.max_texture_size > 0) close.size = std::min(close.size, std::max(512, options.max_texture_size));
       const int cap = options.max_texture_size > 0 ? std::max(256, options.max_texture_size / 2) : o.planet.size;  // (a quarter turn, not a whole picture)
       if (!enhance::read_binary_file(file, source)) err = "cannot be read";
-      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, err);
+      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, err);
       if (!surfaces_[i].paint) {
         problems.push_back(file + ": " + err);
         whole = false;

@@ -38,6 +38,9 @@ struct ScenePlanet {
   int size = 2048;               // the painted surface's detail: texels along a quarter of the way round
   Vec3 seed;                     // moves the shader's noise: another planet of the same kind
   float features = 1;            // how many times smaller everything on it is than the shader draws it (a close view)
+  Vec3 close_at;                 // the direction, in the planet's own axes, of a part painted much finer
+  float close_spread = 0;        // degrees from its middle to its sides, 0: none
+  int close_size = 4096;
   float colour[3] = {0.4f, 0.5f, 0.7f};
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
   float atmosphere_thickness = 0;  // part of the radius (0: none)

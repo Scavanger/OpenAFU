@@ -226,6 +226,15 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       p.vec("colour", so.planet.colour, 3) || p.vec("color", so.planet.colour, 3);
       p.vec("cloud_colour", so.planet.cloud, 3) || p.vec("cloud_color", so.planet.cloud, 3);
       so.planet.features = std::clamp(float(p.num("features", 1)), 0.1f, 20.0f);
+      if (const Json& c = p["close"]; c.is_object()) {
+        if (float at[3] = {}; c.vec("at", at, 3) && (at[0] != 0 || at[1] != 0 || at[2] != 0)) {
+          so.planet.close_at = {at[0], at[1], at[2]};
+          so.planet.close_spread = std::clamp(float(c.num("spread", 20)), 1.0f, 60.0f);
+          so.planet.close_size = std::clamp(int(c.num("size", 4096)), 256, 4096);
+        } else {
+          warnings.push_back("planet \"" + so.id + "\": \"close\" needs \"at\", a direction");
+        }
+      }
       if (float sun[3] = {}; p.vec("sun", sun, 3)) so.planet.sun = {sun[0], sun[1], sun[2]};
       so.planet.relief = float(p.num("relief", 1));
       so.planet.detail = float(p.num("detail", 0.5));
