@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A cluster of stars in blue gas, and an arm of star clouds behind it on the left. Everything stands in space: the gas
+// A cluster of stars in blue gas, and the Milky Way far behind it on the left. The cluster stands in space: the gas
 // is marched through, so near wisps slide over far ones and hide them, and the stars light it from inside.
 // u_progress 0 to 1 flies at the cluster's brightest star, through the gas around it, until it fills the picture.
 // Below 0 the camera is already on its way, so the picture can fade in during the flight.
@@ -36,58 +36,41 @@ float dust(vec2 u, float g, float px, float seed) {
   vec2 v = f - mix(vec2(min(r * 1.6, .5)), vec2(1. - min(r * 1.6, .5)), h.xy);
   return b * exp(-dot(v, v) / (r * r) * 1.6);
 }
-// the arm: along it, across it and through it
-const vec3 A0 = vec3(-1.98, .38, 1.81), AD = vec3(.274, -.962, 0.);
-vec3 along(vec3 p) { p -= A0; return vec3(dot(p, AD), dot(p, vec3(-AD.y, AD.x, 0.)), p.z); }
 float way() { return 2.6 - 2.38 * u_progress * (.92 + .08 * u_progress); }  // to the star flown at
 vec2 goal() {                                              // and where it stands in the picture
   float p = u_progress;
   return mix(mix(vec2(.98, .60), vec2(.42, .70), p), mix(vec2(.40, .70), vec2(.02, .06), p), p);
 }
-// the arm, front to back: its light, and in w how much of what is behind it shows
+// the sky stands still however far we fly: only the camera's slow turn moves it, all of it together
+vec2 sky(vec2 u) { return u - vec2(-.05, .02) * (u_progress + .35) * 2.6; }
+// the Milky Way, far behind everything: dim star clouds, split along the middle by torn dark dust
 vec4 soft(vec2 screen, vec3 dir) {
-  float D = way();
-  vec3 ro = vec3(0., 0., -D), rd = vec3((screen - goal()) * .5, 1.);
+  vec2 u = sky(screen) - vec2(-.60, 0.);
+  vec2 ad = normalize(vec2(.235, -1.));
+  vec2 a = vec2(dot(u, ad), dot(u, vec2(-ad.y, ad.x)));   // along it (down), and across (to the right)
   float px = 1. / u_size.y;
-  vec3 col = vec3(0);
-  float T = 1.;
-  vec3 mid = along(ro + rd * (D + A0.z));
-  if (abs(mid.y) < 1.25) {
-    const int K = 22;
-    float dt = 1.10 / float(K);
-    for (int i = 0; i < K && T > .04; i++) {
-      float z = A0.z - .55 + (float(i) + .5) * dt;
-      vec3 at = ro + rd * (D + z), a = along(at);
-      float least = max(abs(a.y) - .18, 0.);  // (the noise below moves y by .18 at most)
-      if (exp(-(least * least * 9.5 + a.z * a.z * 7.)) < .02) continue;
-      vec3 q = vec3(a.x * 1.9, a.y * 3.4, a.z * 3.0);
-      vec3 w = vec3(n3(q + 5.), n3(q + 14.), n3(q + 23.)) - .5;
-      least = max(abs(a.y + .26 * w.x) - .05, 0.);
-      if (exp(-(least * least * 9.5 + a.z * a.z * 7.)) < .02) continue;
-      float y = a.y + .26 * w.x + .10 * (n3(q * 3.1) - .5);
-      float body = exp(-(y * y * 9.5 + a.z * a.z * 7.));
-      if (body < .02) continue;
-      vec3 r = q * vec3(1.7, 2.1, 1.9) + w * 1.6;
-      float n = fbm(r, 6);
-      float den = smoothstep(.30, .66, n + .16 * (body - .5));
-      float n2 = den > 0. ? fbm(r + vec3(-.12, .30, -.38), 4) : n;  // (towards the light, up, right and before it)
-      // dark dust: a ragged curtain through the middle and torn scraps on both sides of it
-      float m = a.y + .34 * (n3(q * vec3(1.3, .5, 1.1) + 40.) - .5) + .16 * (n3(q * 3.2 + 50.) - .5) + .10 * (n3(q * 8. + 60.) - .5);
-      float black = smoothstep(.085, .02, abs(m));
-      if (abs(m) < .55)
-        black += 1.1 * smoothstep(.52, .70, ridge(q * vec3(1.3, 1.5, 1.3) + w * 2. + 70., 4)) * smoothstep(.55, .10, abs(m));
-      float lit = clamp(.50 + 5.2 * (n - n2), .05, 2.1);
-      vec3 hue = mix(vec3(.034, .032, .115), vec3(.105, .044, .062), smoothstep(.45, 2.1, a.x + .5 * w.y));
-      float an = float(i) * 2.4, sc = px * (D + z);
-      vec2 du = mat2(cos(an), sin(an), -sin(an), cos(an)) * at.xy;
-      float grain = dust(du, 34., sc, float(i)) + dust(du + 7.3, 21., sc, float(i) + 40.) * 1.2;
-      float d = den * body;
-      float keep = exp(-(d * 1.5 + black * body * 34.) * dt);
-      col += T * (hue * (d * lit * 5.0 + .10 * body) + mix(hue, vec3(.14, .13, .16), .5) * grain * body * 52. * (1. - min(black, 1.))) * dt;
-      T *= keep;
-    }
-  }
-  return vec4(col, mix(1., T, .85));
+  float broad = .150 + .040 * a.x;
+  float w1 = 1.8 * (fbm(vec3(a * vec2(1.8, 2.6), 3.), 4) - .47), w2 = 2.2 * (fbm(vec3(a * vec2(6., 12.), 8.), 6) - .47);
+  float y = a.y + .13 * w1;
+  float body = exp(-pow(abs(y) / (broad * 1.35), 2.4)), halo = exp(-y * y / (broad * broad * 5.));
+  if (halo < .004) return vec4(0, 0, 0, 1);
+  float cl = fbm(vec3(a * vec2(4.2, 7.) + w1 * 2., 21.), 5);
+  float cloud = body * (.16 + 1.5 * smoothstep(.34, .66, cl) * (.55 + .9 * smoothstep(.35, .65, fbm(vec3(a * vec2(19., 30.), 61.), 4))));
+  // the rift: ragged, forked here and there, with scraps beside it
+  float mid = y - .010 + .11 * w2 + .035 * sin(a.x * 3.1 + 1.);
+  float wide_ = .010 + .062 * smoothstep(.36, .62, fbm(vec3(a.x * 4.6, a.y * 3., 31.), 4));
+  float rift = smoothstep(wide_ * 1.7, wide_ * .5, abs(mid));
+  float side = y - .055 - .10 * (n3(vec3(a.x * 2.2, 1., 40.)) - .5) + .10 * w2;
+  rift = max(rift, .85 * smoothstep(.034, .004, abs(side)) * smoothstep(.42, .60, n3(vec3(a.x * 2.7, 7., 44.))));
+  rift = max(rift, .9 * smoothstep(.50, .66, ridge(vec3(a * vec2(6., 13.) + 3. + w2, 52.), 5)) * smoothstep(broad * 1.2, .0, abs(y)));
+  vec3 cold = vec3(.0130, .0120, .0350), warm = vec3(.0360, .0200, .0290);
+  vec3 hue = mix(cold, warm, smoothstep(.1, 1.0, a.x + .25 * w1));
+  float grain = 0.;
+  vec2 g = a + vec2(3.7, 1.3);
+  grain += dust(g, 52., px, 1.) + dust(g + 5.1, 81., px, 2.) + dust(g + 9.7, 121., px, 3.) + dust(g + 2.3, 163., px, 4.);
+  float keep = 1. - .93 * rift;
+  vec3 c = (hue * cloud * 1.15 + cold * halo * .16) * keep + mix(hue * 3., vec3(.12, .11, .14), .45) * grain * (body * 3.6 + halo * .3) * (.12 + .88 * keep);
+  return vec4(c, 1.);
 }
 // the blue gas, front to back, in the same way
 vec4 wide(vec2 screen, vec3 dir) {
@@ -125,7 +108,7 @@ vec4 wide(vec2 screen, vec3 dir) {
 vec3 backdrop(vec2 screen, vec3 dir) {
   float p = u_progress, D = way();
   vec2 goal = goal();
-  vec3 c = stars(normalize(vec3((screen - goal) * (.8 + .2 * D) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 2.0;
+  vec3 c = stars(normalize(vec3(sky(screen) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 1.7;
   vec4 arm = soft_layer(), blue = wide_layer();
   c = (c * arm.w + arm.rgb) * blue.w + blue.rgb;
 
