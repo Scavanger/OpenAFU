@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A galaxy seen low over its disc: dust in fine rings round a blazing heart (the origin, disc in the xz plane),
-// and a comet that comes in from the right as u_progress runs from 0 to 1, sinks into the heart and sets it off, its tail closing round the camera.
-// The comet is one solid thing on one straight course: head and tail move together, and the camera passes into the tail it saw from outside.
+// and a comet that flies past from the upper right and away into the heart as u_progress runs from 0 to 1, and sets it off.
+// The comet is one solid thing on one straight course at one speed, traced from the TV title: nothing about it turns, opens or
+// stops. That its head slows down and shrinks in the picture and its tail widens is all perspective.
 vec3 sparkle(vec3 d, float px) {
   vec3 c = vec3(0);
   for (int l = 0; l < 2; l++) {
@@ -25,12 +26,10 @@ vec3 sparkle(vec3 d, float px) {
   return c;
 }
 vec3 heart_at() { return (vec3(.09, .15, 0) - u_eye) * u_view; }  // from the camera
-// The comet flies along -AXIS into the heart, its tail a fixed cone along AXIS. (The course is chosen so that the tail's edges,
-// seen round the head, open at an even pace until the camera is inside.)
-const vec3 AXIS = vec3(-0.29128, 0.36829, -0.88290);
-const float OPEN = 0.5511;  // the cone's radius at distance 1 (its visible edge lies at three quarters)
-float to_go() { float x = clamp(u_progress / .96, 0., 1.); return 2.8121 * (1. - x) * (1. - 0.4479 * x); }
-vec3 head_at() { return (vec3(.09, .15, 0) + AXIS * to_go() - u_eye) * u_view; }  // from the camera
+const vec3 AXIS = vec3(-0.11140, 0.31529, -0.94243);  // from the head along the tail
+const float OPEN = 0.1380;  // the tail's radius at distance 1 from the head (its visible edge lies at three quarters)
+const float SPEED = 2.6478;
+vec3 head_at() { return (vec3(-0.56383, 1.09629, -2.51008) - AXIS * SPEED * u_progress - u_eye) * u_view; }  // from the camera
 // the disc
 vec4 soft(vec2 u, vec3 d) {
   vec3 o = u_eye;
@@ -62,12 +61,12 @@ vec4 soft(vec2 u, vec3 d) {
   }
   return vec4(c, 1.);
 }
-// the comet's tail: gas in a cone, seen from outside and then from inside
+// the comet's tail: a cone of gas
 vec4 wide(vec2 u, vec3 d) {
   vec3 H = head_at(), ax = AXIS * u_view, ex = normalize(cross(ax, vec3(.1, 1., .2) * u_view)), ey = cross(ax, ex), rd = normalize(vec3(u / u_zoom, 1.));
-  float go = to_go(), open_ = OPEN, k2 = 1. + open_ * open_;
+  float open_ = OPEN, k2 = 1. + open_ * open_;
   // where the ray is inside the cone
-  vec3 co = -H + ax * .03;
+  vec3 co = -H + ax * 0.020;
   float da = dot(rd, ax), ca = dot(co, ax), A = 1. - k2 * da * da, B = dot(rd, co) - k2 * da * ca,
         C = dot(co, co) - k2 * ca * ca, D = B * B - A * C, t0 = 0., t1 = 0.;
   if (D > 0.) {
@@ -88,11 +87,11 @@ vec4 wide(vec2 u, vec3 d) {
       vec2 q = vec2(dot(v, ex), dot(v, ey)) / R;
       float k = length(q);
       if (k > 1. || x < 0.) continue;
-      // wisps drawn out along the tail, left behind in space by the head (finer ones would flicker between the steps)
-      vec3 g = vec3(q * 4.6, x * .30 + go * 0.300);
+      // wisps drawn out along the tail, streaming slowly away from the head (finer ones would flicker between the steps)
+      vec3 g = vec3(q * 3.0, x * .8 - u_progress * 0.662);
       float n = fbm(g + .5 * vec3(n3(g * 1.1 + 5.), n3(g * 1.1 + 9.), 0.), 4);
       float wisp = mix(.75, .12 + 2.6 * pow(smoothstep(.28, .72, n), 1.7), smoothstep(.05, .8, x));
-      float den = wisp * smoothstep(1., .35, k) * exp(-x * .55) / (R + .05);
+      float den = wisp * smoothstep(1., .35, k) * exp(-x * .55) * smoothstep(3.00, 1.00, x) * 1.000 / (R + .05);
       den *= smoothstep(0., .5, t0 + (float(i) + .5) * dt);   // (nothing pops up right before the lens)
       vec3 tint = mix(vec3(.62, .22, .42), vec3(.12, .13, .75), smoothstep(.10, .75, k + .35 * (n - .45)));
       tint = mix(vec3(1., .74, .86), tint, smoothstep(0., .22, x));
@@ -121,10 +120,9 @@ vec3 backdrop(vec2 u, vec3 d) {
   vec4 tail = wide_layer();
   vec3 gas = tail.rgb;
   float thick = tail.w;
-  float inside = smoothstep(.55, .92, pr);
-  c = c * (1. - min(.75, thick * (.5 + .5 * inside))) + gas * mix(.42, .62, inside);
-  vec2 v = (u - at) * length(H) / 1.6;  // (it shrinks as it flies off)
-  float l = length(v), near = mix(.1, 1., smoothstep(.05, 1., to_go()));  // (the heart outshines the head)
+  c = c * (1. - min(.75, thick * .6)) + gas * .55;
+  vec2 v = (u - at) * length(H) / 2.90;  // (it shrinks as it flies off)
+  float l = length(v), near = mix(.15, 1., smoothstep(.62, .40, pr));  // (the heart outshines the head)
   c += (vec3(1., .86, .92) * (1.7 * exp(-l * l * 900.) + .50 * exp(-l * l * 180.)) + vec3(.9, .35, .5) * .08 * exp(-l * l * 26.)) * near;
   // it strikes: the heart swells to white and a violet veil covers everything
   float hit = smoothstep(.85, .985, pr), veil = smoothstep(.895, .995, pr);
