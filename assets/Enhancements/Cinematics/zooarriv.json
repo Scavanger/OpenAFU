@@ -1,0 +1,50 @@
+{
+  "format": "openafu-cinematic",
+  "version": 1,
+  "name": "Arrival at Morassia",
+  "replaces": ["zooarriv.fvf"],
+  "duration": 32.4667,
+  "aspect": "fill",
+  "audio": {"source": "film"},
+  "environment": {"starfield": {"count": 0, "seed": 5, "brightness": 2.4, "drift": 52000, "depth": 200000, "shutter": 0.014}, "ambient": [0.02, 0.02, 0.025], "exposure": 1, "bloom": 0.35},
+  "shots": [
+    {"id": "dawn"},
+    {"id": "day", "from": 14.6667, "dissolve": 3.6}
+  ],
+  "lights": [
+    {"id": "sun", "type": "directional", "direction": [0.083, -0.234, -0.97], "colour": [1, 0.95, 0.86], "intensity": 0, "shadows": true},
+    {"id": "key", "type": "directional", "direction": [-0.65, -0.3, 0.7], "colour": [1, 1, 1], "intensity": 0},
+    {"id": "fill", "type": "directional", "direction": [-0.2, 0.95, 0.3], "colour": [1, 1, 1], "intensity": 0.03},
+    {"id": "blue", "type": "point", "position": [0, 0, 0], "colour": [0.38, 0.62, 1], "intensity": 0, "range": 900}
+  ],
+  "objects": [
+    {"id": "sunrise", "backdrop": {"shader": "sunrise.glsl", "progress": 0, "sun": [0, 0, 1]}, "opacity": 1},
+    {"id": "ice", "backdrop": {"shader": "ice-planet.glsl", "progress": 0, "sun": [0, 0, 1]}, "opacity": 0},
+    {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "position": [0, 0, 0], "orientation": [0, 0, 0, 1], "emission": {"Windows_*": 0.12, "Nacelle_*": 0.35, "Bussard_*": 0.6, "Deflector": 0.7, "Impulse_Main": 0.15, "Impulse_Saucer_*": 0}}
+  ],
+  "camera": {"position": [0, 0, 0], "orientation": [0, 0, 0, 1], "fov": 29.01, "frame": 1.6, "near": 2, "far": 200000},
+  "tracks": [
+    {"target": "env.fade", "keys": [[1.4, 1], [1.7667, 0.93], [2.1, 0.62], [2.4333, 0.35], [2.8, 0.1], [3.2, 0, "smooth"], [29.9, 0], [30.3, 0.3], [30.7, 0.6], [31.1, 0.87], [31.4333, 1]]},
+    {"target": "sunrise.progress", "keys": [[0, 0], [32.4667, 1]]},
+    {"target": "ice.progress", "keys": [[0, 0], [32.4667, 1]]},
+    {"target": "sunrise.opacity", "shot": "dawn", "keys": [[0, 1]]},
+    {"target": "ice.opacity", "shot": "dawn", "keys": [[0, 0]]},
+    {"target": "sunrise.opacity", "shot": "day", "keys": [[0, 0]]},
+    {"target": "ice.opacity", "shot": "day", "keys": [[0, 1]]},
+    {"target": "camera.orientation", "shot": "dawn", "keys": [[0, [0, 0, 0, 1]]]},
+    {"target": "camera.orientation", "shot": "day", "keys": [[14.3667, [0.0015351, 0.0092827, 0.0016719, 0.9999543]], [20.0333, [0.0006352, 0.0038412, 0.0006918, 0.9999922]], [24.0333, [-0.0, -0.0, -0.0, 1.0]], [28.0333, [-0.0006352, -0.0038412, -0.0006918, 0.9999922]], [32.4333, [-0.001334, -0.0080664, -0.0014528, 0.9999655]]]},
+    {"target": "env.star_turn", "shot": "dawn", "keys": [[0.0333, [-0.0436819, -0.0174806, -0.0011946, 0.9988918]], [4.7, [-0.0201668, -0.0080703, -0.0005515, 0.9997639]], [9.3667, [0.0033614, 0.0013452, 9.19e-05, 0.9999934]], [14.0333, [0.0268874, 0.0107598, 0.0007353, 0.9995803]], [18.7, [0.0503961, 0.0201674, 0.0013782, 0.9985247]]]},
+    {"target": "env.star_turn", "shot": "day", "keys": [[0, [0, 0, 0, 1]]]},
+    {"target": "enterprise.position", "shot": "dawn", "keys": [[0.0333, [283.38, -386.75, 232.55]], [18.7, [104.75, 85.55, 3261.16]]]},
+    {"target": "enterprise.orientation", "shot": "dawn", "keys": [[0, [-0.089566, -0.035286, 0.042862, 0.994432]]]},
+    {"target": "blue.position", "shot": "dawn", "keys": [[0.0333, [318.34, -409.18, -290.49]], [18.7, [139.71, 63.11, 2738.11]]]},
+    {"target": "sun.intensity", "shot": "dawn", "keys": [[5, 0.1], [8, 0.9], [13, 3.2]]},
+    {"target": "blue.intensity", "shot": "dawn", "keys": [[0, 190000]]},
+    {"target": "env.ambient", "shot": "dawn", "keys": [[0, [0.014, 0.013, 0.018]]]},
+    {"target": "enterprise.position", "shot": "day", "keys": [[14.3667, [269.4, 22.69, 2054.28]], [32.4333, [-113.03, 85.78, 723.56]]]},
+    {"target": "enterprise.orientation", "shot": "day", "keys": [[0, [-0.011342, 0.984907, 0.065468, -0.159824]]]},
+    {"target": "key.intensity", "shot": "day", "keys": [[0, 1.3]]},
+    {"target": "fill.intensity", "shot": "day", "keys": [[0, 0.16]]},
+    {"target": "env.ambient", "shot": "day", "keys": [[0, [0.06, 0.06, 0.06]]]}
+  ]
+}

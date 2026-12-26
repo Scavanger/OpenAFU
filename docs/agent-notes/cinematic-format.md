@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -28,7 +28,7 @@ The ship was fitted by its extents, the ends of its saucer and a few marks, with
 In `udarriv1` the camera does not turn (the stars stand still). The ship keeps its attitude and flies in a straight line, 9 m a film picture, which meets
 its outline within about a point in all pictures. The clouds grow about one fixed point; `pink-nebula.glsl` holds the measured growth as a polynomial of the
 film's picture number, so `sky.progress` must run evenly. That shader mixes display colours, as the film does, and turns them into light at the end (`to_light`,
-the ACES curve backwards). The place is concluded from the film's name (UD); no code that starts the film was looked at.
+the ACES curve backwards). The game's list of films (`movie.map`) names the places of all of them.
 
 `udarriv2` has two shots, which dissolve from 9.27 to 10.6 s. Its surface is one square pattern, 17,020 m wide if the ship is as long as our model, that
 repeats in both. `unity-device.glsl` paints it as a chart, with the signs where the film has them (in the part of the pattern that the film shows only from
@@ -36,6 +36,13 @@ afar, on the left, they are guesses). Points of the surface were followed from p
 point: in the second shot the ship stands at the origin over level ground 4,034 m below, flies straight ahead at some 190 m a picture and slows down to a stop
 at about picture 400; `sky.progress` is its way in patterns, with 2 added so that it stays above zero. In the first shot (`progress` -1) the camera stands
 still and only turns, and the ship flies off at 176 m a picture. The film's surface ends nearer there, so the shader lets it curve away faster.
+
+`zooarriv` has two shots, which dissolve from 14.67 to 18.27 s; each has its own backdrop shader, switched by `opacity`. In both the ship keeps its attitude and
+flies in a straight line at an even speed (11.0 and 5.1 m a film picture, within about 1.2 and 0.4 points of its outline). In the first the camera stands still, the sun
+rises, and the stars sink behind the planet at the same time, against all sense: `env.star_turn` does as the film does. The line between day and night on the planet
+(`sunrise.glsl`) fits a lamp that rises by 4.75 degrees in 100 pictures. The turn of its clouds is only roughly known, as they are faint in the film. In the second the camera
+turns by 0.75 degrees in 100 pictures, measured from the stars, and the planet by 2.9. `ice-planet.glsl` paints the ground as a chart, with land, sea and ice where the film has them;
+what only wide windows show, to the right, is made up. Both shaders mix display colours; their `to_light` starts from sRGB, which matters for the dark tones.
 
 ## Coordinates and units
 
