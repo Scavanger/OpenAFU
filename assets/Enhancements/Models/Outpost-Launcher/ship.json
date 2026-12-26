@@ -1,0 +1,22 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Outpost Launcher",
+ "faction": "Federation",
+ "class": "Outpost",
+ "replaces": [],
+ "length_m": 9.04,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "cinematic": {
+  "shadows": true,
+  "emission_scale": 1.0
+ }
+}

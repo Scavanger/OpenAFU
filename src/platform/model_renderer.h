@@ -132,6 +132,7 @@ struct RenderBurst {
   float age = 0, life = 3, radius = 30, brightness = 1;
   int puffs = 60, sparks = 400;
   unsigned seed = 1;
+  float colour[3] = {0, 0, 0};   // black: fire
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.

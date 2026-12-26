@@ -821,6 +821,7 @@ flat in float v_heat, v_cover;
 out vec4 o_col;
 uniform bool u_sparks;
 uniform float u_bright, u_age;
+uniform vec3 u_gas;               // black: fire
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -833,7 +834,10 @@ float fbm(vec2 p) {
   return s;
 }
 // the colour of glowing gas: red, orange, yellow, white
-vec3 glow(float h) { return vec3(1.0, 0.36, 0.07) * h * 1.6 + vec3(0.9, 0.75, 0.32) * h * h * 2.4 + vec3(0.6, 0.8, 1.0) * h * h * h * h * 3.0; }
+vec3 glow(float h) {
+  if (u_gas.r + u_gas.g + u_gas.b > 0.0) return u_gas * h * 1.6 + mix(u_gas, vec3(1.0), 0.55) * h * h * 2.2 + vec3(1.0) * h * h * h * h * 3.0;
+  return vec3(1.0, 0.36, 0.07) * h * 1.6 + vec3(0.9, 0.75, 0.32) * h * h * 2.4 + vec3(0.6, 0.8, 1.0) * h * h * h * h * 3.0;
+}
 void main() {
   float r2 = dot(v_q, v_q);
   if (u_sparks) {
@@ -2474,6 +2478,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1f(P.burst["u_seed"], float(b.seed % 997) * 0.731f);
     gl.Uniform1f(P.burst["u_px"], float(h));
     gl.Uniform1f(P.burst["u_bright"], b.brightness);
+    gl.Uniform3f(P.burst["u_gas"], b.colour[0], b.colour[1], b.colour[2]);
     gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl.Uniform1i(P.burst["u_sparks"], 0);
     if (b.puffs > 0) gl.DrawArrays(GL_TRIANGLES, 0, b.puffs * 6);

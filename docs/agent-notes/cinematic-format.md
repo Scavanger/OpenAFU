@@ -90,6 +90,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   Without `"style": "tractor"` it is a weapon's: narrow, even and hot in the middle.
 - `burst`: an explosion at `position`, such as `"burst": {"start": 6.5, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900,
   "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
+  `colour` (linear) gives gas and sparks that colour, white where they are hottest. Without it they glow like fire.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their

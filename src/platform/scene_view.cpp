@@ -261,6 +261,7 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       rb.puffs = s.puffs;
       rb.sparks = s.sparks;
       rb.seed = s.seed;
+      std::copy(s.colour, s.colour + 3, rb.colour);
       r.add(rb);
       continue;
     }

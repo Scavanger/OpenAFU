@@ -1,0 +1,22 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Outpost Ground",
+ "faction": "",
+ "class": "Outpost",
+ "replaces": [],
+ "length_m": 3302.0,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "cinematic": {
+  "shadows": false,
+  "emission_scale": 1.0
+ }
+}

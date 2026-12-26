@@ -288,6 +288,8 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.burst.seed = unsigned(b.num("seed", 1));
       so.burst.brightness = float(b.num("brightness", 1));
       read_vec3(b["drift"], so.burst.drift);
+      Vec3 gas{0, 0, 0};
+      if (read_vec3(b["colour"], gas)) so.burst.colour[0] = gas.x, so.burst.colour[1] = gas.y, so.burst.colour[2] = gas.z;
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];

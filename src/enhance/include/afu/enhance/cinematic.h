@@ -86,6 +86,7 @@ struct SceneBurst {
   unsigned seed = 1;
   float brightness = 1;
   Vec3 drift;                    // metres a second (the ship's own way)
+  float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
 };
 
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
