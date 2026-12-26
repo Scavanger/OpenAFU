@@ -207,6 +207,23 @@ int CinematicScene::shot_at(double t) const {
     if (shots[i].from <= t) at = int(i);
   return at;
 }
+bool CinematicScene::shows_film() const {
+  return std::any_of(shots.begin(), shots.end(), [](const SceneShot& s) { return s.film; });
+}
+int CinematicScene::film_picture(double t, int shot, double spp) const {
+  if (spp <= 0) return 0;
+  if (shot < 0) shot = shot_at(t);
+  const double offset = audio.source == SceneAudio::Source::Film ? audio.offset : 0;
+  int k = int(std::floor((t + offset) / spp));
+  if (shot >= 0 && std::size_t(shot) < shots.size()) {
+    if (std::size_t(shot) + 1 < shots.size()) {
+      const SceneShot& next = shots[std::size_t(shot) + 1];
+      k = std::min(k, int(std::lround((next.from + next.dissolve + offset) / spp)) - 1);
+    }
+    k = std::max(k, int(std::lround((shots[std::size_t(shot)].from + offset) / spp)));
+  }
+  return std::max(k, 0);
+}
 float CinematicScene::shot_share(int shot, double t) const {
   if (shot <= 0 || std::size_t(shot) >= shots.size()) return 1;
   const SceneShot& s = shots[std::size_t(shot)];
@@ -232,8 +249,8 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   if (rep.is_string()) out.replaces.push_back(lower(rep.as_string()));
   for (const Json& r : rep.items()) out.replaces.push_back(lower(r.as_string()));
   out.aspect = j.str("aspect", "fill");
-  if (out.aspect != "fill" && out.aspect != "4:3" && out.aspect != "16:9" && out.aspect != "2.39:1" && out.aspect != "1.85:1")
-    warnings.push_back("aspect \"" + out.aspect + "\" unknown (fill, 4:3, 16:9, 1.85:1, 2.39:1); using fill");
+  if (out.aspect != "fill" && out.aspect != "4:3" && out.aspect != "8:5" && out.aspect != "16:9" && out.aspect != "2.39:1" && out.aspect != "1.85:1")
+    warnings.push_back("aspect \"" + out.aspect + "\" unknown (fill, 4:3, 8:5, 16:9, 1.85:1, 2.39:1); using fill");
 
   for (const Json& o : j["objects"].items()) {
     SceneObject so;
@@ -397,10 +414,15 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     shot.id = s.str("id");
     shot.from = s.num("from", 0);
     shot.dissolve = std::max(0.0, s.num("dissolve", 0));
+    shot.film = s.flag("film", false);
     if (shot.id.empty()) { error = "a shot without \"id\" (line " + std::to_string(s.line) + ")"; return false; }
     if (out.find_shot(shot.id) >= 0) { error = "shot id \"" + shot.id + "\" is used twice"; return false; }
     if (!out.shots.empty() && shot.from < out.shots.back().from + out.shots.back().dissolve) {
       error = "shot \"" + shot.id + "\" must begin after the one before it has come in";
+      return false;
+    }
+    if (shot.film && shot.dissolve > 0 && !out.shots.empty() && out.shots.back().film) {
+      error = "shot \"" + shot.id + "\": the film cannot dissolve into itself";
       return false;
     }
     out.shots.push_back(shot);

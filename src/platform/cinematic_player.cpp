@@ -195,6 +195,11 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     return result;
   }
   if (!ensure_renderer()) return result;
+  FilmReel reel;  // the film's own pictures, if some shots show them
+  if (scene.shows_film() && !reel.open(bytes)) {
+    say(film + ": its pictures cannot be read for the new scene; the original film plays");
+    return result;
+  }
 
   // the models and textures, under a black picture
   int w = 0, h = 0;
@@ -211,6 +216,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   }
   prepared_film_.clear();
   SceneView& view = *loaded;
+  if (reel.is_open()) view.set_film(&reel);
 
   // the film's own sound, whole
   SDL_AudioStream* sound = nullptr;
@@ -303,6 +309,8 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   if (sound) SDL_DestroyAudioStream(sound);
   SDL_GL_SetSwapInterval(interval);
   renderer_->delete_texture(overlay);
+  view.set_film(nullptr);
+  reel.close(*renderer_);
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", pictures, double(result.ms) / 1000.0);

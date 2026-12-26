@@ -171,6 +171,7 @@ struct SceneShot {
   std::string id;
   double from = 0;               // seconds
   double dissolve = 0;           // seconds from `from` until only this shot shows (0: a cut)
+  bool film = false;             // shows the original film's own pictures of these moments
 };
 
 struct SceneAudio {
@@ -184,7 +185,7 @@ struct CinematicScene {
   std::string path, name;
   std::vector<std::string> replaces;  // original films ("warpout1.fvf"), lower case
   double duration = 0;
-  std::string aspect = "fill";   // "fill" (whole window), "4:3", "16:9", "2.39:1"
+  std::string aspect = "fill";   // "fill" (whole window), "4:3", "8:5", "16:9", "2.39:1"
   std::vector<SceneObject> objects;
   std::vector<SceneLight> lights;
   SceneCamera camera;
@@ -200,6 +201,10 @@ struct CinematicScene {
   int find_light(const std::string& id) const;
   int find_shot(const std::string& id) const;
   int shot_at(double t) const;               // the shot that has begun last (-1: the scene has none)
+  bool shows_film() const;                   // in one shot or more
+  // The original film's picture (from 0) for time t of this shot (-1: the one shot_at() gives). Never one of the shot before
+  // or after, whichever way the times round, so that none of their pictures flashes up at a cut.
+  int film_picture(double t, int shot, double seconds_per_picture) const;
   float shot_share(int shot, double t) const;  // how much of it shows over the shot before it (0..1)
 };
 

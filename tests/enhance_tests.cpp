@@ -332,6 +332,34 @@ static void shot_tests() {
   CHECK(!parse_cinematic(j, sc, warn, err));
 }
 
+// Shots that show the original film, between shots drawn anew.
+static void film_shot_tests() {
+  Json j;
+  std::string err;
+  std::vector<std::string> warn;
+  CinematicScene sc;
+  const double spp = 0.066666;  // as the films' heads say: a little less than a fifteenth
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 12, "aspect": "8:5",
+    "shots": [{"id": "fly"}, {"id": "crew", "from": 2.0, "film": true}, {"id": "scout", "from": 4.0, "dissolve": 1}, {"id": "end", "from": 9.0, "film": true}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  CHECK(sc.shows_film() && !sc.shots[0].film && sc.shots[1].film);
+  CHECK(sc.film_picture(2.0, 1, spp) == 30 && sc.film_picture(3.0, 1, spp) == 45);
+  // the first and last picture at the cuts, whatever the clock's rounding
+  CHECK(sc.film_picture(1.99, 1, spp) == 30 && sc.film_picture(1.99999, 0, spp) == 29);
+  CHECK(sc.film_picture(4.9999, 1, spp) == 74 && sc.film_picture(5.2, 1, spp) == 74);  // (it goes on under the dissolve)
+  CHECK(sc.film_picture(8.99999, -1, spp) == 134 && sc.film_picture(9.0, -1, spp) == 135);
+  int last = -1;  // the film never has to go back while the scene plays
+  for (double t = 0; t < 12; t += 0.001) {
+    const int k = sc.film_picture(t, sc.shot_share(sc.shot_at(t), t) < 1 ? sc.shot_at(t) - 1 : -1, spp);
+    CHECK(k >= last && k <= last + 1);
+    last = k;
+  }
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a", "film": true}, {"id": "b", "from": 1, "film": true, "dissolve": 1}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a"}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && !sc.shows_film());
+}
+
 static void title_tests() {
   Json j;
   std::string err;
@@ -448,6 +476,7 @@ int main() {
   config_tests();
   cinematic_tests();
   shot_tests();
+  film_shot_tests();
   title_tests();
   shipped_scene_tests();
   convention_tests();

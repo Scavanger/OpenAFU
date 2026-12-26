@@ -108,6 +108,7 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
   x = 0, y = 0, w = ww, h = wh;
   float a = 0;
   if (aspect == "4:3") a = 4.0f / 3.0f;
+  else if (aspect == "8:5") a = 1.6f;
   else if (aspect == "16:9") a = 16.0f / 9.0f;
   else if (aspect == "1.85:1") a = 1.85f;
   else if (aspect == "2.39:1") a = 2.39f;
@@ -124,12 +125,19 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
   q.shadow_softness = std::max(q.shadow_softness, 1.5f);
   const int shot = scene_.shot_at(t);
   const float share = scene_.shot_share(shot, t);
+  const auto film = [&](int k) { return k >= 0 && scene_.shots[std::size_t(k)].film; };
+  if (film_ && scene_.shows_film())  // wound on under the other shots too: catching up at the cut would take too long
+    film_->wind_to(scene_.film_picture(t, share < 1 && film(shot - 1) ? shot - 1 : shot, film_->us_per_frame() / 1e6));
   if (share < 1) draw_shot(r, t, shot - 1, 1, target_fbo, x, y, w, h, q, shadows, lod);
   draw_shot(r, t, shot, share, target_fbo, x, y, w, h, q, shadows, lod);
 }
 
 void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
                           bool shadows, int lod) const {
+  if (shot >= 0 && scene_.shots[std::size_t(shot)].film) {
+    draw_film(r, t, shot, share, target_fbo, x, y, w, h);
+    return;
+  }
   enhance::SceneState st;
   enhance::evaluate(scene_, t, st, shot);
   RenderCamera cam;
@@ -277,6 +285,25 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
   }
   r.render_hdr(target_fbo, x, y, w, h, q);
   draw_texts(r, st, target_fbo, x, y, w, h);
+}
+
+// The original film's picture that draw() has wound to: 320 x 200 square points, as the new cameras take them, in the middle.
+void SceneView::draw_film(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h) const {
+  enhance::SceneState st;
+  enhance::evaluate(scene_, t, st, shot);
+  const float light = 1 - std::clamp(st.environment.fade, 0.0f, 1.0f);
+  auto fill = [&](float x0, float y0, float x1, float y1, float c, unsigned texture) {
+    auto v = [&](float px, float py, float u, float s) { return ModelRenderer::Vertex2D{px, py, u, s, c, c, c, share}; };
+    r.draw_2d_at(target_fbo, x, y, w, h,
+                 {v(x0, y0, 0, 0), v(x1, y0, 1, 0), v(x0, y1, 0, 1), v(x1, y0, 1, 0), v(x1, y1, 1, 1), v(x0, y1, 0, 1)}, texture, true);
+  };
+  const float W = float(w), H = float(h), pw = std::min(W, H * 1.6f), ph = pw / 1.6f;
+  const unsigned picture = film_ ? film_->texture(r) : 0;
+  if (!picture || pw < W - 1 || ph < H - 1) fill(0, 0, W, H, 0, 0);
+  if (!picture) return;
+  // (a picture made for 8:5 is a point off at most, by rounding: filled)
+  if (pw >= W - 1 && ph >= H - 1) fill(0, 0, W, H, light, picture);
+  else fill((W - pw) / 2, (H - ph) / 2, (W + pw) / 2, (H + ph) / 2, light, picture);
 }
 
 void SceneView::draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const {

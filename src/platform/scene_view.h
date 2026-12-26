@@ -12,6 +12,7 @@
 #include "afu/enhance/cinematic.h"
 #include "afu/enhance/lettering.h"
 #include "afu/enhance/ship_config.h"
+#include "film_reel.h"
 #include "model_renderer.h"
 
 namespace afu::platform {
@@ -28,6 +29,9 @@ class SceneView {
   // Lets go of the planet textures, backdrops and letters (the models stay with the renderer).
   void unload(ModelRenderer& r);
 
+  // The original film, for the shots that show it (null: they stay black). It must outlive this object or be taken away.
+  void set_film(FilmReel* film) { film_ = film; }
+
   // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
   void draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows = true,
             int lod = -1) const;
@@ -42,6 +46,7 @@ class SceneView {
 
  private:
   enhance::CinematicScene scene_;
+  FilmReel* film_ = nullptr;
   std::vector<int> handles_;  // per object (-1: not a model, or missing)
   std::vector<const enhance::ShipConfig*> configs_;
   std::vector<unsigned> textures_;  // per object (planets)
@@ -58,6 +63,7 @@ class SceneView {
   // One shot (as in enhance::evaluate), covering what is there by share.
   void draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
                  bool shadows, int lod) const;
+  void draw_film(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h) const;
   void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };
 

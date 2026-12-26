@@ -36,6 +36,7 @@
 #include "afu/enhance/ship_config.h"
 #include "afu/fvf.h"
 #include "afu/maps.h"
+#include "film_reel.h"
 #include "model_renderer.h"
 #include "scene_view.h"
 #include "window_state.h"
@@ -126,12 +127,10 @@ struct Player {
   Uint64 last_ns = 0, touched = 0;  // the clock; when the mouse or a key was last used
 
   std::vector<std::uint8_t> bytes;  // the original film
-  std::unique_ptr<FvfDecoder> original;
+  platform::FilmReel original;     // for the comparison
+  platform::FilmReel in_scene;     // for the scene's shots that show the film (their pictures stop at the cuts)
   int lines = 0;  // RenderQuality::max_lines
   bool bare = false;  // the picture alone, without the time line
-  bool original_ended = false;
-  unsigned original_picture = 0;
-  int original_shown = -1;
   std::vector<std::uint8_t> sound;  // 8 bit, 22050 Hz
   SDL_AudioStream* stream = nullptr;
 
@@ -159,31 +158,6 @@ struct Player {
     else for (const std::string& m : lib.messages) message = m;
   }
 
-  // ---- the original film ----
-  void rewind_original() {
-    original = std::make_unique<FvfDecoder>();
-    original_ended = !original->open(bytes);
-    if (original_ended) original.reset();
-  }
-  void original_at(double at) {
-    if (!original) return;
-    const int want = int(at * 1e6 / original->us_per_frame()) + 1;  // frames are counted from 1
-    if (want < original->frame()) {
-      rewind_original();
-      if (!original) return;
-    }
-    while (original->frame() < want && !original_ended) original_ended = !original->next();
-    if (original->frame() == original_shown) return;
-    original_shown = original->frame();
-    std::vector<std::uint8_t> px(320 * 200 * 4);
-    for (std::size_t k = 0; k < 320 * 200; ++k) {
-      const std::uint32_t c = original->rgb()[k];
-      px[k * 4] = std::uint8_t(c >> 16), px[k * 4 + 1] = std::uint8_t(c >> 8), px[k * 4 + 2] = std::uint8_t(c), px[k * 4 + 3] = 255;
-    }
-    r.delete_texture(original_picture);
-    original_picture = r.texture_rgba(px.data(), 320, 200, false, false, false);
-  }
-
   // ---- opening and closing ----
   bool load_scene() {
     const std::string path = films[std::size_t(now)].scene;
@@ -200,6 +174,10 @@ struct Player {
     const bool whole = v->load(r, s, ships, root, {}, {}, notes);
     if (!notes.empty()) message = notes.front();
     if (!whole && message.empty()) message = "something in the scene is missing";
+    if (v->scene().shows_film()) {
+      if (in_scene.is_open() || in_scene.open(bytes)) v->set_film(&in_scene);
+      else message = "some shots show the original film: they need the game files";
+    }
     view = std::move(v);
     return true;
   }
@@ -227,7 +205,7 @@ struct Player {
         while (d.next()) sound.insert(sound.end(), d.audio().begin(), d.audio().end());
         film_seconds = d.frame() * d.us_per_frame() / 1e6;
       }
-      rewind_original();
+      original.open(bytes);
     }
     load_scene();
     length = view ? view->scene().duration : film_seconds;
@@ -245,10 +223,8 @@ struct Player {
     set_playing(false);
     if (view) view->unload(r);
     view.reset();
-    original.reset();
-    r.delete_texture(original_picture);
-    original_picture = 0;
-    original_shown = -1;
+    original.close(r);
+    in_scene.close(r);
     sound.clear();
     now = -1;
     SDL_SetWindowTitle(window, "OpenAFU Cutscene Player");
@@ -299,7 +275,8 @@ struct Player {
     out[0] = x + (w - pw) / 2, out[1] = y + (h - ph) / 2, out[2] = pw, out[3] = ph;
   }
   void draw_original(const float b[4], int w, int h) {
-    original_at(std::min(t, length - 1e-3));
+    original.wind_to(int(std::min(t, length - 1e-3) * 1e6 / original.us_per_frame()));
+    const unsigned original_picture = original.texture(r);
     if (!original_picture) return;
     std::vector<Vertex> p;
     rect(p, b[0], b[1], b[0] + b[2], b[1] + b[3], 1, 1, 1, 1);
@@ -325,7 +302,7 @@ struct Player {
       if (view) draw_new(int(a[0]), int(a[1]), int(a[2]), int(a[3]), h);
       draw_original(b, w, h);
       small.add(tiny, a[0] + 8 * ui, a[1] - small.size * 1.4f, "NEW", 1, 0.6f, 0.2f);
-      small.add(tiny, b[0] + 8 * ui, b[1] - small.size * 1.4f, original ? "ORIGINAL" : "ORIGINAL (no game files)", 0.6f, 0.75f, 1);
+      small.add(tiny, b[0] + 8 * ui, b[1] - small.size * 1.4f, original.is_open() ? "ORIGINAL" : "ORIGINAL (no game files)", 0.6f, 0.75f, 1);
     } else if (show == Show::Original) {
       float a[4];
       fit(0, 0, W, H, a);

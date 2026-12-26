@@ -77,7 +77,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   "name": "Warp out 1",
   "replaces": ["warpout1.fvf"],           // films replaced (default: <file name>.fvf)
   "duration": 9.6,                        // seconds (default: the last key or event)
-  "aspect": "fill",                       // fill (whole window), 4:3, 16:9, 1.85:1, 2.39:1 (bars around)
+  "aspect": "fill",                       // fill (whole window), 4:3, 8:5, 16:9, 1.85:1, 2.39:1 (bars around)
   "audio": { "source": "film" },          // film: the replaced FVF's own sound; file: {"file": "x.wav"}; none
   "environment": {
     "starfield": { "count": 6000, "seed": 7, "brightness": 1.0,    // or false
@@ -207,6 +207,13 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 `dissolve` seconds (0 or left out: a cut), while the one before it goes on underneath; it must have come in before the next begins. A track with
 `"shot": "near"` counts only in that shot, and one without in all of them. So give the camera, and whatever else differs, a track for each shot; a single key
 sets a fixed value. Both shots are drawn in full during a dissolve, which then takes the graphics card twice as long. Drifting stars leave no streaks across a shot's start.
+
+`"film": true` makes a shot show the original film's own pictures of the same moments (scene time plus `audio.offset`), so that a film can be drawn anew in part:
+`{"id": "crew", "from": 21.0667, "film": true}`. Give `from` as the film picture's number / 15. The first and last picture are kept to the shot whichever way the
+times round (`CinematicScene::film_picture`), so no picture of a neighbouring shot flashes up at a cut. Such a shot can dissolve into one drawn anew and the other way
+round, but not into another film shot. Of the tracks only `env.fade` counts there. The film's 320 x 200 points are shown square, so use `"aspect": "8:5"`: the picture then
+keeps its shape across the cuts. If the film cannot be read, the scene does not play and the caller plays the film as usual. `FilmReel` (`src/platform/film_reel.*`) reads the
+pictures; it is the place to hand in better ones, such as those of a video pack. `openafu-modelview` has no film and shows these shots black.
 
 ## Backdrop shaders
 
