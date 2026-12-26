@@ -29,6 +29,7 @@ struct Track {
   std::vector<Key> keys; // sorted by time
   int width = 0;         // numbers per key (0: text)
   bool rotation = false; // Euler degrees (3) or quaternion (4): interpolated as rotations
+  int shot = -1;         // only in this shot (-1: in all)
 };
 
 struct ScenePlanet {
@@ -152,6 +153,13 @@ struct SceneEvent {
   Json params;
 };
 
+// A camera shot. Shots follow one another; each may dissolve in over the one before it, which goes on meanwhile.
+struct SceneShot {
+  std::string id;
+  double from = 0;               // seconds
+  double dissolve = 0;           // seconds from `from` until only this shot shows (0: a cut)
+};
+
 struct SceneAudio {
   enum class Source { None, Film, File } source = Source::Film;  // Film: the replaced FVF's own sound
   std::string file;              // (File) relative to Enhancements/Cinematics
@@ -169,6 +177,7 @@ struct CinematicScene {
   SceneCamera camera;
   SceneEnvironment environment;
   std::vector<Track> tracks;
+  std::vector<SceneShot> shots;    // by time (empty: the scene is one shot)
   std::vector<SceneEvent> events;  // sorted by time
   SceneAudio audio;
 
@@ -176,11 +185,14 @@ struct CinematicScene {
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
+  int find_shot(const std::string& id) const;
+  int shot_at(double t) const;               // the shot that has begun last (-1: the scene has none)
+  float shot_share(int shot, double t) const;  // how much of it shows over the shot before it (0..1)
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
-// side of a "cut" event (a new shot).
-double shutter_open(const CinematicScene& scene, double t);
+// side of a "cut" event or of the shot's start. shot: as in evaluate().
+double shutter_open(const CinematicScene& scene, double t, int shot = -1);
 
 // The scene at one moment.
 struct SceneState {
@@ -196,7 +208,8 @@ struct SceneState {
 
 bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
 bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
-void evaluate(const CinematicScene& scene, double t, SceneState& out);
+// shot: whose tracks count (-1: the one shot_at() gives). In a dissolve the shot before is asked for by its number.
+void evaluate(const CinematicScene& scene, double t, SceneState& out, int shot = -1);
 // The vertical field of view (degrees) for a picture of this shape: opened up when it is narrower than camera.frame.
 float framed_fov(const SceneState& st, float aspect);
 // Events with from < t <= to (playback calls this each frame with the last and current time).

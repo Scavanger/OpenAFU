@@ -284,6 +284,34 @@ static void cinematic_tests() {
 }
 
 // Painted skies and on-screen text in scenes, and the letters.
+// Two shots, the second dissolving in over the first.
+static void shot_tests() {
+  Json j;
+  std::string err;
+  std::vector<std::string> warn;
+  CinematicScene sc;
+  SceneState st;
+  CHECK(Json::parse(R"({"duration": 6, "shots": [{"id": "far"}, {"id": "near", "from": 2, "dissolve": 1}], "objects": [{"id":"a","model":"x"}],
+    "environment": {"starfield": {"shutter": 0.05}}, "tracks": [
+    {"target":"camera.position","shot":"far","keys":[[0,[0,0,0]],[4,[4,0,0]]]},
+    {"target":"camera.position","shot":"near","keys":[[2,[100,0,0]],[4,[120,0,0]]]},
+    {"target":"env.fade","keys":[[0,1],[4,0]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  CHECK(sc.shot_at(1.9) == 0 && sc.shot_at(2.0) == 1 && sc.shot_at(6) == 1);
+  CHECK(near(sc.shot_share(1, 2.5), 0.5f) && sc.shot_share(1, 3.5) == 1 && sc.shot_share(0, 1) == 1);
+  evaluate(sc, 1.0, st);
+  CHECK(near(st.eye.x, 1) && near(st.environment.fade, 0.75f));
+  evaluate(sc, 2.5, st);
+  CHECK(near(st.eye.x, 105));
+  evaluate(sc, 2.5, st, 0);  // the first goes on meanwhile
+  CHECK(near(st.eye.x, 2.5f) && near(st.environment.fade, 0.375f));
+  CHECK(near(float(shutter_open(sc, 2.01)), 2.0f) && near(float(shutter_open(sc, 2.01, 0)), 1.96f));
+  CHECK(Json::parse(R"({"duration": 2, "shots": [{"id": "far"}], "tracks": [{"target":"env.fade","shot":"nowhere","keys":[[0,1]]}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err) && err.find("nowhere") != std::string::npos);
+  CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a"}, {"id": "b", "from": 1, "dissolve": 2}, {"id": "c", "from": 2}]})", j, err));
+  CHECK(!parse_cinematic(j, sc, warn, err));
+}
+
 static void title_tests() {
   Json j;
   std::string err;
@@ -399,6 +427,7 @@ int main() {
   damaged_tests();
   config_tests();
   cinematic_tests();
+  shot_tests();
   title_tests();
   shipped_scene_tests();
   convention_tests();

@@ -55,6 +55,9 @@ class SceneView {
     float left = 0, top = 0, w = 0, h = 0;  // from the picture's middle, in its pixels
   };
   mutable std::vector<DrawnText> drawn_;
+  // One shot (as in enhance::evaluate), covering what is there by share.
+  void draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
+                 bool shadows, int lod) const;
   void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };
 

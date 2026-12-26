@@ -122,8 +122,16 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
   RenderQuality q = quality;
   q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
   q.shadow_softness = std::max(q.shadow_softness, 1.5f);
+  const int shot = scene_.shot_at(t);
+  const float share = scene_.shot_share(shot, t);
+  if (share < 1) draw_shot(r, t, shot - 1, 1, target_fbo, x, y, w, h, q, shadows, lod);
+  draw_shot(r, t, shot, share, target_fbo, x, y, w, h, q, shadows, lod);
+}
+
+void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
+                          bool shadows, int lod) const {
   enhance::SceneState st;
-  enhance::evaluate(scene_, t, st);
+  enhance::evaluate(scene_, t, st, shot);
   RenderCamera cam;
   cam.width = w;
   cam.height = h;
@@ -144,10 +152,11 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
   env.bloom = e.bloom;
   env.fade = e.fade;
   env.flash = e.flash;
+  env.share = share;
   env.drift_count = e.drift_count;
   if (e.drift_count > 0) {
     enhance::SceneState open;
-    enhance::evaluate(scene_, enhance::shutter_open(scene_, t), open);
+    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, shot), open, shot);
     env.drift_depth = e.drift_depth;
     env.star_travel = e.star_travel;
     env.star_turn = e.star_turn;

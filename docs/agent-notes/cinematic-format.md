@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`) and the Unity Device (`udarriv1.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -29,6 +29,13 @@ In `udarriv1` the camera does not turn (the stars stand still). The ship keeps i
 its outline within about a point in all pictures. The clouds grow about one fixed point; `pink-nebula.glsl` holds the measured growth as a polynomial of the
 film's picture number, so `sky.progress` must run evenly. That shader mixes display colours, as the film does, and turns them into light at the end (`to_light`,
 the ACES curve backwards). The place is concluded from the film's name (UD); no code that starts the film was looked at.
+
+`udarriv2` has two shots, which dissolve from 9.27 to 10.6 s. Its surface is one square pattern, 17,020 m wide if the ship is as long as our model, that
+repeats in both. `unity-device.glsl` paints it as a chart, with the signs where the film has them (in the part of the pattern that the film shows only from
+afar, on the left, they are guesses). Points of the surface were followed from picture to picture and solved together with the ship's outline, to about half a
+point: in the second shot the ship stands at the origin over level ground 4,034 m below, flies straight ahead at some 190 m a picture and slows down to a stop
+at about picture 400; `sky.progress` is its way in patterns, with 2 added so that it stays above zero. In the first shot (`progress` -1) the camera stands
+still and only turns, and the ship flies off at 176 m a picture. The film's surface ends nearer there, so the shader lets it curve away faster.
 
 ## Coordinates and units
 
@@ -79,6 +86,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   ],
   "camera": { "position": [700, 120, 900], "look_at": "enterprise", "target": [0, 0, 0],
               "fov": 35, "roll": 0, "near": 1, "far": 2000000 },
+  "shots": [ {"id": "far"}, {"id": "near", "from": 9.27, "dissolve": 1.33} ],   // optional (below)
   "tracks": [ ... ],
   "events": [ ... ]
 }
@@ -160,6 +168,13 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |
 
+## Shots
+
+`shots` is for scenes with several cameras that dissolve into one another. Each shot has an `id`, begins at `from` (the first at 0) and comes in over
+`dissolve` seconds (0 or left out: a cut), while the one before it goes on underneath; it must have come in before the next begins. A track with
+`"shot": "near"` counts only in that shot, and one without in all of them. So give the camera, and whatever else differs, a track for each shot; a single key
+sets a fixed value. Both shots are drawn in full during a dissolve, which then takes the graphics card twice as long. Drifting stars leave no streaks across a shot's start.
+
 ## Backdrop shaders
 
 `Enhancements/Backdrops/<name>.glsl` defines `vec3 backdrop(vec2 p, vec3 dir)`, the linear colour of one point:
@@ -171,6 +186,11 @@ sphere). `n3` reads a table (`u_lattice`) and repeats every 128 units. A shader 
 A shader may also define `vec4 soft(vec2 p, vec3 dir)` for the costly parts without sharp edges, such as clouds and
 glows. It is drawn first at half size (at most 600 lines), and `backdrop` reads it with `soft_at(p)`. Keep the sum of
 noise calls small: these shaders run for every pixel, also at 3840 x 2160. For slopes, work out slowly changing parts once.
+
+A shader may also define `vec4 chart(vec2 uv)`, a map with four values from 0 to 1 that is painted once, when the scene is loaded (4096 x 4096, some 90 MB on the card),
+and read with `textureGrad(u_chart, uv, dx, dy)`. It repeats and has mipmaps, so a surface seen at a flat angle does not flicker, and it may cost far more
+than the picture could. `uv` runs from 0 to 1, and the left edge must match the right and the top the bottom: use noise that repeats (`pn` in `unity-device.glsl`).
+Take `dFdx` and `dFdy` of `uv` outside of any `if`.
 
 The setting `sceneresolution=` (`RenderQuality::max_lines`) draws the 3D and the backdrops smaller and enlarges the finished light in
 the composite pass; flares with `glow`, texts and subtitles are drawn at the window's size.

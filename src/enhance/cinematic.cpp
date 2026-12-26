@@ -189,6 +189,23 @@ int CinematicScene::find_light(const std::string& id) const {
   return -1;
 }
 
+int CinematicScene::find_shot(const std::string& id) const {
+  for (std::size_t i = 0; i < shots.size(); ++i)
+    if (shots[i].id == id) return int(i);
+  return -1;
+}
+int CinematicScene::shot_at(double t) const {
+  int at = shots.empty() ? -1 : 0;
+  for (std::size_t i = 1; i < shots.size(); ++i)
+    if (shots[i].from <= t) at = int(i);
+  return at;
+}
+float CinematicScene::shot_share(int shot, double t) const {
+  if (shot <= 0 || std::size_t(shot) >= shots.size()) return 1;
+  const SceneShot& s = shots[std::size_t(shot)];
+  return s.dissolve > 0 ? float(std::clamp((t - s.from) / s.dissolve, 0.0, 1.0)) : 1.0f;
+}
+
 float CinematicScene::largest_scale(const SceneObject& o) const {
   float most = 0;
   for (const Track& t : tracks)
@@ -350,6 +367,20 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     if (out.audio.source == SceneAudio::Source::File && out.audio.file.empty()) warnings.push_back("audio source \"file\" needs \"file\"");
   }
 
+  for (const Json& s : j["shots"].items()) {
+    SceneShot shot;
+    shot.id = s.str("id");
+    shot.from = s.num("from", 0);
+    shot.dissolve = std::max(0.0, s.num("dissolve", 0));
+    if (shot.id.empty()) { error = "a shot without \"id\" (line " + std::to_string(s.line) + ")"; return false; }
+    if (out.find_shot(shot.id) >= 0) { error = "shot id \"" + shot.id + "\" is used twice"; return false; }
+    if (!out.shots.empty() && shot.from < out.shots.back().from + out.shots.back().dissolve) {
+      error = "shot \"" + shot.id + "\" must begin after the one before it has come in";
+      return false;
+    }
+    out.shots.push_back(shot);
+  }
+
   double last = 0;
   for (const Json& tj : j["tracks"].items()) {
     Track tr;
@@ -363,6 +394,10 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     }
     tr.width = width_of(who, prop, tr.rotation);
     if (tr.width < 0) { error = "track \"" + tr.target + "\": unknown property \"" + prop + "\""; return false; }
+    if (const std::string shot = tj.str("shot"); !shot.empty()) {
+      tr.shot = out.find_shot(shot);
+      if (tr.shot < 0) { error = "track \"" + tr.target + "\": no shot called \"" + shot + "\""; return false; }
+    }
     bool ok;
     const Ease def = ease_of(tj.str("ease", "linear"), ok);
     if (!ok) warnings.push_back("track \"" + tr.target + "\": ease \"" + tj.str("ease") + "\" unknown");
@@ -429,14 +464,17 @@ bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<st
   return true;
 }
 
-double shutter_open(const CinematicScene& sc, double t) {
+double shutter_open(const CinematicScene& sc, double t, int shot) {
   double from = std::max(0.0, t - double(sc.environment.shutter));
+  if (shot < 0) shot = sc.shot_at(t);
+  if (shot > 0) from = std::max(from, std::min(t, sc.shots[std::size_t(shot)].from));
   for (const SceneEvent& e : sc.events)
     if (e.type == "cut" && e.t <= t) from = std::max(from, e.t);
   return from;
 }
 
-void evaluate(const CinematicScene& sc, double t, SceneState& st) {
+void evaluate(const CinematicScene& sc, double t, SceneState& st, int shot) {
+  if (shot < 0) shot = sc.shot_at(t);
   st.t = t;
   st.objects = sc.objects;
   st.lights = sc.lights;
@@ -446,6 +484,7 @@ void evaluate(const CinematicScene& sc, double t, SceneState& st) {
   for (std::size_t i = 0; i < sc.objects.size(); ++i) st.animation_time[i] = float(t) * sc.objects[i].animation_speed;
 
   for (const Track& tr : sc.tracks) {
+    if (tr.shot >= 0 && tr.shot != shot) continue;
     const auto& ks = tr.keys;
     std::size_t k = 0;
     while (k + 1 < ks.size() && ks[k + 1].t <= t) ++k;

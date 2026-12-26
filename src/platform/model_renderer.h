@@ -76,6 +76,7 @@ struct RenderEnvironment {
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
+  float share = 1;               // render_hdr: how much of the finished picture covers what the target shows already (a dissolve)
 };
 
 struct RenderPlanet {

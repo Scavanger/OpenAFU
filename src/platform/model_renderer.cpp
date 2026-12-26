@@ -135,6 +135,7 @@ struct Gl {
   AFU_GL(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
   AFU_GL(void, DrawBuffer, (GLenum))
   AFU_GL(void, ReadBuffer, (GLenum))
+  AFU_GL(void, Flush, ())
   // optional (timer queries)
   AFU_GL(void, GenQueries, (GLsizei, GLuint*))
   AFU_GL(void, DeleteQueries, (GLsizei, const GLuint*))
@@ -167,7 +168,7 @@ bool load_gl(std::string& missing) {
   R(VertexAttrib4f) R(EnableVertexAttribArray) R(DisableVertexAttribArray) R(DrawArrays) R(DrawElements) R(ReadPixels)
   R(GenFramebuffers) R(DeleteFramebuffers) R(BindFramebuffer) R(GenRenderbuffers) R(DeleteRenderbuffers) R(BindRenderbuffer)
   R(RenderbufferStorage) R(RenderbufferStorageMultisample) R(FramebufferRenderbuffer) R(FramebufferTexture2D)
-  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(ReadBuffer)
+  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(ReadBuffer) R(Flush)
   O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v)
 #undef R
 #undef O
@@ -523,6 +524,7 @@ uniform float u_exposure;
 uniform int u_tonemap;
 uniform float u_fade, u_flash;
 uniform bool u_enlarge;         // the scene is smaller than the picture
+uniform float u_share;          // of this picture over the one there
 in vec2 v_uv;
 out vec4 o_col;
 // Catmull-Rom over 4 x 4 texels, with bright ones held back as tone mapping will, so that lit edges stay smooth
@@ -551,7 +553,7 @@ void main() {
   // (half a step of noise, so that dark, slow gradients do not show as bands; pure black and white stay pure)
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   c = to_srgb(c);
-  o_col = vec4(c + n / 255.0 * step(0.5 / 255.0, max(c.r, max(c.g, c.b))), 1.0);
+  o_col = vec4(c + n / 255.0 * step(0.5 / 255.0, max(c.r, max(c.g, c.b))), u_share);
 })";
 
 const char* kStarVs = R"(
@@ -884,6 +886,7 @@ uniform vec3 u_sun;             // the way to the sun
 uniform float u_opacity;
 uniform sampler3D u_lattice;    // h1 at whole numbers, -64 to 63 each way, repeating
 uniform sampler2D u_soft;       // soft()'s picture, if the shader has one
+uniform sampler2D u_chart;      // chart()'s picture, if the shader has one
 out vec4 o_col;
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
@@ -964,6 +967,11 @@ void main() {
   vec2 p = (gl_FragCoord.xy * 2.0 - u_size) / u_size.y;
   o_col = max(soft(p, normalize(u_view * vec3(p, u_zoom))), 0.0);
 })";
+// The shader's map (vec4 chart(vec2 uv), uv 0..1 each way), painted once when it is loaded and then read from u_chart, which
+// repeats and has mipmaps: for surfaces that are too rich to work out for every picture, or that are seen at a flat angle.
+const char* kBackdropChartMain = R"(
+void main() { o_col = clamp(chart(gl_FragCoord.xy / u_size), 0.0, 1.0); })";
+constexpr int kChart = 4096;
 constexpr int kLattice = 128;  // (as in kBackdropHead)
 
 // kBackdropHead's h1
@@ -1192,7 +1200,10 @@ struct ModelRenderer::Impl {
   std::vector<RenderPlanet> planets;
   std::vector<RenderFlare> flares;
   std::vector<RenderBackdrop> backdrops;
-  struct BackdropProg { Prog main, soft; };  // (soft.id 0: the shader has no soft part)
+  struct BackdropProg {
+    Prog main, soft;                 // (soft.id 0: the shader has no soft part)
+    GLuint chart = 0;                // the shader's map (0: it has none)
+  };
   std::vector<BackdropProg> backdrop_progs;  // by handle (main.id 0: deleted)
   GLuint lattice = 0;                // the backdrops' noise
   int soft_w = 0, soft_h = 0;        // the backdrops' soft parts
@@ -1419,6 +1430,55 @@ struct ModelRenderer::Impl {
     gl.BindTexture(GL_TEXTURE_3D, 0);
   }
 
+  // Runs a backdrop's chart program over a texture of its own. In pieces, so that no single one keeps a slow card busy for long.
+  GLuint paint_chart(Prog& prog, std::string& error) {
+    GLint fbo = 0, vp[4] = {};
+    gl.GetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    gl.GetIntegerv(GL_VIEWPORT, vp);
+    const bool scissor = gl.IsEnabled(GL_SCISSOR_TEST), blend = gl.IsEnabled(GL_BLEND), depth = gl.IsEnabled(GL_DEPTH_TEST), cull = gl.IsEnabled(GL_CULL_FACE);
+    GLint box[4] = {};
+    gl.GetIntegerv(GL_SCISSOR_BOX, box);
+    gl.ActiveTexture(GL_TEXTURE0);
+    GLuint t = make_tex(kChart, kChart, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr, true, true), fb = 0;
+    gl.GenFramebuffers(1, &fb);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, fb);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
+    const bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (ok) {
+      gl.Viewport(0, 0, kChart, kChart);
+      gl.Disable(GL_BLEND);
+      gl.Disable(GL_DEPTH_TEST);
+      gl.Disable(GL_CULL_FACE);
+      gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+      gl.Enable(GL_SCISSOR_TEST);
+      gl.UseProgram(prog.id);
+      gl.Uniform2f(prog["u_size"], float(kChart), float(kChart));
+      gl.Uniform1i(prog["u_lattice"], 0);
+      gl.BindTexture(GL_TEXTURE_3D, lattice);
+      gl.BindVertexArray(empty_vao);
+      constexpr int kPiece = kChart / 8;
+      for (int y = 0; y < kChart; y += kPiece)
+        for (int x = 0; x < kChart; x += kPiece) {
+          gl.Scissor(x, y, kPiece, kPiece);
+          gl.DrawArrays(GL_TRIANGLES, 0, 3);
+          gl.Flush();
+        }
+      gl.BindVertexArray(0);
+      gl.BindTexture(GL_TEXTURE_2D, t);
+      gl.GenerateMipmap(GL_TEXTURE_2D);
+    } else {
+      error = "no room for its chart";
+    }
+    auto back = [](GLenum what, bool on) { on ? gl.Enable(what) : gl.Disable(what); };
+    back(GL_SCISSOR_TEST, scissor), back(GL_BLEND, blend), back(GL_DEPTH_TEST, depth), back(GL_CULL_FACE, cull);
+    gl.Scissor(box[0], box[1], box[2], box[3]);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, GLuint(fbo));
+    gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
+    gl.DeleteFramebuffers(1, &fb);
+    if (!ok) gl.DeleteTextures(1, &t);
+    return ok ? t : 0;
+  }
+
   // Half the picture's size, and never more than 600 high: what is drawn here has no sharp edges.
   bool soft_target(int w, int h) {
     const int sh = std::max(1, std::min(h / 2, 600)), sw = std::max(1, int(std::int64_t(w) * sh / h));
@@ -1543,6 +1603,19 @@ int ModelRenderer::load_backdrop(const std::string& source, std::string& error) 
     if (!prog.soft.id) { gl.DeleteProgram(prog.main.id); return -1; }
   }
   p_->make_lattice();
+  if (source.find("vec4 chart(") != std::string::npos) {
+    Prog chart;
+    chart.id = program(kFullVs, (fs + kBackdropChartMain).c_str(), error);
+    if (chart.id) {
+      prog.chart = p_->paint_chart(chart, error);
+      gl.DeleteProgram(chart.id);
+    }
+    if (!prog.chart) {
+      gl.DeleteProgram(prog.main.id);
+      if (prog.soft.id) gl.DeleteProgram(prog.soft.id);
+      return -1;
+    }
+  }
   p_->backdrop_progs.push_back(std::move(prog));
   return int(p_->backdrop_progs.size()) - 1;
 }
@@ -1551,6 +1624,7 @@ void ModelRenderer::delete_backdrop(int handle) {
   Impl::BackdropProg& prog = p_->backdrop_progs[std::size_t(handle)];
   if (prog.main.id) gl.DeleteProgram(prog.main.id);
   if (prog.soft.id) gl.DeleteProgram(prog.soft.id);
+  if (prog.chart) gl.DeleteTextures(1, &prog.chart);
   prog = Impl::BackdropProg{};
   while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().main.id) p_->backdrop_progs.pop_back();
 }
@@ -2093,6 +2167,8 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
       gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
       gl.Uniform1i(prog["u_lattice"], 0);
       gl.Uniform1i(prog["u_soft"], 1);
+      gl.Uniform1i(prog["u_chart"], 2);
+      if (both.chart) bind_texture(2, both.chart);
       gl.ActiveTexture(GL_TEXTURE0);
       gl.BindTexture(GL_TEXTURE_3D, P.lattice);
     };
@@ -2267,13 +2343,20 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
   gl.Uniform1i(P.composite["u_tonemap"], debug.view >= 1 && debug.view <= 5 ? 3 : int(q.tone_map));
   gl.Uniform1f(P.composite["u_fade"], P.env.fade);
   gl.Uniform1f(P.composite["u_flash"], P.env.flash);
+  const float share = std::clamp(P.env.share, 0.0f, 1.0f);
+  gl.Uniform1f(P.composite["u_share"], share);
   bind_texture(0, P.resolve_tex);
   bind_texture(1, bloom ? P.bloom_tex[0] : P.black);
+  if (share < 1) {
+    gl.Enable(GL_BLEND);
+    gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  }
   gl.DrawArrays(GL_TRIANGLES, 0, 3);
+  if (share < 1) gl.Disable(GL_BLEND);
   // engines flaring up: over the finished picture, so that their hem keeps its pure colour
   for (RenderFlare f : P.flares) {
     if (!f.glow) continue;
-    for (float& k : f.colour) k *= 1 - std::clamp(P.env.fade, 0.0f, 1.0f);
+    for (float& k : f.colour) k *= (1 - std::clamp(P.env.fade, 0.0f, 1.0f)) * share;
     draw_flare(f);
   }
   gl.BindVertexArray(0);

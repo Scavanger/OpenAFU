@@ -155,7 +155,7 @@ All other keys and the mouse work as in the original game, with two additions in
 | `planetrelief=on` or `off` | With planet light: the surface's light and dark parts catch the light as heights |
 | `planetair=on` or `off` | Not in the original: a glowing rim on planets with air |
 | `shipmodels=on` or `off` | Not in the original: ships that have a new model in the `Enhancements` folder (the Enterprise-D) are drawn with it in space combat |
-| `newcutscenes=on` or `off` | Enhanced: films that have a new version in the `Enhancements` folder (so far the title sequence, the five warp sequences and the arrivals at Horst III, Shonoisho Epsilon VI, Allanor and the Unity Device) are drawn live with the new ship models, at the window's resolution and shape and with the original's sound. Off: the original films |
+| `newcutscenes=on` or `off` | Enhanced: films that have a new version in the `Enhancements` folder (so far the title sequence, the five warp sequences and the arrivals at Horst III, Shonoisho Epsilon VI, Allanor and the Unity Device, with the flight over it) are drawn live with the new ship models, at the window's resolution and shape and with the original's sound. Off: the original films |
 | `sceneresolution=full`, `1440`, `1080` or `720` | New cutscenes: the most lines a picture is drawn with before it is enlarged to the window. Lower values run smoother and ask less of the graphics card. Subtitles and lettering stay sharp |
 | `modeltextures=full`, `2048` or `1024` | The new ship models' largest texture size: smaller needs less graphics memory |
 | `smoothframes=on` or `off` | Not in the original: space combat drawn at the screen's refresh rate, ships and camera gliding between the game's 20 steps a second (the picture is 50 ms behind) |
