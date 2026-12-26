@@ -9,7 +9,7 @@ The two adapted models keep Wholock's license. Retain the author, source, licens
 - Turned bow-forward, scaled to the ship's size and placed at the pivot of the game's own `garidian.3dv`.
 - Recolored as the Garidian warbird of the game's viewscreen: tan hull, blue-gray inner wings, crimson markings, engines blue in front and cyan inside. The dark panel on the face is gone, and the windows are fewer and dimmer.
 - Textures resampled (without AI) and given fine hull plating, with normal and roughness maps derived from them.
-- The tip of the beak slightly blunted. Curved edges rounded in `cinematic.glb`. The rest of the hull keeps its supplied shape.
+- The tip of the beak slightly blunted. Curved edges rounded in `cinematic.glb`. In `cinematic.glb` the crease down the front of the head is rounded too (`Animation-Handover/Romulan-Warbird/Tools/seam.py`, applied to the finished .glb, so `Blender/cinematic.blend` still has the crease). The rest of the hull keeps its supplied shape.
 - Glowing parts split into emission groups, attachment points and detail levels added.
 
 ## Files and use
@@ -17,7 +17,7 @@ The two adapted models keep Wholock's license. Retain the author, source, licens
 | File | Use | Triangles (LOD0 / 1 / 2) | Hull maps |
 | --- | --- | ---: | ---: |
 | tactical.glb | Tactical combat (replaces the game's `garidian.3dv`) | 30,828 / 8,323 / 2,620 | 2048 × 2048 |
-| cinematic.glb | Real-time cinematics (no scene uses it yet) | 114,394 / 33,992 | 4096 × 4096 |
+| cinematic.glb | Real-time cinematics and the bridge viewscreen | 124,412 / 36,030 | 4096 × 4096 |
 | ship.json | OpenAFU's description: what it replaces, fitting, emission controls | | |
 
 The game's Romulan warbird (`romulan.3dv`) keeps its original model.

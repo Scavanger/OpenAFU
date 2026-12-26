@@ -83,6 +83,7 @@ bool TacticalModels::needs_loading(const Options& o) const {
   if (renderer_failed_) return false;
   if (o.stars && !(renderer_ && renderer_->sky_made())) return true;
   if (!o.ships) return false;
+  if (tow_wanted() && towed_cap_ != o.texture_cap) return true;
   for (const auto& [orig, i] : library_.by_original)
     if (!loaded_.count(orig) || texture_cap_ != o.texture_cap) return true;
   return false;
@@ -96,11 +97,36 @@ void TacticalModels::load_now(const Options& o) {
       renderer_->unload_all();
       loaded_.clear();
       texture_cap_ = o.texture_cap;
+      towed_ = -1, towed_cap_ = -2;
     }
     for (const auto& [orig, i] : library_.by_original) upload_for(orig, o);
+    load_towed(o);
   }
   if (o.stars) renderer_->make_sky(sky_settings());
   if (log_) log_("ship models: ready for battle in " + std::to_string(SDL_GetTicks() - t0) + " ms");
+}
+
+// ---- the towed scout
+
+namespace {
+constexpr const char* kTowed = "Garidian-Scout";
+constexpr const char* kTower = "Garidian-Warbird";
+// in the warbird's metres (+X port, +Y up, +Z ahead): clear of the wings, so it can be made out from afar
+constexpr Vec3 kTowFrom{-8, 48, 120}, kTowTo{-690, 120, 640};
+constexpr float kTowedScale = 10;   // the craft is 16 m long beside 1040 m: true to size it would not be seen at all
+}  // namespace
+
+bool TacticalModels::tow_wanted() const { return towing_ && library_.by_name(kTowed) && library_.by_name(kTower); }
+
+void TacticalModels::load_towed(const Options& o) {
+  if (!tow_wanted() || towed_cap_ == o.texture_cap) return;
+  towed_cap_ = o.texture_cap;
+  enhance::LoadOptions lo;
+  lo.max_texture_size = o.texture_cap;
+  std::string err;
+  const std::string path = library_.by_name(kTowed)->variant_path("tactical");
+  towed_ = path.empty() ? -1 : renderer_->load(path, lo, err);
+  if (log_) log_(towed_ >= 0 ? "ship models: the scout in the warbird's tractor beam is shown" : "ship models: the towed scout is not shown; " + err);
 }
 
 // ---- models
@@ -192,7 +218,9 @@ void TacticalModels::prepare(const space::CapturedFrame& f, const Options& o, st
     if (renderer_) renderer_->unload_all();
     loaded_.clear();
     texture_cap_ = o.texture_cap;
+    towed_ = -1, towed_cap_ = -2;
   }
+  load_towed(o);
   for (std::size_t i = 0; i < f.objects.size(); ++i) {
     const space::CapturedObject& obj = f.objects[i];
     if (obj.polygons == 0 || !library_.for_original(obj.model)) continue;
@@ -395,6 +423,33 @@ void TacticalModels::draw_view(const space::CapturedFrame& f, int view, const st
           }
     }
     renderer_->add(in);
+    // (not in the small views of the panels: they show the ship alone)
+    if (in.config && towing_ && towed_ >= 0 && v.x1 - v.x0 >= 200 && in.config == library_.by_name(kTower)) {
+      const Mat4 ship = in.world;
+      const float st = float(t);
+      const Vec3 to = kTowTo + Vec3{6 * std::sin(st * 0.7f), 4 * std::sin(st * 0.9f + 1), 5 * std::sin(st * 0.5f + 2)};
+      ModelRenderer::Instance s;
+      s.model = towed_;
+      s.config = library_.by_name(kTowed);
+      s.world = ship * Mat4::translation(to) *
+                Mat4::rotation(enhance::from_euler_deg(-6 + 3 * std::sin(st * 0.6f), 25 + 4 * std::sin(st * 0.35f), 8 + 4 * std::sin(st * 0.8f))) *
+                Mat4::scale({kTowedScale, kTowedScale, kTowedScale});
+      s.time = t;
+      s.emission_scale = o.emission * s.config->tactical_emission;
+      s.shadows = false;
+      const auto vt = s.config->variants.find("tactical");
+      if (vt != s.config->variants.end()) s.lod_rules = &vt->second.lods;
+      renderer_->add(s);
+      RenderBeam b;
+      b.a = ship.point(kTowFrom), b.b = ship.point(to);
+      const Vec3 one = ship.point({1, 0, 0}) - ship.point({0, 0, 0});
+      const float unit = std::sqrt(one.x * one.x + one.y * one.y + one.z * one.z);
+      b.width_a = 20 * unit, b.width_b = 34 * unit;
+      b.colour[0] = 0.15f, b.colour[1] = 0.5f, b.colour[2] = 1.5f;
+      b.tractor = true;
+      b.time = st;
+      renderer_->add(b);
+    }
   }
   RenderQuality q;
   q.lod_bias = o.lod_bias;

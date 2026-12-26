@@ -164,6 +164,8 @@ void check_scene_file(const std::string& scene_json, const EnhancementLibrary* l
   r.info("  replaces: " + (rep.empty() ? fs::path(utf8_path(scene_json)).stem().string() + ".fvf (from the file name)" : rep));
   const fs::path root = fs::path(utf8_path(scene_json)).parent_path().parent_path();
   for (const SceneObject& o : sc.objects) {
+    if (o.kind == SceneObject::Kind::Planet && !o.planet.surface.empty() && !fs::exists(root / "Planets" / utf8_path(o.planet.surface)))
+      r.error("  planet \"" + o.id + "\": no " + o.planet.surface + " in Enhancements/Planets");
     if (o.kind == SceneObject::Kind::Backdrop && !fs::exists(root / "Backdrops" / utf8_path(o.backdrop.shader)))
       r.error("  backdrop \"" + o.id + "\": no " + o.backdrop.shader + " in Enhancements/Backdrops");
     if (o.kind == SceneObject::Kind::Text) {

@@ -356,7 +356,15 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
   last_w_ = 640;
   last_h_ = 480;
   if (check_report_ || !save_next_.empty()) gl_->keep_next();
-  gl_->present_layers(layers, palette);
+  GlView::ViewerDraw viewer;
+  if (layers.viewer && !check_report_ && prepare_viewer(layers.viewer.picture))
+    viewer = [&](unsigned fbo, int vw, int vh) {
+      Cinematics::Options o;
+      o.texture_cap = settings_.model_textures;
+      o.samples = settings_.antialiasing;
+      cinematics_->draw_viewer(layers.viewer.picture, fbo, vw, vh, o);
+    };
+  gl_->present_layers(layers, palette, 0, 0, 0, nullptr, viewer);
   if (!check_report_) { save_kept(); return; }
 
   // Test the actual GPU output including side areas and letterboxing.
@@ -1161,6 +1169,10 @@ void Display::configure_models(const std::string& root, std::function<void(const
   if (settings_.ship_models) models_->start_preload(settings_.model_textures);  // (read while the game begins)
 }
 
+void Display::tow_scout(bool on) {
+  if (models_) models_->tow(on);
+}
+
 void Display::prepare_models(const char* detail) {
   if (!gl_ || !models_) return;
   const SceneOptions so = scene_options();
@@ -1186,6 +1198,13 @@ bool Display::prepare_film(const std::string& film) {
   o.texture_cap = settings_.model_textures;
   o.samples = settings_.antialiasing;
   return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}}, o);
+}
+
+bool Display::prepare_viewer(const std::string& picture) {
+  if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(picture)) return false;
+  Cinematics::Options o;
+  o.texture_cap = settings_.model_textures;
+  return cinematics_->viewer_ready(picture, o);
 }
 
 FilmResult Display::play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,

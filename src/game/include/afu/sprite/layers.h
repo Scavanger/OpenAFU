@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "afu/sprite/render.h"
@@ -162,6 +163,14 @@ struct Layers {
     int x = 0, y = 0, w = 0, h = 0;
     std::span<const std::uint32_t> pixels;
   } preview;
+  // The bridge's main viewer showing a picture that has a 3D scene (Enhancements/Cinematics): the picture's
+  // file, and where the room's first 364 rows show it (640 x 364, 255 inside the viewer's frame).
+  struct Viewer {
+    std::string picture;
+    std::span<const std::uint8_t> opening;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // the opening's bounds
+    explicit operator bool() const { return !picture.empty() && opening.size() == 640 * 364 && x1 > x0 && y1 > y0; }
+  } viewer;
   AwayView away;
   ShipView ship;
   Canvas sides;
@@ -177,6 +186,7 @@ struct Layers {
     c.plane_base = 1;
     scenes.clear();
     preview = {};
+    viewer = {};
     away = {};
     ship = {};
     pad = layout.pad;

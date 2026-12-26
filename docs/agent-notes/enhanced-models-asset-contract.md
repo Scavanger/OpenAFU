@@ -393,6 +393,7 @@ Enhancements/
     Cinematics/
         warpout1.json                (replaces WARPOUT1.FVF; see cinematic-format.md)
     Environments/                    planet and backdrop textures used by scenes
+    Planets/                         shaders that paint a scene's planets (cinematic-format.md)
     Effects/                         (reserved)
     Credits/                         (reserved: shown with the game's credits)
 ```

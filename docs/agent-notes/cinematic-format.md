@@ -67,11 +67,30 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `rotation`: yaw (about +Y), pitch (about +X), roll (about +Z) in degrees, applied roll first.
   `orientation`: a quaternion `[x, y, z, w]` instead.
 - `emission`: levels per group pattern, multiplying `ship.json`'s (§13 of the asset contract).
-- `planet.texture`: an equirectangular PNG or JPEG in `Enhancements/Environments` (longitude
-  across, north at the top). Without one, `colour` is used.
+- `planet`: a ball drawn exactly at any size, lit by the first directional light. `texture`: an equirectangular PNG or
+  JPEG in `Enhancements/Environments` (longitude across, north at the top). `surface`: a shader in `Enhancements/Planets`
+  that paints it instead (see "Planet shaders" below). With either, `colour` tints it (1, 1, 1 if left out). With neither, the planet has that one colour.
+  - The surface: `size` (texels along a quarter of the way round, 2048; 64 to 4096. 2048 takes about 200 MB of graphics
+    memory, four times that at 4096), `seed` (a number: another planet of the same kind), `features` (how many times smaller everything on it is,
+    for close views), `close` (`{ "at": [x, y, z], "spread": 20, "size": 4096 }`: the part around the direction `at`, in the planet's own axes and
+    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
+  - The air: `atmosphere` (its colour), `atmosphere_thickness` (part of the radius, 0: none), `atmosphere_density` (how much
+    light it scatters, 0.12; the films use 0.004 to 0.02) and `haze` (its glow towards the sun).
+  - `night_light`: how bright the night side is. `sun`: the way its sunlight travels, if not the light's own (a moon with the
+    phase a shot needs). `spin_period`: seconds a turn. The object's `rotation` or `orientation` turns the planet, `scale` its radius.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
+  `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
+  as far as `vertical` and `horizontal`) that lies over everything; animate the brightness with the part of the disc in sight.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
+- `beam`: light from one object to another, such as `"beam": {"from": "warbird", "from_offset": [-8, 48, 120], "to": "scout",
+  "style": "tractor", "colour": [0.1, 0.36, 1], "brightness": 1, "width": 9, "spread": 0.8}`. The offsets are in each object's own
+  metres; without `from` or `to` they are places in the scene. `width` is in metres, and `spread` widens it along the way.
+  `start` and `reach` (0 to 1) are the part of the way that is lit, so a beam can shoot out or stop at something in between.
+  Without `"style": "tractor"` it is a weapon's: narrow, even and hot in the middle.
+- `burst`: an explosion at `position`, such as `"burst": {"start": 6.5, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900,
+  "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
+  `colour` (linear) gives gas and sparks that colour, white where they are hottest. Without it they glow like fire.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
@@ -87,6 +106,12 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
   `fov` (vertical degrees). `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
   looks along its own +Z with +Y up, and `target`, `look_at` and `roll` are ignored. Use it where a shot passes straight up or down.
+
+## Pictures on the bridge's viewscreen
+
+`"replaces"` can also name a picture of the main viewer, such as `"vwscout.spr"`. The scene is then drawn live inside the
+viewer's frame, also while someone speaks, and starts over at the end of its `duration`: make the last key equal the first.
+If its models are not there, the original picture shows.
 
 ## Tracks
 
@@ -126,7 +151,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
@@ -138,6 +163,23 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_progress`, `u_eye`, `u_view` (the camera's
 right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
 sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
+
+At 4K a backdrop runs for 8 million points a picture, so what is slow and has no fine edges belongs in a layer, painted with
+fewer pixels: `vec4 wide(vec2 p, vec3 dir)` (at most 540 rows, for gas and light) and `vec4 soft(vec2 p, vec3 dir)` (at most 1080,
+for finer things). A shader may have either, both or none. `backdrop` reads them at its own point with `wide_layer()` and
+`soft_layer()` and adds stars and sharp edges. In a layer `u_size` is the layer's size and `u_whole` the picture's; values below 0 become 0.
+In a film the layers get coarser, down to 60% of these rows, when the card needs more than 15.5 ms for a picture five times running.
+The log's last line about the film says so. `openafu-modelview scene.json --enh Enhancements --bench --times 5,8 --size 3840x2160`
+prints the card's time for each part of the picture, and `--layers 0.6` shows the coarser layers.
+
+## Planet shaders
+
+`Enhancements/Planets/<name>.glsl` defines `void surface(vec3 n, inout vec3 colour, inout float height, inout float cloud)` for
+the point in direction `n` from the planet's middle: the linear `colour` of the ground, the `height` in planet radii (0.005 is
+already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
+engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
+`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
+`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world).
 
 ## Lettering
 

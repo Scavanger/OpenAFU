@@ -110,8 +110,11 @@ void rect(std::vector<platform::ModelRenderer::Vertex2D>& out, float x0, float y
 struct Options {
   std::string open, shot, enh;
   int width = 1600, height = 900, frames = 3, view = 0, lod = -1;
+  std::string times;
   double time = -1;
-  bool wire = false, attach = false, test_ship = false, bounds = false;
+  bool wire = false, attach = false, test_ship = false, bounds = false, bench = false;
+  int samples = 4;
+  float layers = 1;
   float yaw = 35, pitch = 18;
 };
 
@@ -492,6 +495,7 @@ int main(int argc, char** argv) {
     else if (a == "--size") { const std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &o.width, &o.height); }
     else if (a == "--frames") o.frames = std::max(1, std::atoi(next().c_str()));
     else if (a == "--time") o.time = std::atof(next().c_str());
+    else if (a == "--times") o.times = next();  // "0,0.5,1": a picture at each, "{}" in --shot becomes the time as written
     else if (a == "--view") o.view = std::atoi(next().c_str());
     else if (a == "--lod") o.lod = std::atoi(next().c_str());
     else if (a == "--yaw") o.yaw = float(std::atof(next().c_str()));
@@ -501,6 +505,9 @@ int main(int argc, char** argv) {
     else if (a == "--bounds") o.bounds = true;
     else if (a == "--test-ship") o.test_ship = true;
     else if (a == "--enh") o.enh = next();
+    else if (a == "--msaa") o.samples = std::max(1, std::atoi(next().c_str()));
+    else if (a == "--layers") o.layers = float(std::atof(next().c_str()));  // coarser painted skies, as a slow card gets them
+    else if (a == "--bench") o.bench = true;  // with --times: the card's milliseconds for each pass at each time
     else o.open = a;
   }
   if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
@@ -509,7 +516,7 @@ int main(int argc, char** argv) {
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  const bool test = !o.shot.empty();
+  const bool test = !o.shot.empty() || o.bench;
   v.window = SDL_CreateWindow("OpenAFU Model Viewer", o.width, o.height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                                                          (test ? SDL_WINDOW_HIDDEN : 0));
   if (!v.window) { std::fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
@@ -526,6 +533,8 @@ int main(int argc, char** argv) {
     if (!test) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenAFU Model Viewer", err.c_str(), v.window);
     return 1;
   }
+  v.q.samples = o.samples;
+  v.q.layer_scale = o.layers;
   v.ui_scale = std::max(1.0f, SDL_GetWindowDisplayScale(v.window));
   v.text.make(v.r, 17 * v.ui_scale);
   v.yaw = o.yaw, v.pitch = o.pitch;
@@ -552,7 +561,41 @@ int main(int argc, char** argv) {
     int ww, wh;
     SDL_GetWindowSizeInPixels(v.window, &ww, &wh);
     for (int k = 0; k < o.frames; ++k) { v.render(ww, wh, false); SDL_GL_SwapWindow(v.window); }
-    v.screenshot(ww, wh);
+    if (o.bench) {  // the least of several goes, a pass at a time: other programs use the card too
+      std::printf("%dx%d, MSAA %d\n", ww, wh, v.q.samples);
+      v.r.debug.profile = true;
+      std::string times = o.times.empty() ? std::to_string(v.scene_time) : o.times;
+      o.times.clear();
+      for (std::size_t p = 0; p < times.size();) {
+        const std::size_t c = std::min(times.find(',', p), times.size());
+        v.clock = v.scene_time = std::atof(times.substr(p, c - p).c_str());
+        p = c + 1;
+        std::vector<std::pair<std::string, double>> best;
+        for (int k = 0; k < std::max(3, o.frames); ++k) {
+          v.render(ww, wh, false);
+          const auto now = v.r.pass_times();
+          if (best.empty()) best = now;
+          else for (std::size_t i = 0; i < best.size() && i < now.size(); ++i) best[i].second = std::min(best[i].second, now[i].second);
+        }
+        double sum = 0;
+        for (const auto& b : best) sum += b.second;
+        std::printf("%8.2f s %8.2f ms ", v.scene_time, sum);
+        for (const auto& b : best) std::printf(" %s %.2f", b.first.c_str(), b.second);
+        std::printf("\n");
+      }
+    }
+    if (o.shot.empty()) {}
+    else if (o.times.empty()) v.screenshot(ww, wh);
+    const std::string pattern = v.opt.shot;
+    for (std::size_t p = 0; p < o.times.size();) {
+      const std::size_t q = std::min(o.times.find(',', p), o.times.size());
+      const std::string at = o.times.substr(p, q - p);
+      p = q + 1;
+      v.clock = v.scene_time = std::atof(at.c_str());
+      v.opt.shot = pattern;
+      if (const auto b = pattern.find("{}"); b != std::string::npos) v.opt.shot.replace(b, 2, at);
+      v.screenshot(ww, wh);
+    }
     std::printf("%s\n", v.message.c_str());
     const auto& st = v.r.stats();
     std::printf("triangles %zu, draw calls %zu, culled %zu, LOD %d, graphics memory %.1f MB\n", st.triangles, st.draw_calls, st.culled, st.lod_used,

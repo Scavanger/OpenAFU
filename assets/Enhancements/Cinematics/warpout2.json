@@ -13,7 +13,7 @@
     {"id": "rim", "type": "directional", "direction": [0.895, -0.316, 0.316], "colour": [0.36, 0.58, 1], "intensity": 0.7}
   ],
   "objects": [
-    {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.48, "Nacelle_*": 0.5, "Bussard_*": 0.55, "Deflector": 0.6, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0}},
+    {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.48, "Nacelle_*": 0.5, "Bussard_*": 0.55, "Deflector": 0.6, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0.8}},
     {"id": "burst", "position": [0, 0, 60000], "flare": {"brightness": 0, "colour": [0.93, 0.9, 1], "size": 0.03, "vertical": 0.95, "horizontal": 0.34}}
   ],
   "camera": {"position": [762.3, -369.8, -160.1], "target": [234.5, -118.4, -25.2], "fov": 30, "near": 2, "far": 200000},

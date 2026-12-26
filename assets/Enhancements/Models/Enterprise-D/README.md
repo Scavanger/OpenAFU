@@ -14,12 +14,12 @@ OpenAFU changes (2026-12-25), cinematic.glb only: the hull repainted from Kuhn's
 
 | File | Use | Triangles | Hull maps |
 | --- | --- | ---: | ---: |
-| tactical.glb | Tactical combat (replaces the game's `enterprs.3dv`) | 21,915 | 2048 × 2048 |
-| cinematic.glb | Real-time cinematics (fly-bys, arrivals, title shots) | 382,695 | 4096 × 4096 |
+| tactical.glb | Tactical combat (replaces the game's `enterprs.3dv`) | 22,037 | 2048 × 2048 |
+| cinematic.glb | Real-time cinematics (fly-bys, arrivals, title shots) | 383,125 | 4096 × 4096 |
 | ship.json | OpenAFU's description: what it replaces, fitting, emission controls | | |
 
-Decoded on the graphics card with full mipmaps, the textures take about 219 MiB (tactical) and 859 MiB
-(cinematic). The launcher's MODEL TEXTURES setting can halve them.
+Decoded on the graphics card with full mipmaps, the textures take about 176 MiB (tactical) and 927 MiB
+(cinematic). These estimates assume four bytes per texel and full mipmaps.
 
 ## Conventions (OpenAFU asset contract)
 
@@ -41,3 +41,19 @@ Attachment points (28): phasers `AP_Phaser_SaucerDorsal_P/S/Bow`, `AP_Phaser_Sau
 `AP_Engine_Nacelle_P/S`, `AP_Engine_Bussard_P/S`, `AP_Engine_Impulse_Main`, `AP_Engine_Impulse_Saucer_P/S`,
 `AP_Engine_Deflector`; shields `AP_Shield_P/S/Bow/Stern`; damage `AP_Damage_Nacelle_P/S`, `AP_Damage_Bridge`,
 `AP_Damage_Engineering`; shuttles `AP_Shuttle_Main`.
+
+## TNG material study
+
+This noncommercial adaptation of Chris Kuhn's Big D is offered under the same [CC BY-NC-SA 3.0 licence](https://creativecommons.org/licenses/by-nc-sa/3.0/). Both levels have revised hull paint, cabin illumination, simulated local light spill, collector and deflector maps, and material response. The registry UV minimum was corrected in the cinematic file's metadata. Existing geometry, UVs and attachments are unchanged. The GLBs retain the installed OpenAFU orientation and pivot.
+
+## Miniature finish • second pass
+
+This adaptation adds panel roughness, reflectivity, contact shading baked from the cinematic geometry, window recesses and varied lighting, textured pod hatches, a local wash near the underside registry and revised engine light maps. The original UV coordinates are retained. New UVs cover hatches, rim windows and warp strips, with new tangents for the hatch relief. The tactical paint and cabin maps remain 2K. Tactical normal maps use 1K and the combined occlusion, roughness and metallic maps use 512 pixels per side. Cinematic equivalents use 4K and 2K respectively. Ship lighting is simulated with emissive textures. Scenes are unchanged.
+
+## Aft joint and fine hull detail
+
+The revised models add a closed strip connecting the saucer and stardrive rims. The strip uses the existing Engineering_Recesses mesh and material. It adds 430 triangles for cinematic and 112 for tactical. All original positions, faces, UVs and attachment points remain intact. The hull paint, normal and roughness textures now include fine plate lines, staggered seams and variations in painted finish. The original window masks, registry, ship lighting and shared scene lighting are unchanged. Cinematic base colour uses high quality 4:4:4 JPEG. Both models retain PNG surface and lighting maps. These changes are covered by the same attribution and CC BY-NC-SA 3.0 terms above.
+
+## Dorsal registry repair
+
+Restored the clipped lower outlines of NCC-1701-D from Chris Kuhn’s original markings on the cinematic model. Refit the tactical upper lettering to the simplified saucer using 16 decal triangles in place of six. The tactical decal is centered between the cabin rows. Hull geometry, other markings and lighting remain unchanged. This adaptation retains the same CC BY-NC-SA 3.0 terms and credit.

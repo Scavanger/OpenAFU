@@ -35,6 +35,7 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
   handles_.assign(scene_.objects.size(), -1);
   configs_.assign(scene_.objects.size(), nullptr);
   textures_.assign(scene_.objects.size(), 0);
+  surfaces_.assign(scene_.objects.size(), {});
   backdrops_.assign(scene_.objects.size(), -1);
   letters_.assign(scene_.objects.size(), {});
   drawn_.assign(scene_.objects.size(), {});
@@ -78,6 +79,19 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
         problems.push_back(err);
         whole = false;
       }
+    } else if (o.kind == SceneObject::Kind::Planet && !o.planet.surface.empty()) {
+      const std::string file = u8(enhance::utf8_path(root) / "Planets" / enhance::utf8_path(o.planet.surface));
+      std::vector<std::uint8_t> source;
+      std::string err;
+      ModelRenderer::ClosePart close{o.planet.close_at, o.planet.close_spread, o.planet.close_size};
+      if (options.max_texture_size > 0) close.size = std::min(close.size, std::max(512, options.max_texture_size));
+      const int cap = options.max_texture_size > 0 ? std::max(256, options.max_texture_size / 2) : o.planet.size;  // (a quarter turn, not a whole picture)
+      if (!enhance::read_binary_file(file, source)) err = "cannot be read";
+      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, err);
+      if (!surfaces_[i].paint) {
+        problems.push_back(file + ": " + err);
+        whole = false;
+      }
     } else if (o.kind == SceneObject::Kind::Planet && !o.planet.texture.empty()) {
       std::vector<std::uint8_t> bytes, rgba;
       int w = 0, h = 0;
@@ -94,6 +108,8 @@ void SceneView::unload(ModelRenderer& r) {
   for (unsigned t : textures_)
     if (t) r.delete_texture(t);
   textures_.clear();
+  for (PlanetSurface& s : surfaces_) r.delete_surface(s);
+  surfaces_.clear();
   for (int b : backdrops_) r.delete_backdrop(b);
   backdrops_.clear();
   for (const DrawnText& d : drawn_)
@@ -177,9 +193,17 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       std::copy(o.planet.colour, o.planet.colour + 3, p.colour);
       std::copy(o.planet.atmosphere, o.planet.atmosphere + 3, p.atmosphere);
       p.atmosphere_thickness = o.planet.atmosphere_thickness;
+      p.atmosphere_density = o.planet.atmosphere_density;
+      p.haze = o.planet.haze;
+      std::copy(o.planet.cloud, o.planet.cloud + 3, p.cloud);
+      p.relief = o.planet.relief;
+      p.detail = o.planet.detail;
+      p.sun = o.planet.sun;
+      p.rotation = o.rotation;
       p.night = o.planet.light_wrap;
       p.spin = o.planet.spin_period > 0 ? float(t / o.planet.spin_period * 6.283185307) : 0;
       p.texture = i < textures_.size() ? textures_[i] : 0;
+      if (i < surfaces_.size()) p.surface = surfaces_[i];
       r.add(p);
       continue;
     }
@@ -200,7 +224,45 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       f.vertical = o.flare.vertical * o.scale.y;
       f.horizontal = o.flare.horizontal * o.scale.x;
       f.beam = o.flare.beam;
+      if (o.flare.disc) {  // the disc shines as soon as it is there; the brightness is its glare's
+        f.disc = o.flare.brightness > 0;
+        f.glare = o.flare.brightness;
+        for (int k = 0; k < 3; ++k) f.colour[k] = f.disc ? o.flare.colour[k] : 0;
+      }
       r.add(f);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Beam) {
+      const enhance::SceneBeam& s = o.beam;
+      const enhance::Vec3 a = st.place(s.from, s.from_offset), b = st.place(s.to, s.to_offset);
+      const float u0 = std::clamp(s.start, 0.0f, 1.0f), u1 = std::clamp(s.reach, 0.0f, 1.0f);
+      if (u1 <= u0 || s.brightness <= 0) continue;
+      RenderBeam rb;
+      rb.a = a + (b - a) * u0;
+      rb.b = a + (b - a) * u1;
+      rb.along = enhance::length(b - a) * u0;
+      for (int k = 0; k < 3; ++k) rb.colour[k] = s.colour[k] * s.brightness;
+      rb.width_a = s.width * (1 + (s.spread - 1) * u0);
+      rb.width_b = s.width * (1 + (s.spread - 1) * u1);
+      rb.tractor = s.tractor;
+      rb.time = float(t);
+      r.add(rb);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Burst) {
+      const enhance::SceneBurst& s = o.burst;
+      RenderBurst rb;
+      rb.position = o.position;
+      rb.drift = s.drift;
+      rb.age = float(t) - s.start;
+      rb.life = s.life;
+      rb.radius = s.radius;
+      rb.brightness = s.brightness;
+      rb.puffs = s.puffs;
+      rb.sparks = s.sparks;
+      rb.seed = s.seed;
+      std::copy(s.colour, s.colour + 3, rb.colour);
+      r.add(rb);
       continue;
     }
     if (i >= handles_.size() || handles_[i] < 0) continue;

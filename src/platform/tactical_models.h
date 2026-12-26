@@ -50,6 +50,9 @@ class TacticalModels {
   // Starts reading the ships' models on a thread of its own (the slow part: decoding their pictures), so
   // they are ready when a battle begins. Any thread; once.
   void start_preload(int texture_cap);
+  // The story's towed ship: while on, the Garidian warbird is drawn holding the scout in its tractor beam, as on
+  // the bridge's viewer. A picture only: the game knows nothing of it, and nothing can hit it.
+  void tow(bool on) { towing_ = on; }
   // In the OpenGL context: whether load_now() has work (models or the sky not ready yet).
   bool needs_loading(const Options& o) const;
   // In the OpenGL context: finishes the reading (waits for the thread), puts the models and the sky on the
@@ -81,6 +84,8 @@ class TacticalModels {
     bool fitted = false;   // (worked out on first sight: needs the original's size)
   };
   bool ensure_renderer();
+  bool tow_wanted() const;
+  void load_towed(const Options& o);
   Loaded* upload_for(const std::string& original, const Options& opt);
   Loaded* model_for(const std::string& original, const space::CapturedObject& o, const Options& opt);
   void wait_preload();
@@ -99,6 +104,8 @@ class TacticalModels {
   bool renderer_failed_ = false;
   std::map<std::string, Loaded> loaded_;   // original model file -> its replacement
   int texture_cap_ = -1;
+  bool towing_ = false;
+  int towed_ = -1, towed_cap_ = -2;        // the scout's model in the renderer, and the texture size it was read for
   double start_ms_ = -1;
 };
 

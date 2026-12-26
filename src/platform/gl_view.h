@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -74,8 +75,11 @@ class GlView {
   const unsigned char* version() const;
   // panel (with from): the whole of `from` (tw x th) goes into that rectangle of the window (x, y from the
   // top left, w, h) instead of the scenes' own rectangles (combat drawn straight into a station's panel).
+  // viewer (with Layers::viewer): draws the main viewer's scene into the whole of a framebuffer (w x h); it shows
+  // inside the viewer's frame, under the interface.
+  using ViewerDraw = std::function<void(unsigned fbo, int w, int h)>;
   void present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from = 0, int tw = 0, int th = 0,
-                      const int* panel = nullptr);
+                      const int* panel = nullptr, const ViewerDraw& viewer = {});
 
   // Draws one picture and shows it. rgb: the game's screen (0xAARRGGBB, width x height, stretched
   // to 4:3); frame: the 3D to draw over it, or null; palette: the game's colours.
@@ -276,6 +280,10 @@ class GlView {
     float saturation = -1;      // the colour kept: the most saturated of the shield picture's frames so far
     double start_ms = 0, last_ms = 0;
   };
+  // the main viewer's scene, and the viewer's opening as a mask
+  unsigned viewer_prog_ = 0, viewer_fb_ = 0, viewer_tex_ = 0, viewer_mask_ = 0;
+  int viewer_w_ = 0, viewer_h_ = 0;
+  const void* viewer_opening_ = nullptr;
   unsigned fx_prog_ = 0, fx_vao_ = 0, fx_vbo_ = 0;
   std::vector<FxVertex> fx_vertices_;
   std::vector<std::pair<int, int>> fx_ranges_;  // per view: first, count

@@ -11,6 +11,7 @@
 #include "afu/away/panel.h"
 #include "afu/away/speech.h"
 #include "afu/palette.h"
+#include "afu/sprite.h"
 
 namespace afu::bridge {
 
@@ -299,6 +300,47 @@ void toggle_viewscreen(BridgeScreen& b, LoadedRoom& r, std::int32_t ship_frame) 
     }
     b.viewscreen = false;
   }
+}
+
+std::vector<std::uint8_t> viewer_opening(away::SpriteBank& bank, std::array<int, 4>& box) {
+  constexpr int kW = 640, kH = 364;
+  const int f = bank.load("viewscr.spr");
+  if (f < 0) return {};
+  const auto file = bank.file(f);
+  const auto sprite = parse_sprite(file);
+  if (!sprite) return {};
+  for (const SpriteBlock& b : sprite->blocks) {
+    if (b.name != "COMP") continue;
+    const auto img = decode_sprite_image(file, b.offset);
+    if (!img || img->width != kW || img->height != kH) return {};
+    // the area of one colour around the middle
+    std::vector<std::uint8_t> open(std::size_t(kW * kH), 0);
+    std::vector<int> todo{180 * kW + 320};
+    const std::uint8_t hole = img->pixels[std::size_t(todo[0])];
+    open[std::size_t(todo[0])] = 1;
+    box = {kW, kH, 0, 0};
+    while (!todo.empty()) {
+      const int i = todo.back(), x = i % kW, y = i / kW;
+      todo.pop_back();
+      box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x + 1), std::max(box[3], y + 1)};
+      auto go = [&](int j, bool inside) {
+        if (!inside || open[std::size_t(j)] || img->pixels[std::size_t(j)] != hole) return;
+        open[std::size_t(j)] = 1;
+        todo.push_back(j);
+      };
+      go(i - 1, x > 0), go(i + 1, x + 1 < kW), go(i - kW, y > 0), go(i + kW, y + 1 < kH);
+    }
+    std::vector<std::uint8_t> soft(open.size(), 0);  // (3 x 3 average: its half-way line cuts the steps' corners)
+    for (int y = 1; y + 1 < kH; ++y)
+      for (int x = 1; x + 1 < kW; ++x) {
+        int n = 0;
+        for (int j = -1; j <= 1; ++j)
+          for (int k = -1; k <= 1; ++k) n += open[std::size_t((y + j) * kW + x + k)];
+        soft[std::size_t(y * kW + x)] = std::uint8_t(n * 255 / 9);
+      }
+    return soft;
+  }
+  return {};
 }
 
 bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame) {

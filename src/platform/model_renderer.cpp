@@ -132,7 +132,9 @@ struct Gl {
   AFU_GL(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))
   AFU_GL(GLenum, CheckFramebufferStatus, (GLenum))
   AFU_GL(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))
+  AFU_GL(void, Flush, ())
   AFU_GL(void, DrawBuffer, (GLenum))
+  AFU_GL(void, DrawBuffers, (GLsizei, const GLenum*))
   AFU_GL(void, ReadBuffer, (GLenum))
   // optional (timer queries)
   AFU_GL(void, GenQueries, (GLsizei, GLuint*))
@@ -141,6 +143,7 @@ struct Gl {
   AFU_GL(void, EndQuery, (GLenum))
   AFU_GL(void, GetQueryObjectiv, (GLuint, GLenum, GLint*))
   AFU_GL(void, GetQueryObjectui64v, (GLuint, GLenum, std::uint64_t*))
+  AFU_GL(void, QueryCounter, (GLuint, GLenum))
 #undef AFU_GL
 };
 Gl gl;
@@ -166,8 +169,8 @@ bool load_gl(std::string& missing) {
   R(VertexAttrib4f) R(EnableVertexAttribArray) R(DisableVertexAttribArray) R(DrawArrays) R(DrawElements) R(ReadPixels)
   R(GenFramebuffers) R(DeleteFramebuffers) R(BindFramebuffer) R(GenRenderbuffers) R(DeleteRenderbuffers) R(BindRenderbuffer)
   R(RenderbufferStorage) R(RenderbufferStorageMultisample) R(FramebufferRenderbuffer) R(FramebufferTexture2D)
-  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(ReadBuffer)
-  O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v)
+  R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(DrawBuffers) R(Flush) R(ReadBuffer)
+  O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v) O(QueryCounter)
 #undef R
 #undef O
   return true;
@@ -222,6 +225,7 @@ out vec2 v_uv1;
 out vec4 v_col;
 out vec4 v_shadow;
 out float v_ahead;
+invariant gl_Position;   // (the depth-only pass must land on exactly the same depths)
 void main() {
   vec4 w = u_model * vec4(a_pos, 1.0);
   v_wpos = w.xyz;
@@ -396,7 +400,8 @@ void main() {
   else {
     for (int i = 0; i < u_ndir; ++i) {
       vec3 l = light(n, v, u_dir[i], u_dcol[i], base.rgb, metal, rough);
-      c += i == 0 ? l * shadow_at(n, u_dir[i]) : l;
+      if (i == 0 && l != vec3(0.0)) l *= shadow_at(n, u_dir[i]);
+      c += l;
     }
     for (int i = 0; i < u_npoint; ++i) {
       vec3 d = u_ppos[i] - v_wpos;
@@ -441,8 +446,10 @@ void main() {
     // HDR target: debug views of plain values are shown as they are (inverse of the exposure)
     o_col = vec4(raw ? c / max(u_exposure, 1e-4) : c, alpha);
   }
+#ifdef OWN_DEPTH   // (a shader that writes the depth is run for hidden surfaces too)
   if (u_game_depth) gl_FragDepth = clamp(u_depth_scale / max(v_ahead, 1e-3), 0.0, 1.0);
   else gl_FragDepth = gl_FragCoord.z;
+#endif
 })";
 
 const char* kShadowVs = R"(
@@ -631,6 +638,8 @@ out vec4 o_col;
 uniform vec3 u_colour;
 uniform float u_size, u_vertical, u_horizontal;
 uniform bool u_beam;
+uniform int u_sun;                      // 1 the disc of a sun, 2 its glare
+uniform float u_glare;
 float spike(float along, float across, float reach, float width) {
   float t = 1.0 - clamp(abs(along) / max(reach, 1e-4), 0.0, 1.0);
   float w = width * (0.12 + 0.88 * t * t);
@@ -656,7 +665,24 @@ vec3 beam() {
   float most = max(u_colour.r, max(u_colour.g, u_colour.b));
   return (u_colour * haze + mix(u_colour, vec3(most), 0.75) * core) * edge.x * edge.y;
 }
+// a sun as a camera sees it: far too bright for the picture, with a glare that thins out quickly and very faint, uneven rays
+vec3 sun() {
+  float r = length(v_p) / u_size, most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  if (u_sun == 1) {
+    float soft = fwidth(r), edge = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);
+    float mid = sqrt(max(1.0 - r * r, 0.0));
+    return mix(u_colour, vec3(most), 0.55 + 0.35 * mid) * (6.0 + 12.0 * mid) * edge;    // darker and redder towards its edge
+  }
+  float a = atan(v_p.y, v_p.x), rays = 0.0;
+  for (int i = 0; i < 4; ++i) rays += pow(abs(cos(a * (3.0 + 2.0 * float(i)) + float(i * i) * 1.7 + 0.6)), 22.0) * (0.42 - 0.07 * float(i));
+  float x = max(r, 0.6);
+  float near = 1.15 * exp(-(r - 1.0) * 0.95), halo = 0.72 / (1.0 + x * x * 0.50), wide = 0.040 * exp(-r * 0.085);
+  float ray = 0.15 * rays * exp(-r * 0.21) * smoothstep(0.8, 2.6, r);
+  vec2 rim = smoothstep(vec2(1.0), vec2(0.55), abs(v_p) / vec2(u_horizontal, u_vertical));
+  return (mix(u_colour, vec3(most), 0.40) * min(near, 1.6) + u_colour * (halo + wide + ray)) * u_glare * rim.x * rim.y;
+}
 void main() {
+  if (u_sun > 0) { o_col = vec4(sun(), 1.0); return; }
   if (u_beam) { o_col = vec4(beam(), 1.0); return; }
   float r2 = dot(v_p, v_p) / (u_size * u_size);
   float k = 3.0 * exp(-r2) + 0.30 / (1.0 + r2) * exp(-r2 * 0.05);
@@ -668,6 +694,172 @@ void main() {
   o_col = vec4(u_colour * k, 1.0);
 })";
 
+
+// A beam: a ribbon between two points that faces the camera, never thinner than a pixel and a half.
+const char* kBeamVs = R"(
+uniform mat4 u_view, u_proj;
+uniform vec3 u_a, u_b;
+uniform vec2 u_width;                   // at a, at b
+uniform float u_along, u_px;            // metres before a; the picture's height in pixels
+out float v_s, v_across;
+out float v_u;
+flat out float v_len;
+out float v_dim;
+void main() {
+  vec3 a = (u_view * vec4(u_a, 1.0)).xyz, b = (u_view * vec4(u_b, 1.0)).xyz;
+  const float near = -2.0;
+  float len = length(b - a), t0 = 0.0, t1 = 1.0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  v_s = 0.0; v_across = 0.0; v_u = 0.0; v_len = len; v_dim = 0.0;
+  if (len <= 0.0 || (a.z > near && b.z > near)) return;
+  if (a.z > near) t0 = (near - a.z) / (b.z - a.z);
+  if (b.z > near) t1 = (near - a.z) / (b.z - a.z);
+  float u = mix(t0, t1, float(gl_VertexID >> 1) / 64.0);
+  vec3 p = mix(a, b, u);
+  vec3 side = cross(normalize(b - a), normalize(-p));
+  side = length(side) > 1e-4 ? normalize(side) : vec3(1.0, 0.0, 0.0);
+  float w = mix(u_width.x, u_width.y, u) * 0.5, least = 0.75 * -p.z * 2.0 / (abs(u_proj[1][1]) * u_px);
+  v_dim = min(1.0, w / least);
+  w = max(w, least);
+  v_across = (gl_VertexID & 1) == 0 ? -4.0 : 4.0;
+  v_u = u;
+  v_s = u_along + u * len;
+  gl_Position = u_proj * vec4(p + side * v_across * w, 1.0);
+})";
+const char* kBeamFs = R"(
+in float v_s, v_across;
+in float v_u;
+flat in float v_len;
+in float v_dim;
+layout(location = 0) out vec4 o_col;
+layout(location = 1) out vec4 o_glow;   // (tactical) as kModelFs
+uniform bool u_inline;                   // (tactical) into the finished picture: no tone mapping comes after
+uniform vec3 u_colour;
+uniform bool u_tractor;
+uniform float u_time;
+float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float n1(float x) { float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+void main() {
+  float r = v_across, most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  float ends = smoothstep(4.0, 3.0, abs(r));
+  if (u_tractor) {
+    // a soft shaft; light runs along it, and finer threads cross it
+    float run = 0.55 + 0.45 * n1(v_s * 0.05 - u_time * 5.0) + 0.30 * (n1(v_s * 0.21 - u_time * 13.0) - 0.5);
+    float thread = 0.75 + 0.5 * n1(r * 3.0 + sin(v_s * 0.02 + u_time * 2.0) * 2.0);
+    float body = exp(-r * r * 0.9) * thread, halo = 0.16 * exp(-abs(r) * 1.1);
+    vec3 c = u_colour * (body * run + halo) + vec3(most) * vec3(0.45, 0.75, 1.0) * 0.26 * exp(-r * r * 9.0) * run;
+    // it has no hard end: the last of the way it thins out
+    o_col = vec4(c * ends * v_dim * smoothstep(1.0, 0.965, v_u) * smoothstep(0.0, 0.02, v_u), 1.0);
+    o_glow = vec4(o_col.rgb * 0.5, 0.0);
+    if (u_inline) o_col = vec4(pow(1.0 - exp(-o_col.rgb), vec3(1.0 / 2.2)), 0.0);
+    return;
+  }
+  float shimmer = 0.9 + 0.2 * n1(v_s * 0.08 - u_time * 40.0);
+  vec3 c = u_colour * (1.3 * exp(-r * r * 1.1) + 0.12 * exp(-abs(r) * 1.0)) + mix(u_colour, vec3(most) * vec3(1.0, 0.75, 0.5), 0.35) * 0.9 * exp(-r * r * 7.0);
+  o_col = vec4(c * shimmer * ends * v_dim, 1.0);
+  o_glow = vec4(o_col.rgb * 0.5, 0.0);
+  if (u_inline) o_col = vec4(pow(1.0 - exp(-o_col.rgb), vec3(1.0 / 2.2)), 0.0);
+})";
+
+// An explosion. Every puff of gas and every spark is worked out from its number and the time since the start.
+const char* kBurstVs = R"(
+uniform mat4 u_view, u_proj;
+uniform vec3 u_at, u_drift;
+uniform float u_age, u_life, u_radius, u_seed, u_px;
+uniform bool u_sparks;
+out vec2 v_q;
+flat out vec4 v_rand;
+flat out float v_heat, v_cover;
+float rnd(float n, float k) { return fract(sin(dot(vec3(n, k, u_seed), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+vec3 way(float n) {
+  float z = rnd(n, 1.0) * 2.0 - 1.0, a = rnd(n, 2.0) * 6.2831853, s = sqrt(max(0.0, 1.0 - z * z));
+  return vec3(s * cos(a), z, s * sin(a));
+}
+// gas and sparks leave more strongly in a few directions, so no two explosions are the same round ball
+float lobe(vec3 d) {
+  float s = 0.34;
+  for (float i = 1.0; i < 7.0; i += 1.0) s = max(s, mix(0.7, 1.45, rnd(i, 9.0)) * pow(max(dot(d, way(i + 900.0)), 0.0), 3.0));
+  return s;
+}
+void main() {
+  int id = gl_VertexID / 6, k = gl_VertexID % 6;
+  vec2 c = vec2((k == 1 || k == 2 || k == 4) ? 1.0 : -1.0, (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0);
+  float n = float(id) + 1.0;
+  v_rand = vec4(rnd(n, 3.0), rnd(n, 4.0), rnd(n, 5.0), rnd(n, 6.0));
+  v_q = c; v_heat = 0.0; v_cover = 0.0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  vec3 at = u_at + u_drift * u_age;
+  if (u_sparks) {
+    float life = u_life * mix(0.25, 1.0, v_rand.x), t = u_age / life;
+    if (t >= 1.0) return;
+    float speed = u_radius * mix(0.35, 2.6, v_rand.y * v_rand.y) / u_life * 1.6, back = min(u_age, 0.028);
+    vec3 w = way(n), d = w * speed * lobe(w), p1 = (u_view * vec4(at + d * u_age, 1.0)).xyz, p0 = (u_view * vec4(at + d * (u_age - back) - u_drift * back, 1.0)).xyz;
+    if (p1.z > -1.0 || p0.z > -1.0) return;
+    vec4 q0 = u_proj * vec4(p0, 1.0), q1 = u_proj * vec4(p1, 1.0);
+    vec2 aspect = vec2(u_proj[1][1] / u_proj[0][0], 1.0) * u_px * 0.5, s0 = q0.xy / q0.w * aspect, s1 = q1.xy / q1.w * aspect, e = s1 - s0;
+    float len = length(e), size = min(u_radius * mix(0.002, 0.007, v_rand.z * v_rand.z) * u_proj[1][1] / -p1.z * u_px * 0.5, u_px * 0.0022);
+    v_cover = min(1.0, size / 0.9);
+    size = max(size, 0.9);
+    vec2 along = len > 1e-3 ? e / len : vec2(1.0, 0.0);
+    vec2 s = mix(s0, s1, c.x * 0.5 + 0.5) + along * c.x * size * 1.5 + vec2(-along.y, along.x) * c.y * size * 1.5;
+    v_cover *= pow(size / (size + 0.35 * len), 0.5);
+    v_heat = (1.0 - t) * (1.0 - t * 0.5);
+    gl_Position = vec4(s / aspect, q1.z / q1.w, 1.0);
+    return;
+  }
+  float life = u_life * mix(0.45, 1.0, v_rand.x), t = u_age / life;
+  if (t >= 1.0) return;
+  float out_ = 1.0 - exp(-u_age * 4.2 / u_life), reach = mix(0.08, 1.0, pow(v_rand.y, 0.8));
+  vec3 w = way(n);
+  reach *= lobe(w);
+  vec3 p = (u_view * vec4(at + w * u_radius * reach * out_, 1.0)).xyz;
+  if (p.z > -1.0) return;
+  float size = u_radius * mix(0.14, 0.38, v_rand.z * v_rand.z) * (0.18 + 1.0 * out_) * (1.0 + 0.35 * t);
+  v_heat = exp(-t * 3.4) * mix(1.1, 0.40, min(1.0, reach * out_)) * mix(0.6, 1.1, v_rand.w);
+  v_cover = (1.0 - smoothstep(0.35, 1.0, t)) * min(1.0, u_age * 14.0);
+  gl_Position = u_proj * vec4(p + vec3(c * size, 0.0), 1.0);
+})";
+const char* kBurstFs = R"(
+in vec2 v_q;
+flat in vec4 v_rand;
+flat in float v_heat, v_cover;
+out vec4 o_col;
+uniform bool u_sparks;
+uniform float u_bright, u_age;
+uniform vec3 u_gas;               // black: fire
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; ++i) { s += a * n2(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.3; a *= 0.5; }
+  return s;
+}
+// the colour of glowing gas: red, orange, yellow, white
+vec3 glow(float h) {
+  if (u_gas.r + u_gas.g + u_gas.b > 0.0) return u_gas * h * 1.6 + mix(u_gas, vec3(1.0), 0.55) * h * h * 2.2 + vec3(1.0) * h * h * h * h * 3.0;
+  return vec3(1.0, 0.36, 0.07) * h * 1.6 + vec3(0.9, 0.75, 0.32) * h * h * 2.4 + vec3(0.6, 0.8, 1.0) * h * h * h * h * 3.0;
+}
+void main() {
+  float r2 = dot(v_q, v_q);
+  if (u_sparks) {
+    float k = exp(-v_q.y * v_q.y * 4.0) * exp(-pow(abs(v_q.x), 6.0) * 3.0);
+    o_col = vec4(glow(v_heat) * k * v_cover * u_bright * 0.9, 0.0);
+    return;
+  }
+  if (r2 > 1.0) discard;
+  float a = v_rand.w * 6.2831853 + (v_rand.x - 0.5) * u_age * 0.5, cs = cos(a), sn = sin(a);
+  vec2 p = mat2(cs, sn, -sn, cs) * v_q;
+  float warp = fbm(p * 1.7 + v_rand.xy * 40.0 + u_age * 0.12);
+  float f = fbm(p * 2.6 + v_rand.yz * 60.0 + warp * 1.6 - u_age * 0.2);
+  float body = smoothstep(0.25, 0.75, f + 0.62 * (1.0 - sqrt(r2)) - 0.22) * smoothstep(1.0, 0.55, r2);
+  float heat = v_heat * (0.35 + 1.25 * f);
+  float cover = body * v_cover * 0.5 * smoothstep(0.15 + min(0.3, u_age * 0.08), 0.45 + min(0.3, u_age * 0.08), f);  // it thins into shreds
+  o_col = vec4(glow(heat) * cover * u_bright, cover * (0.35 + 0.35 * (1.0 - v_heat)));
+})";
 
 // The generated sky behind the stars (a cube map): each pixel's direction from the inverse of the
 // projection and the view's turn; into a tone-mapped picture.
@@ -698,53 +890,178 @@ void main() {
   o_col = vec4(to_srgb(tone_aces(c)), 1.0);
 })";
 
-const char* kPlanetVs = R"(
-layout(location = 0) in vec3 a_pos;
-layout(location = 3) in vec2 a_uv;
-uniform mat4 u_model, u_view, u_proj;
-out vec3 v_wpos;
-out vec3 v_nrm;
-out vec2 v_uv;
-void main() {
-  vec4 w = u_model * vec4(a_pos, 1.0);
-  v_wpos = w.xyz;
-  v_nrm = normalize(mat3(u_model) * a_pos);
-  v_uv = a_uv;
-  gl_Position = u_proj * u_view * w;
-})";
+// Planets are drawn point by point: each pixel's ray meets a perfect sphere (round at any size), wrapped in air. The
+// surface is a pair of cube maps painted once by a shader (kSurfaceMain), or an equirectangular picture, or one colour.
 const char* kPlanetFs = R"(
-uniform sampler2D u_tex;
-uniform bool u_has_tex;
-uniform vec3 u_colour, u_atmo, u_eye, u_sun_dir, u_sun_col;
-uniform float u_night;
-uniform bool u_air;            // the atmosphere shell
-uniform bool u_ldr;
-uniform int u_tonemap;
-uniform float u_exposure;
-in vec3 v_wpos;
-in vec3 v_nrm;
-in vec2 v_uv;
+#define PI 3.14159265
+uniform vec2 u_size;                // the picture in pixels
+uniform mat3 u_axes;                // the camera's right, up and forward
+uniform float u_zoom;               // 1 / tan(half the vertical field of view)
+uniform vec3 u_eye;                 // the camera from the planet's centre, in radii
+uniform mat3 u_turn;                // the world -> the planet
+uniform bool u_solid;               // the ground, or only the air around it
+uniform vec2 u_depth;               // the projection's depth terms, for a distance ahead in radii
+uniform sampler2D u_tex;            // equirectangular
+uniform samplerCube u_paint, u_height;  // painted: the colour's square root and the cloud cover; the height
+uniform int u_kind;                 // 0 one colour, 1 u_tex, 2 painted
+uniform float u_texels;             // of a face
+uniform sampler2D u_part_paint, u_part_height;  // the finely painted part
+uniform mat3 u_part;                // the planet -> its right, up and outwards
+uniform vec2 u_part_size;           // half its side at distance 1 (0: none), its texels
+uniform vec3 u_colour, u_cloud, u_atmo, u_sun_dir, u_sun_col;
+uniform float u_relief, u_detail, u_night, u_thick, u_dense, u_haze;
 out vec4 o_col;
-void main() {
-  vec3 n = normalize(v_nrm);
-  vec3 v = normalize(u_eye - v_wpos);
-  float day = dot(n, u_sun_dir);
-  vec3 c;
-  float a = 1.0;
-  if (u_air) {
-    float rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.5);
-    float lit = smoothstep(-0.3, 0.35, day);
-    c = u_atmo * u_sun_col * rim * lit * 0.6;
-    a = 0.0;  // added
-  } else {
-    vec3 albedo = u_has_tex ? texture(u_tex, v_uv).rgb : u_colour;
-    float l = max(day, 0.0);
-    c = albedo / 3.14159265 * (u_sun_col * l + vec3(u_night));  // Lambert, as the models
-    float limb = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
-    c += u_atmo * u_sun_col * limb * smoothstep(-0.2, 0.4, day) * 0.25;
+float h1(vec3 p) {
+  p = fract(p * .1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(mix(h1(i), h1(i + vec3(1, 0, 0)), f.x), mix(h1(i + vec3(0, 1, 0)), h1(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h1(i + vec3(0, 0, 1)), h1(i + vec3(1, 0, 1)), f.x),
+                 mix(h1(i + vec3(0, 1, 1)), h1(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+// roughness finer than the maps, as far as the picture can show it (foot: a pixel on the surface, in radii)
+float fine(vec3 n, float foot, float texel) {
+  float s = 0., f = .47 / texel, a = 1.;
+  for (int i = 0; i < 3; i++) {
+    float w = smoothstep(.5, .16, foot * f);
+    if (w > 0.) s += a * w * (n3(n * f + float(i) * 17.) - .5);
+    f *= 2.1;
+    a *= .5;
   }
-  if (u_ldr) c = to_srgb(tone(c * u_exposure, u_tonemap));
+  return s;
+}
+// where a direction lies on the finely painted part, and how much it counts there
+vec3 part(vec3 n) {
+  if (u_part_size.x <= 0.) return vec3(0.);
+  vec3 k = u_part * n;
+  if (k.z <= 0.) return vec3(0.);
+  vec2 u = k.xy / (k.z * u_part_size.x);
+  return vec3(u * .5 + .5, 1. - smoothstep(.80, .98, max(abs(u.x), abs(u.y))));
+}
+float ground(vec3 n, float foot, float blur) {
+  vec3 k = part(n);
+  float h = 0.;
+  if (k.z < 1.) h = textureLod(u_height, n, max(blur, log2(foot * u_texels / 1.5708))).r;
+  if (k.z > 0.) h = mix(h, textureLod(u_part_height, k.xy, max(blur, log2(foot * u_part_size.y / (2. * u_part_size.x)))).r, k.z);
+  return h;
+}
+float high(vec3 n, float foot, float texel) {
+  return ground(n, foot, 0.) + (u_detail > 0. ? u_detail * fine(n, foot, texel) * texel / 1.5708 : 0.);
+}
+// the air between two points of the ray, x from the point nearest the centre: (light towards the camera, depth)
+vec4 air(vec3 q, vec3 d, float from, float to, float m2) {
+  const int N = 8;
+  float hs = u_thick * .22, mu = dot(d, u_sun_dir);
+  float g = .76, mie = u_haze * (1. - g * g) / pow(1. + g * g - 2. * g * mu, 1.5) * .25;
+  vec3 light = u_atmo * (.75 * (1. + mu * mu)) + mix(u_atmo, vec3(1.), .55) * mie;
+  vec4 s = vec4(0.);
+  for (int i = 0; i < N; i++) {
+    float a = float(i) / float(N), b = float(i + 1) / float(N), x = (a + b) * .5;
+    float at = to + (from - to) * x * x, wide = abs(from - to) * (b * b - a * a);
+    float r = sqrt(m2 + at * at);
+    float dn = exp(-max(r - 1., 0.) / hs) * smoothstep(1. + u_thick, 1. + u_thick * .7, r) * wide / hs * u_dense;
+    vec3 p = q + d * at;
+    float up = dot(p, u_sun_dir) / r, k = length(p - u_sun_dir * dot(p, u_sun_dir));
+    float seen = up > 0. ? 1. : smoothstep(1. - hs, 1. + hs * 4., k);
+    seen *= smoothstep(-.30, .12, up);
+    vec3 red = exp(-vec3(.25, .7, 1.5) * u_dense * exp(-max(r - 1., 0.) / hs) / (max(up, 0.) + .07));
+    s += vec4(light * red * seen, 1.) * dn;
+  }
+  return s;
+}
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2. - u_size) / u_size.y;
+  vec3 d = normalize(u_axes * vec3(p, u_zoom));
+  float b = dot(u_eye, d);
+  vec3 q = u_eye - d * b;                     // where the ray passes nearest the centre
+  float m2 = dot(q, q), m = sqrt(m2), px = max(-b, 0.) * 2. / (u_size.y * u_zoom);
+  if (b > 0. || m > 1. + max(u_thick, px)) discard;
+  float cover = clamp((1. - m) / px + .5, 0., 1.);
+  if ((cover > .5) != u_solid) discard;
+  float into = sqrt(max(1. - m2, 0.));
+  vec3 n = normalize(q - d * into), v = -d;
+  vec3 l = u_turn * n;                        // the same point on the planet itself
+  float day = dot(n, u_sun_dir), facing = max(dot(n, v), 0.), foot = px / max(facing, .08);
+  vec3 c = u_colour;
+  float cloud = 0., lit = max(day, 0.);
+  if (u_kind == 1) c *= texture(u_tex, vec2(atan(-l.z, l.x) / (2. * PI), acos(clamp(l.y, -1., 1.)) / PI)).rgb;
+  if (u_kind == 2) {
+    vec4 t = texture(u_paint, l);
+    vec3 k = part(l);
+    vec2 kx = dFdx(k.xy), ky = dFdy(k.xy);
+    if (k.z > 0.) t = mix(t, textureGrad(u_part_paint, k.xy, kx, ky), k.z);
+    c *= t.rgb * t.rgb;
+    vec3 s = u_turn * u_sun_dir;
+    vec3 a = normalize(cross(l, abs(l.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(l, a);
+    float texel = 1.5708 / u_texels;
+    if (k.z > 0.) texel = mix(texel, 2. * u_part_size.x / u_part_size.y, k.z);
+    float e = max(texel * .8, foot * .7);
+    float h = high(l, foot, texel);
+    vec2 g = vec2(high(normalize(l + a * e), foot, texel), high(normalize(l + e2 * e), foot, texel)) - h;
+    vec3 bump = normalize(l - (a * g.x + e2 * g.y) / e * u_relief * smoothstep(0., .25, facing));
+    // the heights towards the sun throw shadows where it stands low
+    vec3 along = normalize(s - l * dot(s, l));
+    float shade = 1.;
+    for (int i = 1; i <= 7; i++) {
+      float w = texel * 1.6 * float(i * i);
+      float over = (ground(normalize(l + along * w), foot, float(i) * .5) - h) * u_relief - w * max(day, 0.);
+      shade = min(shade, 1. - smoothstep(0., w * .30 + texel * .4, over));
+    }
+    float rough = max(dot(bump, s), 0.) * smoothstep(-.03, .10, day) * mix(1., shade, .8);
+    if (u_detail > 0.) c *= 1. + .5 * u_detail * fine(l + 3., foot, texel);
+    // clouds stand a little above the ground: their shadow falls away from the sun
+    vec3 kl = part(normalize(l + along * .004));
+    float under = texture(u_paint, normalize(l + along * .004)).a;
+    if (kl.z > 0.) under = mix(under, textureGrad(u_part_paint, kl.xy, kx, ky).a, kl.z);
+    cloud = t.a;
+    lit = mix(rough * (1. - .45 * under), max(mix(day, dot(bump, s), .35), 0.), cloud);
+    c = mix(c, u_cloud, cloud);
+  }
+  c = c / PI * (u_sun_col * lit + vec3(u_night));  // Lambert, as the models
+  c *= cover;
+  float a = cover;
+  if (u_thick > 0. && u_dense > 0.) {
+    float top = (1. + u_thick) * (1. + u_thick), edge = sqrt(max(top - m2, 0.));
+    vec4 front = air(q, d, -edge, -into, m2), back = cover < 1. ? air(q, d, edge, 0., m2) * (1. - cover) : vec4(0.);
+    float t1 = exp(-front.a), t2 = exp(-back.a);
+    vec3 f = front.rgb / max(front.a, 1e-5) * (1. - t1), k = back.rgb / max(back.a, 1e-5) * (1. - t2);
+    c = c * t1 + (f + k * t1) * u_sun_col / PI;
+    a = 1. - (1. - cover) * t1 * t2;
+  }
+  if (a < .002) discard;
   o_col = vec4(c, a);
+  float ahead = (-b - into) * dot(d, u_axes[2]);
+  gl_FragDepth = clamp((u_depth.x + u_depth.y / max(ahead, 1e-6)) * .5 + .5, 0., .9999999);
+})";
+// Paints a planet's surface (Enhancements/Planets/*.glsl) into one face of the two cube maps.
+const char* kSurfaceHead = R"(
+uniform int u_face;
+uniform float u_texels;
+uniform vec3 u_seed;                // moves the noise: another planet of the same kind
+uniform float u_features;           // how many times smaller everything is than on the planet the shader describes
+uniform mat3 u_part;                // face 6: the finely painted part's right, up and outwards
+uniform float u_reach;
+uniform int u_more;                 // more octaves of noise there
+#define MORE u_more
+layout(location = 0) out vec4 o_paint;
+layout(location = 1) out float o_height;
+#define PI 3.14159265
+)";
+const char* kSurfaceMain = R"(
+void main() {
+  vec2 p = gl_FragCoord.xy / u_texels * 2. - 1.;
+  vec3 n = u_face == 0 ? vec3(1, -p.y, -p.x) : u_face == 1 ? vec3(-1, -p.y, p.x) : u_face == 2 ? vec3(p.x, 1, p.y)
+         : u_face == 3 ? vec3(p.x, -1, -p.y) : u_face == 4 ? vec3(p.x, -p.y, 1) : u_face == 5 ? vec3(-p.x, -p.y, -1)
+         : u_part * vec3(p * u_reach, 1.);
+  vec3 colour = vec3(.5);
+  float height = 0., cloud = 0.;
+  surface(normalize(n) * u_features, colour, height, cloud);
+  o_paint = vec4(sqrt(clamp(colour, 0., 1.)), clamp(cloud, 0., 1.));
+  o_height = height / u_features;
 })";
 
 const char* kLineVs = R"(
@@ -794,9 +1111,27 @@ uniform mat3 u_view;            // its right, up and forward
 uniform float u_zoom;           // 1 / tan(half the vertical field of view)
 uniform vec3 u_sun;             // the way to the sun
 uniform float u_opacity;
+uniform vec2 u_whole;           // the whole picture in pixels (u_size: of the layer being painted)
+uniform sampler2D u_wide_tex, u_soft_tex;
 out vec4 o_col;
+// a layer painted before, at this pixel: between its pixels a smooth curve through them (Catmull-Rom)
+vec4 layer_at(sampler2D t) {
+  vec2 n = vec2(textureSize(t, 0)), x = gl_FragCoord.xy / u_size * n;
+  vec2 i = floor(x - .5) + .5, f = x - i;
+  vec2 a = f * (-.5 + f * (1. - .5 * f)), b = 1. + f * f * (-2.5 + 1.5 * f), c = f * (.5 + f * (2. - 1.5 * f)), d = f * f * (-.5 + .5 * f);
+  vec2 m = b + c, u0 = (i - 1.) / n, u1 = (i + c / m) / n, u2 = (i + 2.) / n;
+  vec4 s = (texture(t, vec2(u0.x, u1.y)) * a.x + texture(t, u1) * m.x + texture(t, vec2(u2.x, u1.y)) * d.x) * m.y +
+           texture(t, vec2(u1.x, u0.y)) * m.x * a.y + texture(t, vec2(u1.x, u2.y)) * m.x * d.y;
+  return max(s / (m.x * m.y + m.y * (a.x + d.x) + m.x * (a.y + d.y)), 0.);
+}
+#define wide_layer() layer_at(u_wide_tex)
+#define soft_layer() layer_at(u_soft_tex)
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
+#define MORE 0
+)";
+// noise for the painted skies and planets
+const char* kNoise = R"(
 float h1(vec3 p) {
   p = fract(p * .1031);
   p += dot(p, p.zyx + 31.32);
@@ -818,8 +1153,8 @@ float n3(vec3 x) {
 const mat3 Q = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
 float fbm(vec3 p, int o) {
   float a = .5, s = 0.;
-  for (int i = 0; i < o; i++) {
-    s += a * n3(p);
+  for (int i = 0; i < o + MORE; i++) {   // the finer octaves change the detail, not the level
+    s += a * (n3(p) - (i < o ? 0. : .5));
     p = Q * p * 2.03;
     a *= .5;
   }
@@ -827,14 +1162,16 @@ float fbm(vec3 p, int o) {
 }
 float ridge(vec3 p, int o) {
   float a = .5, s = 0.;
-  for (int i = 0; i < o; i++) {
+  for (int i = 0; i < o + MORE; i++) {
     float n = 1. - abs(2. * n3(p) - 1.);
-    s += a * n * n;
+    s += a * (n * n - (i < o ? 0. : .5));
     p = Q * p * 2.07;
     a *= .5;
   }
   return s;
 }
+)";
+const char* kBackdropTools = R"(
 // round star field on the sky sphere: one star at most per cell
 vec3 stars(vec3 d, float px) {
   vec3 c = vec3(0);
@@ -844,8 +1181,8 @@ vec3 stars(vec3 d, float px) {
     for (int k = 0; k < 8; k++) {
       vec3 o = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
       vec3 j = floor(q - .5) + o;
-      vec3 r = h3(j + float(l) * 71.);
       if (h1(j + 9.) > .055) continue;
+      vec3 r = h3(j + float(l) * 71.);
       vec3 s = normalize(j + r);
       float b = .04 + 1.3 * pow(h1(j + 3.), 14.);
       float w = px * (.62 + .75 * sqrt(b));
@@ -863,6 +1200,14 @@ vec2 sph(vec3 o, vec3 d, float r) {
   return vec2(-b - h, -b + h);
 }
 )";
+// a backdrop's slow parts without fine detail, painted with fewer pixels first (docs/agent-notes/cinematic-format.md)
+struct LayerKind { const char* name; int rows; };  // its function, and at most so many rows of pixels
+constexpr int kLayers = 2;
+const LayerKind kLayer[kLayers] = {{"wide", 540}, {"soft", 1080}};
+std::string layer_main(int k) {
+  return std::string("\nvoid main() {\n  vec2 p = (gl_FragCoord.xy / u_size * 2.0 - 1.0) * vec2(u_whole.x / u_whole.y, 1.0);\n  o_col = max(") +
+         kLayer[k].name + "(p, normalize(u_view * vec3(p, u_zoom))), 0.0);\n}";
+}
 const char* kBackdropMain = R"(
 void main() {
   vec2 p = (gl_FragCoord.xy * 2.0 - u_size) / u_size.y;
@@ -1074,7 +1419,8 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, planet, line, ui, sky, glow_add;
+  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, planet, line, ui, sky, glow_add;
+  Prog* model_now = &model;         // (model: with its own depths, for combat)
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
   GLuint empty_vao = 0;
@@ -1086,8 +1432,29 @@ struct ModelRenderer::Impl {
   std::vector<ModelRenderer::Instance> instances;
   std::vector<RenderPlanet> planets;
   std::vector<RenderFlare> flares;
+  std::vector<RenderBeam> beams;
+  std::vector<RenderBurst> bursts;
   std::vector<RenderBackdrop> backdrops;
-  std::vector<Prog> backdrop_progs;  // by handle (id 0: deleted)
+  struct Backdrop {
+    Prog whole, layer[kLayers];           // (layer id 0: it has none)
+    bool drawn = false;
+    float scale = 1;                 // of its layers' rows: less on a slow card (RenderQuality::steady)
+    int late = 0;                    // pictures in a row that took too long
+  };
+  std::vector<Backdrop> backdrop_progs;  // by handle (id 0: deleted)
+  GLuint layer_fb[kLayers] = {}, layer_tex[kLayers] = {};
+  int layer_w[kLayers] = {}, layer_h[kLayers] = {};
+  bool layer_target(int k, int w, int h) {
+    if (layer_fb[k] && layer_w[k] == w && layer_h[k] == h) return true;
+    if (layer_fb[k]) { gl.DeleteFramebuffers(1, &layer_fb[k]); gl.DeleteTextures(1, &layer_tex[k]); }
+    layer_w[k] = w, layer_h[k] = h;
+    gl.ActiveTexture(GL_TEXTURE0);
+    layer_tex[k] = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
+    gl.GenFramebuffers(1, &layer_fb[k]);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, layer_fb[k]);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer_tex[k], 0);
+    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  }
   // HDR targets
   int hdr_w = 0, hdr_h = 0, hdr_samples = 0;
   GLuint msaa_fb = 0, msaa_colour = 0, msaa_depth = 0, resolve_fb = 0, resolve_tex = 0;
@@ -1126,9 +1493,6 @@ struct ModelRenderer::Impl {
   GLuint glow_fb[kLevelsGlow] = {}, glow_tex[kLevelsGlow] = {};
   int glow_w[kLevelsGlow] = {}, glow_h[kLevelsGlow] = {};
   int glow_levels = 0, glow_src_w = 0, glow_src_h = 0;
-  // planet sphere
-  GLuint sphere_vao = 0, sphere_vbo = 0, sphere_ibo = 0;
-  GLsizei sphere_count = 0;
   // lines
   GLuint line_vao = 0, line_vbo = 0;
   std::vector<float> line_data;  // x y z r g b a
@@ -1138,6 +1502,15 @@ struct ModelRenderer::Impl {
   GLuint queries[2] = {};
   int query_frame = 0;
   bool query_live[2] = {};
+  // Debug::profile: the card's clock after each pass of the frame
+  std::vector<GLuint> marks;
+  std::vector<const char*> mark_names;
+  void mark(const char* name) {
+    if (!gl.QueryCounter || !gl.GenQueries) return;
+    if (mark_names.size() == marks.size()) { marks.push_back(0); gl.GenQueries(1, &marks.back()); }
+    gl.QueryCounter(marks[mark_names.size()], GL_TIMESTAMP);
+    mark_names.push_back(name);
+  }
 
   GLuint make_tex(int w, int h, GLenum internal, GLenum format, GLenum type, const void* data, bool mip, bool repeat) {
     GLuint t = 0;
@@ -1154,26 +1527,6 @@ struct ModelRenderer::Impl {
       if (max_aniso > 1) gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, std::min(16.0f, max_aniso));
     }
     return t;
-  }
-
-  void make_sphere() {
-    const int seg = 96, rings = 48;
-    std::vector<float> v;
-    std::vector<std::uint32_t> idx;
-    for (int y = 0; y <= rings; ++y)
-      for (int x = 0; x <= seg; ++x) {
-        const float th = 3.14159265f * float(y) / rings, ph = 6.2831853f * float(x) / seg;
-        const float px = std::sin(th) * std::cos(ph), py = std::cos(th), pz = -std::sin(th) * std::sin(ph);
-        const float row[kFloats] = {px, py, pz, px, py, pz, 1, 0, 0, 1, float(x) / seg, float(y) / rings, 0, 0, 1, 1, 1, 1};
-        v.insert(v.end(), row, row + kFloats);
-      }
-    for (int y = 0; y < rings; ++y)
-      for (int x = 0; x < seg; ++x) {
-        const std::uint32_t a = std::uint32_t(y * (seg + 1) + x), b = a + 1, c = a + seg + 1, d = c + 1;
-        idx.insert(idx.end(), {a, c, b, b, c, d});
-      }
-    upload_mesh(v, idx, sphere_vao, sphere_vbo, sphere_ibo);
-    sphere_count = GLsizei(idx.size());
   }
 
   void upload_mesh(const std::vector<float>& v, const std::vector<std::uint32_t>& idx, GLuint& vao, GLuint& vbo, GLuint& ibo) {
@@ -1333,10 +1686,12 @@ bool ModelRenderer::init(std::string& error) {
   gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
   gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
   struct Source { Prog* p; const char* vs; const char* fs; };
+  const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
   const Source progs[] = {
-      {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
+      {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
-      {&P.planet, kPlanetVs, kPlanetFs},
+      {&P.planet, kFullVs, kPlanetFs},
+      {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
@@ -1357,7 +1712,6 @@ bool ModelRenderer::init(std::string& error) {
   gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
   gl.GenVertexArrays(1, &P.empty_vao);
-  P.make_sphere();
   gl.GenVertexArrays(1, &P.line_vao);
   gl.GenBuffers(1, &P.line_vbo);
   gl.BindVertexArray(P.line_vao);
@@ -1393,19 +1747,155 @@ unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h, bool 
   return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, mipmaps, false);
 }
 int ModelRenderer::load_backdrop(const std::string& source, std::string& error) {
-  const std::string fs = std::string(kBackdropHead) + "#line 1\n" + source + kBackdropMain;
-  Prog prog;
-  prog.id = program(kFullVs, fs.c_str(), error);
-  if (!prog.id) return -1;
-  p_->backdrop_progs.push_back(std::move(prog));
+  const std::string body = std::string(kBackdropHead) + kNoise + kBackdropTools + "#line 1\n" + source;
+  Impl::Backdrop b;
+  b.whole.id = program(kFullVs, (body + kBackdropMain).c_str(), error);
+  if (!b.whole.id) return -1;
+  for (int k = 0; k < kLayers; ++k) {
+    if (source.find(std::string("vec4 ") + kLayer[k].name + "(") == std::string::npos) continue;
+    b.layer[k].id = program(kFullVs, (body + layer_main(k)).c_str(), error);
+    if (b.layer[k].id) continue;
+    gl.DeleteProgram(b.whole.id);
+    for (Prog& l : b.layer)
+      if (l.id) gl.DeleteProgram(l.id);
+    return -1;
+  }
+  p_->backdrop_progs.push_back(std::move(b));
   return int(p_->backdrop_progs.size()) - 1;
 }
 void ModelRenderer::delete_backdrop(int handle) {
   if (handle < 0 || std::size_t(handle) >= p_->backdrop_progs.size()) return;
-  Prog& prog = p_->backdrop_progs[std::size_t(handle)];
-  if (prog.id) gl.DeleteProgram(prog.id);
-  prog = Prog{};
-  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
+  Impl::Backdrop& b = p_->backdrop_progs[std::size_t(handle)];
+  if (b.whole.id) gl.DeleteProgram(b.whole.id);
+  for (Prog& l : b.layer)
+    if (l.id) gl.DeleteProgram(l.id);
+  b = Impl::Backdrop{};
+  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().whole.id) p_->backdrop_progs.pop_back();
+}
+PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, const ClosePart& close, std::string& error) {
+  const std::string fs = std::string(kSurfaceHead) + kNoise + "#line 1\n" + source + kSurfaceMain;
+  Prog prog;
+  prog.id = program(kFullVs, fs.c_str(), error);
+  if (!prog.id) return {};
+  GLint draw_fb = 0, read_fb = 0, vao = 0, vp[4] = {}, box[4] = {};
+  gl.GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+  gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+  gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+  gl.GetIntegerv(GL_VIEWPORT, vp);
+  gl.GetIntegerv(GL_SCISSOR_BOX, box);
+  const bool on[4] = {gl.IsEnabled(GL_SCISSOR_TEST) != 0, gl.IsEnabled(GL_DEPTH_TEST) != 0, gl.IsEnabled(GL_CULL_FACE) != 0, gl.IsEnabled(GL_BLEND) != 0};
+  PlanetSurface s;
+  s.size = size;
+  auto cube = [&](GLenum internal, GLenum format, GLenum type) {
+    GLuint t = 0;
+    gl.GenTextures(1, &t);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, t);
+    for (int f = 0; f < 6; ++f) gl.TexImage2D(GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f), 0, GLint(internal), size, size, 0, format, type, nullptr);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return t;
+  };
+  gl.ActiveTexture(GL_TEXTURE0);
+  s.paint = cube(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+  if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
+  s.height = cube(GL_R16F, GL_RED, GL_FLOAT);
+  if (close.spread > 0) {
+    auto flat = [&](GLenum internal, GLenum format, GLenum type) {
+      GLuint t = 0;
+      gl.GenTextures(1, &t);
+      gl.BindTexture(GL_TEXTURE_2D, t);
+      gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(internal), close.size, close.size, 0, format, type, nullptr);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      return t;
+    };
+    s.close_size = close.size;
+    s.close_reach = std::tan(std::min(close.spread, 60.0f) * 3.14159265f / 180);
+    s.close_paint = flat(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
+    s.close_height = flat(GL_R16F, GL_RED, GL_FLOAT);
+    gl.BindTexture(GL_TEXTURE_2D, 0);
+    const Vec3 out = enhance::normalized(close.at);
+    const Vec3 right = enhance::normalized(enhance::cross(std::fabs(out.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, out)), up = enhance::cross(out, right);
+    const float axes[9] = {right.x, right.y, right.z, up.x, up.y, up.z, out.x, out.y, out.z};
+    std::copy(axes, axes + 9, s.close_axes);
+  }
+  GLuint fb = 0;
+  gl.GenFramebuffers(1, &fb);
+  gl.BindFramebuffer(GL_FRAMEBUFFER, fb);
+  gl.Viewport(0, 0, size, size);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_CULL_FACE);
+  gl.Disable(GL_BLEND);
+  gl.Enable(GL_SCISSOR_TEST);
+  gl.UseProgram(prog.id);
+  gl.Uniform1f(prog["u_texels"], float(size));
+  set3(prog["u_seed"], seed);
+  gl.Uniform1f(prog["u_features"], features);
+  gl.BindVertexArray(p_->empty_vao);
+  const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
+  bool whole = true;
+  for (int f = 0; f < (s.close_size ? 7 : 6) && whole; ++f) {
+    const bool part = f == 6;
+    const int side = part ? s.close_size : size;
+    const GLenum face = part ? GL_TEXTURE_2D : GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, part ? s.close_paint : s.paint, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, part ? s.close_height : s.height, 0);
+    gl.Viewport(0, 0, side, side);
+    gl.Uniform1f(prog["u_texels"], float(side));
+    gl.UniformMatrix3fv(prog["u_part"], 1, GL_FALSE, s.close_axes);
+    gl.Uniform1f(prog["u_reach"], s.close_reach);
+    // as many more octaves as its texels are finer
+    gl.Uniform1i(prog["u_more"], part ? std::clamp(int(std::lround(std::log2(1.5708f * float(side) / (2 * s.close_reach * float(size))))), 0, 5) : 0);
+    gl.DrawBuffers(2, both);
+    whole = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl.Uniform1i(prog["u_face"], f);
+    // in pieces, so that a slow card is never busy with one of them for long
+    for (int y = 0; y < side && whole; y += 512)
+      for (int x = 0; x < side; x += 512) {
+        gl.Scissor(x, y, 512, 512);
+        gl.DrawArrays(GL_TRIANGLES, 0, 3);
+        gl.Flush();
+      }
+  }
+  gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw_fb));
+  gl.BindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read_fb));
+  gl.DeleteFramebuffers(1, &fb);
+  gl.DeleteProgram(prog.id);
+  for (GLuint t : {s.paint, s.height}) {
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, t);
+    gl.GenerateMipmap(GL_TEXTURE_CUBE_MAP);
+  }
+  gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+  for (GLuint t : {s.close_paint, s.close_height}) {
+    if (!t) continue;
+    gl.BindTexture(GL_TEXTURE_2D, t);
+    gl.GenerateMipmap(GL_TEXTURE_2D);
+  }
+  if (s.close_paint) gl.BindTexture(GL_TEXTURE_2D, 0);
+  gl.BindVertexArray(GLuint(vao));
+  gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
+  gl.Scissor(box[0], box[1], box[2], box[3]);
+  const GLenum caps[4] = {GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND};
+  for (int k = 0; k < 4; ++k)
+    if (on[k]) gl.Enable(caps[k]);
+    else gl.Disable(caps[k]);
+  if (!whole) {
+    error = "the graphics card cannot paint into a cube map";
+    delete_surface(s);
+  }
+  return s;
+}
+void ModelRenderer::delete_surface(PlanetSurface& s) {
+  if (s.paint) gl.DeleteTextures(1, &s.paint);
+  if (s.height) gl.DeleteTextures(1, &s.height);
+  if (s.close_paint) gl.DeleteTextures(1, &s.close_paint);
+  if (s.close_height) gl.DeleteTextures(1, &s.close_height);
+  s = {};
 }
 void ModelRenderer::delete_texture(unsigned t) {
   if (t) gl.DeleteTextures(1, &t);
@@ -1510,6 +2000,8 @@ void ModelRenderer::begin(const RenderCamera& camera, const RenderEnvironment& e
   p_->instances.clear();
   p_->planets.clear();
   p_->flares.clear();
+  p_->beams.clear();
+  p_->bursts.clear();
   p_->backdrops.clear();
   p_->line_data.clear();
 }
@@ -1519,6 +2011,8 @@ void ModelRenderer::add(const Instance& instance) {
 }
 void ModelRenderer::add(const RenderPlanet& planet) { p_->planets.push_back(planet); }
 void ModelRenderer::add(const RenderFlare& flare) { p_->flares.push_back(flare); }
+void ModelRenderer::add(const RenderBeam& beam) { p_->beams.push_back(beam); }
+void ModelRenderer::add(const RenderBurst& burst) { p_->bursts.push_back(burst); }
 void ModelRenderer::add(const RenderBackdrop& backdrop) { p_->backdrops.push_back(backdrop); }
 
 namespace {
@@ -1664,7 +2158,7 @@ static void bind_texture(int unit, GLuint t) {
 }
 
 static void draw_items(ModelRenderer::Impl& P, const std::vector<DrawItem>& items, bool blend, ModelRenderer::Stats& stats, const ModelRenderer::Debug& dbg) {
-  Prog& pr = P.model;
+  Prog& pr = *P.model_now;
   for (const DrawItem& it : items) {
     const enhance::ModelAsset& a = *it.model->asset;
     const enhance::Material def;
@@ -1750,10 +2244,31 @@ static void render_shadow(ModelRenderer::Impl& P, const FrameItems& items, const
   P.shadow_ready = true;
 }
 
+// The depths of the solid parts alone, so that the slow shader then runs once a pixel and not for what gets covered.
+static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& items) {
+  Prog& pr = P.model_depth;
+  gl.UseProgram(pr.id);
+  set_mat4(pr["u_view"], P.cam.view);
+  set_mat4(pr["u_proj"], P.cam.projection);
+  gl.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  for (const DrawItem& it : items) {
+    const enhance::Material* m = it.prim->material >= 0 ? &it.model->asset->materials[std::size_t(it.prim->material)] : nullptr;
+    if (m && m->alpha != enhance::AlphaMode::Opaque) continue;
+    set_mat4(pr["u_model"], it.world);
+    gl.FrontFace(it.flip ? GL_CW : GL_CCW);
+    if (m && m->double_sided) gl.Disable(GL_CULL_FACE); else gl.Enable(GL_CULL_FACE);
+    gl.BindVertexArray(it.prim->vao);
+    gl.DrawElements(GL_TRIANGLES, it.prim->count, GL_UNSIGNED_INT, nullptr);
+  }
+  gl.FrontFace(GL_CCW);
+  gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
 // Model drawing uniforms common to both outputs.
 static void model_uniforms(ModelRenderer::Impl& P, const RenderQuality& q, int out, int tonemap, float exposure, bool shadow, bool game_depth,
                            float depth_scale, const ModelRenderer::Debug& dbg) {
-  Prog& pr = P.model;
+  P.model_now = game_depth ? &P.model : &P.model_seen;
+  Prog& pr = *P.model_now;
   gl.UseProgram(pr.id);
   gl.Uniform1i(pr["t_base"], 0);
   gl.Uniform1i(pr["t_mr"], 1);
@@ -1837,6 +2352,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   Impl& P = *p_;
   stats_ = Stats{.gpu_ms = stats_.gpu_ms};
   if (w <= 0 || h <= 0 || !ready_) return;
+  bool timed = false;
   // timing: read the query from two frames ago, start this one
   if (P.queries[0] && gl.GetQueryObjectui64v) {
     const int slot = P.query_frame & 1;
@@ -1847,10 +2363,14 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
         std::uint64_t ns = 0;
         gl.GetQueryObjectui64v(P.queries[slot], GL_QUERY_RESULT, &ns);
         stats_.gpu_ms = double(ns) / 1e6;
+        timed = true;
       }
     }
     gl.BeginQuery(GL_TIME_ELAPSED, P.queries[slot]);
   }
+  P.mark_names.clear();
+  auto mark = [&](const char* name) { if (debug.profile) P.mark(name); };
+  mark("start");
   const int samples = std::max(1, q.samples);
   if (!P.hdr_targets(w, h, samples)) return;
   FrameItems items;
@@ -1863,6 +2383,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     // casters: the visible opaque parts (parts outside the view do not cast into it; enough for ships)
     render_shadow(P, items, *sun, std::max(256, q.shadow_size), items.opaque);
   } else P.shadow_ready = false;
+  mark("shadow");
 
   // the scene into the HDR target
   gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
@@ -1922,69 +2443,143 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.DrawArrays(GL_TRIANGLES, 0, P.drift_count * 6);
     gl.Disable(GL_BLEND);
   }
+  mark("stars");
   // painted skies, over the stars
   for (const RenderBackdrop& b : P.backdrops) {
     if (b.shader < 0 || std::size_t(b.shader) >= P.backdrop_progs.size() || b.opacity <= 0) continue;
-    Prog& prog = P.backdrop_progs[std::size_t(b.shader)];
-    if (!prog.id) continue;
-    gl.UseProgram(prog.id);
-    gl.Uniform2f(prog["u_size"], float(w), float(h));
-    gl.Uniform1f(prog["u_progress"], b.progress);
-    set3(prog["u_eye"], P.cam.eye);
-    const Mat4& v = P.cam.view;
-    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
-    gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
-    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
-    set3(prog["u_sun"], enhance::normalized(b.sun));
-    gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+    Impl::Backdrop& bd = P.backdrop_progs[std::size_t(b.shader)];
+    if (!bd.whole.id) continue;
+    // (nothing shows in a black picture; the first time all the same, so that the driver has the shaders ready)
+    if (P.env.fade >= 1 && P.env.flash <= 0 && bd.drawn) continue;
+    bd.drawn = true;
+    if (q.steady && timed && (bd.layer[0].id || bd.layer[1].id)) {
+      // too slow for 60 pictures a second, several times running: coarser layers from here on (never finer again, which would show)
+      constexpr double kLate = 15.5, kAim = 12.5;
+      const double ms = stats_.gpu_ms * q.slower;
+      bd.late = ms > kLate ? bd.late + 1 : 0;
+      if (bd.late >= 5 && bd.scale > 0.6f) {
+        bd.scale = std::max(0.6f, bd.scale * float(std::sqrt(std::max(0.4, kAim / ms))));
+        bd.late = 0;
+      }
+    }
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_CULL_FACE);
     gl.DepthMask(GL_FALSE);
+    gl.BindVertexArray(P.empty_vao);
+    auto paint = [&](Prog& prog, int pw, int ph) {
+      gl.UseProgram(prog.id);
+      gl.Uniform2f(prog["u_size"], float(pw), float(ph));
+      gl.Uniform2f(prog["u_whole"], float(w), float(h));
+      gl.Uniform1i(prog["u_wide_tex"], 0);
+      gl.Uniform1i(prog["u_soft_tex"], 1);
+      gl.Uniform1f(prog["u_progress"], b.progress);
+      set3(prog["u_eye"], P.cam.eye);
+      const Mat4& v = P.cam.view;
+      const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+      gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
+      gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+      set3(prog["u_sun"], enhance::normalized(b.sun));
+      gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+      gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    };
+    stats_.layer_scale = std::min(bd.scale, q.layer_scale);
+    bool whole = true;
+    for (int k = 0; k < kLayers; ++k) {
+      if (!bd.layer[k].id) continue;
+      const int lh = std::min(h, std::max(1, int(float(kLayer[k].rows) * std::min(bd.scale, q.layer_scale)))), lw = std::max(1, int(std::ceil(double(w) * lh / h)));
+      if (!P.layer_target(k, lw, lh)) { whole = false; break; }
+      gl.BindFramebuffer(GL_FRAMEBUFFER, P.layer_fb[k]);
+      gl.Viewport(0, 0, lw, lh);
+      paint(bd.layer[k], lw, lh);
+      bind_texture(k, P.layer_tex[k]);
+    }
+    gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+    gl.Viewport(0, 0, w, h);
+    if (whole) {
+      gl.Enable(GL_BLEND);
+      gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      paint(bd.whole, w, h);
+      gl.Disable(GL_BLEND);
+    }
+    gl.DepthMask(GL_TRUE);
+    gl.ActiveTexture(GL_TEXTURE0);
+  }
+  mark("backdrops");
+  gl.Enable(GL_DEPTH_TEST);
+  gl.DepthFunc(GL_LEQUAL);
+  // planets, the farthest first
+  std::stable_sort(P.planets.begin(), P.planets.end(), [&](const RenderPlanet& a, const RenderPlanet& b) {
+    return enhance::length(a.position - P.cam.eye) > enhance::length(b.position - P.cam.eye);
+  });
+  for (const RenderPlanet& pl : P.planets) {
+    if (pl.radius <= 0) continue;
+    Prog& prog = P.planet;
+    gl.UseProgram(prog.id);
+    gl.Uniform2f(prog["u_size"], float(w), float(h));
+    const Mat4& v = P.cam.view;
+    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+    gl.UniformMatrix3fv(prog["u_axes"], 1, GL_FALSE, axes);
+    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+    set3(prog["u_eye"], (P.cam.eye - pl.position) * (1 / pl.radius));
+    const Mat4 turn = Mat4::rotation(pl.rotation) * Mat4::rotation(Quat::axis_angle({0, 1, 0}, pl.spin));
+    float back[9];  // its inverse: the columns are the rotation's rows
+    for (int c = 0; c < 3; ++c)
+      for (int r = 0; r < 3; ++r) back[c * 3 + r] = turn.at(c, r);
+    gl.UniformMatrix3fv(prog["u_turn"], 1, GL_FALSE, back);
+    gl.Uniform2f(prog["u_depth"], -P.cam.projection.at(2, 2), P.cam.projection.at(2, 3) / pl.radius);
+    Vec3 sd{0, 1, 0}, sc{1, 1, 1};
+    if (sun) { sd = -enhance::normalized(sun->direction); sc = {sun->colour[0], sun->colour[1], sun->colour[2]}; }
+    if (enhance::length(pl.sun) > 0) sd = -enhance::normalized(pl.sun);
+    set3(prog["u_sun_dir"], sd);
+    set3(prog["u_sun_col"], sc);
+    gl.Uniform3f(prog["u_colour"], pl.colour[0], pl.colour[1], pl.colour[2]);
+    gl.Uniform3f(prog["u_cloud"], pl.cloud[0], pl.cloud[1], pl.cloud[2]);
+    gl.Uniform3f(prog["u_atmo"], pl.atmosphere[0], pl.atmosphere[1], pl.atmosphere[2]);
+    gl.Uniform1f(prog["u_thick"], pl.atmosphere_thickness);
+    gl.Uniform1f(prog["u_dense"], pl.atmosphere_density);
+    gl.Uniform1f(prog["u_haze"], pl.haze);
+    gl.Uniform1f(prog["u_night"], pl.night);
+    gl.Uniform1f(prog["u_relief"], pl.relief);
+    gl.Uniform1f(prog["u_detail"], pl.detail);
+    gl.Uniform1i(prog["u_kind"], pl.surface.paint ? 2 : pl.texture ? 1 : 0);
+    gl.Uniform1f(prog["u_texels"], float(std::max(1, pl.surface.size)));
+    gl.Uniform1i(prog["u_tex"], 0);
+    gl.Uniform1i(prog["u_paint"], 1);
+    gl.Uniform1i(prog["u_height"], 2);
+    bind_texture(0, pl.texture ? pl.texture : P.white_srgb);
+    gl.ActiveTexture(GL_TEXTURE0 + 1);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.paint ? pl.surface.paint : P.black_cube);
+    gl.ActiveTexture(GL_TEXTURE0 + 2);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.height ? pl.surface.height : P.black_cube);
+    gl.Uniform1i(prog["u_part_paint"], 3);
+    gl.Uniform1i(prog["u_part_height"], 4);
+    gl.UniformMatrix3fv(prog["u_part"], 1, GL_TRUE, pl.surface.close_axes);
+    gl.Uniform2f(prog["u_part_size"], pl.surface.close_reach, float(std::max(1, pl.surface.close_size)));
+    bind_texture(3, pl.surface.close_paint ? pl.surface.close_paint : P.white_srgb);
+    bind_texture(4, pl.surface.close_height ? pl.surface.close_height : P.white_srgb);
+    const GLboolean seams = gl.IsEnabled(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    gl.Enable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl.BindVertexArray(P.empty_vao);
+    // the air hides behind what is nearer, but hides nothing itself (a sun can rise through it)
+    gl.Uniform1i(prog["u_solid"], 0);
+    gl.DepthMask(GL_FALSE);
     gl.DrawArrays(GL_TRIANGLES, 0, 3);
     gl.DepthMask(GL_TRUE);
+    gl.Uniform1i(prog["u_solid"], 1);
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
     gl.Disable(GL_BLEND);
+    if (!seams) gl.Disable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    gl.ActiveTexture(GL_TEXTURE0 + 1);
+    gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    gl.ActiveTexture(GL_TEXTURE0);
   }
-  gl.Enable(GL_DEPTH_TEST);
-  gl.DepthFunc(GL_LEQUAL);
-  // planets (opaque sphere, then the air shell added)
-  for (const RenderPlanet& pl : P.planets) {
-    gl.UseProgram(P.planet.id);
-    const Mat4 model = Mat4::translation(pl.position) * Mat4::rotation(Quat::axis_angle({0, 1, 0}, pl.spin)) * Mat4::scale({pl.radius, pl.radius, pl.radius});
-    set_mat4(P.planet["u_model"], model);
-    set_mat4(P.planet["u_view"], P.cam.view);
-    set_mat4(P.planet["u_proj"], P.cam.projection);
-    set3(P.planet["u_eye"], P.cam.eye);
-    Vec3 sd{0, 1, 0}, sc{1, 1, 1};
-    if (sun) { sd = -enhance::normalized(sun->direction); sc = {sun->colour[0], sun->colour[1], sun->colour[2]}; }
-    set3(P.planet["u_sun_dir"], sd);
-    set3(P.planet["u_sun_col"], sc);
-    gl.Uniform3f(P.planet["u_colour"], pl.colour[0], pl.colour[1], pl.colour[2]);
-    gl.Uniform3f(P.planet["u_atmo"], pl.atmosphere[0], pl.atmosphere[1], pl.atmosphere[2]);
-    gl.Uniform1f(P.planet["u_night"], pl.night);
-    gl.Uniform1i(P.planet["u_has_tex"], pl.texture ? 1 : 0);
-    gl.Uniform1i(P.planet["u_tex"], 0);
-    gl.Uniform1i(P.planet["u_ldr"], 0);
-    bind_texture(0, pl.texture ? pl.texture : P.white_srgb);
-    gl.Uniform1i(P.planet["u_air"], 0);
-    gl.Disable(GL_CULL_FACE);
-    gl.BindVertexArray(P.sphere_vao);
-    gl.DrawElements(GL_TRIANGLES, P.sphere_count, GL_UNSIGNED_INT, nullptr);
-    if (pl.atmosphere_thickness > 0) {
-      const float s = pl.radius * (1 + pl.atmosphere_thickness);
-      set_mat4(P.planet["u_model"], Mat4::translation(pl.position) * Mat4::scale({s, s, s}));
-      gl.Uniform1i(P.planet["u_air"], 1);
-      gl.Enable(GL_BLEND);
-      gl.BlendFunc(GL_ONE, GL_ONE);
-      gl.DepthMask(GL_FALSE);
-      gl.DrawElements(GL_TRIANGLES, P.sphere_count, GL_UNSIGNED_INT, nullptr);
-      gl.DepthMask(GL_TRUE);
-      gl.Disable(GL_BLEND);
-    }
-  }
+  mark("planets");
   // models
+  if (!debug.wireframe) draw_depths(P, items.opaque);
   model_uniforms(P, q, 0, int(q.tone_map), q.exposure * P.env.exposure, shadows, false, 1, debug);
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_LINE);
   draw_items(P, items.opaque, false, stats_, debug);
@@ -1997,6 +2592,55 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Disable(GL_BLEND);
   }
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  mark("models");
+  // explosions, then beams (hidden by what stands in front of them)
+  if (!P.bursts.empty() || !P.beams.empty()) {
+    gl.Disable(GL_CULL_FACE);
+    gl.Enable(GL_BLEND);
+    gl.DepthMask(GL_FALSE);
+    gl.BindVertexArray(P.empty_vao);
+  }
+  for (const RenderBurst& b : P.bursts) {
+    if (b.age <= 0 || b.age >= b.life) continue;
+    gl.UseProgram(P.burst.id);
+    set_mat4(P.burst["u_view"], P.cam.view);
+    set_mat4(P.burst["u_proj"], P.cam.projection);
+    set3(P.burst["u_at"], b.position);
+    set3(P.burst["u_drift"], b.drift);
+    gl.Uniform1f(P.burst["u_age"], b.age);
+    gl.Uniform1f(P.burst["u_life"], b.life);
+    gl.Uniform1f(P.burst["u_radius"], b.radius);
+    gl.Uniform1f(P.burst["u_seed"], float(b.seed % 997) * 0.731f);
+    gl.Uniform1f(P.burst["u_px"], float(h));
+    gl.Uniform1f(P.burst["u_bright"], b.brightness);
+    gl.Uniform3f(P.burst["u_gas"], b.colour[0], b.colour[1], b.colour[2]);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.Uniform1i(P.burst["u_sparks"], 0);
+    if (b.puffs > 0) gl.DrawArrays(GL_TRIANGLES, 0, b.puffs * 6);
+    gl.Uniform1i(P.burst["u_sparks"], 1);
+    if (b.sparks > 0) gl.DrawArrays(GL_TRIANGLES, 0, b.sparks * 6);
+  }
+  for (const RenderBeam& b : P.beams) {
+    if (b.colour[0] + b.colour[1] + b.colour[2] <= 0) continue;
+    gl.UseProgram(P.beam.id);
+    set_mat4(P.beam["u_view"], P.cam.view);
+    set_mat4(P.beam["u_proj"], P.cam.projection);
+    set3(P.beam["u_a"], b.a);
+    set3(P.beam["u_b"], b.b);
+    gl.Uniform2f(P.beam["u_width"], b.width_a, b.width_b);
+    gl.Uniform1f(P.beam["u_along"], b.along);
+    gl.Uniform1f(P.beam["u_px"], float(h));
+    gl.Uniform3f(P.beam["u_colour"], b.colour[0], b.colour[1], b.colour[2]);
+    gl.Uniform1i(P.beam["u_tractor"], b.tractor ? 1 : 0);
+    gl.Uniform1f(P.beam["u_time"], b.time);
+    gl.Uniform1i(P.beam["u_inline"], 0);
+    gl.BlendFunc(GL_ONE, GL_ONE);
+    gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 130);
+  }
+  if (!P.bursts.empty() || !P.beams.empty()) {
+    gl.DepthMask(GL_TRUE);
+    gl.Disable(GL_BLEND);
+  }
   // bursts of light (added; hidden by what stands in front of them)
   for (const RenderFlare& f : P.flares) {
     const Mat4 m = P.cam.projection * P.cam.view;
@@ -2012,16 +2656,25 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1f(P.flare["u_vertical"], f.vertical);
     gl.Uniform1f(P.flare["u_horizontal"], f.horizontal);
     gl.Uniform1i(P.flare["u_beam"], f.beam);
+    gl.Uniform1i(P.flare["u_sun"], f.disc ? 1 : 0);
+    gl.Uniform1f(P.flare["u_glare"], f.glare);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE);
     gl.DepthMask(GL_FALSE);
     gl.BindVertexArray(P.empty_vao);
     gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (f.disc) {  // the glare arises in the camera: it lies over everything
+      gl.Uniform1i(P.flare["u_sun"], 2);
+      gl.Disable(GL_DEPTH_TEST);
+      gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      gl.Enable(GL_DEPTH_TEST);
+    }
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   }
   draw_lines(P, false);
+  mark("effects");
 
   // resolve, bloom, composite
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, P.msaa_fb);
@@ -2030,6 +2683,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   gl.Disable(GL_DEPTH_TEST);
   gl.Disable(GL_CULL_FACE);
   gl.BindVertexArray(P.empty_vao);
+  mark("resolve");
   const bool bloom = q.bloom && P.bloom_levels > 1 && q.bloom_strength * P.env.bloom > 0 && debug.view == 0;
   if (bloom) {
     gl.BindFramebuffer(GL_FRAMEBUFFER, P.bloom_fb[0]);
@@ -2062,6 +2716,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     }
     gl.Disable(GL_BLEND);
   }
+  mark("bloom");
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
   gl.Viewport(x, y, w, h);
   gl.UseProgram(P.composite.id);
@@ -2083,6 +2738,18 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     P.query_live[P.query_frame & 1] = true;
     P.query_frame++;
   }
+  mark("composite");
+}
+std::vector<std::pair<std::string, double>> ModelRenderer::pass_times() {
+  std::vector<std::pair<std::string, double>> out;
+  std::uint64_t before = 0;
+  for (std::size_t i = 0; i < p_->mark_names.size(); ++i) {
+    std::uint64_t ns = 0;
+    gl.GetQueryObjectui64v(p_->marks[i], GL_QUERY_RESULT, &ns);
+    if (i) out.emplace_back(p_->mark_names[i], double(ns - before) / 1e6);
+    before = ns;
+  }
+  return out;
 }
 
 void ModelRenderer::render_inline(const InlineOptions& o, const RenderQuality& q) {
@@ -2117,6 +2784,30 @@ void ModelRenderer::render_inline(const InlineOptions& o, const RenderQuality& q
     gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl.DepthMask(GL_FALSE);
     draw_items(P, items.blend, true, stats_, debug);
+    gl.DepthMask(GL_TRUE);
+    gl.Disable(GL_BLEND);
+  }
+  gl.Disable(GL_CULL_FACE);
+  if (!P.beams.empty()) {
+    gl.Enable(GL_BLEND);
+    gl.BlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+    gl.DepthMask(GL_FALSE);
+    gl.BindVertexArray(P.empty_vao);
+    gl.UseProgram(P.beam.id);
+    for (const RenderBeam& b : P.beams) {
+      set_mat4(P.beam["u_view"], P.cam.view);
+      set_mat4(P.beam["u_proj"], P.cam.projection);
+      set3(P.beam["u_a"], b.a);
+      set3(P.beam["u_b"], b.b);
+      gl.Uniform2f(P.beam["u_width"], b.width_a, b.width_b);
+      gl.Uniform1f(P.beam["u_along"], b.along);
+      gl.Uniform1f(P.beam["u_px"], float(vp[3]));
+      gl.Uniform3f(P.beam["u_colour"], b.colour[0], b.colour[1], b.colour[2]);
+      gl.Uniform1i(P.beam["u_tractor"], b.tractor ? 1 : 0);
+      gl.Uniform1f(P.beam["u_time"], b.time);
+      gl.Uniform1i(P.beam["u_inline"], 1);
+      gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 130);
+    }
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   }

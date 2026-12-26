@@ -166,10 +166,14 @@ class Display {
   void expect_film(const std::string& film);
   // Gets the expected film's scene ready to start at once (a moment's work, nothing shown). False: ask again soon.
   bool prepare_film(const std::string& film);
+  // The bridge viewer's picture made anew: starts getting its scene ready (call it every frame). True: ready, and
+  // present_layers shows the scene where Layers::viewer names the picture.
+  bool prepare_viewer(const std::string& picture);
   FilmResult play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device, const FilmOptions& options);
   // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
   // game starts (detail: the picture's second line), and again when a battle begins if anything is still
   // missing (a texture size changed in the F1 menu).
+  void tow_scout(bool on);  // tactical: the warbird holds the scout in its tractor beam (TacticalModels::tow)
   void prepare_models(const char* detail = "PREPARING TACTICAL DISPLAY");
   // Combat at the screen's refresh rate: the game keeps its 20 steps a second, and between them the last
   // battle picture is drawn again with every ship and the camera part of the way from the step before to the

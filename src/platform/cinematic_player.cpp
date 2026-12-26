@@ -2,6 +2,7 @@
 #include "cinematic_player.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -45,7 +46,11 @@ bool Cinematics::ensure_renderer() {
 
 void Cinematics::expect(const std::string& film, int cap) {
   const std::string path = library_.for_film(film);
-  if (path.empty() || renderer_failed_ || reader_.joinable()) return;
+  if (path.empty() || renderer_failed_) return;
+  if (reader_.joinable()) {
+    if (!read_done_) return;
+    reader_.join();
+  }
   enhance::CinematicScene scene;
   std::vector<std::string> warnings;
   std::string err;
@@ -79,6 +84,9 @@ bool Cinematics::load_scene(const std::string& film, const enhance::CinematicSce
   if (texture_cap_ != cap) {
     renderer_->unload_all();
     on_card_.clear();
+    for (auto& [name, v] : viewers_) v->unload(*renderer_);
+    viewers_.clear();
+    viewers_tried_.clear();
     texture_cap_ = cap;
   }
   enhance::LoadOptions lo;
@@ -137,6 +145,41 @@ void Cinematics::drop_prepared() {
   prepared_film_.clear();
 }
 
+bool Cinematics::viewer_ready(const std::string& picture, const Options& options) {
+  if (texture_cap_ == options.texture_cap && viewers_.count(picture)) return true;
+  if (viewers_failed_.count(picture)) return false;
+  const std::string path = library_.for_film(picture);
+  if (path.empty()) return false;
+  if (reader_.joinable() && !read_done_) return false;
+  if (viewers_tried_.insert(picture).second) {  // first the models, on the thread
+    expect(picture, options.texture_cap);
+    if (reader_.joinable()) return false;
+  }
+  enhance::CinematicScene scene;
+  std::vector<std::string> notes;
+  std::string err;
+  const Uint64 t0 = SDL_GetTicks();
+  auto view = std::make_unique<SceneView>();
+  if (!enhance::read_cinematic(path, scene, notes, err)) say(err + "; the original picture shows");
+  else if (ensure_renderer() && load_scene(picture, scene, options.texture_cap, *view)) {
+    viewers_[picture] = std::move(view);
+    say(picture + ": ready in " + std::to_string(SDL_GetTicks() - t0) + " ms");
+    return true;
+  }
+  viewers_failed_.insert(picture);
+  return false;
+}
+
+void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options) {
+  const auto it = viewers_.find(picture);
+  if (it == viewers_.end()) return;
+  RenderQuality q;
+  q.samples = std::max(1, options.samples);
+  double t = double(SDL_GetTicksNS()) / 1e9;
+  if (static const char* at = SDL_getenv("AFU_VIEWERAT"); at) t = std::atof(at);  // (tests: this moment)
+  it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows);
+}
+
 FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
                             const Screen& screen, const Options& options, const FilmOptions& film_options) {
   FilmResult result;
@@ -182,6 +225,8 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
 
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.steady = true;
+  if (const char* k = SDL_getenv("AFU_SLOWCARD")) q.slower = float(std::atof(k));  // (tests)
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts
   int x = 0, y = 0, pw = 0, ph = 0;
   auto draw = [&](double t) {
@@ -215,6 +260,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   result.played = true;
   const Uint64 start = SDL_GetTicksNS();
   long pictures = 0;
+  float coarsest = 1;
   for (std::size_t k = 0;;) {
     SDL_Event e;
     bool more = true;
@@ -235,6 +281,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     const Uint64 before = SDL_GetTicksNS();
     draw(t);
     ++pictures;
+    coarsest = std::min(coarsest, renderer_->stats().layer_scale);
     if (film_options.each_frame) film_options.each_frame();
     // (no waiting for the monitor on this driver, or a hidden window: do not spin)
     if (SDL_GetTicksNS() - before < 2000000) SDL_Delay(2);
@@ -245,7 +292,9 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", pictures, double(result.ms) / 1000.0);
-  say(film + b);
+  std::string coarse;
+  if (coarsest < 1) coarse = "; painted skies down to " + std::to_string(int(coarsest * 100 + 0.5f)) + "% of their rows to keep up";
+  say(film + b + coarse);
   return result;
 }
 

@@ -258,6 +258,21 @@ static void cinematic_tests() {
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  // beams between two moving objects, and explosions
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"},{"id":"b","model":"y","position":[0,0,100]},
+    {"id":"tow","beam":{"from":"a","from_offset":[0,2,0],"to":"b","colour":[0,0,1],"width":9,"style":"tractor"}},
+    {"id":"blast","burst":{"start":1.5,"radius":20,"life":3,"puffs":40,"sparks":200,"seed":7}}],
+    "tracks": [{"target":"a.position","keys":[[0,[0,0,0]],[4,[40,0,0]]]}, {"target":"tow.reach","keys":[[0,0],[2,1]]},
+               {"target":"tow.brightness","keys":[[0,1],[4,3]]}, {"target":"blast.brightness","keys":[[0,1],[4,2]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects.size() == 4 && sc.objects[2].kind == SceneObject::Kind::Beam && sc.objects[2].beam.tractor && near(sc.objects[2].beam.width, 9));
+  CHECK(sc.objects[3].kind == SceneObject::Kind::Burst && sc.objects[3].burst.sparks == 200 && near(sc.objects[3].burst.start, 1.5f));
+  evaluate(sc, 1.0, st);
+  CHECK(near(st.objects[2].beam.reach, 0.5f) && near(st.objects[2].beam.brightness, 1.5f) && near(st.objects[3].burst.brightness, 1.25f));
+  const Vec3 tow_from = st.place("a", {0, 2, 0});
+  CHECK(near(tow_from.x, 10, 1e-3f) && near(tow_from.y, 2, 1e-3f) && near(st.place("b", {}).z, 100, 1e-3f));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"tow","beam":{"from":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // a spline keeps an even speed through unevenly spaced keys
   CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
     "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));
@@ -269,6 +284,28 @@ static void cinematic_tests() {
 }
 
 // Painted skies and on-screen text in scenes, and the letters.
+static void planet_tests() {
+  Json j;
+  std::string err;
+  CinematicScene sc;
+  std::vector<std::string> warn;
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [
+    {"id":"plain","planet":{"radius":10}},
+    {"id":"moon","rotation":[90,0,0],"planet":{"radius":5,"surface":"moon.glsl","size":99999,"seed":2,"features":0,"sun":[0,0,-1],
+      "relief":0.5,"detail":0.25,"atmosphere_density":0.01,"haze":0.2,"cloud_colour":[0.1,0.2,0.3]}},
+    {"id":"tinted","planet":{"surface":"moon.glsl","colour":[0.5,0.25,1],"close":{"at":[0,0,2],"spread":200}}}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  const ScenePlanet &plain = sc.objects[0].planet, &moon = sc.objects[1].planet;
+  CHECK(plain.surface.empty() && near(plain.colour[0], 0.4f) && plain.features == 1 && length(plain.sun) == 0);
+  CHECK(moon.surface == "moon.glsl" && moon.size == 4096 && near(moon.features, 0.1f) && moon.sun.z == -1 && length(moon.seed) > 0);
+  CHECK(moon.colour[0] == 1 && moon.colour[2] == 1 && near(sc.objects[2].planet.colour[1], 0.25f));  // painted: not tinted unless asked
+  CHECK(plain.close_spread == 0 && sc.objects[2].planet.close_at.z == 2 && sc.objects[2].planet.close_spread == 60 && sc.objects[2].planet.close_size == 4096);
+  CHECK(near(moon.relief, 0.5f) && near(moon.detail, 0.25f) && near(moon.atmosphere_density, 0.01f) && near(moon.haze, 0.2f) && near(moon.cloud[2], 0.3f));
+  SceneState st;
+  evaluate(sc, 1, st);
+  CHECK(std::fabs(st.objects[1].rotation.y) > 0.5f);  // planets turn as other objects do
+}
+
 static void title_tests() {
   Json j;
   std::string err;
@@ -345,7 +382,8 @@ static void shipped_scene_tests() {
   CHECK(cl.messages.empty());
   const std::pair<const char*, float> films[] = {  // with the films' lengths
       {"WARPOUT1.FVF", 6.27f}, {"WARPOUT2.FVF", 8.6f}, {"WARPOUT3.FVF", 6.07f},
-      {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f}};
+      {"WARPOUT4.FVF", 11.7f}, {"WARPOUT5.FVF", 9.73f}, {"TITLE.FVF", 107.46f},
+      {"ADMARRIV.FVF", 23.67f}, {"ZOOARRIV.FVF", 32.47f}, {"HO3ARRIV.FVF", 22.0f}, {"5THARRIV.FVF", 17.33f}};
   for (const auto& [film, seconds] : films) {
     CinematicScene sc;
     std::vector<std::string> warn;
@@ -377,6 +415,7 @@ int main() {
   damaged_tests();
   config_tests();
   cinematic_tests();
+  planet_tests();
   title_tests();
   shipped_scene_tests();
   convention_tests();

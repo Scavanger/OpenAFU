@@ -104,6 +104,9 @@ int panel_at(const BridgeScreen& b, int x, int y);
 void draw_panel(sprite::Canvas& c, BridgeScreen& b, away::LoadedRoom& r, std::int32_t clock);
 // 0x5f5b1: the main viewer on or off.
 void toggle_viewscreen(BridgeScreen& b, away::LoadedRoom& r, std::int32_t ship_frame);
+// Where the viewer's frame (viewscr.spr) is open: 640 x 364, 255 inside, the edge softened over a pixel. Empty
+// if the picture is missing. box: the opening's bounds (x0, y0, x1, y1; the ends exclusive).
+std::vector<std::uint8_t> viewer_opening(away::SpriteBank& bank, std::array<int, 4>& box);
 // 0x63278: the viewscreen for a conversation with `object`; `picture` is its sprite.lst index (object
 // i16 +0xe) or, for none (-1 / -2), the space picture (0x634ee)
 bool open_view_talk(BridgeScreen& b, away::LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame);

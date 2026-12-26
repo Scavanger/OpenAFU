@@ -39,6 +39,9 @@ struct RenderQuality {
   bool environment_light = true; // ambient sky light and reflections of the (simple) surroundings
   float lod_bias = 1;            // >1 keeps detailed LODs longer
   int max_point_lights = 8;
+  bool steady = false;           // a film plays: coarser painted skies if the card cannot keep up with 60 pictures a second
+  float slower = 1;              // (tests) act as if the card took so many times as long
+  float layer_scale = 1;         // (tests) at most this part of the painted skies' rows
 };
 
 struct RenderLight {
@@ -76,15 +79,34 @@ struct RenderEnvironment {
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
 };
 
+// A planet's surface painted by a shader (ModelRenderer::paint_planet): cube maps, `size` texels to a side.
+struct PlanetSurface {
+  unsigned paint = 0;            // the colour's square root; alpha: the cloud cover
+  unsigned height = 0;           // in planet radii
+  int size = 0;
+  // the part a close shot looks at, painted again much finer (flat, from the planet's middle onto a square)
+  unsigned close_paint = 0, close_height = 0;
+  int close_size = 0;
+  float close_axes[9] = {};      // the planet's axes -> the square's right, up and outwards
+  float close_reach = 0;         // half its side at distance 1
+};
+
 struct RenderPlanet {
   enhance::Vec3 position;
   float radius = 6000;
   float colour[3] = {0.4f, 0.5f, 0.7f};      // linear
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
-  float atmosphere_thickness = 0;
-  float spin = 0;                // radians about +Y
+  float atmosphere_thickness = 0;            // part of the radius
+  float atmosphere_density = 0.12f;          // how much of the light the air scatters, straight down
+  float haze = 0.3f;                         // glow around the sun
+  float cloud[3] = {0.8f, 0.8f, 0.8f};
+  float relief = 1, detail = 0.5f;
+  enhance::Vec3 sun{0, 0, 0};    // the way its sunlight travels, if not the scene's
+  enhance::Quat rotation;
+  float spin = 0;                // radians about its own +Y
   float night = 0.05f;
-  unsigned texture = 0;          // 0: plain colour (equirectangular otherwise)
+  unsigned texture = 0;          // 0: plain colour (equirectangular otherwise; colour tints it)
+  PlanetSurface surface;         // instead of a texture
 };
 
 // A burst of light facing the camera (enhance::SceneFlare): sizes are parts of the picture's height.
@@ -93,6 +115,27 @@ struct RenderFlare {
   float colour[3] = {1, 1, 1};   // linear, brightness included
   float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
   bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
+  bool disc = false;             // a sun: a blinding disc that a planet's edge can cut, in a glare that it cannot
+  float glare = 1;               // of a disc: how strong the glare is
+};
+
+// A beam of light between two points (enhance::SceneBeam).
+struct RenderBeam {
+  enhance::Vec3 a, b;
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float width_a = 4, width_b = 4;  // metres
+  float along = 0;               // metres of beam before a (its pattern stays with the source)
+  bool tractor = false;
+  float time = 0;
+};
+
+// Hot gas and sparks thrown out from a point, `age` seconds ago (enhance::SceneBurst).
+struct RenderBurst {
+  enhance::Vec3 position, drift;
+  float age = 0, life = 3, radius = 30, brightness = 1;
+  int puffs = 60, sparks = 400;
+  unsigned seed = 1;
+  float colour[3] = {0, 0, 0};   // black: fire
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
@@ -122,6 +165,15 @@ class ModelRenderer {
   // An RGBA8 picture as a texture (planets, overlays): sRGB colour or not. 0 on failure.
   unsigned texture_rgba(const std::uint8_t* rgba, int w, int h, bool srgb, bool mipmaps, bool repeat);
   void delete_texture(unsigned t);
+  // Paints a planet with a surface shader (its contract is in docs/agent-notes/cinematic-format.md). Empty with error if it
+  // does not compile. seed: moves its noise. features: how many times smaller everything on it is.
+  struct ClosePart {             // `spread`: degrees from its middle to its sides, 0: none
+    enhance::Vec3 at;
+    float spread = 0;
+    int size = 4096;
+  };
+  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, const ClosePart& close, std::string& error);
+  void delete_surface(PlanetSurface& s);
   // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
   int load_backdrop(const std::string& source, std::string& error);
   void delete_backdrop(int handle);
@@ -144,6 +196,8 @@ class ModelRenderer {
   void add(const Instance& instance);
   void add(const RenderPlanet& planet);
   void add(const RenderFlare& flare);  // (render_hdr only)
+  void add(const RenderBeam& beam);  // (render_hdr only)
+  void add(const RenderBurst& burst);  // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
@@ -193,12 +247,16 @@ class ModelRenderer {
     bool attachments = false;
     bool bounds = false;
     bool grid = false;
+    bool profile = false;   // render_hdr times its passes (pass_times)
   };
   Debug debug;
+  // The passes of the last render_hdr and the card's time for each in ms (debug.profile; waits for the card).
+  std::vector<std::pair<std::string, double>> pass_times();
 
   struct Stats {
     std::size_t triangles = 0, draw_calls = 0, culled = 0, instances = 0;
     int lod_used = -1;       // the last instance's LOD
+    float layer_scale = 1;   // the last backdrop's layers: part of their full rows
     double gpu_ms = -1;      // the last finished frame (if the driver can time it)
   };
   const Stats& stats() const { return stats_; }

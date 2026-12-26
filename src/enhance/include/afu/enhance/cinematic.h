@@ -34,11 +34,24 @@ struct Track {
 struct ScenePlanet {
   float radius = 6000;           // metres
   std::string texture;           // relative to Enhancements/Environments ("" : plain colour)
+  std::string surface;           // a shader in Enhancements/Planets that paints it, instead of a texture
+  int size = 2048;               // the painted surface's detail: texels along a quarter of the way round
+  Vec3 seed;                     // moves the shader's noise: another planet of the same kind
+  float features = 1;            // how many times smaller everything on it is than the shader draws it (a close view)
+  Vec3 close_at;                 // the direction, in the planet's own axes, of a part painted much finer
+  float close_spread = 0;        // degrees from its middle to its sides, 0: none
+  int close_size = 4096;
   float colour[3] = {0.4f, 0.5f, 0.7f};
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
   float atmosphere_thickness = 0;  // part of the radius (0: none)
+  float atmosphere_density = 0.12f; // how much light the air scatters, straight down
+  float haze = 0.3f;             // glow of the air around the sun
+  float cloud[3] = {0.8f, 0.8f, 0.8f};
+  float relief = 1;              // the heights' strength
+  float detail = 0.5f;           // roughness finer than the painted surface
   float spin_period = 0;         // seconds per turn (0: still)
   float light_wrap = 0.05f;      // night side ambient
+  Vec3 sun{0, 0, 0};             // the way its sunlight travels, if not the scene's (a moon with a phase of its own)
 };
 
 // A burst of light: a hot core with spikes, always facing the camera (the flash as a ship goes to warp).
@@ -49,6 +62,31 @@ struct SceneFlare {
   float vertical = 0.6f;         // the spikes' lengths, also as parts of the picture's height
   float horizontal = 0.2f;
   bool beam = false;             // the show's burst: a tall, soft shaft of light and a fan of rays, instead of a star
+  bool disc = false;             // a sun: `size` is its radius, brightness that of its glare
+};
+
+// A beam between two points (a phaser, a tractor beam). Each end is a point of an object (in its own axes) or of the scene.
+struct SceneBeam {
+  std::string from, to;          // object ids ("": the offsets are scene positions)
+  Vec3 from_offset, to_offset;
+  float colour[3] = {0.25f, 0.5f, 1.0f};
+  float brightness = 1;
+  float width = 4;               // metres across at the source
+  float spread = 1;              // width at the far end, times that at the source
+  float start = 0, reach = 1;    // the lit part of the way (0..1)
+  bool tractor = false;          // soft, with bands running along it, instead of a thin hot line
+};
+
+// A ship blowing up: hot gas and sparks thrown out from a point. All of it follows from the time since `start`.
+struct SceneBurst {
+  float start = 0;               // seconds on the scene's clock
+  float radius = 30;             // metres the gas reaches
+  float life = 3;                // seconds until it has faded
+  int puffs = 60, sparks = 400;
+  unsigned seed = 1;
+  float brightness = 1;
+  Vec3 drift;                    // metres a second (the ship's own way)
+  float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
 };
 
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
@@ -76,7 +114,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -89,6 +127,8 @@ struct SceneObject {
   std::map<std::string, float> emission;  // group pattern -> level (multiplies ship.json's)
   ScenePlanet planet;
   SceneFlare flare;
+  SceneBeam beam;
+  SceneBurst burst;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // backdrops and texts
@@ -182,6 +222,8 @@ struct SceneState {
   Vec3 eye, look, up{0, 1, 0};        // the camera worked out (world space)
   float fov_deg = 40;
   SceneEnvironment environment;
+  // the place of a point given in an object's own axes ("": in the scene's)
+  Vec3 place(const std::string& object, const Vec3& offset) const;
 };
 
 bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);

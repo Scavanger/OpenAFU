@@ -35,6 +35,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <process.h>
@@ -1145,6 +1146,9 @@ static int session(int argc, char** argv) {
   // comes before the bridge is ever shown. The last picture stays until the film, a line or menu
   // shows, or the triggers have run without either.
   std::vector<std::uint8_t> arrival_frozen;
+  std::vector<std::uint8_t> viewer_opening;  // where the main viewer's frame is open (bridge::viewer_opening)
+  std::array<int, 4> viewer_box{};
+  bool chase_read = false;                   // the models of the chase's films are being read
   afu::FullPalette arrival_palette{};
   std::uint64_t arrival_since = 0;
   auto film_by_name = [&](const std::string& name) {
@@ -2111,6 +2115,22 @@ static int session(int argc, char** argv) {
       p = q + 1;
     }
   }
+  auto viewer_picture = [&] {
+    afu::script::Object* ship_object = host.object_find(0x5f0100);
+    std::int16_t frame = -1;
+    if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
+    if (const char* e = SDL_getenv("AFU_VIEWPICTURE")) frame = std::int16_t(std::atoi(e));  // tests: this picture outside the ship
+    return frame;
+  };
+  // The scout of the opening chase hangs in the warbird's tractor beam as long as the bridge's viewer shows it there.
+  auto show_scout = [&] {
+    const int f = viewer_picture();
+    std::string name = f >= 0 && f < int(r.sprite_names.size()) ? r.sprite_names[std::size_t(f)] : std::string();
+    for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+    static std::string told;
+    if (name != told) log_line("combat: outside the ship: " + (name.empty() ? std::string("nothing") : name)), told = name;
+    g.display.tow_scout(name == "vwsttrac");
+  };
   Uint64 combat_started_at = 0;  // (tests: when the battle began)
   auto start_combat = [&] {
     if (!host.ship) host.ship = afu::engineering::new_ship(r.room.clock);
@@ -2151,6 +2171,7 @@ static int session(int argc, char** argv) {
       return;
     }
     log_line("combat begins");
+    show_scout();
     g.display.prepare_models();  // (normally ready since the game started; again after a texture size change)
     combat_step = CombatStep::Running;
     host.set_world_i32(0x20, 7);  // the ship's room
@@ -2512,12 +2533,6 @@ static int session(int argc, char** argv) {
       if (bridge.viewscreen) drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
       drop_title(), afu::bridge::toggle_viewscreen(bridge, r, frame);
     }
-  };
-  auto viewer_picture = [&] {
-    afu::script::Object* ship_object = host.object_find(0x5f0100);
-    std::int16_t frame = -1;
-    if (ship_object) std::memcpy(&frame, &ship_object->m[0x0c], 2);
-    return frame;
   };
   auto play_holofilm = [&](int pick) {
     if (pick < 0 || pick >= int(holo.ids.size()) || holo.phase != 2) return;
@@ -3362,6 +3377,7 @@ static int session(int argc, char** argv) {
       if (combat) combat_started_at = test_ticks();
     }
     combat_pending = false;
+    if (combat) show_scout();
     // tests: AFU_COMBATGLSHOTS="prefix:ms,..." saves the window's enhanced picture that long into a battle
     if (static std::vector<int> gl_shots = [] {
           std::vector<int> v;
@@ -3889,6 +3905,7 @@ static int session(int argc, char** argv) {
     while (!shots_at.empty() && now_ms >= shots_at.front()) {
       SDL_Surface* surf = SDL_CreateSurfaceFrom(640, 480, SDL_PIXELFORMAT_XRGB8888, rgb.data(), 640 * 4);
       SDL_SaveBMP(surf, (shots_prefix + "_" + std::to_string(shots_at.front()) + ".bmp").c_str());
+      if (SDL_getenv("AFU_GLSHOTS")) g.display.save_next(shots_prefix + "_" + std::to_string(shots_at.front()) + "_window.bmp");  // tests: also the finished picture of the window
       SDL_DestroySurface(surf);
       if (SDL_getenv("AFU_SHOTIDX"))  // tests: the colour numbers and the colours too
         if (std::FILE* f = std::fopen((shots_prefix + "_" + std::to_string(shots_at.front()) + ".idx").c_str(), "wb")) {
@@ -4753,7 +4770,8 @@ static int session(int argc, char** argv) {
     const bool sprite_scaling = !ship && g.display.enhanced() && g.graphics.sprite_scaling;
     const bool transporting = host.tng_transporter && std::any_of(r.room.actors.begin(), r.room.actors.end(),
         [](const Actor& a) { return a.transport.has_value(); });
-    const bool layered = sprite_scaling || transporting || (g.display.enhanced() && g.graphics.wide_canvas && (!astro.open || station.view));
+    const bool layered = sprite_scaling || transporting || (g.display.enhanced() && g.graphics.wide_canvas && (!astro.open || station.view)) ||
+                         (g.display.enhanced() && g.graphics.new_cutscenes && ship && !astro.open && (bridge.talk.on || bridge.viewscreen));
     if (layered) layers.begin(canvas, layout, r.room.background, sprite_scaling);
     else { canvas.plane = {}; canvas.pad = 0; }
     draw(r.room, *r.bank, canvas, layered ? &layers : nullptr);
@@ -5175,6 +5193,32 @@ static int session(int argc, char** argv) {
       continue;
     }
     if (layered && ((eng.open && !station.view) || !arrival_frozen.empty() || !holo.frozen.empty())) layers.replace(canvas);
+    // the ship outside is known before the viewer opens: its scene gets ready meanwhile
+    if (ship && !bridge.viewscreen && !bridge.talk.on && g.display.enhanced() && g.graphics.new_cutscenes && !eng.open && !astro.open)
+      if (const int f = viewer_picture(); f >= 0 && f < int(r.sprite_names.size())) {
+        std::string name = r.sprite_names[std::size_t(f)] + ".spr";
+        for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+        // the chase: once its picture is ready, the Enterprise's model too, for the films that can follow at any word
+        if (g.display.prepare_viewer(name) && name == "vwsttrac.spr" && !std::exchange(chase_read, true)) g.display.expect_film("tracbloc.fvf");
+      }
+    // the main viewer's picture as a live 3D scene, where there is one (Enhancements/Cinematics)
+    if (layered && ship && (bridge.talk.on || bridge.viewscreen) && !eng.open && !comp.open && !astro.open && !tp.open && holo.phase == 0 &&
+        !ending && !end_room.on && arrival_frozen.empty()) {
+      const int a = bridge.talk.on ? bridge.talk.target : bridge.view_space;
+      if (a >= 0 && a < int(r.room.actors.size())) {
+        const auto& s = r.room.actors[std::size_t(a)].s;
+        std::uint32_t f = 0;
+        std::memcpy(&f, &s[afu::sprite::spr::kFrame], 4);
+        if (f && (s[afu::sprite::spr::kFlags] & afu::sprite::spr::kVisible)) {
+          std::string name = r.bank->name_of(f);
+          for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+          if (g.display.prepare_viewer(name)) {
+            if (viewer_opening.empty()) viewer_opening = afu::bridge::viewer_opening(*r.bank, viewer_box);
+            layers.viewer = {name, viewer_opening, viewer_box[0], viewer_box[1], viewer_box[2], viewer_box[3]};
+          }
+        }
+      }
+    }
     if (menu_open) pause_menu_draw(canvas, menu, r);
     // the pointer (objects/awaycurs.cpp): over the panel the arrow; in the picture the mode's
     // picture (0x3d691: look 0, use 2, talk 4, walk 6, +1 over something), an exit arrow (8 + object
