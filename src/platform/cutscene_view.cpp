@@ -4,7 +4,7 @@
 // same moment.
 //   openafu-cutscenes [film] [--game <folder, CD drive or CD image>] [--enh <Enhancements folder>]
 // Game files: --game, else the game= line of openafu.ini beside the program. Without them there is no sound and no original.
-// Test runs: --shot <file.png> [--time t] [--view new|original|both] [--size WxH] saves one picture and exits (no film: the list).
+// Test runs: --shot <file.png> [--time t] [--view new|original|both] [--size WxH] saves one picture, without the time line, and exits (no film: the list).
 // --lines <n> draws the scene at most n lines high, as the launcher's Scene Resolution does. With --bench instead of --shot a few
 // pictures are drawn unseen and the graphics card's time for one is printed.
 // --dump <file.rgb> writes every picture of the original film as raw 320 x 200 RGB, for tools/assets/match_camera.py.
@@ -128,6 +128,7 @@ struct Player {
   std::vector<std::uint8_t> bytes;  // the original film
   std::unique_ptr<FvfDecoder> original;
   int lines = 0;  // RenderQuality::max_lines
+  bool bare = false;  // the picture alone, without the time line
   bool original_ended = false;
   unsigned original_picture = 0;
   int original_shown = -1;
@@ -335,7 +336,7 @@ struct Player {
       draw_new(x, y, pw, ph, h);
     }
     bg.clear();
-    if (!playing || scrubbing || SDL_GetTicks() - touched < 2500) {
+    if (!bare && (!playing || scrubbing || SDL_GetTicks() - touched < 2500)) {
       const float m = 40 * ui, yb = bar_y(h), bh = 8 * ui;
       rect(bg, 0, yb - 46 * ui, W, H, 0, 0, 0, 0.55f);
       rect(bg, m, yb, W - m, yb + bh, 0.2f, 0.23f, 0.3f, 1);
@@ -496,6 +497,7 @@ int main(int argc, char** argv) {
     int w, h;
     SDL_GetWindowSizeInPixels(p.window, &w, &h);
     p.playing = false;
+    p.bare = true;
     p.t = std::clamp(at, 0.0, std::max(p.length, 0.0));
     std::vector<std::uint8_t> px;
     if (bench) {
