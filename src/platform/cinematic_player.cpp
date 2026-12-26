@@ -119,6 +119,7 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
   // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   for (int k = 0; k < 12; ++k) {
     int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
     const unsigned target = screen.begin(w, h);
@@ -160,6 +161,7 @@ bool Cinematics::still(const std::string& name, double t, const Screen& screen, 
   if (!still_) return false;
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
   const unsigned target = screen.begin(w, h);
   SceneView::picture_rect(still_->scene().aspect, w, h, x, y, pw, ph);
@@ -225,6 +227,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
 
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.max_lines = options.max_lines;
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts
   int x = 0, y = 0, pw = 0, ph = 0;
   unsigned overlay = 0;  // the subtitle that shows now (a texture; 0: none)

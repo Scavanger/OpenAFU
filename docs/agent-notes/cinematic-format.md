@@ -7,7 +7,8 @@ still decides which film plays, when it counts as seen and how long the game clo
 The parser and timeline are in `src/enhance/cinematic.*`. Open a scene in `openafu-modelview` to play,
 pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`) lists every new film and plays it with the
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
-repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
+repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
+the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
 The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrival at Horst III (`ho3arriv.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
@@ -157,6 +158,9 @@ sphere). `n3` reads a table (`u_lattice`) and repeats every 128 units. A shader 
 A shader may also define `vec4 soft(vec2 p, vec3 dir)` for the costly parts without sharp edges, such as clouds and
 glows. It is drawn first at half size (at most 600 lines), and `backdrop` reads it with `soft_at(p)`. Keep the sum of
 noise calls small: these shaders run for every pixel, also at 3840 x 2160. For slopes, work out slowly changing parts once.
+
+The setting `sceneresolution=` (`RenderQuality::max_lines`) draws the 3D and the backdrops smaller and enlarges the finished light in
+the composite pass; flares with `glow`, texts and subtitles are drawn at the window's size.
 
 ## Lettering
 

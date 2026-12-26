@@ -5,6 +5,8 @@
 //   openafu-cutscenes [film] [--game <folder, CD drive or CD image>] [--enh <Enhancements folder>]
 // Game files: --game, else the game= line of openafu.ini beside the program. Without them there is no sound and no original.
 // Test runs: --shot <file.png> [--time t] [--view new|original|both] [--size WxH] saves one picture and exits (no film: the list).
+// --lines <n> draws the scene at most n lines high, as the launcher's Scene Resolution does. With --bench instead of --shot a few
+// pictures are drawn unseen and the graphics card's time for one is printed.
 // --dump <file.rgb> writes every picture of the original film as raw 320 x 200 RGB, for tools/assets/match_camera.py.
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -125,6 +127,7 @@ struct Player {
 
   std::vector<std::uint8_t> bytes;  // the original film
   std::unique_ptr<FvfDecoder> original;
+  int lines = 0;  // RenderQuality::max_lines
   bool original_ended = false;
   unsigned original_picture = 0;
   int original_shown = -1;
@@ -304,6 +307,7 @@ struct Player {
   void draw_new(int x, int y, int pw, int ph, int h) {
     platform::RenderQuality q;
     q.samples = 4;
+    q.max_lines = lines;
     // (the last moment, not the end: a scene may be black there)
     view->draw(r, std::min(t, length - 1e-3), 0, x, h - y - ph, pw, ph, q);
   }
@@ -397,6 +401,7 @@ struct Player {
 int main(int argc, char** argv) {
   Player p;
   std::string film, shot, dump, view = "new", picked;
+  bool bench = false;
   int width = 1280, height = 800;
   double at = 0;
   const char* bp = SDL_GetBasePath();
@@ -411,6 +416,8 @@ int main(int argc, char** argv) {
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
     if (a == "--shot") shot = next();
     else if (a == "--dump") dump = next();
+    else if (a == "--lines") p.lines = std::atoi(next().c_str());
+    else if (a == "--bench") bench = true;
     else if (a == "--time") at = std::atof(next().c_str());
     else if (a == "--view") view = next();
     else if (a == "--size") { const std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &width, &height); }
@@ -450,7 +457,7 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  const bool test = !shot.empty();
+  const bool test = !shot.empty() || bench;
   if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -491,6 +498,17 @@ int main(int argc, char** argv) {
     p.playing = false;
     p.t = std::clamp(at, 0.0, std::max(p.length, 0.0));
     std::vector<std::uint8_t> px;
+    if (bench) {
+      double best = 1e9;
+      for (int k = 0; k < 7; ++k) {  // (the time comes two pictures later; short breaks keep the card cool)
+        p.draw(w, h);
+        p.r.read_pixels(0, 0, 0, 1, 1, px);
+        if (k > 2 && p.r.stats().gpu_ms > 0) best = std::min(best, p.r.stats().gpu_ms);
+        SDL_Delay(60);
+      }
+      std::printf("%dx%d, at most %d lines, %.1f s: %.1f ms\n", w, h, p.lines, p.t, best);
+      return 0;
+    }
     p.draw(w, h);
     const bool ok = p.r.read_pixels(0, 0, 0, w, h, px) && enhance::write_png(shot, px.data(), w, h);
     if (!p.message.empty()) std::printf("%s\n", p.message.c_str());

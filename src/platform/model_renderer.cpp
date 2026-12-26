@@ -301,14 +301,21 @@ float shadow_at(vec3 n, vec3 l) {
   float s = 0.0;
   if (u_shadow_soft > 1.0) {
     // a wide, smooth edge: light that grazes the hull stretches the map's steps into long teeth
-    float sum = 0.0;
-    for (int y = -3; y <= 3; ++y)
-      for (int x = -3; x <= 3; ++x) {
-        float w = (4.0 - abs(float(x))) * (4.0 - abs(float(y)));
-        s += w * texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel * u_shadow_soft, p.z - bias));
-        sum += w;
+    // (7 x 7 places. Every other one first: where these all agree, as on most of a hull, the rest are not needed)
+    float lit = 0.0;
+    for (int y = -3; y <= 3; y += 2)
+      for (int x = -3; x <= 3; x += 2) {
+        float k = texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel * u_shadow_soft, p.z - bias));
+        s += (4.0 - abs(float(x))) * (4.0 - abs(float(y))) * k;
+        lit += k;
       }
-    return s / sum;
+    if (lit <= 0.0) return 0.0;
+    if (lit >= 16.0) return 1.0;
+    for (int y = -3; y <= 3; ++y)
+      for (int x = -3; x <= 3; ++x)
+        if ((x & 1) == 0 || (y & 1) == 0)
+          s += (4.0 - abs(float(x))) * (4.0 - abs(float(y))) * texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel * u_shadow_soft, p.z - bias));
+    return s / 256.0;
   }
   for (int y = -1; y <= 1; ++y)
     for (int x = -1; x <= 1; ++x) s += texture(t_shadow, vec3(p.xy + vec2(x, y) * u_shadow_texel, p.z - bias));
@@ -397,7 +404,8 @@ void main() {
   else {
     for (int i = 0; i < u_ndir; ++i) {
       vec3 l = light(n, v, u_dir[i], u_dcol[i], base.rgb, metal, rough);
-      c += i == 0 ? l * shadow_at(n, u_dir[i]) : l;
+      if (i == 0 && l.r + l.g + l.b > 0.0) l *= shadow_at(n, u_dir[i]);
+      c += l;
     }
     for (int i = 0; i < u_npoint; ++i) {
       vec3 d = u_ppos[i] - v_wpos;
@@ -514,10 +522,28 @@ uniform float u_bloom;
 uniform float u_exposure;
 uniform int u_tonemap;
 uniform float u_fade, u_flash;
+uniform bool u_enlarge;         // the scene is smaller than the picture
 in vec2 v_uv;
 out vec4 o_col;
+// Catmull-Rom over 4 x 4 texels, with bright ones held back as tone mapping will, so that lit edges stay smooth
+vec3 enlarged() {
+  ivec2 size = textureSize(u_scene, 0);
+  vec2 p = v_uv * vec2(size) - 0.5, f = fract(p);
+  ivec2 at = ivec2(floor(p));
+  vec2 w[4] = vec2[4](f * (-0.5 + f * (1.0 - 0.5 * f)), 1.0 + f * f * (1.5 * f - 2.5), f * (0.5 + f * (2.0 - 1.5 * f)), f * f * (0.5 * f - 0.5));
+  vec3 sum = vec3(0.0), low = vec3(1.0), high = vec3(0.0);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 4; ++x) {
+      vec3 c = max(texelFetch(u_scene, clamp(at + ivec2(x, y) - 1, ivec2(0), size - 1), 0).rgb, 0.0) * u_exposure;
+      c /= 1.0 + max(c.r, max(c.g, c.b));
+      sum += c * w[x].x * w[y].y;
+      if (x == 1 || x == 2) if (y == 1 || y == 2) { low = min(low, c); high = max(high, c); }
+    }
+  sum = clamp(sum, low, high);  // (no dark or bright rims beside edges)
+  return sum / max(1.0 - max(sum.r, max(sum.g, sum.b)), 1e-4) / max(u_exposure, 1e-6);
+}
 void main() {
-  vec3 c = texture(u_scene, v_uv).rgb;
+  vec3 c = u_enlarge ? enlarged() : texture(u_scene, v_uv).rgb;
   if (u_has_bloom) c += texture(u_bloom_tex, v_uv).rgb * u_bloom;
   c = tone(max(c, 0.0) * u_exposure, u_tonemap);
   c = mix(c, vec3(0.0), clamp(u_fade, 0.0, 1.0));
@@ -1954,10 +1980,14 @@ static void draw_lines(ModelRenderer::Impl& P, bool ldr) {
   gl.DepthFunc(GL_LEQUAL);
 }
 
-void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q) {
+void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, int full_h, const RenderQuality& q) {
   Impl& P = *p_;
   stats_ = Stats{.gpu_ms = stats_.gpu_ms};
-  if (w <= 0 || h <= 0 || !ready_) return;
+  if (full_w <= 0 || full_h <= 0 || !ready_) return;
+  const bool smaller = q.max_lines > 0 && full_h > q.max_lines;  // the scene is drawn w x h and enlarged at the end
+  const int h = smaller ? q.max_lines : full_h;
+  const int w = smaller ? std::max(1, int((std::int64_t(full_w) * h + full_h / 2) / full_h)) : full_w;
+  P.cam.width = w, P.cam.height = h;
   // timing: read the query from two frames ago, start this one
   if (P.queries[0] && gl.GetQueryObjectui64v) {
     const int slot = P.query_frame & 1;
@@ -2226,8 +2256,9 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Disable(GL_BLEND);
   }
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
-  gl.Viewport(x, y, w, h);
+  gl.Viewport(x, y, full_w, full_h);
   gl.UseProgram(P.composite.id);
+  gl.Uniform1i(P.composite["u_enlarge"], smaller ? 1 : 0);
   gl.Uniform1i(P.composite["u_scene"], 0);
   gl.Uniform1i(P.composite["u_bloom_tex"], 1);
   gl.Uniform1i(P.composite["u_has_bloom"], bloom ? 1 : 0);

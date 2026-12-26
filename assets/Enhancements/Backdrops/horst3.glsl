@@ -12,6 +12,15 @@ float seg(vec2 q, vec2 a, vec2 b) {
   q -= a; b -= a;
   return length(q - b * clamp(dot(q, b) / dot(b, b), 0., 1.));
 }
+// what changes slowly over the ground, worked out in a smaller picture: how the lines wander (xyz) and the broad patches (w)
+vec4 soft(vec2 p, vec3 d) {
+  vec3 o = -DOWN * FAR;
+  vec2 hit = sph(o, d, 1.);
+  vec3 n = normalize(o + d * (hit.x > 0. ? hit.x : dot(d, DOWN) * FAR));
+  if (dot(n, AHEAD) < -.62) return vec4(.44);  // night
+  vec3 w = vec3(fbm(n * 9. + 3., 3), fbm(n * 9. + 17., 3), fbm(n * 9. + 31., 3));
+  return vec4(w, fbm(n * 6. + (w - .44) * .5 + 9., 4));
+}
 vec3 backdrop(vec2 p, vec3 d) {
   vec3 o = -DOWN * FAR;
   float b = dot(d, DOWN) * FAR, m = b > 0. ? length(o + d * b) : 9.;  // how close the look passes to the middle
@@ -32,10 +41,11 @@ vec3 backdrop(vec2 p, vec3 d) {
   float s = q.y, l = smoothstep(-.47, .36, s);
   l = l * l * (.35 + .65 * l) + .14 * smoothstep(-.60, -.28, s);
   if (l < .002) return vec3(0.);
-  vec3 w = vec3(fbm(n * 9. + 3., 3), fbm(n * 9. + 17., 3), fbm(n * 9. + 31., 3)) - .44;
+  vec4 far = soft_at(p);
+  vec3 w = far.xyz - .44;
   vec3 v = vec3(n3(n * 60. + 5.), n3(n * 60. + 27.), n3(n * 60. + 49.)) - .5;
   vec2 k = q + w.xy * .075 + v.xy * .012;
-  float broad = fbm(n * 6. + w * .5 + 9., 4), mid = fbm(n * 38. + w * .6 + 40., 4), fine = fbm(n * 170. + v, 3);
+  float broad = far.w, mid = fbm(n * 38. + w * .6 + 40., 4), fine = fbm(n * 170. + v, 3);
   // threads of sand, thin and frayed, more of them in some parts than in others
   float r1 = 1. - abs(2. * fbm(n * 9. + w * 1.1 + v * .15 + 60., 4) / .94 - 1.);
   float r2 = 1. - abs(2. * fbm(n * 27. + w * 2. + v * .4 + 80., 3) / .875 - 1.);
