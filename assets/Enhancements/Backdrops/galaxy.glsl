@@ -32,7 +32,7 @@ const float OPEN = 0.1429;  // the tail's radius at distance 1 from the head
 vec3 head_at() { return (vec3(-0.58160, 1.09280, -2.19420) + vec3(0.34687, -0.73083, 1.55987) * u_progress - u_eye) * u_view; }  // from the camera
 mat2 turn(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
 // the disc: banks of cloud in a thin slab, wound only loosely round the heart, which lights them from the middle
-const float THICK = .105, GRAIN = .045;
+const float THICK = 0.108, GRAIN = .045;
 // a place in the noise: drawn out along the ring by the last measure, a little askew, so that the rings are open spirals
 vec3 ring(vec3 p, float r, float draw) {
   vec2 q = turn(.45 * log(r + .16) - u_progress * .05) * p.xz;
@@ -75,22 +75,29 @@ vec3 bands(vec3 p, float r, float loose) {
   return tint(r + .12 * (f - .5), .5) * max(m + knot * 1.3, .20);
 }
 // the banks grow taller outward
-float rise(vec3 p) { return mix(.35, 1., smoothstep(1.1, 2.8, length(p.xz))); }
+float rise(vec3 p) { return mix(0.54, 1., smoothstep(.9, 2.1, length(p.xz))); }
+// the same noise makes rings and puffs: near the heart it is drawn out along the circle and close across it, farther out it is round
+vec3 heap(vec3 p, float r) {
+  float o = smoothstep(.75, 1.9, r);
+  vec2 q = turn(mix(.12, .45, o) * log(r + .16) - u_progress * .05) * p.xz;
+  float across = 2.25 * r - 1.7 * .16 * log(1. + exp(-(r - 1.35) / .16));
+  return vec3(q * mix(.30, .85, o), across + p.y * 1.6);
+}
 // the large shapes at p (0 a gap, 1 a thick bank)
 float banks(inout vec3 p, out float r) {
   for (int i = 0; i < 2; i++) {   // two slow eddies
     vec2 c = i == 0 ? vec2(.76, -1.20) : vec2(-1.15, -1.25), v = p.xz - c;
-    p.xz = c + turn((i == 0 ? 1.25 : .7) * exp(-dot(v, v) * (i == 0 ? 17. : 40.))) * v;
+    p.xz = c + turn((i == 0 ? .85 : .5) * exp(-dot(v, v) * (i == 0 ? 17. : 40.))) * v;
   }
   r = length(p.xz);
   float b = smoothstep(.30, .72, n3(ring(p, r, 4.6) * 1.35 + 3.) * .55 + n3(ring(p, r, 2.6) * 4.1 + 8.) * .45);
-  return b;
+  return mix(.56, .22 + .78 * b, smoothstep(.8, 1.7, r));   // (no gaps among the rings)
 }
 // how much cloud there is at p, in a bank as thick as this
 float cloud(vec3 p, float r, float bank, float px, int o) {
   float h = p.y / (THICK * mix(.30, 1., bank) * rise(p)), base = bank * .62 - .40 - .70 * h * h;
   if (base < -.95) return 0.;
-  return clamp((puffs(ring(p, r, 3.0) * 9.0 + 7., px * 28., o) + base) * 1.6, 0., 1.);
+  return clamp((puffs(heap(p, r) * 7.2 + 7., px * 18.7, o) + base) * 1.6, 0., 1.);
 }
 vec4 soft(vec2 u, vec3 d) {
   float ta = (THICK - u_eye.y) / d.y, tb = (-THICK - u_eye.y) / d.y;
@@ -99,25 +106,25 @@ vec4 soft(vec2 u, vec3 d) {
   // four neighbours take their steps a quarter apart, and clouds() averages them: smooth, at four times the steps
   ivec2 n4 = ivec2(gl_FragCoord.xy) & 1;
   float jit = float((n4.x ^ n4.y) * 2 + n4.y) * .25 + .125;
-  ta = max(ta, 0.); tb = min(tb, ta + 1.5);
+  // no higher than the clouds get along this way (they are tallest at one of its ends)
+  float tall = max(rise(u_eye + d * ta), rise(u_eye + d * tb)), mid = -u_eye.y / d.y;
+  ta = max(mix(mid, ta, tall), 0.); tb = min(mix(mid, tb, tall), ta + 1.5);
   float dt = (tb - ta) / float(M), see = 1., pix = 1. / (u_zoom * min(u_size.y, 1080.) * .5);
   vec3 c = vec3(0);
   for (int i = 0; i < M && see > .04; i++) {
     float t = ta + (float(i) + jit) * dt, px = max(t * pix, dt * GRAIN), r;
     vec3 p = u_eye + d * t;
     float edge = smoothstep(3.6, 1.9, length(p.xz * vec2(1., .92) + vec2(-.05, .1)));
-    // the clouds rise only outside the calm disc
-    edge *= smoothstep(1.0, 2.7, length(p.xz));
     if (edge <= .01) continue;
     float bank = banks(p, r), den = cloud(p, r, bank, px, 4) * edge;
     if (den < .01) continue;
     // light: from the heart, over the banks between, and a faint one from the sky above
-    vec3 to = normalize(vec3(0, .55, 0) - p), pa = p + to * .035, pb = p + to * .085;
+    vec3 to = normalize(vec3(0, .55, 0) - p), pa = p + to * .028, pb = p + to * .075;
     float block = cloud(pa, length(pa.xz), bank, px, 2) + .7 * cloud(pb, length(pb.xz), bank, px, 1);
-    float lit = exp(-block * 1.9), top = smoothstep(-.8, .9, p.y / (THICK * mix(.30, 1., bank) * rise(p)));
+    float lit = exp(-block * 2.5), top = smoothstep(-.8, .9, p.y / (THICK * mix(.30, 1., bank) * rise(p)));
     float R = r + .35 * (bank - .5);
-    vec3 e = tint(R, bank) * (lit * mix(.95, .85, smoothstep(1.2, 2.6, r)) + .03 + .06 * top);
-    float a = 1. - exp(-den * dt * 19.);
+    vec3 e = tint(R, bank) * (lit * mix(1.20, 1.12, smoothstep(1.2, 2.6, r)) + .03 + .06 * top);
+    float a = 1. - exp(-den * dt * 20.);
     c += see * a * e;
     see *= 1. - a;
   }
@@ -126,7 +133,7 @@ vec4 soft(vec2 u, vec3 d) {
   float r, loose, edge = smoothstep(3.5, 1.7, length(p.xz * vec2(1., .92) + vec2(-.05, .1)));
   banks(p, r);
   loose = smoothstep(.95, 1.9, r);
-  c += see * bands(p, r, loose) * edge * mix(.62, .42, loose);
+  c += see * bands(p, r, loose) * edge * mix(.40, 0.3, loose);
   return vec4(c * mix(1., .30, smoothstep(.1, 1.9, p.z)) * mix(1., .55, smoothstep(1.0, 2.6, p.x)) * .92, 1.);
 }
 // the comet's tail: a cone of clear gas, pink within and blue at its skin
