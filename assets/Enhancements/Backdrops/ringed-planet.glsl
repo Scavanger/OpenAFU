@@ -214,11 +214,12 @@ vec3 backdrop(vec2 u, vec3 d) {
     c = day < 1. ? soft_layer().rgb : vec3(0);
     if (day > 0.) c = mix(c, moon(o, d, hm.x, px), day);
   }
-  // out of the comet's flash: a violet veil, whose heart shrinks into the small sun
-  float v = smoothstep(.055, .004, u_progress);
+  // out of the comet's flash: a violet veil, whose heart shrinks into the small sun; begins as galaxy.glsl ends
+  float v = smoothstep(.082, .004, u_progress);
   if (v > 0.) {
-    float g = ds / mix(.05, .15, v);
-    c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-ds * ds * 5.)), .92 * smoothstep(0., .75, v)) + (vec3(1., .80, 1.) * 2.5 * exp(-g * g * 1.5) + vec3(.7, .22, .75) * .5 * exp(-g * 1.1)) * smoothstep(0., .35, v);
+    vec3 s = DISC * u_view;
+    float r = length(u - s.xy / max(s.z, .1) * u_zoom), g = r / mix(.12, .3062, v);
+    c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-r * r * .87)), mix(.92, 1., smoothstep(.6, 1., v)) * smoothstep(0., .75, v)) + (vec3(1., .80, 1.) * 2.5 * exp(-g * g * 1.5) + vec3(.7, .22, .75) * .5 * exp(-g * .9186)) * smoothstep(0., .35, v);
     cover = max(cover, smoothstep(0., .75, v));
   }
   return c;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A galaxy seen low over its disc: dust in fine rings round a blazing heart (the origin, disc in the xz plane),
-// and a comet that comes in from the right as u_progress runs from 0 to 1, sinks into the heart and sets it off, its tail sweeping over the camera.
+// and a comet that comes in from the right as u_progress runs from 0 to 1, sinks into the heart and sets it off, its tail closing round the camera.
+// Nothing here may stop or start: the comet falls until it strikes, while the scene's camera turns up to the tail and flies into it.
 vec3 sparkle(vec3 d, float px) {
   vec3 c = vec3(0);
   for (int l = 0; l < 2; l++) {
@@ -26,7 +27,7 @@ vec3 sparkle(vec3 d, float px) {
 vec3 heart_at() { return (vec3(.09, .15, 0) - u_eye) * u_view; }  // from the camera
 // the comet's head in the picture, w: how far it still has to fall
 vec3 head(vec3 heart) {
-  float fall = pow(clamp(1. - u_progress / .66, 0., 1.), 1.7);
+  float x = clamp(u_progress / .93, 0., 1.), fall = (1. - x) * (1. - .30 * x);
   vec3 end = vec3(heart.xy + vec2(.05, .01), heart.z);
   return vec3(end.xy / end.z * u_zoom + vec2(1.10, .46) * fall, fall);
 }
@@ -69,13 +70,13 @@ vec4 wide(vec2 u, vec3 d) {
   vec2 at = h.xy;
   float fall = h.z;
   vec3 H = vec3(at / u_zoom, 1.) * mix(heart.z, 1.9, fall);
-  float turn = smoothstep(.0, .86, pr);
+  float x0 = clamp(pr / .96, 0., 1.), turn = x0 * (.30 + x0 * (1.15 - .45 * x0));  // (gathers way, and is still turning when the comet strikes)
   // (turned by equal angles: a straight mix of the two ways would whip round in the middle)
   vec3 a0 = normalize(vec3(1., .40, -.30)), a1 = normalize(vec3(.10 - H.x, .10 - H.y, -H.z));
   float whole = acos(clamp(dot(a0, a1), -1., 1.));
   vec3 ax = normalize(a0 * sin((1. - turn) * whole) + a1 * sin(turn * whole));
   vec3 ex = normalize(cross(ax, vec3(.1, 1., .2))), ey = cross(ax, ex), rd = normalize(vec3(u / u_zoom, 1.));
-  float open_ = mix(.20, .62, smoothstep(.0, 1., pr)), k2 = 1. + open_ * open_;
+  float open_ = mix(.20, .62, pr * (.5 + .5 * pr)), k2 = 1. + open_ * open_;
   // where the ray is inside the cone
   vec3 co = -H + ax * .03;
   float da = dot(rd, ax), ca = dot(co, ax), A = 1. - k2 * da * da, B = dot(rd, co) - k2 * da * ca,
@@ -99,7 +100,7 @@ vec4 wide(vec2 u, vec3 d) {
       float k = length(q);
       if (k > 1. || x < 0.) continue;
       // wisps drawn out along the tail, carried away from the head at an even pace (finer ones would flicker between the steps)
-      vec3 g = vec3(q * (1.3 + 2.4 * x), x * .9 - pr * 4.6);
+      vec3 g = vec3(q * (1.3 + 2.4 * x), x * .9 - pr * 3.0 - pr * pr * 1.6);
       float n = fbm(g + .7 * vec3(n3(g * 1.3 + 5.), n3(g * 1.3 + 9.), 0.), 5);
       float wisp = mix(.75, .12 + 2.6 * pow(smoothstep(.28, .72, n), 1.7), smoothstep(.05, .8, x));
       float den = wisp * smoothstep(1., .35, k) * exp(-x * .55) / (R + .05);
@@ -118,11 +119,12 @@ vec3 backdrop(vec2 u, vec3 d) {
   // the heart
   vec3 heart = heart_at();
   vec2 h = u - heart.xy / heart.z * u_zoom;
-  float q1 = length(h * vec2(1., 2.45)), q2 = length((h - vec2(0, .045)) * vec2(1.35, 1.7));
+  vec2 hs = h * length(heart) / 3.6;  // (it grows as the camera comes nearer)
+  float q1 = length(hs * vec2(1., 2.45)), q2 = length((hs - vec2(0, .045)) * vec2(1.35, 1.7));
   c += vec3(1., .78, .24) * (2.2 * exp(-pow(q1 / .275, 3.6)) + 1.3 * exp(-pow(q2 / .17, 2.6))) +
-       vec3(1., .46, .07) * (.55 * exp(-q1 * q1 * 8.) + .045 * exp(-dot(h, h) * 5.));
-  vec2 up = h * vec2(1., h.y > 0. ? .80 : 1.3);
-  c += vec3(.40, .085, .004) * exp(-dot(up, up) * 8.) * .17 * step(0., h.y + .3);
+       vec3(1., .46, .07) * (.55 * exp(-q1 * q1 * 8.) + .045 * exp(-dot(hs, hs) * 5.));
+  vec2 up = hs * vec2(1., h.y > 0. ? .80 : 1.3);
+  c += vec3(.40, .085, .004) * exp(-dot(up, up) * 8.) * .17 * step(0., hs.y + .3);
   // the comet and its tail
   float pr = u_progress;
   vec2 at = head(heart).xy;
@@ -132,12 +134,12 @@ vec3 backdrop(vec2 u, vec3 d) {
   float inside = smoothstep(.55, .92, pr);
   c = c * (1. - min(.75, thick * (.5 + .5 * inside))) + gas * mix(.42, .62, inside);
   vec2 v = u - at;
-  float l = length(v), near = 1. - .9 * smoothstep(.48, .68, pr);  // (the heart outshines the head)
+  float l = length(v), near = 1. - .9 * smoothstep(.30, .06, head(heart).z);  // (the heart outshines the head)
   c += (vec3(1., .86, .92) * (1.7 * exp(-l * l * 900.) + .50 * exp(-l * l * 180.)) + vec3(.9, .35, .5) * .08 * exp(-l * l * 26.)) * near;
   // it strikes: the heart swells to white and a violet veil covers everything
   float hit = smoothstep(.85, .985, pr), veil = smoothstep(.895, .995, pr);
   c += vec3(1., .72, .95) * hit * (1.6 * exp(-dot(h, h) * mix(60., 9., veil)) + .10 * exp(-dot(h, h) * 1.2));
-  c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-dot(h, h) * .87)) + vec3(1., .80, 1.) * 2.5 * exp(-dot(h, h) * 16.) + vec3(.7, .22, .75) * .5 * exp(-length(h) * 3.), veil * .92);
+  c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-dot(h, h) * .87)) + vec3(1., .80, 1.) * 2.5 * exp(-dot(h, h) * 16.) + vec3(.7, .22, .75) * .5 * exp(-length(h) * 3.), veil * mix(.92, 1., veil));  // (ends as ringed-planet.glsl begins)
   c += st * .55 * (1. - veil) * (1. - smoothstep(.2, 1.2, c.r));
   return c;
 }
