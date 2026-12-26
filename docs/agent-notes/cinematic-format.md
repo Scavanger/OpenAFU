@@ -5,8 +5,16 @@ file `warpout1.json` replaces `WARPOUT1.FVF` unless `"replaces"` says otherwise.
 still decides which film plays, when it counts as seen and how long the game clock moves on.
 
 The parser and timeline are in `src/enhance/cinematic.*`. Open a scene in `openafu-modelview` to play,
-pause and scrub it. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) ship with the game.
+pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`) lists every new film and plays it with the
+original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
+repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrival at Horst III (`ho3arriv.json`) ship with the game.
+
+Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
+writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
+model's outline in the rest and lays one smooth curve through the shot. Its head says how. The pictures and marks stay out of the repository.
+In `ho3arriv` the planet stands still against the ship throughout, 46.8 degrees to each side of a fixed direction, so
+`horst3.glsl` leaves out `u_eye` and places the planet by direction only.
 
 ## Coordinates and units
 

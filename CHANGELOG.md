@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New Cutscenes**: the arrival at Horst III is drawn anew too, with the high-detail Enterprise over the brown planet, and the camera of the original film.
 - **New Cutscenes** now also play with a language pack that has subtitles, such as the German one. The subtitles show over the new pictures. Until now the original film played instead.
 - **New Cutscenes**: the title sequence runs much more smoothly, above all the nebula, the comet and the ringed planet at its start.
 - **New Cutscenes**: the camera in the title sequence and the five warp sequences now follows the original films, in smooth, even moves. As in the films, the ship stretches as it leaps to warp, and the flash of its engines swallows it in white and blue.
