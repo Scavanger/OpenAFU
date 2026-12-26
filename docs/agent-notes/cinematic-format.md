@@ -48,6 +48,8 @@ In `warnshot` both ships stand still and the camera stands at the origin and tur
 Each ship has one pose for the whole film, fitted to its outline. The phaser starts where the film's two lights meet on the array under the saucer. They run along the middle line of our model's array,
 measured from below (an oval, 145 to 164 m from its centre, not a circle), at the angles the film shows; they are longer than the film's and fade out at both ends. The beam's tip and tail were measured along its line: it shoots out from picture 13.2 to 17.5 and runs out from 29.2 to 31.6, with soft ends.
 The blue line is the warbird's tractor beam, which holds a Garidian scout (compare `tracbloc`). How far away the scout is cannot be told from this film: 1,200 m from the camera is a guess.
+The scout's proportions come from the first pictures of `scoutblo`, where it is near: its outline fits a ship 40 m wide (a guess) with a length and height of about 0.75 and 0.5 of the source model's.
+Our model uses 0.78 and 0.65, so that its round nacelles do not look squashed.
 The film leaves a dark mark where the beam struck; the scene does not.
 
 ## Coordinates and units

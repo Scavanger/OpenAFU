@@ -1,4 +1,14 @@
 # Garidian scout
 
-Made for OpenAFU by `tools/assets/build_scout.py`, by eye after the original films; same license as OpenAFU (GPL-3.0-or-later).
-A plain shape of flat parts, 40 m wide, without textures. It is meant for the far distance only: in `warnshot` it hangs at the end of the warbird's tractor beam.
+**“Star Trek Romulan Scout Ship” by Dazza (@Dazza_2028729)** · [Printables](https://www.printables.com/model/1815705-star-trek-romulan-scout-ship) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Fan art. The adapted model stays under CC BY 4.0. Keep the author, source, license and change notice with any copies. No endorsement or grant of separate Star Trek franchise rights is implied.
+
+Changes for OpenAFU (2026-12-26), all made by `tools/assets/convert_scout.py`: converted from STL (a model for 3D printing, without colours) to glTF; scaled to 40.2 m width, flattened and shortened to the proportions of the ship in the original films; normals, UV map and baked shade added; painted in the Garidian colours of the films (beige hull, wine-red rays, dark dome, turquoise engines); a thin bow over the neck and two prongs under the tail added.
+
+| File | Use | Triangles | Maps |
+| --- | --- | ---: | ---: |
+| cinematic.glb | Real-time cinematics | 47,432 | 4096 × 4096 |
+| ship.json | OpenAFU's description | | |
+
+The game has no scout model of its own, so combat does not use it (`"replaces": []`). Emission groups: `Windows_Hull` (the bridge), `Nacelle_P/S` (the long panels), `Bussard_P/S` (the openings in front).
