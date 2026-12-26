@@ -1,0 +1,16 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Garidian-Scout",
+  "faction": "Garidian",
+  "class": "Scout",
+  "replaces": [],  // cinematics only, and only far away: a plain shape
+  "length_m": 27,
+  "credit": "Made for OpenAFU (tools/assets/build_scout.py).",
+  "variants": {
+    "cinematic": { "file": "cinematic.glb" }
+  },
+  "emission": { "Nacelle_*": 1.0, "Bussard_*": 1.0 },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

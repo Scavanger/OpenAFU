@@ -691,6 +691,53 @@ void main() {
   o_col = vec4(u_colour.rgb * light * mix(0.35, 1.0, end), u_colour.a * on * end);
 })";
 
+// A beam of light: a flat strip that faces the camera, never thinner than a pixel or so (dimmer instead).
+const char* kRayVs = R"(
+uniform vec4 u_from, u_to;              // clip space, both in front of the camera
+uniform vec2 u_px;                      // the picture's size in pixels
+uniform float u_half;                   // half the beam's width, pixels at a distance of 1
+uniform vec2 u_at;                      // metres from the beam's start to the two ends
+uniform vec2 u_lift;                    // metres its depth is moved towards the camera, and the projection's depth term
+noperspective out float v_x;            // across, in half widths
+noperspective out float v_dim;
+noperspective out vec2 v_at;            // metres along the beam and 1, both over the distance
+void main() {
+  vec2 p0 = u_from.xy / u_from.w * 0.5 * u_px, p1 = u_to.xy / u_to.w * 0.5 * u_px;
+  vec2 d = p1 - p0;
+  float len = length(d);
+  vec2 along = len > 1e-3 ? d / len : vec2(1.0, 0.0);
+  bool far = (gl_VertexID & 1) == 1;
+  float side = (gl_VertexID & 2) == 2 ? 1.0 : -1.0;
+  vec4 c = far ? u_to : u_from;
+  float r = u_half / c.w, least = 0.8;
+  v_dim = min(1.0, r / least);
+  r = max(r, least);
+  v_x = side * 4.0;
+  vec2 p = (far ? p1 : p0) + vec2(-along.y, along.x) * side * 4.0 * r;
+  v_at = vec2(far ? u_at.y : u_at.x, 1.0) / c.w;
+  // light on a hull must not sink into it: only the depth moves, not the place in the picture
+  float near = max(c.w - u_lift.x, c.w * 0.5);
+  gl_Position = vec4(p / (0.5 * u_px), c.z / c.w + u_lift.y * (1.0 / near - 1.0 / c.w), 1.0);
+})";
+const char* kRayFs = R"(
+noperspective in float v_x;
+noperspective in float v_dim;
+noperspective in vec2 v_at;
+out vec4 o_col;
+uniform vec3 u_colour;
+uniform vec3 u_soft;                    // the beam's length, and the metres over which its start and end fade
+float fade(float d, float over) {
+  float f = over > 0.0 ? smoothstep(0.0, 1.0, d / over) : 1.0;
+  return f * f;                         // (light is linear: squared, it looks even)
+}
+void main() {
+  float d = abs(v_x), at = v_at.x / v_at.y;
+  float shine = v_dim * fade(at, u_soft.y) * fade(u_soft.x - at, u_soft.z);
+  float body = exp(-d * d * 1.6), halo = 0.10 * exp(-d * 1.1) * smoothstep(4.0, 2.5, d);
+  float most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  o_col = vec4((u_colour * (body + halo) + vec3(most * 0.16) * exp(-d * d * 7.0)) * shine, 1.0);  // the middle a little whiter
+})";
+
 // A burst of light: a hot core, a soft halo and tapering spikes.
 const char* kFlareVs = R"(
 uniform vec4 u_centre;                  // clip space
@@ -1187,7 +1234,7 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, sides, planet, line, ui, sky, glow_add;
+  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, ray, sides, planet, line, ui, sky, glow_add;
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
   GLuint empty_vao = 0;
@@ -1199,6 +1246,7 @@ struct ModelRenderer::Impl {
   std::vector<ModelRenderer::Instance> instances;
   std::vector<RenderPlanet> planets;
   std::vector<RenderFlare> flares;
+  std::vector<RenderRay> rays;
   std::vector<RenderBackdrop> backdrops;
   struct BackdropProg {
     Prog main, soft;                 // (soft.id 0: the shader has no soft part)
@@ -1536,7 +1584,7 @@ bool ModelRenderer::init(std::string& error) {
   struct Source { Prog* p; const char* vs; const char* fs; };
   const Source progs[] = {
       {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
-      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs}, {&P.sides, kSidesVs, kSidesFs},
+      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs}, {&P.ray, kRayVs, kRayFs}, {&P.sides, kSidesVs, kSidesFs},
       {&P.planet, kPlanetVs, kPlanetFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
@@ -1731,6 +1779,7 @@ void ModelRenderer::begin(const RenderCamera& camera, const RenderEnvironment& e
   p_->instances.clear();
   p_->planets.clear();
   p_->flares.clear();
+  p_->rays.clear();
   p_->backdrops.clear();
   p_->line_data.clear();
 }
@@ -1740,6 +1789,7 @@ void ModelRenderer::add(const Instance& instance) {
 }
 void ModelRenderer::add(const RenderPlanet& planet) { p_->planets.push_back(planet); }
 void ModelRenderer::add(const RenderFlare& flare) { p_->flares.push_back(flare); }
+void ModelRenderer::add(const RenderRay& ray) { p_->rays.push_back(ray); }
 void ModelRenderer::add(const RenderBackdrop& backdrop) { p_->backdrops.push_back(backdrop); }
 
 namespace {
@@ -2287,6 +2337,49 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   };
+  // beams (added; hidden by what stands in front of them)
+  for (const RenderRay& r : P.rays) {
+    if (r.points.size() < 2 || r.width <= 0 || r.colour[0] + r.colour[1] + r.colour[2] <= 0) continue;
+    float all = 0;
+    for (std::size_t i = 1; i < r.points.size(); ++i) all += length(r.points[i] - r.points[i - 1]);
+    if (all <= 0) continue;
+    const float soft = std::max(r.soft_start, 0.0f) + std::max(r.soft_end, 0.0f), fit = soft > all ? all / soft : 1.0f;  // a short beam: both fades shrink
+    const Mat4 m = P.cam.projection * P.cam.view;
+    gl.UseProgram(P.ray.id);
+    gl.Uniform2f(P.ray["u_px"], float(w), float(h));
+    gl.Uniform1f(P.ray["u_half"], r.width * 0.5f * P.cam.projection.at(1, 1) * 0.5f * float(h));
+    gl.Uniform2f(P.ray["u_lift"], r.width * 1.5f, P.cam.projection.at(2, 3));
+    gl.Uniform3f(P.ray["u_soft"], all, std::max(r.soft_start, 0.0f) * fit, std::max(r.soft_end, 0.0f) * fit);
+    gl.Uniform3f(P.ray["u_colour"], r.colour[0], r.colour[1], r.colour[2]);
+    gl.Disable(GL_CULL_FACE);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE);
+    gl.DepthMask(GL_FALSE);
+    gl.BindVertexArray(P.empty_vao);
+    float gone = 0;
+    for (std::size_t i = 1; i < r.points.size(); ++i) {
+      const Vec3 ends[2] = {r.points[i - 1], r.points[i]};
+      float at[2] = {gone, gone + length(ends[1] - ends[0])};
+      gone = at[1];
+      float c[2][4];
+      for (int e = 0; e < 2; ++e)
+        for (int k = 0; k < 4; ++k) c[e][k] = m.at(k, 0) * ends[e].x + m.at(k, 1) * ends[e].y + m.at(k, 2) * ends[e].z + m.at(k, 3);
+      constexpr float kNear = 1.0f;  // cut off what lies behind the camera
+      if (c[0][3] < kNear && c[1][3] < kNear) continue;
+      for (int e = 0; e < 2; ++e)
+        if (c[e][3] < kNear) {
+          const float u = (kNear - c[e][3]) / (c[1 - e][3] - c[e][3]);
+          for (int k = 0; k < 4; ++k) c[e][k] += (c[1 - e][k] - c[e][k]) * u;
+          at[e] += (at[1 - e] - at[e]) * u;
+        }
+      gl.Uniform4f(P.ray["u_from"], c[0][0], c[0][1], c[0][2], c[0][3]);
+      gl.Uniform4f(P.ray["u_to"], c[1][0], c[1][1], c[1][2], c[1][3]);
+      gl.Uniform2f(P.ray["u_at"], at[0], at[1]);
+      gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    gl.DepthMask(GL_TRUE);
+    gl.Disable(GL_BLEND);
+  }
   // bursts of light (added; hidden by what stands in front of them)
   for (const RenderFlare& f : P.flares)
     if (!f.glow) draw_flare(f);

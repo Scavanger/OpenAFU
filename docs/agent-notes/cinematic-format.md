@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) and the warning shot at the Garidian warbird (`warnshot.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -43,6 +43,12 @@ rises, and the stars sink behind the planet at the same time, against all sense:
 (`sunrise.glsl`) fits a lamp that rises by 4.75 degrees in 100 pictures. The turn of its clouds is only roughly known, as they are faint in the film. In the second the camera
 turns by 0.75 degrees in 100 pictures, measured from the stars, and the planet by 2.9. `ice-planet.glsl` paints the ground as a chart, with land, sea and ice where the film has them;
 what only wide windows show, to the right, is made up. Both shaders mix display colours; their `to_light` starts from sRGB, which matters for the dark tones.
+
+In `warnshot` both ships stand still and the camera stands at the origin and turns by 48 degrees from one to the other, measured from the stars (smoothed by at most 0.06 degrees).
+Each ship has one pose for the whole film, fitted to its outline. The phaser starts where the film's two lights meet on the array under the saucer. They run along the middle line of our model's array,
+measured from below (an oval, 145 to 164 m from its centre, not a circle), at the angles the film shows; they are longer than the film's and fade out at both ends. The beam's tip and tail were measured along its line: it shoots out from picture 13.2 to 17.5 and runs out from 29.2 to 31.6, with soft ends.
+The blue line is the warbird's tractor beam, which holds a Garidian scout (compare `tracbloc`). How far away the scout is cannot be told from this film: 1,200 m from the camera is a guess.
+The film leaves a dark mark where the beam struck; the scene does not.
 
 ## Coordinates and units
 
@@ -86,6 +92,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
       "position": [-30000, -42000, -60000] },
     { "id": "burst", "flare": { "colour": [1, 1, 1], "brightness": 0, "size": 0.03,
       "vertical": 0.6, "horizontal": 0.2 }, "position": [0, 0, 4000] },
+    { "id": "phaser", "ray": { "on": "enterprise", "to": [210, -100, 70], "to_on": "warbird", "colour": [1, 0.05, 0.02],
+      "brightness": 1.4, "width": 3, "start": 0, "end": 1 }, "position": [-74, 7, 252] },
     { "id": "sky", "backdrop": { "shader": "galaxy.glsl", "progress": 0, "sun": [0, 0, 1] }, "opacity": 1 },
     { "id": "card", "text": { "font": "tng-title.json", "colour": [0.139, 0.402, 0.922], "lines": [
         { "text": "PATRICK STEWART", "style": "name", "size": 0.067, "x": 0, "y": 0.454 },
@@ -112,6 +120,12 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   `"glow": 1` draws engines flaring up: a white band about the line from `position` to `to`, `size` to each side, and a hem of
   `colour` (display values) that is `vertical` wide. It goes over the finished picture, so nothing hides it. `"on": "<object>"` fixes both ends
   to an object: they are then in its frame, and follow its place, turn and scale. The flare's own `scale` multiplies `size` (x) and `vertical` (y).
+- `ray`: a beam of light (phaser, tractor beam) from `position` to `to`, `width` metres wide. It adds its light and is hidden by what stands in
+  front of it. `"on"` fixes the near end to an object and `"to_on"` the far end (left out: the same object as `on`); each is then in its object's frame. Only the part of the way
+  from `start` to `end` (0..1) shines: track `end` to let it shoot out and `start` to let it run out. `soft_start` and `soft_end`
+  (metres, 0 at first) let the shining part fade out towards its two ends. `path` (a list of points in the near end's frame) leads the way round bends, such as along a phaser
+  array; without it the beam is straight. The beam's depth is moved 1.5 widths towards the camera, so that light on a hull does not sink into it.
+  It lights nothing by itself, so add a point light at each end.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
@@ -170,7 +184,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness`, `colour` (3) (flares, rays; texts: `colour` only), `to` (3) (flares, rays), `width`, `start`, `end`, `soft_start`, `soft_end` (rays), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |

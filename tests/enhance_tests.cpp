@@ -265,6 +265,26 @@ static void cinematic_tests() {
   CHECK(sc.objects[1].flare.glow && sc.objects[1].flare.on == "ship" && near(sc.objects[1].flare.to.z, -205));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"glow","flare":{"glow": 1, "on": "ship"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
+  // a beam that shoots out from one ship to another; one without an end, and one to a ship that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"}, {"id":"b","model":"y"},
+    {"id":"beam","position":[1,2,3],"ray":{"on":"a","to":[4,5,6],"to_on":"b","colour":[1,0.1,0],"width":5,"end":0}}],
+    "tracks": [{"target":"beam.end","keys":[[1,0],[2,1]]}, {"target":"beam.brightness","keys":[[1,2],[2,4]]}, {"target":"beam.to","keys":[[1,[4,5,6]],[2,[4,5,8]]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[2].kind == SceneObject::Kind::Ray && sc.objects[2].ray.on == "a" && sc.objects[2].ray.to_on == "b" && near(sc.objects[2].ray.width, 5));
+  evaluate(sc, 1.5, st);
+  CHECK(near(st.objects[2].ray.end, 0.5f) && near(st.objects[2].ray.brightness, 3) && near(st.objects[2].ray.to.z, 7));
+  // one along a bent way with soft ends, and one with a broken way
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[9,0,9],"path":[[0,0,5],[4,0,9]],"soft_start":3,"soft_end":6}}],
+    "tracks": [{"target":"beam.soft_end","keys":[[1,6],[2,0]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  evaluate(sc, 1.5, st);
+  CHECK(sc.objects[0].ray.path.size() == 2 && near(sc.objects[0].ray.path[1].x, 4) && near(st.objects[0].ray.soft_start, 3) && near(st.objects[0].ray.soft_end, 3));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[9,0,9],"path":[[0,5]]}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"width":5}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[0,0,9],"on":"ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // solid letters, and a sky that turns
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"logo","text":{"font":"f.json","lines":[{"text":"A"}],
     "sides":{"depth":0.5,"colour":[0,0.5,1],"vanish":[0.1,0.9]}}}],

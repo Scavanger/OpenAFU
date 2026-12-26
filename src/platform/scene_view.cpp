@@ -202,6 +202,38 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
       r.add(b);
       continue;
     }
+    if (o.kind == SceneObject::Kind::Ray) {
+      auto placed = [&](const enhance::Vec3& v, const std::string& on) {
+        const int k = scene_.find_object(on);
+        if (k < 0) return v;
+        const SceneObject& b = st.objects[std::size_t(k)];
+        return b.position + b.rotation.rotate({v.x * b.scale.x, v.y * b.scale.y, v.z * b.scale.z});
+      };
+      std::vector<enhance::Vec3> way{placed(o.position, o.ray.on)};
+      for (const enhance::Vec3& p : o.ray.path) way.push_back(placed(p, o.ray.on));
+      way.push_back(placed(o.ray.to, o.ray.to_on));
+      float all = 0;
+      for (std::size_t k = 1; k < way.size(); ++k) all += enhance::length(way[k] - way[k - 1]);
+      const float start = std::clamp(o.ray.start, 0.0f, 1.0f) * all, end = std::clamp(o.ray.end, 0.0f, 1.0f) * all;
+      if (end <= start) continue;
+      RenderRay ray;  // the part of the way from start to end
+      float gone = 0;
+      for (std::size_t k = 1; k < way.size(); ++k) {
+        const enhance::Vec3 step = way[k] - way[k - 1];
+        const float len = enhance::length(step);
+        if (len > 0 && gone + len > start && gone < end) {
+          if (ray.points.empty()) ray.points.push_back(way[k - 1] + step * (std::max(start - gone, 0.0f) / len));
+          ray.points.push_back(way[k - 1] + step * (std::min(end - gone, len) / len));
+        }
+        gone += len;
+      }
+      ray.soft_start = o.ray.soft_start;
+      ray.soft_end = o.ray.soft_end;
+      ray.width = o.ray.width;
+      for (int k = 0; k < 3; ++k) ray.colour[k] = o.ray.colour[k] * o.ray.brightness;
+      r.add(ray);
+      continue;
+    }
     if (o.kind == SceneObject::Kind::Flare) {
       RenderFlare f;
       f.position = o.position;

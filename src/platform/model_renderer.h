@@ -101,6 +101,14 @@ struct RenderFlare {
   enhance::Vec3 end;
 };
 
+// A beam of light (enhance::SceneRay) along a line of points, added to the picture and hidden by what stands in front of it.
+struct RenderRay {
+  std::vector<enhance::Vec3> points;
+  float soft_start = 0, soft_end = 0;  // metres over which it fades out towards its ends
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float width = 4;               // metres
+};
+
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
 struct RenderBackdrop {
   int shader = -1;
@@ -150,6 +158,7 @@ class ModelRenderer {
   void add(const Instance& instance);
   void add(const RenderPlanet& planet);
   void add(const RenderFlare& flare);  // (render_hdr only)
+  void add(const RenderRay& ray);      // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).

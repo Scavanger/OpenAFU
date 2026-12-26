@@ -47,14 +47,15 @@ Quat rotation_of(const Json& obj, bool& found) {
 int width_of(const std::string& object_kind, const std::string& prop, bool& rotation) {
   rotation = false;
   if (prop == "position" || prop == "target" || prop == "direction" || prop == "colour" || prop == "color" ||
-      prop == "background" || prop == "ambient" || prop == "scale" || prop == "sun" || prop == "star_travel")
+      prop == "background" || prop == "ambient" || prop == "scale" || prop == "sun" || prop == "star_travel" || prop == "to")
     return 3;
   if (prop == "rotation") { rotation = true; return 3; }
   if (prop == "orientation" || prop == "star_turn") { rotation = true; return 4; }
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth"};
+                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth",
+                                  "width", "start", "end", "soft_start", "soft_end"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -105,8 +106,14 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   if (prop == "position") o.position = v3();
   else if ((prop == "rotation" || prop == "orientation") && q) o.rotation = *q;
   else if (prop == "scale") o.scale = v3();
-  else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.flare.colour);
-  else if (prop == "brightness") o.flare.brightness = v[0];
+  else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.kind == SceneObject::Kind::Ray ? o.ray.colour : o.flare.colour);
+  else if (prop == "brightness") o.flare.brightness = o.ray.brightness = v[0];
+  else if (prop == "to") o.flare.to = o.ray.to = v3();
+  else if (prop == "width") o.ray.width = v[0];
+  else if (prop == "start") o.ray.start = v[0];
+  else if (prop == "end") o.ray.end = v[0];
+  else if (prop == "soft_start") o.ray.soft_start = v[0];
+  else if (prop == "soft_end") o.ray.soft_end = v[0];
   else if (prop == "opacity") o.opacity = v[0];
   else if (prop == "depth") o.text.depth = v[0];
   else if (prop == "progress") o.backdrop.progress = v[0];
@@ -255,6 +262,24 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.flare.glow = f.num("glow", 0) > 0;
       read_vec3(f["to"], so.flare.to);
       so.flare.on = f.str("on");
+    } else if (o["ray"].is_object()) {
+      so.kind = SceneObject::Kind::Ray;
+      const Json& r = o["ray"];
+      r.vec("colour", so.ray.colour, 3) || r.vec("color", so.ray.colour, 3);
+      so.ray.brightness = float(r.num("brightness", 1));
+      so.ray.width = float(r.num("width", 4));
+      so.ray.start = float(r.num("start", 0));
+      so.ray.end = float(r.num("end", 1));
+      so.ray.soft_start = float(r.num("soft_start", 0));
+      so.ray.soft_end = float(r.num("soft_end", 0));
+      for (const Json& p : r["path"].items()) {
+        Vec3 v;
+        if (!read_vec3(p, v)) { error = "ray \"" + so.id + "\": each point of \"path\" needs three numbers"; return false; }
+        so.ray.path.push_back(v);
+      }
+      so.ray.on = r.str("on");
+      so.ray.to_on = r.str("to_on", so.ray.on);
+      if (!read_vec3(r["to"], so.ray.to)) { error = "ray \"" + so.id + "\" needs \"to\" (three numbers)"; return false; }
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -285,7 +310,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"backdrop\" or \"text\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"ray\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -451,6 +476,9 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
   for (const SceneObject& o : out.objects)
     if (o.flare.on.size() && out.find_object(o.flare.on) < 0) { error = "flare \"" + o.id + "\": no object called \"" + o.flare.on + "\""; return false; }
+  for (const SceneObject& o : out.objects)
+    for (const std::string& on : {o.ray.on, o.ray.to_on})
+      if (on.size() && out.find_object(on) < 0) { error = "ray \"" + o.id + "\": no object called \"" + on + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;

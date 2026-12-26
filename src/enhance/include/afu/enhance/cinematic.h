@@ -56,6 +56,18 @@ struct SceneFlare {
   std::string on;                // the object it is fixed to: position and to are in its frame (empty: the scene's)
 };
 
+// A beam of light between two points: a phaser, a tractor beam. What stands in front of it hides it.
+struct SceneRay {
+  float colour[3] = {1, 1, 1};
+  float brightness = 1;
+  float width = 4;               // metres
+  Vec3 to;                       // the far end (the object's position is the near one)
+  std::string on, to_on;         // the objects the near and the far end are fixed to (empty: the scene; to_on: as on)
+  float start = 0, end = 1;      // the part of the way that shines (0..1, animated as it shoots out)
+  float soft_start = 0, soft_end = 0;  // metres over which the shining part fades out towards its two ends
+  std::vector<Vec3> path;        // points the way passes between its ends, in the near end's frame (empty: straight)
+};
+
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
 struct SceneBackdrop {
   std::string shader;            // file name
@@ -85,7 +97,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Ray, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -98,6 +110,7 @@ struct SceneObject {
   std::map<std::string, float> emission;  // group pattern -> level (multiplies ship.json's)
   ScenePlanet planet;
   SceneFlare flare;
+  SceneRay ray;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // backdrops and texts
