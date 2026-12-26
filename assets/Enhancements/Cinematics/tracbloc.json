@@ -14,7 +14,7 @@
   {"id": "grille", "type": "point", "position": [4682.0, 0.0, -20.0], "colour": [0.25, 1, 0.9], "intensity": 0, "range": 420}
  ],
  "objects": [
-  {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.5, "Nacelle_*": 0.5, "Bussard_*": 0.6, "Deflector": 0.65, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0}},
+  {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.5, "Nacelle_*": 0.5, "Bussard_*": 0.6, "Deflector": 0.65, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0.8}},
   {"id": "warbird", "model": "Garidian-Warbird", "variant": "cinematic"},
   {"id": "scout", "model": "Garidian-Scout", "variant": "cinematic"},
   {"id": "tow", "beam": {"style": "tractor", "colour": [0.1, 0.36, 1.0], "from": "warbird", "from_offset": [-8.0, 48.0, 120.0], "to": "scout", "brightness": 1.0, "width": 9, "spread": 0.8}},

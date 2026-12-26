@@ -14,7 +14,7 @@
   {"id": "strike", "type": "point", "position": [259.021, -149.493, -1209.655], "colour": [1, 0.36, 0.16], "intensity": 0, "range": 260}
  ],
  "objects": [
-  {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.5, "Nacelle_*": 0.5, "Bussard_*": 0.6, "Deflector": 0.65, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0}, "orientation": [-0.28059, 0.94021, -0.08476, 0.17349]},
+  {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.5, "Nacelle_*": 0.5, "Bussard_*": 0.6, "Deflector": 0.65, "Impulse_Main": 0.8, "Impulse_Saucer_*": 0.8}, "orientation": [-0.28059, 0.94021, -0.08476, 0.17349]},
   {"id": "warbird", "model": "Garidian-Warbird", "variant": "cinematic", "position": [9.159, -45.796, -1330.0], "orientation": [0.01593, -0.07901, -0.01359, 0.99665]},
   {"id": "scout", "model": "Garidian-Scout", "variant": "cinematic", "scale": 1.6, "position": [-488.601, 53.302, -1290.0], "orientation": [0.01341, -0.44743, -0.0825, 0.8904]},
   {"id": "tow", "beam": {"style": "tractor", "colour": [0.1, 0.36, 1.0], "from": "warbird", "from_offset": [-8, 48, 120], "to": "scout", "brightness": 1.0, "width": 7, "spread": 0.8}},
