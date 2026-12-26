@@ -13,27 +13,51 @@ const int NF = 23;
 const vec4 FC[NF] = vec4[](vec4(-0.274, 0.797, -0.538, 1.000), vec4(-0.501, 0.504, -0.704, 0.950), vec4(-0.508, 0.310, -0.804, 0.950), vec4(-0.444, 0.201, -0.873, 0.550), vec4(-0.346, -0.057, -0.936, 0.700), vec4(-0.694, 0.021, -0.719, 0.600), vec4(-0.842, -0.058, -0.537, 0.750), vec4(-0.826, 0.407, -0.390, 0.800), vec4(-0.849, 0.479, -0.224, 0.750), vec4(-0.890, 0.314, -0.332, 0.900), vec4(-0.729, 0.682, -0.051, 1.000), vec4(-0.528, 0.848, -0.047, 0.550), vec4(-0.246, 0.969, 0.006, 0.400), vec4(-0.943, 0.262, 0.207, 0.400), vec4(-0.848, -0.337, -0.410, 0.340), vec4(-0.662, 0.349, -0.663, 0.500), vec4(-0.633, 0.678, -0.372, 0.400), vec4(-0.310, 0.223, -0.924, 0.300), vec4(-0.975, -0.179, -0.134, 0.200), vec4(-0.927, 0.033, -0.374, 0.550), vec4(0.468, 0.056, -0.882, 0.420), vec4(0.210, 0.543, -0.813, 0.340), vec4(0.079, -0.563, -0.823, 0.220));
 const vec4 FD[NF] = vec4[](vec4(-2.113, 3.830, 7.077, 7.411), vec4(-1.500, 7.052, 6.382, 19.359), vec4(-6.128, 9.271, 7.792, 20.220), vec4(-10.936, 9.936, 8.274, 30.497), vec4(-5.939, 4.965, 2.139, 18.514), vec4(-2.606, 1.491, 2.671, 11.096), vec4(-4.751, 6.706, 7.133, 29.242), vec4(-3.073, 5.626, 13.154, 17.251), vec4(1.147, 6.191, 10.111, 20.834), vec4(0.855, 5.266, 3.054, 25.534), vec4(1.629, 1.874, 5.686, 14.543), vec4(-4.233, -2.761, 0.301, 21.538), vec4(-9.820, -2.862, -2.021, 15.242), vec4(0.983, 0.514, 3.197, 8.932), vec4(-1.658, 1.533, 2.332, 7.559), vec4(-3.873, 5.564, 7.072, 62.939), vec4(10.833, 14.235, 8.751, 26.762), vec4(-4.957, 1.599, 2.201, 16.727), vec4(-1.179, 2.631, 6.197, 12.065), vec4(-5.159, 7.033, 14.311, 32.201), vec4(-7.826, 3.871, -3.599, 9.300), vec4(-6.489, 3.015, 0.553, 5.558), vec4(-3.630, 2.107, -1.632, 6.556));
 // </fires>
-// deep red fires in the dark, where the show's planet has them: soft hearts with ragged edges, breaking up into sparks
-vec3 lava(vec3 n) {
-  vec3 w = vec3(fbm(n * 5. + 3., 5), fbm(n * 5. + 13., 5), fbm(n * 5. + 23., 5)) - .47;
-  vec3 p = n + .16 * w;
-  float f = 0., wide = 0.;
+// deep red fires in the dark, where the show's planet has them: lakes with torn shores under a broken crust, thin
+// glowing cracks round them, and a dark ground whose lumps catch the light of the nearest fires
+// x: how near the fires are, y: the same, much wider
+vec2 fires(vec3 p) {
+  vec2 f = vec2(0);
   for (int i = 0; i < NF; i++) {
     vec3 v = p - FC[i].xyz;
     if (dot(v, v) > .5) continue;
     float a = dot(v, FD[i].xyz), b = dot(v, normalize(cross(FC[i].xyz, FD[i].xyz))) * FD[i].w;
     float k = a * a + b * b;
-    f += FC[i].w * exp(-k * 1.25);
-    wide += FC[i].w * exp(-k * .28);
+    f += FC[i].w * vec2(exp(-k * 1.25), exp(-k * .28));
   }
-  float fine = fbm(n * 21. + w * 4., 5), mid = fbm(n * 8. + w * 2. + 31., 5);
-  float heart = smoothstep(.36, 1.05, f * (.35 + 1.35 * fine) + .3 * (mid - .47));
-  float ragged = smoothstep(.16, .55, f * (.25 + 1.6 * mid) * (.35 + 1.4 * fine));
-  float sp = smoothstep(.66, .90, n3(n * vec3(86., 100., 86.) + w * 5.)) * smoothstep(.22, .60, wide) *
-             smoothstep(.45, .60, n3(n * 19. + 9.));
-  return vec3(.40, .006, .010) * ragged * .75 + vec3(1., .018, .026) * heart * 1.15 + vec3(1., .03, .02) * sp * .65 +
-         vec3(.16, .003, .004) * wide * (.2 + 1.2 * mid) * .30 +
-         vec3(.075, .002, .002) * smoothstep(.45, .75, fbm(n * vec3(2.2, 4.4, 2.2) + 71., 5)) * .55 +
+  return f;
+}
+// lines where two plates of crust meet: 1 in the middle of a crack, w wide (in noise units)
+float crack(vec3 p, float w) { return smoothstep(w, w * .25, abs(n3(p) - .5)); }
+// px: a pixel on the ground
+vec3 lava(vec3 n, float px) {
+  vec3 w = vec3(fbm(n * 5. + 3., 4), fbm(n * 5. + 13., 4), fbm(n * 5. + 23., 4)) - .47;
+  vec2 fw = fires(n + .16 * w);
+  float f = fw.x, wide = fw.y;
+  vec3 q = n + .035 * w;
+  float fine = fbm(n * 21. + w * 4., 5), mid = fbm(n * 8. + w * 2. + 31., 4);
+  float heat = f * (.30 + 1.45 * fine) + .3 * (mid - .47);
+  float lake = smoothstep(.40, .56, heat), shore = smoothstep(.20, .46, f * (.25 + 1.6 * mid) * (.25 + 1.6 * fine));
+  // plates of crust adrift on the lakes, hot along their edges
+  vec3 jag = .030 * (vec3(n3(n * 61.), n3(n * 61. + 7.), n3(n * 61. + 13.)) - .5);
+  vec3 u = (q + jag) * vec3(1., 1.25, 1.);
+  float soft_ = clamp(px * 90., 0., .12);
+  float seams = max(crack(u * 34., .055 + soft_), .75 * crack(u * 71. + 9., .075 + soft_));
+  float plate = smoothstep(.47, .60, n3(u * 27. + 4.) * .6 + n3(u * 60. + 2.) * .4) * smoothstep(1.05, .55, heat);
+  float melt = lake * (1. - .80 * plate * (1. - seams));
+  float hot = smoothstep(.62, 1.10, heat + .20 * (n3(u * 95.) - .5)) * (1. - .7 * plate);
+  // cracks through the ground, longer and thinner than the lakes
+  float veins = 0., near = smoothstep(.25, .85, wide) * smoothstep(.46, .62, n3(n * 13. + 9.));
+  if (near > 0.) {
+    vec3 c = n * 15. + 1.1 * w + 40. + 9. * jag;
+    veins = near * max(crack(c, .022 + soft_ * .5), .6 * crack(c * 2.3 + 20., .034 + soft_ * .7));
+  }
+  float sp = smoothstep(.68, .84, n3(n * vec3(118., 136., 118.) + w * 5.)) * smoothstep(.22, .60, wide) * smoothstep(.47, .60, n3(n * 19. + 9.));
+  float ash = .35 + 1.3 * fbm(u * 46. + 3., 3) * (.4 + 1.2 * mid);
+  return vec3(.42, .006, .010) * shore * (.30 + .75 * ash) * .62 * (1. - .8 * lake) + vec3(1., .022, .024) * melt * 1.05 +
+         vec3(.60, .10, .02) * hot * .80 + vec3(1., .030, .018) * max(veins * .85, sp * .60) * (1. - lake) +
+         vec3(.16, .003, .004) * wide * ash * (.2 + 1.2 * mid) * .42 +
+         vec3(.085, .0025, .002) * smoothstep(.42, .75, fbm(n * vec3(2.2, 4.4, 2.2) + 71., 4)) * ash * .75 +
          vec3(.004, .0003, .0004);
 }
 float seg(float r, float a, float b) { return smoothstep(a - .006, a + .006, r) * smoothstep(b + .006, b - .006, r); }
@@ -123,9 +147,15 @@ vec3 planet(vec3 o, vec3 d, float t, float px) {
   float den = dot(u_sun, RN), k = -dot(n, RN) / den;
   if (k > 0.) rs = 1. - .45 * band(length(n + u_sun * k));
   float fr = 1. - max(dot(n, -d), 0.);
+  // the night side's lumps: the red ground is brighter on one side of each, as if the fires lit it
+  float glow = 1.;
+  if (g0 < .5) {
+    vec3 at = n * 30. + 2.2 * n3(n * 11.), to = .22 * normalize(cross(n, vec3(.35, 1., .2)));
+    glow = clamp(1. + 1.9 * (fbm(at, 4) - fbm(at + to, 4)) / .22 * .42, .35, 1.8);
+  }
   vec3 rock = mix(vec3(.44, .034, .022), vec3(.60, .110, .062), smoothstep(.30, .62, fbm(n * 3.1 + 2., 5)));
   vec3 c = rock * pow(l, 1.35) * .95 * rs * (1. - .6 * fr * fr) +
-      lava(n) * mix(1., .55, smoothstep(-.1, .6, g0)) * (1. - .55 * fr * fr * fr);
+      lava(n, e) * glow * mix(1., .55, smoothstep(-.1, .6, g0)) * (1. - .55 * fr * fr * fr);
   c += vec3(.5, .006, .006) * pow(fr, 4.) * .04 * smoothstep(-.8, .4, g0);
   return c;
 }
@@ -185,7 +215,7 @@ vec3 backdrop(vec2 u, vec3 d) {
     if (day > 0.) c = mix(c, moon(o, d, hm.x, px), day);
   }
   // out of the comet's flash: a violet veil, whose heart shrinks into the small sun
-  float v = smoothstep(.034, .004, u_progress);
+  float v = smoothstep(.055, .004, u_progress);
   if (v > 0.) {
     float g = ds / mix(.05, .15, v);
     c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-ds * ds * 5.)), .92 * smoothstep(0., .75, v)) + (vec3(1., .80, 1.) * 2.5 * exp(-g * g * 1.5) + vec3(.7, .22, .75) * .5 * exp(-g * 1.1)) * smoothstep(0., .35, v);

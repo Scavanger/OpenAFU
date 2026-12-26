@@ -69,10 +69,13 @@ vec4 wide(vec2 u, vec3 d) {
   vec2 at = h.xy;
   float fall = h.z;
   vec3 H = vec3(at / u_zoom, 1.) * mix(heart.z, 1.9, fall);
-  float turn = smoothstep(.22, .84, pr);
-  vec3 ax = normalize(mix(vec3(1., .40, -.30), vec3(.10 - H.x, .10 - H.y, -H.z), turn));
+  float turn = smoothstep(.0, .86, pr);
+  // (turned by equal angles: a straight mix of the two ways would whip round in the middle)
+  vec3 a0 = normalize(vec3(1., .40, -.30)), a1 = normalize(vec3(.10 - H.x, .10 - H.y, -H.z));
+  float whole = acos(clamp(dot(a0, a1), -1., 1.));
+  vec3 ax = normalize(a0 * sin((1. - turn) * whole) + a1 * sin(turn * whole));
   vec3 ex = normalize(cross(ax, vec3(.1, 1., .2))), ey = cross(ax, ex), rd = normalize(vec3(u / u_zoom, 1.));
-  float open_ = mix(.20, .62, smoothstep(.05, .85, pr)), k2 = 1. + open_ * open_;
+  float open_ = mix(.20, .62, smoothstep(.0, 1., pr)), k2 = 1. + open_ * open_;
   // where the ray is inside the cone
   vec3 co = -H + ax * .03;
   float da = dot(rd, ax), ca = dot(co, ax), A = 1. - k2 * da * da, B = dot(rd, co) - k2 * da * ca,
@@ -95,8 +98,8 @@ vec4 wide(vec2 u, vec3 d) {
       vec2 q = vec2(dot(v, ex), dot(v, ey)) / R;
       float k = length(q);
       if (k > 1. || x < 0.) continue;
-      // wisps drawn out along the tail, carried away from the head
-      vec3 g = vec3(q * (1.3 + 2.4 * x), x * 1.7 - pr * 17.);
+      // wisps drawn out along the tail, carried away from the head at an even pace (finer ones would flicker between the steps)
+      vec3 g = vec3(q * (1.3 + 2.4 * x), x * .9 - pr * 4.6);
       float n = fbm(g + .7 * vec3(n3(g * 1.3 + 5.), n3(g * 1.3 + 9.), 0.), 5);
       float wisp = mix(.75, .12 + 2.6 * pow(smoothstep(.28, .72, n), 1.7), smoothstep(.05, .8, x));
       float den = wisp * smoothstep(1., .35, k) * exp(-x * .55) / (R + .05);
@@ -132,7 +135,7 @@ vec3 backdrop(vec2 u, vec3 d) {
   float l = length(v), near = 1. - .9 * smoothstep(.48, .68, pr);  // (the heart outshines the head)
   c += (vec3(1., .86, .92) * (1.7 * exp(-l * l * 900.) + .50 * exp(-l * l * 180.)) + vec3(.9, .35, .5) * .08 * exp(-l * l * 26.)) * near;
   // it strikes: the heart swells to white and a violet veil covers everything
-  float hit = smoothstep(.925, .985, pr), veil = smoothstep(.960, .995, pr);
+  float hit = smoothstep(.85, .985, pr), veil = smoothstep(.895, .995, pr);
   c += vec3(1., .72, .95) * hit * (1.6 * exp(-dot(h, h) * mix(60., 9., veil)) + .10 * exp(-dot(h, h) * 1.2));
   c = mix(c, vec3(.26, .13, .60) * (.45 + .75 * exp(-dot(h, h) * .87)) + vec3(1., .80, 1.) * 2.5 * exp(-dot(h, h) * 16.) + vec3(.7, .22, .75) * .5 * exp(-length(h) * 3.), veil * .92);
   c += st * .55 * (1. - veil) * (1. - smoothstep(.2, 1.2, c.r));

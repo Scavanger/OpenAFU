@@ -2,6 +2,7 @@
 // A cluster of stars in blue gas, and an arm of star clouds behind it on the left. Everything stands in space: the gas
 // is marched through, so near wisps slide over far ones and hide them, and the stars light it from inside.
 // u_progress 0 to 1 flies at the cluster's brightest star, through the gas around it, until it fills the picture.
+// Below 0 the camera is already on its way, so the picture can fade in during the flight.
 // Places are from that star: x right, y up, z away; a picture's half height is half the distance.
 const int N = 9;
 const vec4 S[N] = vec4[](vec4(0., 0., 0., 1.0), vec4(-.113, -.018, .0, .5), vec4(-.052, -.050, -.25, .6),   // place, light
@@ -38,10 +39,10 @@ float dust(vec2 u, float g, float px, float seed) {
 // the arm: along it, across it and through it
 const vec3 A0 = vec3(-1.98, .38, 1.81), AD = vec3(.274, -.962, 0.);
 vec3 along(vec3 p) { p -= A0; return vec3(dot(p, AD), dot(p, vec3(-AD.y, AD.x, 0.)), p.z); }
-float way() { return 1.9 - 1.68 * pow(u_progress, 1.5); }  // to the star flown at
+float way() { return 2.6 - 2.38 * u_progress * (.92 + .08 * u_progress); }  // to the star flown at
 vec2 goal() {                                              // and where it stands in the picture
   float p = u_progress;
-  return mix(mix(vec2(.80, .62), vec2(.40, .70), p), mix(vec2(.40, .70), vec2(.02, .06), p), p);
+  return mix(mix(vec2(.98, .60), vec2(.42, .70), p), mix(vec2(.40, .70), vec2(.02, .06), p), p);
 }
 // the arm, front to back: its light, and in w how much of what is behind it shows
 vec4 soft(vec2 screen, vec3 dir) {
@@ -124,7 +125,7 @@ vec4 wide(vec2 screen, vec3 dir) {
 vec3 backdrop(vec2 screen, vec3 dir) {
   float p = u_progress, D = way();
   vec2 goal = goal();
-  vec3 c = stars(normalize(vec3((screen - goal) * (.9 + .1 * D) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 2.0;
+  vec3 c = stars(normalize(vec3((screen - goal) * (.8 + .2 * D) + vec2(.4, .2), 3.)), .62 / min(u_size.y, 1080.)) * 2.0;
   vec4 arm = soft_layer(), blue = wide_layer();
   c = (c * arm.w + arm.rgb) * blue.w + blue.rgb;
 
@@ -141,6 +142,6 @@ vec3 backdrop(vec2 screen, vec3 dir) {
           vec3(.30, .28, .72) * .07 * exp(-l * 110. / w));
   }
   float l = dot(screen - goal, screen - goal);
-  c += vec3(.34, .46, 1.) * 3. * pow(p, 16.) * (exp(-l * 7.) + .05);
+  c += vec3(.34, .46, 1.) * 3. * pow(max(p, 0.), 16.) * (exp(-l * 7.) + .05);
   return c;
 }
