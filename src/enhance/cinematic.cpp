@@ -54,7 +54,7 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress"};
+                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "start", "reach", "width"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -104,8 +104,11 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   if (prop == "position") o.position = v3();
   else if ((prop == "rotation" || prop == "orientation") && q) o.rotation = *q;
   else if (prop == "scale") o.scale = v3();
-  else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.flare.colour);
-  else if (prop == "brightness") o.flare.brightness = v[0];
+  else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.kind == SceneObject::Kind::Beam ? o.beam.colour : o.flare.colour);
+  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = v[0];
+  else if (prop == "start" && o.kind == SceneObject::Kind::Beam) o.beam.start = v[0];
+  else if (prop == "reach") o.beam.reach = v[0];
+  else if (prop == "width") o.beam.width = v[0];
   else if (prop == "opacity") o.opacity = v[0];
   else if (prop == "progress") o.backdrop.progress = v[0];
   else if (prop == "sun") o.backdrop.sun = v3();
@@ -187,6 +190,12 @@ int CinematicScene::find_light(const std::string& id) const {
   return -1;
 }
 
+Vec3 SceneState::place(const std::string& object, const Vec3& offset) const {
+  for (const SceneObject& o : objects)
+    if (o.id == object) return o.position + o.rotation.rotate({offset.x * o.scale.x, offset.y * o.scale.y, offset.z * o.scale.z});
+  return offset;
+}
+
 float CinematicScene::largest_scale(const SceneObject& o) const {
   float most = 0;
   for (const Track& t : tracks)
@@ -254,6 +263,31 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.flare.horizontal = float(f.num("horizontal", 0.2));
       so.flare.beam = f.num("beam", 0) > 0;
       so.flare.disc = f.num("disc", 0) > 0;
+    } else if (o["beam"].is_object()) {
+      so.kind = SceneObject::Kind::Beam;
+      const Json& b = o["beam"];
+      so.beam.from = b.str("from");
+      so.beam.to = b.str("to");
+      read_vec3(b["from_offset"], so.beam.from_offset);
+      read_vec3(b["to_offset"], so.beam.to_offset);
+      b.vec("colour", so.beam.colour, 3) || b.vec("color", so.beam.colour, 3);
+      so.beam.brightness = float(b.num("brightness", 1));
+      so.beam.width = float(b.num("width", 4));
+      so.beam.spread = float(b.num("spread", 1));
+      so.beam.start = float(b.num("start", 0));
+      so.beam.reach = float(b.num("reach", 1));
+      so.beam.tractor = b.str("style") == "tractor";
+    } else if (o["burst"].is_object()) {
+      so.kind = SceneObject::Kind::Burst;
+      const Json& b = o["burst"];
+      so.burst.start = float(b.num("start", 0));
+      so.burst.radius = float(b.num("radius", 30));
+      so.burst.life = std::max(0.05f, float(b.num("life", 3)));
+      so.burst.puffs = std::clamp(int(b.num("puffs", 60)), 0, 400);
+      so.burst.sparks = std::clamp(int(b.num("sparks", 400)), 0, 5000);
+      so.burst.seed = unsigned(b.num("seed", 1));
+      so.burst.brightness = float(b.num("brightness", 1));
+      read_vec3(b["drift"], so.burst.drift);
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -279,7 +313,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"backdrop\" or \"text\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -424,6 +458,9 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   out.duration = j.num("duration", last);
   if (out.duration <= 0) { error = "the scene has no length (set \"duration\" in seconds)"; return false; }
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
+  for (const SceneObject& o : out.objects)
+    for (const std::string* end : {&o.beam.from, &o.beam.to})
+      if (end->size() && out.find_object(*end) < 0) { error = "beam \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;

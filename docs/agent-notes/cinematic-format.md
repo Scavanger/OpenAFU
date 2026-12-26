@@ -83,6 +83,13 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
   as far as `vertical` and `horizontal`) that lies over everything; animate the brightness with the part of the disc in sight.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
+- `beam`: light from one object to another, such as `"beam": {"from": "warbird", "from_offset": [-8, 48, 120], "to": "scout",
+  "style": "tractor", "colour": [0.1, 0.36, 1], "brightness": 1, "width": 9, "spread": 0.8}`. The offsets are in each object's own
+  metres; without `from` or `to` they are places in the scene. `width` is in metres, and `spread` widens it along the way.
+  `start` and `reach` (0 to 1) are the part of the way that is lit, so a beam can shoot out or stop at something in between.
+  Without `"style": "tractor"` it is a weapon's: narrow, even and hot in the middle.
+- `burst`: an explosion at `position`, such as `"burst": {"start": 6.5, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900,
+  "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
@@ -98,6 +105,12 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
   `fov` (vertical degrees). `orientation` (or `rotation`) turns the camera like an object instead of aiming it: it
   looks along its own +Z with +Y up, and `target`, `look_at` and `roll` are ignored. Use it where a shot passes straight up or down.
+
+## Pictures on the bridge's viewscreen
+
+`"replaces"` can also name a picture of the main viewer, such as `"vwscout.spr"`. The scene is then drawn live inside the
+viewer's frame, also while someone speaks, and starts over at the end of its `duration`: make the last key equal the first.
+If its models are not there, the original picture shows.
 
 ## Tracks
 
@@ -137,7 +150,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |

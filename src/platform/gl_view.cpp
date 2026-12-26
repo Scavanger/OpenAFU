@@ -320,6 +320,19 @@ void main() {
   colour = vec4(to_stored(c), 1.0);
 })";
 
+// The main viewer's scene inside the viewer's frame: the opening's mask is in the game's pixels, its edge drawn
+// smoothly at the window's.
+const char* kViewerFs = R"(#version 330 core
+uniform sampler2D scene, mask;
+uniform vec4 part;  // the drawn rectangle in the mask (u0, v0, u1, v1; v down)
+in vec2 v_uv;
+out vec4 colour;
+void main() {
+  float m = texture(mask, mix(part.xy, part.zw, v_uv)).r;
+  float a = clamp((m - 0.5) / max(fwidth(m), 1e-4) + 0.5, 0.0, 1.0);
+  colour = vec4(texture(scene, vec2(v_uv.x, 1.0 - v_uv.y)).rgb, a);
+})";
+
 // 480 logical rows, projected straight onto the drawable. Only the interface
 // extends beyond the room. Zero coverage and palette index zero are distinct.
 const char* kLayersFs = R"(#version 330 core
@@ -1159,7 +1172,11 @@ bool GlView::init(SDL_Window* window) {
   if (!scene_prog_) return false;
   layers_prog_ = compile(kScreenVs, layers_shader().c_str(), error_);
   crt_prog_ = layers_prog_ ? compile(kScreenVs, kCrtFs, error_) : 0;
-  if (!crt_prog_) return false;
+  viewer_prog_ = crt_prog_ ? compile(kScreenVs, kViewerFs, error_) : 0;
+  if (!viewer_prog_) return false;
+  gl.UseProgram(viewer_prog_);
+  gl.Uniform1i(gl.GetUniformLocation(viewer_prog_, "scene"), 6);
+  gl.Uniform1i(gl.GetUniformLocation(viewer_prog_, "mask"), 7);
   gl.UseProgram(crt_prog_);
   gl.Uniform1i(gl.GetUniformLocation(crt_prog_, "screen"), 0);
   gl.UseProgram(layers_prog_);
@@ -1479,11 +1496,43 @@ void GlView::finish_frame(int y, int h) {
 }
 
 void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palette, unsigned from, int tw, int th,
-                            const int* panel) {
+                            const int* panel, const ViewerDraw& viewer) {
   int w = 0, h = 0;
   drawable_size(window_, w, h);
   if (w < 2 || h < 2) return;
   const auto view = sprite::Layout::fit(w, h);
+  // the main viewer's scene first, on its own (it leaves the OpenGL state its own way); vx..vh: its place, from the top left
+  int vx = 0, vy = 0, vw = 0, vh = 0;
+  if (viewer && layers.viewer) {
+    const auto& o = layers.viewer;
+    const auto& s = layers.ship;
+    const int left = (s.cols - 640) / 2;
+    auto px = [&](int x) { return s ? s.edge_x(left + x) : view.x + x * view.w / 640; };
+    auto py = [&](int y) { return s ? s.edge_y(y) : view.y + y * view.h / 480; };
+    vx = px(o.x0), vy = py(o.y0), vw = px(o.x1) - vx, vh = py(o.y1) - vy;
+    if (vw > 0 && vh > 0) {
+      if (viewer_w_ != vw || viewer_h_ != vh) {
+        if (viewer_tex_) gl.DeleteTextures(1, &viewer_tex_);
+        viewer_tex_ = make_texture(GL_RGBA8, vw, vh, GL_BGRA, GL_UNSIGNED_BYTE, GL_NEAREST);
+        viewer_w_ = vw, viewer_h_ = vh;
+        if (!viewer_fb_) gl.GenFramebuffers(1, &viewer_fb_);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, viewer_fb_);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, viewer_tex_, 0);
+      }
+      viewer(viewer_fb_, vw, vh);
+      gl.Disable(GL_CULL_FACE);
+      gl.DepthMask(GL_TRUE);
+      gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      if (viewer_opening_ != o.opening.data()) {
+        viewer_opening_ = o.opening.data();
+        if (viewer_mask_) gl.DeleteTextures(1, &viewer_mask_);
+        gl.ActiveTexture(GL_TEXTURE7);
+        viewer_mask_ = make_texture(GL_R8, 640, 364, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR);
+        gl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 364, GL_RED, GL_UNSIGNED_BYTE, o.opening.data());
+      }
+    } else vw = 0;
+  }
   gl.BindFramebuffer(GL_FRAMEBUFFER, frame_target(w, h));
   gl.Disable(GL_SCISSOR_TEST);
   gl.Disable(GL_DEPTH_TEST);
@@ -1577,6 +1626,28 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
     gl.Uniform1i(sprite_order,0);
     gl.BindTexture(GL_TEXTURE_2D,layers_tex_[0]);
     gl.Viewport(0,h-view.y-view.h,w,view.h);
+  }
+  if (vw > 0) {
+    const auto& o = layers.viewer;
+    gl.UseProgram(viewer_prog_);
+    gl.ActiveTexture(GL_TEXTURE6);
+    gl.BindTexture(GL_TEXTURE_2D, viewer_tex_);
+    gl.ActiveTexture(GL_TEXTURE7);
+    gl.BindTexture(GL_TEXTURE_2D, viewer_mask_);
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.Uniform4f(gl.GetUniformLocation(viewer_prog_, "part"), float(o.x0) / 640.f, float(o.y0) / 364.f, float(o.x1) / 640.f, float(o.y1) / 364.f);
+    gl.Viewport(vx, h - vy - vh, vw, vh);
+    gl.Enable(GL_BLEND);
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+    // and the interface over it again
+    gl.UseProgram(layers_prog_);
+    gl.Viewport(0, h - view.y - view.h, w, view.h);
+    gl.Uniform1i(interface_only, 1);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+    gl.Uniform1i(interface_only, 0);
+    gl.Disable(GL_BLEND);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   }
   if (from && sv) {
     // Reuse the enhanced scene, including MSAA, without reading it back or

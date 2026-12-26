@@ -53,6 +53,13 @@ class Cinematics {
   FilmResult play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
                   const Screen& screen, const Options& options, const FilmOptions& film_options);
 
+  // The bridge viewer's pictures ("vwscout.spr"), replaced by scenes that repeat for as long as they are shown.
+  // Reads the scene's models on the thread and puts them on the card once they are read. False: not ready yet, or
+  // there is none (the original picture shows). Call it again every frame.
+  bool viewer_ready(const std::string& picture, const Options& options);
+  // Draws it (after viewer_ready) into the whole of a w x h target.
+  void draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options);
+
  private:
   bool ensure_renderer();
   // The scene's models, textures and shaders onto the card. False if something is missing (said in the log).
@@ -71,6 +78,9 @@ class Cinematics {
 
   std::unique_ptr<SceneView> prepared_;  // by prepare(), until its film plays
   std::string prepared_film_;
+
+  std::map<std::string, std::unique_ptr<SceneView>> viewers_;  // by picture
+  std::set<std::string> viewers_tried_, viewers_failed_;
 
   std::thread reader_;
   std::atomic<bool> read_done_{false};

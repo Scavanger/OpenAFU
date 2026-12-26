@@ -116,6 +116,24 @@ struct RenderFlare {
   float glare = 1;               // of a disc: how strong the glare is
 };
 
+// A beam of light between two points (enhance::SceneBeam).
+struct RenderBeam {
+  enhance::Vec3 a, b;
+  float colour[3] = {1, 1, 1};   // linear, brightness included
+  float width_a = 4, width_b = 4;  // metres
+  float along = 0;               // metres of beam before a (its pattern stays with the source)
+  bool tractor = false;
+  float time = 0;
+};
+
+// Hot gas and sparks thrown out from a point, `age` seconds ago (enhance::SceneBurst).
+struct RenderBurst {
+  enhance::Vec3 position, drift;
+  float age = 0, life = 3, radius = 30, brightness = 1;
+  int puffs = 60, sparks = 400;
+  unsigned seed = 1;
+};
+
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
 struct RenderBackdrop {
   int shader = -1;
@@ -174,6 +192,8 @@ class ModelRenderer {
   void add(const Instance& instance);
   void add(const RenderPlanet& planet);
   void add(const RenderFlare& flare);  // (render_hdr only)
+  void add(const RenderBeam& beam);  // (render_hdr only)
+  void add(const RenderBurst& burst);  // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).

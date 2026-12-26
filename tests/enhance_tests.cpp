@@ -258,6 +258,21 @@ static void cinematic_tests() {
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  // beams between two moving objects, and explosions
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"},{"id":"b","model":"y","position":[0,0,100]},
+    {"id":"tow","beam":{"from":"a","from_offset":[0,2,0],"to":"b","colour":[0,0,1],"width":9,"style":"tractor"}},
+    {"id":"blast","burst":{"start":1.5,"radius":20,"life":3,"puffs":40,"sparks":200,"seed":7}}],
+    "tracks": [{"target":"a.position","keys":[[0,[0,0,0]],[4,[40,0,0]]]}, {"target":"tow.reach","keys":[[0,0],[2,1]]},
+               {"target":"tow.brightness","keys":[[0,1],[4,3]]}, {"target":"blast.brightness","keys":[[0,1],[4,2]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects.size() == 4 && sc.objects[2].kind == SceneObject::Kind::Beam && sc.objects[2].beam.tractor && near(sc.objects[2].beam.width, 9));
+  CHECK(sc.objects[3].kind == SceneObject::Kind::Burst && sc.objects[3].burst.sparks == 200 && near(sc.objects[3].burst.start, 1.5f));
+  evaluate(sc, 1.0, st);
+  CHECK(near(st.objects[2].beam.reach, 0.5f) && near(st.objects[2].beam.brightness, 1.5f) && near(st.objects[3].burst.brightness, 1.25f));
+  const Vec3 tow_from = st.place("a", {0, 2, 0});
+  CHECK(near(tow_from.x, 10, 1e-3f) && near(tow_from.y, 2, 1e-3f) && near(st.place("b", {}).z, 100, 1e-3f));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"tow","beam":{"from":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // a spline keeps an even speed through unevenly spaced keys
   CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
     "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));

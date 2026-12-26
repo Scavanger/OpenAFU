@@ -232,6 +232,38 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       r.add(f);
       continue;
     }
+    if (o.kind == SceneObject::Kind::Beam) {
+      const enhance::SceneBeam& s = o.beam;
+      const enhance::Vec3 a = st.place(s.from, s.from_offset), b = st.place(s.to, s.to_offset);
+      const float u0 = std::clamp(s.start, 0.0f, 1.0f), u1 = std::clamp(s.reach, 0.0f, 1.0f);
+      if (u1 <= u0 || s.brightness <= 0) continue;
+      RenderBeam rb;
+      rb.a = a + (b - a) * u0;
+      rb.b = a + (b - a) * u1;
+      rb.along = enhance::length(b - a) * u0;
+      for (int k = 0; k < 3; ++k) rb.colour[k] = s.colour[k] * s.brightness;
+      rb.width_a = s.width * (1 + (s.spread - 1) * u0);
+      rb.width_b = s.width * (1 + (s.spread - 1) * u1);
+      rb.tractor = s.tractor;
+      rb.time = float(t);
+      r.add(rb);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Burst) {
+      const enhance::SceneBurst& s = o.burst;
+      RenderBurst rb;
+      rb.position = o.position;
+      rb.drift = s.drift;
+      rb.age = float(t) - s.start;
+      rb.life = s.life;
+      rb.radius = s.radius;
+      rb.brightness = s.brightness;
+      rb.puffs = s.puffs;
+      rb.sparks = s.sparks;
+      rb.seed = s.seed;
+      r.add(rb);
+      continue;
+    }
     if (i >= handles_.size() || handles_[i] < 0) continue;
     ModelRenderer::Instance in;
     in.model = handles_[i];

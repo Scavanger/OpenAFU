@@ -110,6 +110,7 @@ void rect(std::vector<platform::ModelRenderer::Vertex2D>& out, float x0, float y
 struct Options {
   std::string open, shot, enh;
   int width = 1600, height = 900, frames = 3, view = 0, lod = -1;
+  std::string times;
   double time = -1;
   bool wire = false, attach = false, test_ship = false, bounds = false;
   float yaw = 35, pitch = 18;
@@ -492,6 +493,7 @@ int main(int argc, char** argv) {
     else if (a == "--size") { const std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &o.width, &o.height); }
     else if (a == "--frames") o.frames = std::max(1, std::atoi(next().c_str()));
     else if (a == "--time") o.time = std::atof(next().c_str());
+    else if (a == "--times") o.times = next();  // "0,0.5,1": a picture at each, "{}" in --shot becomes the time as written
     else if (a == "--view") o.view = std::atoi(next().c_str());
     else if (a == "--lod") o.lod = std::atoi(next().c_str());
     else if (a == "--yaw") o.yaw = float(std::atof(next().c_str()));
@@ -552,7 +554,17 @@ int main(int argc, char** argv) {
     int ww, wh;
     SDL_GetWindowSizeInPixels(v.window, &ww, &wh);
     for (int k = 0; k < o.frames; ++k) { v.render(ww, wh, false); SDL_GL_SwapWindow(v.window); }
-    v.screenshot(ww, wh);
+    if (o.times.empty()) v.screenshot(ww, wh);
+    const std::string pattern = v.opt.shot;
+    for (std::size_t p = 0; p < o.times.size();) {
+      const std::size_t q = std::min(o.times.find(',', p), o.times.size());
+      const std::string at = o.times.substr(p, q - p);
+      p = q + 1;
+      v.clock = v.scene_time = std::atof(at.c_str());
+      v.opt.shot = pattern;
+      if (const auto b = pattern.find("{}"); b != std::string::npos) v.opt.shot.replace(b, 2, at);
+      v.screenshot(ww, wh);
+    }
     std::printf("%s\n", v.message.c_str());
     const auto& st = v.r.stats();
     std::printf("triangles %zu, draw calls %zu, culled %zu, LOD %d, graphics memory %.1f MB\n", st.triangles, st.draw_calls, st.culled, st.lod_used,

@@ -2,6 +2,7 @@
 #include "cinematic_player.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -45,7 +46,11 @@ bool Cinematics::ensure_renderer() {
 
 void Cinematics::expect(const std::string& film, int cap) {
   const std::string path = library_.for_film(film);
-  if (path.empty() || renderer_failed_ || reader_.joinable()) return;
+  if (path.empty() || renderer_failed_) return;
+  if (reader_.joinable()) {
+    if (!read_done_) return;
+    reader_.join();
+  }
   enhance::CinematicScene scene;
   std::vector<std::string> warnings;
   std::string err;
@@ -79,6 +84,9 @@ bool Cinematics::load_scene(const std::string& film, const enhance::CinematicSce
   if (texture_cap_ != cap) {
     renderer_->unload_all();
     on_card_.clear();
+    for (auto& [name, v] : viewers_) v->unload(*renderer_);
+    viewers_.clear();
+    viewers_tried_.clear();
     texture_cap_ = cap;
   }
   enhance::LoadOptions lo;
@@ -135,6 +143,41 @@ void Cinematics::drop_prepared() {
   if (prepared_) prepared_->unload(*renderer_);
   prepared_.reset();
   prepared_film_.clear();
+}
+
+bool Cinematics::viewer_ready(const std::string& picture, const Options& options) {
+  if (texture_cap_ == options.texture_cap && viewers_.count(picture)) return true;
+  if (viewers_failed_.count(picture)) return false;
+  const std::string path = library_.for_film(picture);
+  if (path.empty()) return false;
+  if (reader_.joinable() && !read_done_) return false;
+  if (viewers_tried_.insert(picture).second) {  // first the models, on the thread
+    expect(picture, options.texture_cap);
+    if (reader_.joinable()) return false;
+  }
+  enhance::CinematicScene scene;
+  std::vector<std::string> notes;
+  std::string err;
+  const Uint64 t0 = SDL_GetTicks();
+  auto view = std::make_unique<SceneView>();
+  if (!enhance::read_cinematic(path, scene, notes, err)) say(err + "; the original picture shows");
+  else if (ensure_renderer() && load_scene(picture, scene, options.texture_cap, *view)) {
+    viewers_[picture] = std::move(view);
+    say(picture + ": ready in " + std::to_string(SDL_GetTicks() - t0) + " ms");
+    return true;
+  }
+  viewers_failed_.insert(picture);
+  return false;
+}
+
+void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options) {
+  const auto it = viewers_.find(picture);
+  if (it == viewers_.end()) return;
+  RenderQuality q;
+  q.samples = std::max(1, options.samples);
+  double t = double(SDL_GetTicksNS()) / 1e9;
+  if (static const char* at = SDL_getenv("AFU_VIEWERAT"); at) t = std::atof(at);  // (tests: this moment)
+  it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows);
 }
 
 FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
