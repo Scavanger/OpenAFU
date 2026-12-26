@@ -48,6 +48,10 @@ class Cinematics {
   // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()
   // starts at once. Takes a moment: for a time when the picture stands still. False: still being read, ask again.
   bool prepare(const std::string& film, const Screen& screen, const Options& options);
+  // A picture that stands (the card with the logo and the legal text), at time t of the scene that replaces `name`.
+  // False: there is none, or it cannot be shown (the log says why, once); the caller shows the original.
+  bool still(const std::string& name, double t, const Screen& screen, const Options& options);
+  void end_still();
   // Plays the scene that replaces `film` (its bytes: for the sound), as play_film does. result.played is false
   // if it could not start: the caller plays the film.
   FilmResult play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
@@ -71,6 +75,8 @@ class Cinematics {
 
   std::unique_ptr<SceneView> prepared_;  // by prepare(), until its film plays
   std::string prepared_film_;
+  std::unique_ptr<SceneView> still_;      // by still(), until end_still()
+  std::string still_name_;                // (also of one that could not be shown)
 
   std::thread reader_;
   std::atomic<bool> read_done_{false};

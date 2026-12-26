@@ -71,6 +71,7 @@ struct RenderEnvironment {
   float drift_depth = 20000;
   enhance::Vec3 star_travel, open_travel, open_eye;
   enhance::Mat4 open_view;
+  enhance::Quat star_turn;       // turns the whole box
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure
   float bloom = 1;               // multiplies RenderQuality::bloom_strength
@@ -93,6 +94,9 @@ struct RenderFlare {
   float colour[3] = {1, 1, 1};   // linear, brightness included
   float size = 0.03f, vertical = 0.6f, horizontal = 0.2f;
   bool beam = false;             // a tall, soft shaft with a fan of rays instead of a star
+  bool glow = false;             // white out to size around the line from position to end, then a hem of colour, vertical wide
+                                 // (colour in display values, over the finished picture)
+  enhance::Vec3 end;
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
@@ -209,6 +213,10 @@ class ModelRenderer {
   // Drawn into target_fbo's rectangle (x, y from the bottom left).
   void draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, const std::vector<Vertex2D>& tris, unsigned texture, bool rgba);
   void draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int viewport_w, int viewport_h);
+  // The sides of letters (texture: their coverage) that stand in the rectangle x0..y1 of the viewport and run back towards
+  // the point (vx, vy), depth times their distance from the eye; r, g, b, a as in Vertex2D.
+  void draw_sides_at(unsigned target_fbo, int x, int y, int w, int h, unsigned texture, const float rect[4], float vx, float vy, float depth,
+                     const float rgba[4]);
   unsigned texture_r8(const std::uint8_t* data, int w, int h, bool mipmaps = false);
   // The pixels of a framebuffer's rectangle, top row first, RGBA8.
   bool read_pixels(unsigned fbo, int x, int y, int w, int h, std::vector<std::uint8_t>& rgba);

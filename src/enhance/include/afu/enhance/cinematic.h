@@ -49,6 +49,10 @@ struct SceneFlare {
   float vertical = 0.6f;         // the spikes' lengths, also as parts of the picture's height
   float horizontal = 0.2f;
   bool beam = false;             // the show's burst: a tall, soft shaft of light and a fan of rays, instead of a star
+  bool glow = false;             // engines flaring up: white out to size around a line, then a hem of colour, vertical wide;
+                                 // over everything that stands there
+  Vec3 to;                       // where the line ends, from the position
+  std::string on;                // the object it is fixed to: position and to are in its frame (empty: the scene's)
 };
 
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
@@ -67,11 +71,15 @@ struct SceneTextLine {
   float y = 0.5f;                // the baseline, from the picture's top
 };
 
-// Flat letters over the finished picture: no light, bloom or tone mapping changes their colour.
+// Letters over the finished picture: no light, bloom or tone mapping changes their colour.
 struct SceneText {
   std::string font;              // file name in Enhancements/Fonts
   float colour[3] = {1, 1, 1};   // as shown on the screen (sRGB)
   std::vector<SceneTextLine> lines;
+  // solid letters: their sides run back towards a point of the picture and fade out there; scale is then about that point
+  float depth = 0;               // how far back, in distances from the eye at scale 1 (0: flat; can be animated)
+  float side[3] = {0, 0, 0};     // the sides' colour (sRGB)
+  float vanish[2] = {0, 0.5f};   // the point: from the picture's middle, from its top
 };
 
 struct SceneObject {
@@ -129,6 +137,7 @@ struct SceneEnvironment {
   int drift_count = 0;
   float drift_depth = 20000;
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
+  Quat star_turn;                // how they are turned (to carry the same sky across a jump of the camera); star_travel is in their frame
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
   float warp = 0;                // 0..1: star streaks
   float exposure = 1;

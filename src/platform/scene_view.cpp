@@ -150,6 +150,7 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
     enhance::evaluate(scene_, enhance::shutter_open(scene_, t), open);
     env.drift_depth = e.drift_depth;
     env.star_travel = e.star_travel;
+    env.star_turn = e.star_turn;
     env.open_travel = open.environment.star_travel;
     env.open_eye = open.eye;
     env.open_view = Mat4::look_at(open.eye, open.look, open.up);
@@ -200,6 +201,14 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       f.vertical = o.flare.vertical * o.scale.y;
       f.horizontal = o.flare.horizontal * o.scale.x;
       f.beam = o.flare.beam;
+      f.glow = o.flare.glow;
+      f.end = o.position + o.flare.to;
+      if (const int on = scene_.find_object(o.flare.on); on >= 0) {
+        const SceneObject& b = st.objects[std::size_t(on)];
+        auto placed = [&](const enhance::Vec3& v) { return b.position + b.rotation.rotate({v.x * b.scale.x, v.y * b.scale.y, v.z * b.scale.z}); };
+        f.position = placed(f.position);
+        f.end = placed(f.end);
+      }
       r.add(f);
       continue;
     }
@@ -250,11 +259,23 @@ void SceneView::draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsi
     if (!d.texture) continue;
     // whole pixels from the middle, so a still text is as sharp as it was drawn
     const float cx = float(w / 2) + o.position.x * float(h), cy = float(h) / 2 - o.position.y * float(h);
-    const float x0 = cx + d.left * o.scale.x, y0 = cy + d.top * o.scale.y, x1 = x0 + d.w * o.scale.x, y1 = y0 + d.h * o.scale.y;
+    const bool solid = scene_.objects[i].text.depth > 0;
+    const float vx = float(w / 2) + o.text.vanish[0] * float(h), vy = o.text.vanish[1] * float(h);
+    float x0 = cx + d.left * o.scale.x, y0 = cy + d.top * o.scale.y;
+    if (solid) {  // it moves away along the lines its sides run along
+      x0 = vx + (cx + d.left - vx) * o.scale.x;
+      y0 = vy + (cy + d.top - vy) * o.scale.y;
+    }
+    const float x1 = x0 + d.w * o.scale.x, y1 = y0 + d.h * o.scale.y;
     float c[4] = {0, 0, 0, std::min(1.0f, o.opacity)};
     for (int k = 0; k < 3; ++k) {
       const float dark = o.text.colour[k] * (1 - std::clamp(st.environment.fade, 0.0f, 1.0f));
       c[k] = dark + (1 - dark) * std::clamp(st.environment.flash, 0.0f, 1.0f);
+    }
+    if (solid) {
+      const float rect[4] = {x0, y0, x1, y1}, dark = 1 - std::clamp(st.environment.fade, 0.0f, 1.0f);
+      const float side[4] = {o.text.side[0] * dark, o.text.side[1] * dark, o.text.side[2] * dark, c[3]};
+      r.draw_sides_at(target_fbo, x, y, w, h, d.texture, rect, vx, vy, o.text.depth * o.scale.x, side);
     }
     auto v = [&](float px, float py, float u, float t) { return ModelRenderer::Vertex2D{px, py, u, t, c[0], c[1], c[2], c[3]}; };
     r.draw_2d_at(target_fbo, x, y, w, h,

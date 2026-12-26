@@ -318,14 +318,19 @@ blooms. Only the picture changes: where and while each effect shows is the origi
   nudge single keys, and keep the decimals (rounding to 0.1 m shows at 4K). The films (15 pictures a second, picture k at
   (k + 0.5) / 15 s) are drawn with square pixels at 320 x 200, 45 degrees wide: `fov` 29.01 with `camera.frame` 1.6.
   After the flash the camera comes to rest within about ten film pictures, before the burst, and the ship flies off
-  undistorted on a straight, evenly accelerating path. It is hidden by the glow for some
-  pictures, and there the path is only a line between both sides. The burst has the film's place and time.
+  on a straight, accelerating path. In the films it is drawn out along its length as it leaves (about 2 to 4.5 times, matched picture
+  by picture like the cameras; it looks like a tilt at first sight): `enterprise.scale` does that, rising while the
+  glow hides the ship and back to 1 as it disappears. The width of the white and the blue of the engines' glow (`flare.glow`) is measured from the film too. The burst has the film's place and time.
   Known differences: the model's proportions are not quite the film ship's, and the flight over the back of the
   saucer (92 to 93.5 s in the title) and the start of warpout3's departure are less certain.
+- `legaleze.json` replaces the logo and the legal text at the start of the game (`Cinematics::still`, called by `run_startup`; see
+  `startup.md`).
 - `title.json` follows the television show's opening with the original film's shots and sound: a nebula, a
   galaxy with a comet, a moon and a ringed planet (backdrop shaders), the Enterprise's pass, the logo, the
-  game's own credits in the show's lettering, and the flight over the saucer. Its look is settled: plain
-  solid blue letters without a border, and no swirl in the galaxy. Its camera tracks are dense samples of smooth
+  game's own credits in the show's lettering, and the flight over the saucer. Its look is settled: solid
+  blue letters without a border, the logo with sides (2026-12-26), and no swirl in the galaxy. The stars follow the television titles: small, grey and many.
+  Where the camera's place or turn jumps but the sky must not (32.9 s and 83.6 s), `env.star_travel` and `env.star_turn` make up the difference;
+  after the names the sky also takes up the camera's turn over 1.5 s. Work both out again if a camera key near these times changes. Its camera tracks are dense samples of smooth
   curves (above), so change a whole shot rather than single keys. The turn runs on unbroken from the planet to the
   Enterprise's pass (32.9 s), although the places jump there.
 

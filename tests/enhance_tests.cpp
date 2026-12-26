@@ -258,6 +258,21 @@ static void cinematic_tests() {
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  // engines flaring up, fixed to a ship; and to one that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"ship","model":"x"},
+    {"id":"glow","position":[125,0,-75],"flare":{"glow": 1, "on": "ship", "to": [0,0,-205], "vertical": 1}}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[1].flare.glow && sc.objects[1].flare.on == "ship" && near(sc.objects[1].flare.to.z, -205));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"glow","flare":{"glow": 1, "on": "ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  // solid letters, and a sky that turns
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"logo","text":{"font":"f.json","lines":[{"text":"A"}],
+    "sides":{"depth":0.5,"colour":[0,0.5,1],"vanish":[0.1,0.9]}}}],
+    "tracks": [{"target":"logo.depth","keys":[[0,0],[2,1]]}, {"target":"env.star_turn","ease":"step","keys":[[0,[0,0,0,1]],[1,[0,1,0,0]]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(near(sc.objects[0].text.depth, 0.5f) && near(sc.objects[0].text.vanish[1], 0.9f) && near(sc.objects[0].text.side[2], 1));
+  evaluate(sc, 1.5, st);
+  CHECK(near(st.objects[0].text.depth, 0.75f) && near(st.environment.star_turn.y, 1));
   // a spline keeps an even speed through unevenly spaced keys
   CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
     "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));

@@ -166,6 +166,9 @@ class Display {
   void expect_film(const std::string& film);
   // Gets the expected film's scene ready to start at once (a moment's work, nothing shown). False: ask again soon.
   bool prepare_film(const std::string& film);
+  // A standing picture made anew (Cinematics::still), shown at once; false: show the original.
+  bool show_still(const std::string& name, double t);
+  void end_still();
   FilmResult play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device, const FilmOptions& options);
   // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
   // game starts (detail: the picture's second line), and again when a battle begins if anything is still

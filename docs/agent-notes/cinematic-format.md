@@ -72,12 +72,18 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
   `"beam": 1` draws the burst of the television titles instead: a tall, soft white shaft in a haze of `colour`, with a fan of faint rays.
+  `"glow": 1` draws engines flaring up: a white band about the line from `position` to `to`, `size` to each side, and a hem of
+  `colour` (display values) that is `vertical` wide. It goes over the finished picture, so nothing hides it. `"on": "<object>"` fixes both ends
+  to an object: they are then in its frame, and follow its place, turn and scale. The flare's own `scale` multiplies `size` (x) and `vertical` (y).
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their
   `colour` (sRGB); `env.fade` and `env.flash` do. In a line, `size` (a capital's height), `x` (the line's middle
   from the picture's middle) and `y` (the baseline from the top) are parts of the picture's height. The object's `position`
   moves the text the same way (right, up), and `scale` enlarges it about the picture's middle.
+  `"sides": { "depth": 0.62, "colour": [0.09, 0.38, 0.94], "vanish": [0, 0.93] }` makes the letters solid: their sides run back towards the
+  point `vanish` (from the picture's middle, from its top) and fade out there. `depth` is how far back, in distances from the eye at scale 1.
+  `scale` is then about that point, so the letters move away along their own sides. Track `depth` to let the sides grow.
 - `starfield.drift`: this many stars in a box `depth` metres across around the camera. They wrap
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
@@ -127,10 +133,10 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares), `colour` (3) (flares, texts), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
-| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
+| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |
 
 ## Backdrop shaders
 

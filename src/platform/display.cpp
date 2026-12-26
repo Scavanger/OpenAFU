@@ -1180,6 +1180,21 @@ void Display::expect_film(const std::string& film) {
   if (gl_ && cinematics_ && settings_.new_cutscenes) cinematics_->expect(film, settings_.model_textures);
 }
 
+bool Display::show_still(const std::string& name, double t) {
+  if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(name)) return false;
+  Cinematics::Options o;
+  o.texture_cap = settings_.model_textures;
+  return cinematics_->still(name, t, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [this] {
+    if (!save_next_.empty()) gl_->keep_next();
+    gl_->end_picture();
+    save_kept();
+  }}, o);
+}
+
+void Display::end_still() {
+  if (cinematics_) cinematics_->end_still();
+}
+
 bool Display::prepare_film(const std::string& film) {
   if (!gl_ || !cinematics_ || !settings_.new_cutscenes || !cinematics_->has(film)) return true;
   Cinematics::Options o;

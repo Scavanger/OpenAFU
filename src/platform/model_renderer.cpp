@@ -591,7 +591,7 @@ void main() {
   float len = length(d);
   vec2 along = len > 1e-3 ? d / len : vec2(1.0, 0.0);
   float b = max(a_col.r, max(a_col.g, a_col.b));
-  float r = u_px.y / 1080.0 * (1.1 + 1.1 * sqrt(b)) * (1.35 - 0.6 * far);
+  float r = u_px.y / 1080.0 * (0.95 + 0.55 * sqrt(b)) * (1.2 - 0.35 * far);  // small and soft, as on film
   float dim = min(1.0, r / 1.0);        // thinner than a pixel: dimmer instead
   r = max(r, 1.0);
   int k = int(a_col.w + 0.5);
@@ -614,6 +614,55 @@ void main() {
   o_col = vec4(v_col * exp(-dot(d, d) * 2.2), 1.0);
 })";
 
+// The sides of solid letters: from each pixel outward from the vanishing point, the first letter met is what one sees there.
+const char* kSidesVs = R"(
+uniform vec4 u_rect;                    // the letters, pixels from the top left
+uniform vec2 u_vanish, u_px;
+uniform float u_depth;
+out vec2 v_p;
+void main() {
+  vec4 far = u_vanish.xyxy + (u_rect - u_vanish.xyxy) / (1.0 + u_depth);
+  vec2 a = min(u_rect.xy, far.xy), b = max(u_rect.zw, far.zw);
+  v_p = mix(a, b, vec2(gl_VertexID & 1, gl_VertexID >> 1));
+  gl_Position = vec4(v_p.x / u_px.x * 2.0 - 1.0, 1.0 - v_p.y / u_px.y * 2.0, 0.0, 1.0);
+})";
+const char* kSidesFs = R"(
+in vec2 v_p;
+out vec4 o_col;
+uniform sampler2D u_tex;
+uniform vec4 u_rect, u_colour;
+uniform vec2 u_vanish, u_px;
+uniform float u_depth;
+float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+float n1(float x) { float i = floor(x), f = x - i; return mix(h1(i), h1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+void main() {
+  vec2 way = v_p - u_vanish, size = u_rect.zw - u_rect.xy, texel = vec2(textureSize(u_tex, 0)) / size;
+  // the part of the way that lies in the letters' rectangle
+  vec2 inv = 1.0 / (sign(way) * max(abs(way), vec2(1e-3)) + step(abs(way), vec2(0.0)) * 1e-3);
+  vec2 k0 = (u_rect.xy - u_vanish) * inv, k1 = (u_rect.zw - u_vanish) * inv, near = min(k0, k1), far = max(k0, k1);
+  float a = max(1.0, max(near.x, near.y)), b = min(1.0 + u_depth, min(far.x, far.y));
+  if (a >= b) discard;
+  const int N = 72;
+  float len = length(way * texel) * (b - a) / float(N), lod = clamp(log2(max(len * 0.7, 1.0)), 0.0, 5.0);
+  float left = 1.0, back = 0.0;
+  for (int i = 0; i < N && left > 0.01; ++i) {
+    float k = mix(a, b, (float(i) + 0.5) / float(N));
+    float c = textureLod(u_tex, (u_vanish + way * k - u_rect.xy) / size, lod).r;
+    c = smoothstep(0.15, 0.75, c);
+    back += left * c * (k - 1.0) / u_depth;
+    left *= 1.0 - c;
+  }
+  float on = 1.0 - left;
+  if (on <= 0.01) discard;
+  back /= on;                           // 0 at the letters' faces, 1 at the far end
+  // streaks along the way, as if the letters had been drawn through the light
+  float at = atan(way.x, -way.y);
+  float s = n1(at * 34.0 + 5.0) * 0.45 + n1(at * 95.0) * 0.35 + n1(at * 230.0 + 9.0) * 0.20;
+  float light = mix(0.10, 1.0, smoothstep(0.28, 0.70, s)) * mix(0.62, 1.0, smoothstep(0.0, 0.5, back));
+  float end = smoothstep(1.0, 0.70 + 0.12 * n1(at * 60.0 + 3.0), back);
+  o_col = vec4(u_colour.rgb * light * mix(0.35, 1.0, end), u_colour.a * on * end);
+})";
+
 // A burst of light: a hot core, a soft halo and tapering spikes.
 const char* kFlareVs = R"(
 uniform vec4 u_centre;                  // clip space
@@ -631,7 +680,8 @@ in vec2 v_p;
 out vec4 o_col;
 uniform vec3 u_colour;
 uniform float u_size, u_vertical, u_horizontal;
-uniform bool u_beam;
+uniform bool u_beam, u_glow;
+uniform vec4 u_line;                    // (glow) both ends, as v_p
 float spike(float along, float across, float reach, float width) {
   float t = 1.0 - clamp(abs(along) / max(reach, 1e-4), 0.0, 1.0);
   float w = width * (0.12 + 0.88 * t * t);
@@ -657,7 +707,18 @@ vec3 beam() {
   float most = max(u_colour.r, max(u_colour.g, u_colour.b));
   return (u_colour * haze + mix(u_colour, vec3(most), 0.75) * core) * edge.x * edge.y;
 }
+// engines flaring up: a white heart about a line, with a hem of colour (display colours: drawn over the finished picture)
+vec3 glow() {
+  vec2 a = u_line.xy, b = u_line.zw - a;
+  float d = length(v_p - a - b * clamp(dot(v_p - a, b) / max(dot(b, b), 1e-8), 0.0, 1.0));
+  float h = max(u_vertical, 1e-4), w = max(d - u_size + h * 0.15, 0.0) / (h * 0.5), e = max(d - u_size, 0.0) / h;
+  float most = max(u_colour.r, max(u_colour.g, u_colour.b)), noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  vec3 c = vec3(most) * exp(-w * w) * smoothstep(0.0, 0.01, u_size);
+  c += (1.0 - c) * u_colour * exp(-e * e * 0.85);
+  return clamp(c + noise / 255.0 * step(0.004, c.b), 0.0, 1.0);
+}
 void main() {
+  if (u_glow) { o_col = vec4(glow(), 1.0); return; }
   if (u_beam) { o_col = vec4(beam(), 1.0); return; }
   float r2 = dot(v_p, v_p) / (u_size * u_size);
   float k = 3.0 * exp(-r2) + 0.30 / (1.0 + r2) * exp(-r2 * 0.05);
@@ -1092,7 +1153,7 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, planet, line, ui, sky, glow_add;
+  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, sides, planet, line, ui, sky, glow_add;
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
   GLuint empty_vao = 0;
@@ -1258,8 +1319,8 @@ struct ModelRenderer::Impl {
     std::uint32_t s = seed * 2654435761u + 777u;
     auto rnd = [&] { s = s * 1664525u + 1013904223u; return float(s >> 8) / float(1u << 24); };
     for (int i = 0; i < count; ++i) {
-      const float x = rnd(), y = rnd(), z = rnd(), b = 0.10f + 1.6f * std::pow(rnd(), 5.0f), t = rnd();
-      const Vec3 c = (t < 0.2f ? Vec3{0.75f, 0.85f, 1.0f} : t < 0.85f ? Vec3{1, 1, 1} : Vec3{1.0f, 0.88f, 0.72f}) * b;
+      const float x = rnd(), y = rnd(), z = rnd(), b = 0.05f + 0.20f * std::pow(rnd(), 1.6f) + 1.1f * std::pow(rnd(), 30.0f), t = rnd();  // many grey ones, few bright
+      const Vec3 c = (t < 0.2f ? Vec3{0.84f, 0.91f, 1.0f} : t < 0.85f ? Vec3{1, 1, 1} : Vec3{1.0f, 0.93f, 0.84f}) * b;
       for (int k = 0; k < 6; ++k) v.insert(v.end(), {x, y, z, c.x, c.y, c.z, float(k)});
     }
     if (!drift_vao) { gl.GenVertexArrays(1, &drift_vao); gl.GenBuffers(1, &drift_vbo); }
@@ -1389,7 +1450,7 @@ bool ModelRenderer::init(std::string& error) {
   struct Source { Prog* p; const char* vs; const char* fs; };
   const Source progs[] = {
       {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
-      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
+      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs}, {&P.sides, kSidesVs, kSidesFs},
       {&P.planet, kPlanetVs, kPlanetFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
@@ -1964,10 +2025,12 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     P.make_drift(P.env.drift_count, P.env.star_seed);
     const float depth = std::max(1.0f, P.env.drift_depth);
     auto wrap = [&](float v) { v /= depth; return v - std::floor(v); };
-    const Vec3 at = P.cam.eye + P.env.star_travel, open = P.env.open_eye + P.env.open_travel;
+    const enhance::Quat turn = P.env.star_turn, back{-turn.x, -turn.y, -turn.z, turn.w};
+    const Mat4 turned = Mat4::trs({}, turn, {1, 1, 1});
+    const Vec3 at = back.rotate(P.cam.eye) + P.env.star_travel, open = back.rotate(P.env.open_eye) + P.env.open_travel;
     gl.UseProgram(P.drift.id);
-    set_mat4(P.drift["u_view"], P.cam.view);
-    set_mat4(P.drift["u_open_view"], P.env.open_view);
+    set_mat4(P.drift["u_view"], P.cam.view * turned);
+    set_mat4(P.drift["u_open_view"], P.env.open_view * turned);
     set_mat4(P.drift["u_proj"], P.cam.projection);
     set3(P.drift["u_place"], {wrap(at.x), wrap(at.y), wrap(at.z)});
     set3(P.drift["u_back"], at - open);
@@ -2079,15 +2142,30 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Disable(GL_BLEND);
   }
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-  // bursts of light (added; hidden by what stands in front of them)
-  for (const RenderFlare& f : P.flares) {
+  auto draw_flare = [&](const RenderFlare& f) {
     const Mat4 m = P.cam.projection * P.cam.view;
-    float c[4];
-    for (int k = 0; k < 4; ++k) c[k] = m.at(k, 0) * f.position.x + m.at(k, 1) * f.position.y + m.at(k, 2) * f.position.z + m.at(k, 3);
-    if (c[3] <= 0 || f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) continue;
+    float c[4], e[4];
+    for (int k = 0; k < 4; ++k) {
+      c[k] = m.at(k, 0) * f.position.x + m.at(k, 1) * f.position.y + m.at(k, 2) * f.position.z + m.at(k, 3);
+      e[k] = m.at(k, 0) * f.end.x + m.at(k, 1) * f.end.y + m.at(k, 2) * f.end.z + m.at(k, 3);
+    }
+    float reach_x = std::max({f.horizontal, f.size * 10, f.beam ? f.vertical : 0.0f}), reach_y = std::max(f.vertical, f.size * 10);
+    float line[4] = {};
+    if (f.glow) {  // the quad about the whole line
+      if (c[3] <= 0 || e[3] <= 0) return;
+      const float a = float(w) / float(h) / 2;
+      const float x0 = c[0] / c[3] * a, y0 = c[1] / c[3] / 2, x1 = e[0] / e[3] * a, y1 = e[1] / e[3] / 2;
+      const float mx = (x0 + x1) / 2, my = (y0 + y1) / 2, rim = f.size * 1.6f + f.vertical * 5;
+      line[0] = x0 - mx, line[1] = y0 - my, line[2] = x1 - mx, line[3] = y1 - my;
+      reach_x = std::abs(line[0]) + rim, reach_y = std::abs(line[1]) + rim;
+      c[0] = mx / a, c[1] = my * 2, c[2] = 0, c[3] = 1;
+    }
+    if (c[3] <= 0 || f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) return;
     gl.UseProgram(P.flare.id);
     gl.Uniform4f(P.flare["u_centre"], c[0], c[1], c[2], c[3]);
-    gl.Uniform2f(P.flare["u_reach"], std::max({f.horizontal, f.size * 10, f.beam ? f.vertical : 0.0f}), std::max(f.vertical, f.size * 10));
+    gl.Uniform2f(P.flare["u_reach"], reach_x, reach_y);
+    gl.Uniform4f(P.flare["u_line"], line[0], line[1], line[2], line[3]);
+    gl.Uniform1i(P.flare["u_glow"], f.glow);
     gl.Uniform1f(P.flare["u_aspect"], float(w) / float(h));
     gl.Uniform3f(P.flare["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
     gl.Uniform1f(P.flare["u_size"], f.size);
@@ -2096,13 +2174,16 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Uniform1i(P.flare["u_beam"], f.beam);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
-    gl.BlendFunc(GL_ONE, GL_ONE);
+    gl.BlendFunc(GL_ONE, f.glow ? GL_ONE_MINUS_SRC_COLOR : GL_ONE);
     gl.DepthMask(GL_FALSE);
     gl.BindVertexArray(P.empty_vao);
     gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
-  }
+  };
+  // bursts of light (added; hidden by what stands in front of them)
+  for (const RenderFlare& f : P.flares)
+    if (!f.glow) draw_flare(f);
   draw_lines(P, false);
 
   // resolve, bloom, composite
@@ -2158,6 +2239,12 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   bind_texture(0, P.resolve_tex);
   bind_texture(1, bloom ? P.bloom_tex[0] : P.black);
   gl.DrawArrays(GL_TRIANGLES, 0, 3);
+  // engines flaring up: over the finished picture, so that their hem keeps its pure colour
+  for (RenderFlare f : P.flares) {
+    if (!f.glow) continue;
+    for (float& k : f.colour) k *= 1 - std::clamp(P.env.fade, 0.0f, 1.0f);
+    draw_flare(f);
+  }
   gl.BindVertexArray(0);
   gl.ActiveTexture(GL_TEXTURE0);
   if (P.queries[0] && gl.EndQuery) {
@@ -2212,6 +2299,30 @@ void ModelRenderer::draw_2d_at(unsigned target_fbo, int x, int y, int w, int h, 
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
   gl.Viewport(x, y, w, h);
   draw_2d(tris, texture, rgba, w, h);
+}
+
+void ModelRenderer::draw_sides_at(unsigned target_fbo, int x, int y, int w, int h, unsigned texture, const float rect[4], float vx, float vy,
+                                  float depth, const float rgba[4]) {
+  if (!texture || depth <= 0 || rgba[3] <= 0) return;
+  Impl& P = *p_;
+  gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
+  gl.Viewport(x, y, w, h);
+  gl.UseProgram(P.sides.id);
+  gl.Uniform4f(P.sides["u_rect"], rect[0], rect[1], rect[2], rect[3]);
+  gl.Uniform2f(P.sides["u_vanish"], vx, vy);
+  gl.Uniform2f(P.sides["u_px"], float(w), float(h));
+  gl.Uniform1f(P.sides["u_depth"], depth);
+  gl.Uniform4f(P.sides["u_colour"], rgba[0], rgba[1], rgba[2], rgba[3]);
+  gl.Uniform1i(P.sides["u_tex"], 0);
+  bind_texture(0, texture);
+  gl.Disable(GL_DEPTH_TEST);
+  gl.Disable(GL_CULL_FACE);
+  gl.Enable(GL_BLEND);
+  gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  gl.BindVertexArray(P.empty_vao);
+  gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  gl.Disable(GL_BLEND);
+  gl.BindVertexArray(0);
 }
 
 void ModelRenderer::draw_2d(const std::vector<Vertex2D>& tris, unsigned texture, bool rgba, int vw, int vh) {

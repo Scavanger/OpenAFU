@@ -131,6 +131,49 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
   return true;
 }
 
+bool Cinematics::still(const std::string& name, double t, const Screen& screen, const Options& options) {
+  if (still_name_ != name) {
+    end_still();
+    still_name_ = name;
+    const std::string path = library_.for_film(name);
+    enhance::CinematicScene scene;
+    std::vector<std::string> notes;
+    std::string err;
+    if (path.empty()) return false;
+    if (!enhance::read_cinematic(path, scene, notes, err)) {
+      say(err + "; the original picture is shown");
+      return false;
+    }
+    if (!ensure_renderer()) return false;
+    auto view = std::make_unique<SceneView>();
+    // (letters and backdrops only: models would have to wait for the reading thread)
+    view->load(*renderer_, scene, ships_, root_, {}, {}, notes);
+    for (const std::string& n : notes) say(n);
+    if (!notes.empty()) {
+      view->unload(*renderer_);
+      say(name + ": the original picture is shown");
+      return false;
+    }
+    still_ = std::move(view);
+    say(name + ": drawn anew");
+  }
+  if (!still_) return false;
+  RenderQuality q;
+  q.samples = std::max(1, options.samples);
+  int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
+  const unsigned target = screen.begin(w, h);
+  SceneView::picture_rect(still_->scene().aspect, w, h, x, y, pw, ph);
+  still_->draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, false);
+  screen.end();
+  return true;
+}
+
+void Cinematics::end_still() {
+  if (still_) still_->unload(*renderer_);
+  still_.reset();
+  still_name_.clear();
+}
+
 void Cinematics::drop_prepared() {
   if (prepared_) prepared_->unload(*renderer_);
   prepared_.reset();

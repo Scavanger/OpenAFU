@@ -50,11 +50,11 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
       prop == "background" || prop == "ambient" || prop == "scale" || prop == "sun" || prop == "star_travel")
     return 3;
   if (prop == "rotation") { rotation = true; return 3; }
-  if (prop == "orientation") { rotation = true; return 4; }
+  if (prop == "orientation" || prop == "star_turn") { rotation = true; return 4; }
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress"};
+                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -84,6 +84,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
     else if (prop == "flash") e.flash = v[0];
     else if (prop == "star_brightness") e.star_brightness = v[0];
     else if (prop == "star_travel") e.star_travel = v3();
+    else if (prop == "star_turn" && q) e.star_turn = *q;
     else if (prop == "background") std::copy(v.begin(), v.begin() + 3, e.background);
     else if (prop == "ambient") std::copy(v.begin(), v.begin() + 3, e.ambient);
     return;
@@ -107,6 +108,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.flare.colour);
   else if (prop == "brightness") o.flare.brightness = v[0];
   else if (prop == "opacity") o.opacity = v[0];
+  else if (prop == "depth") o.text.depth = v[0];
   else if (prop == "progress") o.backdrop.progress = v[0];
   else if (prop == "sun") o.backdrop.sun = v3();
   else if (prop == "visible") o.visible = v[0] >= 0.5f;
@@ -233,6 +235,9 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.flare.vertical = float(f.num("vertical", 0.6));
       so.flare.horizontal = float(f.num("horizontal", 0.2));
       so.flare.beam = f.num("beam", 0) > 0;
+      so.flare.glow = f.num("glow", 0) > 0;
+      read_vec3(f["to"], so.flare.to);
+      so.flare.on = f.str("on");
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -245,6 +250,11 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       const Json& t = o["text"];
       so.text.font = t.str("font");
       t.vec("colour", so.text.colour, 3) || t.vec("color", so.text.colour, 3);
+      if (const Json& sides = t["sides"]; sides.is_object()) {
+        so.text.depth = float(sides.num("depth", 0.5));
+        sides.vec("colour", so.text.side, 3) || sides.vec("color", so.text.side, 3);
+        sides.vec("vanish", so.text.vanish, 2);
+      }
       for (const Json& lj : t["lines"].items()) {
         SceneTextLine line;
         line.text = lj.str("text");
@@ -404,6 +414,8 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   out.duration = j.num("duration", last);
   if (out.duration <= 0) { error = "the scene has no length (set \"duration\" in seconds)"; return false; }
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
+  for (const SceneObject& o : out.objects)
+    if (o.flare.on.size() && out.find_object(o.flare.on) < 0) { error = "flare \"" + o.id + "\": no object called \"" + o.flare.on + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;

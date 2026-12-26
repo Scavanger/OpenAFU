@@ -4,7 +4,11 @@
 
 - **New Cutscenes** now also play with a language pack that has subtitles, such as the German one. The subtitles show over the new pictures. Until now the original film played instead.
 - **New Cutscenes**: the title sequence runs much more smoothly, above all the nebula, the comet and the ringed planet at its start.
-- **New Cutscenes**: the camera in the title sequence and the five warp sequences now follows the original films, in smooth, even moves. The ship no longer stretches as it goes to warp, and the flash comes where and when it does in the film.
+- **New Cutscenes**: the camera in the title sequence and the five warp sequences now follows the original films, in smooth, even moves. As in the films, the ship stretches as it leaps to warp, and the flash of its engines swallows it in white and blue.
+- **New Cutscenes**: the ringed planet, its dark moon and the small sun in the title sequence now look like those of the original film.
+- **New Cutscenes**: the words *Star Trek: The Next Generation* in the title sequence are solid again, with long blue sides that run back into the dark, as on television and in the original film. They are larger, too.
+- **New Cutscenes**: the stars are now small, soft and many, like those of the television titles. In the title sequence they no longer jump when the Enterprise appears, and they set off gently after the names.
+- **New Cutscenes**: the logo and the copyright notice at the start of the game are drawn anew too, sharp at any window size. A language pack's own picture is still shown instead.
 - Starbases repair the ship again. Flying to Starbase 45 or Starbase 131 now plays the docking film, brings the starbase on the viewer and repairs every system, as in the original. OpenAFU had taken the starbase for an ordinary star system and only went into orbit. Tactical shows the starbase while the ship is there.
 
 ## 0.3.2-alpha
