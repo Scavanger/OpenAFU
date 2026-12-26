@@ -164,6 +164,14 @@ puts `kBackdropHead` (`model_renderer.cpp`) in front: the uniforms `u_size`, `u_
 right, up and forward), `u_zoom` and `u_sun`, and the functions `n3`, `fbm`, `ridge` (noise), `stars` and `sph` (ray and
 sphere). A shader can lower the global `cover` from 1 where the engine's stars should show through. If a shader does not compile, the log says why and the original film plays.
 
+At 4K a backdrop runs for 8 million points a picture, so what is slow and has no fine edges belongs in a layer, painted with
+fewer pixels: `vec4 wide(vec2 p, vec3 dir)` (at most 540 rows, for gas and light) and `vec4 soft(vec2 p, vec3 dir)` (at most 1080,
+for finer things). A shader may have either, both or none. `backdrop` reads them at its own point with `wide_layer()` and
+`soft_layer()` and adds stars and sharp edges. In a layer `u_size` is the layer's size and `u_whole` the picture's; values below 0 become 0.
+In a film the layers get coarser, down to 60% of these rows, when the card needs more than 15.5 ms for a picture five times running.
+The log's last line about the film says so. `openafu-modelview scene.json --enh Enhancements --bench --times 5,8 --size 3840x2160`
+prints the card's time for each part of the picture, and `--layers 0.6` shows the coarser layers.
+
 ## Planet shaders
 
 `Enhancements/Planets/<name>.glsl` defines `void surface(vec3 n, inout vec3 colour, inout float height, inout float cloud)` for

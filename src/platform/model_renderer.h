@@ -39,6 +39,9 @@ struct RenderQuality {
   bool environment_light = true; // ambient sky light and reflections of the (simple) surroundings
   float lod_bias = 1;            // >1 keeps detailed LODs longer
   int max_point_lights = 8;
+  bool steady = false;           // a film plays: coarser painted skies if the card cannot keep up with 60 pictures a second
+  float slower = 1;              // (tests) act as if the card took so many times as long
+  float layer_scale = 1;         // (tests) at most this part of the painted skies' rows
 };
 
 struct RenderLight {
@@ -244,12 +247,16 @@ class ModelRenderer {
     bool attachments = false;
     bool bounds = false;
     bool grid = false;
+    bool profile = false;   // render_hdr times its passes (pass_times)
   };
   Debug debug;
+  // The passes of the last render_hdr and the card's time for each in ms (debug.profile; waits for the card).
+  std::vector<std::pair<std::string, double>> pass_times();
 
   struct Stats {
     std::size_t triangles = 0, draw_calls = 0, culled = 0, instances = 0;
     int lod_used = -1;       // the last instance's LOD
+    float layer_scale = 1;   // the last backdrop's layers: part of their full rows
     double gpu_ms = -1;      // the last finished frame (if the driver can time it)
   };
   const Stats& stats() const { return stats_; }

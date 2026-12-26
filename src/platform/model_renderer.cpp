@@ -143,6 +143,7 @@ struct Gl {
   AFU_GL(void, EndQuery, (GLenum))
   AFU_GL(void, GetQueryObjectiv, (GLuint, GLenum, GLint*))
   AFU_GL(void, GetQueryObjectui64v, (GLuint, GLenum, std::uint64_t*))
+  AFU_GL(void, QueryCounter, (GLuint, GLenum))
 #undef AFU_GL
 };
 Gl gl;
@@ -169,7 +170,7 @@ bool load_gl(std::string& missing) {
   R(GenFramebuffers) R(DeleteFramebuffers) R(BindFramebuffer) R(GenRenderbuffers) R(DeleteRenderbuffers) R(BindRenderbuffer)
   R(RenderbufferStorage) R(RenderbufferStorageMultisample) R(FramebufferRenderbuffer) R(FramebufferTexture2D)
   R(CheckFramebufferStatus) R(BlitFramebuffer) R(DrawBuffer) R(DrawBuffers) R(Flush) R(ReadBuffer)
-  O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v)
+  O(GenQueries) O(DeleteQueries) O(BeginQuery) O(EndQuery) O(GetQueryObjectiv) O(GetQueryObjectui64v) O(QueryCounter)
 #undef R
 #undef O
   return true;
@@ -224,6 +225,7 @@ out vec2 v_uv1;
 out vec4 v_col;
 out vec4 v_shadow;
 out float v_ahead;
+invariant gl_Position;   // (the depth-only pass must land on exactly the same depths)
 void main() {
   vec4 w = u_model * vec4(a_pos, 1.0);
   v_wpos = w.xyz;
@@ -398,7 +400,8 @@ void main() {
   else {
     for (int i = 0; i < u_ndir; ++i) {
       vec3 l = light(n, v, u_dir[i], u_dcol[i], base.rgb, metal, rough);
-      c += i == 0 ? l * shadow_at(n, u_dir[i]) : l;
+      if (i == 0 && l != vec3(0.0)) l *= shadow_at(n, u_dir[i]);
+      c += l;
     }
     for (int i = 0; i < u_npoint; ++i) {
       vec3 d = u_ppos[i] - v_wpos;
@@ -443,8 +446,10 @@ void main() {
     // HDR target: debug views of plain values are shown as they are (inverse of the exposure)
     o_col = vec4(raw ? c / max(u_exposure, 1e-4) : c, alpha);
   }
+#ifdef OWN_DEPTH   // (a shader that writes the depth is run for hidden surfaces too)
   if (u_game_depth) gl_FragDepth = clamp(u_depth_scale / max(v_ahead, 1e-3), 0.0, 1.0);
   else gl_FragDepth = gl_FragCoord.z;
+#endif
 })";
 
 const char* kShadowVs = R"(
@@ -1106,7 +1111,21 @@ uniform mat3 u_view;            // its right, up and forward
 uniform float u_zoom;           // 1 / tan(half the vertical field of view)
 uniform vec3 u_sun;             // the way to the sun
 uniform float u_opacity;
+uniform vec2 u_whole;           // the whole picture in pixels (u_size: of the layer being painted)
+uniform sampler2D u_wide_tex, u_soft_tex;
 out vec4 o_col;
+// a layer painted before, at this pixel: between its pixels a smooth curve through them (Catmull-Rom)
+vec4 layer_at(sampler2D t) {
+  vec2 n = vec2(textureSize(t, 0)), x = gl_FragCoord.xy / u_size * n;
+  vec2 i = floor(x - .5) + .5, f = x - i;
+  vec2 a = f * (-.5 + f * (1. - .5 * f)), b = 1. + f * f * (-2.5 + 1.5 * f), c = f * (.5 + f * (2. - 1.5 * f)), d = f * f * (-.5 + .5 * f);
+  vec2 m = b + c, u0 = (i - 1.) / n, u1 = (i + c / m) / n, u2 = (i + 2.) / n;
+  vec4 s = (texture(t, vec2(u0.x, u1.y)) * a.x + texture(t, u1) * m.x + texture(t, vec2(u2.x, u1.y)) * d.x) * m.y +
+           texture(t, vec2(u1.x, u0.y)) * m.x * a.y + texture(t, vec2(u1.x, u2.y)) * m.x * d.y;
+  return max(s / (m.x * m.y + m.y * (a.x + d.x) + m.x * (a.y + d.y)), 0.);
+}
+#define wide_layer() layer_at(u_wide_tex)
+#define soft_layer() layer_at(u_soft_tex)
 float cover = 1.0;              // a shader may lower it where the stars behind should show
 #define PI 3.14159265
 #define MORE 0
@@ -1162,8 +1181,8 @@ vec3 stars(vec3 d, float px) {
     for (int k = 0; k < 8; k++) {
       vec3 o = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
       vec3 j = floor(q - .5) + o;
-      vec3 r = h3(j + float(l) * 71.);
       if (h1(j + 9.) > .055) continue;
+      vec3 r = h3(j + float(l) * 71.);
       vec3 s = normalize(j + r);
       float b = .04 + 1.3 * pow(h1(j + 3.), 14.);
       float w = px * (.62 + .75 * sqrt(b));
@@ -1181,6 +1200,14 @@ vec2 sph(vec3 o, vec3 d, float r) {
   return vec2(-b - h, -b + h);
 }
 )";
+// a backdrop's slow parts without fine detail, painted with fewer pixels first (docs/agent-notes/cinematic-format.md)
+struct LayerKind { const char* name; int rows; };  // its function, and at most so many rows of pixels
+constexpr int kLayers = 2;
+const LayerKind kLayer[kLayers] = {{"wide", 540}, {"soft", 1080}};
+std::string layer_main(int k) {
+  return std::string("\nvoid main() {\n  vec2 p = (gl_FragCoord.xy / u_size * 2.0 - 1.0) * vec2(u_whole.x / u_whole.y, 1.0);\n  o_col = max(") +
+         kLayer[k].name + "(p, normalize(u_view * vec3(p, u_zoom))), 0.0);\n}";
+}
 const char* kBackdropMain = R"(
 void main() {
   vec2 p = (gl_FragCoord.xy * 2.0 - u_size) / u_size.y;
@@ -1392,7 +1419,8 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, planet, line, ui, sky, glow_add;
+  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, planet, line, ui, sky, glow_add;
+  Prog* model_now = &model;         // (model: with its own depths, for combat)
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
   GLuint empty_vao = 0;
@@ -1407,7 +1435,26 @@ struct ModelRenderer::Impl {
   std::vector<RenderBeam> beams;
   std::vector<RenderBurst> bursts;
   std::vector<RenderBackdrop> backdrops;
-  std::vector<Prog> backdrop_progs;  // by handle (id 0: deleted)
+  struct Backdrop {
+    Prog whole, layer[kLayers];           // (layer id 0: it has none)
+    bool drawn = false;
+    float scale = 1;                 // of its layers' rows: less on a slow card (RenderQuality::steady)
+    int late = 0;                    // pictures in a row that took too long
+  };
+  std::vector<Backdrop> backdrop_progs;  // by handle (id 0: deleted)
+  GLuint layer_fb[kLayers] = {}, layer_tex[kLayers] = {};
+  int layer_w[kLayers] = {}, layer_h[kLayers] = {};
+  bool layer_target(int k, int w, int h) {
+    if (layer_fb[k] && layer_w[k] == w && layer_h[k] == h) return true;
+    if (layer_fb[k]) { gl.DeleteFramebuffers(1, &layer_fb[k]); gl.DeleteTextures(1, &layer_tex[k]); }
+    layer_w[k] = w, layer_h[k] = h;
+    gl.ActiveTexture(GL_TEXTURE0);
+    layer_tex[k] = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
+    gl.GenFramebuffers(1, &layer_fb[k]);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, layer_fb[k]);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer_tex[k], 0);
+    return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  }
   // HDR targets
   int hdr_w = 0, hdr_h = 0, hdr_samples = 0;
   GLuint msaa_fb = 0, msaa_colour = 0, msaa_depth = 0, resolve_fb = 0, resolve_tex = 0;
@@ -1455,6 +1502,15 @@ struct ModelRenderer::Impl {
   GLuint queries[2] = {};
   int query_frame = 0;
   bool query_live[2] = {};
+  // Debug::profile: the card's clock after each pass of the frame
+  std::vector<GLuint> marks;
+  std::vector<const char*> mark_names;
+  void mark(const char* name) {
+    if (!gl.QueryCounter || !gl.GenQueries) return;
+    if (mark_names.size() == marks.size()) { marks.push_back(0); gl.GenQueries(1, &marks.back()); }
+    gl.QueryCounter(marks[mark_names.size()], GL_TIMESTAMP);
+    mark_names.push_back(name);
+  }
 
   GLuint make_tex(int w, int h, GLenum internal, GLenum format, GLenum type, const void* data, bool mip, bool repeat) {
     GLuint t = 0;
@@ -1630,8 +1686,9 @@ bool ModelRenderer::init(std::string& error) {
   gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
   gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
   struct Source { Prog* p; const char* vs; const char* fs; };
+  const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
   const Source progs[] = {
-      {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
+      {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
       {&P.planet, kFullVs, kPlanetFs},
       {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs},
@@ -1690,19 +1747,30 @@ unsigned ModelRenderer::texture_r8(const std::uint8_t* data, int w, int h, bool 
   return p_->make_tex(w, h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, data, mipmaps, false);
 }
 int ModelRenderer::load_backdrop(const std::string& source, std::string& error) {
-  const std::string fs = std::string(kBackdropHead) + kNoise + kBackdropTools + "#line 1\n" + source + kBackdropMain;
-  Prog prog;
-  prog.id = program(kFullVs, fs.c_str(), error);
-  if (!prog.id) return -1;
-  p_->backdrop_progs.push_back(std::move(prog));
+  const std::string body = std::string(kBackdropHead) + kNoise + kBackdropTools + "#line 1\n" + source;
+  Impl::Backdrop b;
+  b.whole.id = program(kFullVs, (body + kBackdropMain).c_str(), error);
+  if (!b.whole.id) return -1;
+  for (int k = 0; k < kLayers; ++k) {
+    if (source.find(std::string("vec4 ") + kLayer[k].name + "(") == std::string::npos) continue;
+    b.layer[k].id = program(kFullVs, (body + layer_main(k)).c_str(), error);
+    if (b.layer[k].id) continue;
+    gl.DeleteProgram(b.whole.id);
+    for (Prog& l : b.layer)
+      if (l.id) gl.DeleteProgram(l.id);
+    return -1;
+  }
+  p_->backdrop_progs.push_back(std::move(b));
   return int(p_->backdrop_progs.size()) - 1;
 }
 void ModelRenderer::delete_backdrop(int handle) {
   if (handle < 0 || std::size_t(handle) >= p_->backdrop_progs.size()) return;
-  Prog& prog = p_->backdrop_progs[std::size_t(handle)];
-  if (prog.id) gl.DeleteProgram(prog.id);
-  prog = Prog{};
-  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().id) p_->backdrop_progs.pop_back();
+  Impl::Backdrop& b = p_->backdrop_progs[std::size_t(handle)];
+  if (b.whole.id) gl.DeleteProgram(b.whole.id);
+  for (Prog& l : b.layer)
+    if (l.id) gl.DeleteProgram(l.id);
+  b = Impl::Backdrop{};
+  while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().whole.id) p_->backdrop_progs.pop_back();
 }
 PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, const ClosePart& close, std::string& error) {
   const std::string fs = std::string(kSurfaceHead) + kNoise + "#line 1\n" + source + kSurfaceMain;
@@ -2090,7 +2158,7 @@ static void bind_texture(int unit, GLuint t) {
 }
 
 static void draw_items(ModelRenderer::Impl& P, const std::vector<DrawItem>& items, bool blend, ModelRenderer::Stats& stats, const ModelRenderer::Debug& dbg) {
-  Prog& pr = P.model;
+  Prog& pr = *P.model_now;
   for (const DrawItem& it : items) {
     const enhance::ModelAsset& a = *it.model->asset;
     const enhance::Material def;
@@ -2176,10 +2244,31 @@ static void render_shadow(ModelRenderer::Impl& P, const FrameItems& items, const
   P.shadow_ready = true;
 }
 
+// The depths of the solid parts alone, so that the slow shader then runs once a pixel and not for what gets covered.
+static void draw_depths(ModelRenderer::Impl& P, const std::vector<DrawItem>& items) {
+  Prog& pr = P.model_depth;
+  gl.UseProgram(pr.id);
+  set_mat4(pr["u_view"], P.cam.view);
+  set_mat4(pr["u_proj"], P.cam.projection);
+  gl.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  for (const DrawItem& it : items) {
+    const enhance::Material* m = it.prim->material >= 0 ? &it.model->asset->materials[std::size_t(it.prim->material)] : nullptr;
+    if (m && m->alpha != enhance::AlphaMode::Opaque) continue;
+    set_mat4(pr["u_model"], it.world);
+    gl.FrontFace(it.flip ? GL_CW : GL_CCW);
+    if (m && m->double_sided) gl.Disable(GL_CULL_FACE); else gl.Enable(GL_CULL_FACE);
+    gl.BindVertexArray(it.prim->vao);
+    gl.DrawElements(GL_TRIANGLES, it.prim->count, GL_UNSIGNED_INT, nullptr);
+  }
+  gl.FrontFace(GL_CCW);
+  gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
 // Model drawing uniforms common to both outputs.
 static void model_uniforms(ModelRenderer::Impl& P, const RenderQuality& q, int out, int tonemap, float exposure, bool shadow, bool game_depth,
                            float depth_scale, const ModelRenderer::Debug& dbg) {
-  Prog& pr = P.model;
+  P.model_now = game_depth ? &P.model : &P.model_seen;
+  Prog& pr = *P.model_now;
   gl.UseProgram(pr.id);
   gl.Uniform1i(pr["t_base"], 0);
   gl.Uniform1i(pr["t_mr"], 1);
@@ -2263,6 +2352,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   Impl& P = *p_;
   stats_ = Stats{.gpu_ms = stats_.gpu_ms};
   if (w <= 0 || h <= 0 || !ready_) return;
+  bool timed = false;
   // timing: read the query from two frames ago, start this one
   if (P.queries[0] && gl.GetQueryObjectui64v) {
     const int slot = P.query_frame & 1;
@@ -2273,10 +2363,14 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
         std::uint64_t ns = 0;
         gl.GetQueryObjectui64v(P.queries[slot], GL_QUERY_RESULT, &ns);
         stats_.gpu_ms = double(ns) / 1e6;
+        timed = true;
       }
     }
     gl.BeginQuery(GL_TIME_ELAPSED, P.queries[slot]);
   }
+  P.mark_names.clear();
+  auto mark = [&](const char* name) { if (debug.profile) P.mark(name); };
+  mark("start");
   const int samples = std::max(1, q.samples);
   if (!P.hdr_targets(w, h, samples)) return;
   FrameItems items;
@@ -2289,6 +2383,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     // casters: the visible opaque parts (parts outside the view do not cast into it; enough for ships)
     render_shadow(P, items, *sun, std::max(256, q.shadow_size), items.opaque);
   } else P.shadow_ready = false;
+  mark("shadow");
 
   // the scene into the HDR target
   gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
@@ -2348,31 +2443,68 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.DrawArrays(GL_TRIANGLES, 0, P.drift_count * 6);
     gl.Disable(GL_BLEND);
   }
+  mark("stars");
   // painted skies, over the stars
   for (const RenderBackdrop& b : P.backdrops) {
     if (b.shader < 0 || std::size_t(b.shader) >= P.backdrop_progs.size() || b.opacity <= 0) continue;
-    Prog& prog = P.backdrop_progs[std::size_t(b.shader)];
-    if (!prog.id) continue;
-    gl.UseProgram(prog.id);
-    gl.Uniform2f(prog["u_size"], float(w), float(h));
-    gl.Uniform1f(prog["u_progress"], b.progress);
-    set3(prog["u_eye"], P.cam.eye);
-    const Mat4& v = P.cam.view;
-    const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
-    gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
-    gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
-    set3(prog["u_sun"], enhance::normalized(b.sun));
-    gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+    Impl::Backdrop& bd = P.backdrop_progs[std::size_t(b.shader)];
+    if (!bd.whole.id) continue;
+    // (nothing shows in a black picture; the first time all the same, so that the driver has the shaders ready)
+    if (P.env.fade >= 1 && P.env.flash <= 0 && bd.drawn) continue;
+    bd.drawn = true;
+    if (q.steady && timed && (bd.layer[0].id || bd.layer[1].id)) {
+      // too slow for 60 pictures a second, several times running: coarser layers from here on (never finer again, which would show)
+      constexpr double kLate = 15.5, kAim = 12.5;
+      const double ms = stats_.gpu_ms * q.slower;
+      bd.late = ms > kLate ? bd.late + 1 : 0;
+      if (bd.late >= 5 && bd.scale > 0.6f) {
+        bd.scale = std::max(0.6f, bd.scale * float(std::sqrt(std::max(0.4, kAim / ms))));
+        bd.late = 0;
+      }
+    }
     gl.Disable(GL_DEPTH_TEST);
     gl.Disable(GL_CULL_FACE);
     gl.DepthMask(GL_FALSE);
-    gl.Enable(GL_BLEND);
-    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl.BindVertexArray(P.empty_vao);
-    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    auto paint = [&](Prog& prog, int pw, int ph) {
+      gl.UseProgram(prog.id);
+      gl.Uniform2f(prog["u_size"], float(pw), float(ph));
+      gl.Uniform2f(prog["u_whole"], float(w), float(h));
+      gl.Uniform1i(prog["u_wide_tex"], 0);
+      gl.Uniform1i(prog["u_soft_tex"], 1);
+      gl.Uniform1f(prog["u_progress"], b.progress);
+      set3(prog["u_eye"], P.cam.eye);
+      const Mat4& v = P.cam.view;
+      const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
+      gl.UniformMatrix3fv(prog["u_view"], 1, GL_FALSE, axes);
+      gl.Uniform1f(prog["u_zoom"], P.cam.projection.at(1, 1));
+      set3(prog["u_sun"], enhance::normalized(b.sun));
+      gl.Uniform1f(prog["u_opacity"], std::min(1.0f, b.opacity));
+      gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    };
+    stats_.layer_scale = std::min(bd.scale, q.layer_scale);
+    bool whole = true;
+    for (int k = 0; k < kLayers; ++k) {
+      if (!bd.layer[k].id) continue;
+      const int lh = std::min(h, std::max(1, int(float(kLayer[k].rows) * std::min(bd.scale, q.layer_scale)))), lw = std::max(1, int(std::ceil(double(w) * lh / h)));
+      if (!P.layer_target(k, lw, lh)) { whole = false; break; }
+      gl.BindFramebuffer(GL_FRAMEBUFFER, P.layer_fb[k]);
+      gl.Viewport(0, 0, lw, lh);
+      paint(bd.layer[k], lw, lh);
+      bind_texture(k, P.layer_tex[k]);
+    }
+    gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+    gl.Viewport(0, 0, w, h);
+    if (whole) {
+      gl.Enable(GL_BLEND);
+      gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      paint(bd.whole, w, h);
+      gl.Disable(GL_BLEND);
+    }
     gl.DepthMask(GL_TRUE);
-    gl.Disable(GL_BLEND);
+    gl.ActiveTexture(GL_TEXTURE0);
   }
+  mark("backdrops");
   gl.Enable(GL_DEPTH_TEST);
   gl.DepthFunc(GL_LEQUAL);
   // planets, the farthest first
@@ -2445,7 +2577,9 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
     gl.ActiveTexture(GL_TEXTURE0);
   }
+  mark("planets");
   // models
+  if (!debug.wireframe) draw_depths(P, items.opaque);
   model_uniforms(P, q, 0, int(q.tone_map), q.exposure * P.env.exposure, shadows, false, 1, debug);
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_LINE);
   draw_items(P, items.opaque, false, stats_, debug);
@@ -2458,6 +2592,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Disable(GL_BLEND);
   }
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  mark("models");
   // explosions, then beams (hidden by what stands in front of them)
   if (!P.bursts.empty() || !P.beams.empty()) {
     gl.Disable(GL_CULL_FACE);
@@ -2539,6 +2674,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     gl.Disable(GL_BLEND);
   }
   draw_lines(P, false);
+  mark("effects");
 
   // resolve, bloom, composite
   gl.BindFramebuffer(GL_READ_FRAMEBUFFER, P.msaa_fb);
@@ -2547,6 +2683,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   gl.Disable(GL_DEPTH_TEST);
   gl.Disable(GL_CULL_FACE);
   gl.BindVertexArray(P.empty_vao);
+  mark("resolve");
   const bool bloom = q.bloom && P.bloom_levels > 1 && q.bloom_strength * P.env.bloom > 0 && debug.view == 0;
   if (bloom) {
     gl.BindFramebuffer(GL_FRAMEBUFFER, P.bloom_fb[0]);
@@ -2579,6 +2716,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     }
     gl.Disable(GL_BLEND);
   }
+  mark("bloom");
   gl.BindFramebuffer(GL_FRAMEBUFFER, target_fbo);
   gl.Viewport(x, y, w, h);
   gl.UseProgram(P.composite.id);
@@ -2600,6 +2738,18 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     P.query_live[P.query_frame & 1] = true;
     P.query_frame++;
   }
+  mark("composite");
+}
+std::vector<std::pair<std::string, double>> ModelRenderer::pass_times() {
+  std::vector<std::pair<std::string, double>> out;
+  std::uint64_t before = 0;
+  for (std::size_t i = 0; i < p_->mark_names.size(); ++i) {
+    std::uint64_t ns = 0;
+    gl.GetQueryObjectui64v(p_->marks[i], GL_QUERY_RESULT, &ns);
+    if (i) out.emplace_back(p_->mark_names[i], double(ns - before) / 1e6);
+    before = ns;
+  }
+  return out;
 }
 
 void ModelRenderer::render_inline(const InlineOptions& o, const RenderQuality& q) {

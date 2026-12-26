@@ -107,6 +107,53 @@ float rug(vec3 n) {
   return (.25 + .75 * r) * (hills(q, 33.) * .45 + hills(q + 3., 58.) * .8 + hills(q + 7., 104.) * .9) + .0025 * fbm(n * 9., 5) +
          dents(n, 11.) * .22 + dents(n + 5., 23.) * .28;
 }
+// the planet's ground, t away along d
+vec3 planet(vec3 o, vec3 d, float t, float px) {
+  vec3 n = normalize(o + d * t);
+  vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
+  float e = max(.0016, px * t * .7);
+  float g0 = dot(n, u_sun);
+  vec3 nn = n;
+  if (g0 > -.06) {  // (no sunlight shows the relief of the night side)
+    float h = rug(n);
+    nn = normalize(n - (a * (rug(normalize(n + a * e)) - h) + b * (rug(normalize(n + b * e)) - h)) / e * .8 * smoothstep(-.05, .40, dot(n, -d)));
+  }
+  float l = max(dot(nn, u_sun), 0.) * smoothstep(-.06, .30, g0);
+  float rs = 1.;
+  float den = dot(u_sun, RN), k = -dot(n, RN) / den;
+  if (k > 0.) rs = 1. - .45 * band(length(n + u_sun * k));
+  float fr = 1. - max(dot(n, -d), 0.);
+  vec3 rock = mix(vec3(.44, .034, .022), vec3(.60, .110, .062), smoothstep(.30, .62, fbm(n * 3.1 + 2., 5)));
+  vec3 c = rock * pow(l, 1.35) * .95 * rs * (1. - .6 * fr * fr) +
+      lava(n) * mix(1., .55, smoothstep(-.1, .6, g0)) * (1. - .55 * fr * fr * fr);
+  c += vec3(.5, .006, .006) * pow(fr, 4.) * .04 * smoothstep(-.8, .4, g0);
+  return c;
+}
+// the moon's, px: a pixel at distance 1
+vec3 moon(vec3 o, vec3 d, float t, float px) {
+  vec3 n = normalize(o + d * t - MO);
+  vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
+  float e = max(.0012, px * t * .6);
+  float h = mh(n);
+  vec3 nn = normalize(n - (a * (mh(normalize(n + a * e)) - h) + b * (mh(normalize(n + b * e)) - h)) / e * .62 * smoothstep(-.05, .40, dot(n, -d)));
+  // dim, bluish light from the camera's side shows its relief; the sun only catches its far edge
+  vec3 L = normalize(MSUN - d * 1.5 * dot(MSUN, d));
+  float r = high(n), l = max(dot(nn, L), 0.), flat_ = max(dot(n, L), 0.);
+  float sun = smoothstep(.0, .30, dot(normalize(n + .35 * nn), MSUN)) * smoothstep(-.02, .12, dot(n, MSUN));
+  vec3 al = mix(vec3(.046, .046, .076), vec3(.040, .033, .046), r * .75);
+  al = mix(al, vec3(.050, .036, .040), .6 * smoothstep(.50, .66, fbm(n * 3.4 + 40., 4))) * mix(1., .70 + .6 * n3(n * 41. + 3.), r) * mix(1., .80, r * smoothstep(.40, .64, fbm(n * 8. + 61., 4)));
+  vec3 c = al * (.52 + .22 * flat_) * clamp(1. + 1.35 * (l - flat_), .34, 1.8) * (1. - .35 * pow(1. - max(dot(n, -d), 0.), 3.)) +
+      vec3(1.1, 1.15, 1.4) * sun;
+  return c;
+}
+// The moon fills half the picture and is slow to paint: it goes into a layer, a little beyond its round edge (there with
+// what is seen right at it), and the edge is cut sharp afterwards.
+vec4 soft(vec2 u, vec3 d) {
+  vec3 o = u_eye - MO;
+  float b = dot(o, d), m = length(o - d * b);
+  if (u_progress >= .4 || b > 0. || m > MR - 12. * b / (u_size.y * u_zoom)) return vec4(0);
+  return vec4(moon(u_eye, d, m < MR ? sph(o, d, MR).x : -b, 2. / (u_whole.y * u_zoom)), 1.);
+}
 vec3 backdrop(vec2 u, vec3 d) {
   vec3 o = u_eye;
   float px = 2. / (u_size.y * u_zoom);
@@ -114,7 +161,8 @@ vec3 backdrop(vec2 u, vec3 d) {
   cover = 0.;
   float ds = acos(clamp(dot(d, DISC), -1., 1.));
   c += (1. - smoothstep(.22, .35, u_progress)) * (vec3(1., .075, .045) * (1.25 * smoothstep(.057, .044, ds) + .35 * exp(-ds * 26.)) + vec3(.8, .32, .12) * smoothstep(.040, .0, ds));
-  vec2 hp = sph(o, d, 1.);
+  vec2 hp = sph(o, d, 1.), hm = sph(o - MO, d, MR);
+  bool behind = hm.x > 0. && u_progress < .4;  // the moon
   float tr;
   vec4 rg = rings(o, d, tr);
   if (rg.a > 0. && (hp.x < 0. || tr > hp.x)) {
@@ -123,43 +171,18 @@ vec3 backdrop(vec2 u, vec3 d) {
   }
   if (hp.x > 0.) {
     cover = 1.;
-    vec3 n = normalize(o + d * hp.x);
-    vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
-    float e = max(.0016, px * hp.x * .7);
-    float h = rug(n);
-    vec3 nn = normalize(n - (a * (rug(normalize(n + a * e)) - h) + b * (rug(normalize(n + b * e)) - h)) / e * .8 * smoothstep(-.05, .40, dot(n, -d)));
-    float g0 = dot(n, u_sun);
-    float l = max(dot(nn, u_sun), 0.) * smoothstep(-.06, .30, g0);
-    float rs = 1.;
-    float den = dot(u_sun, RN), k = -dot(n, RN) / den;
-    if (k > 0.) rs = 1. - .45 * band(length(n + u_sun * k));
-    float fr = 1. - max(dot(n, -d), 0.);
-    vec3 rock = mix(vec3(.44, .034, .022), vec3(.60, .110, .062), smoothstep(.30, .62, fbm(n * 3.1 + 2., 5)));
-    c = rock * pow(l, 1.35) * .95 * rs * (1. - .6 * fr * fr) +
-        lava(n) * mix(1., .55, smoothstep(-.1, .6, g0)) * (1. - .55 * fr * fr * fr);
-    c += vec3(.5, .006, .006) * pow(fr, 4.) * .04 * smoothstep(-.8, .4, g0);
+    if (!behind) c = planet(o, d, hp.x, px);
   } else {
     float b = dot(o, d);
     float m = length(o - d * b);
     c += vec3(1., .03, .02) * (exp(-(m - 1.) * 45.) * .006);
   }
   if (rg.a > 0. && hp.x > 0. && tr < hp.x) c = c * (1. - .42 * rg.a) + rg.rgb * .75;
-  vec2 hm = sph(o - MO, d, MR);
-  if (hm.x > 0. && u_progress < .4) {
+  if (behind) {
     cover = 1.;
-    vec3 n = normalize(o + d * hm.x - MO);
-    vec3 a = normalize(cross(n, vec3(0, 1, .01))), b = cross(n, a);
-    float e = max(.0012, px * hm.x * .6);
-    float h = mh(n);
-    vec3 nn = normalize(n - (a * (mh(normalize(n + a * e)) - h) + b * (mh(normalize(n + b * e)) - h)) / e * .62 * smoothstep(-.05, .40, dot(n, -d)));
-    // dim, bluish light from the camera's side shows its relief; the sun only catches its far edge
-    vec3 L = normalize(MSUN - d * 1.5 * dot(MSUN, d));
-    float r = high(n), l = max(dot(nn, L), 0.), flat_ = max(dot(n, L), 0.);
-    float sun = smoothstep(.0, .30, dot(normalize(n + .35 * nn), MSUN)) * smoothstep(-.02, .12, dot(n, MSUN));
-    vec3 al = mix(vec3(.046, .046, .076), vec3(.040, .033, .046), r * .75);
-    al = mix(al, vec3(.050, .036, .040), .6 * smoothstep(.50, .66, fbm(n * 3.4 + 40., 4))) * mix(1., .70 + .6 * n3(n * 41. + 3.), r) * mix(1., .80, r * smoothstep(.40, .64, fbm(n * 8. + 61., 4)));
-    c = al * (.52 + .22 * flat_) * clamp(1. + 1.35 * (l - flat_), .34, 1.8) * (1. - .35 * pow(1. - max(dot(n, -d), 0.), 3.)) +
-        vec3(1.1, 1.15, 1.4) * sun;
+    float day = smoothstep(-.08, -.03, dot(normalize(o + d * hm.x - MO), MSUN));  // (the sunlit edge has the finest lines)
+    c = day < 1. ? soft_layer().rgb : vec3(0);
+    if (day > 0.) c = mix(c, moon(o, d, hm.x, px), day);
   }
   // out of the comet's flash: a violet veil, whose heart shrinks into the small sun
   float v = smoothstep(.034, .004, u_progress);

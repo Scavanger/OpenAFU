@@ -225,6 +225,8 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
 
   RenderQuality q;
   q.samples = std::max(1, options.samples);
+  q.steady = true;
+  if (const char* k = SDL_getenv("AFU_SLOWCARD")) q.slower = float(std::atof(k));  // (tests)
   // the first picture is the slow one (the driver sets up the shaders and textures): drawn before the clock starts
   int x = 0, y = 0, pw = 0, ph = 0;
   auto draw = [&](double t) {
@@ -258,6 +260,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   result.played = true;
   const Uint64 start = SDL_GetTicksNS();
   long pictures = 0;
+  float coarsest = 1;
   for (std::size_t k = 0;;) {
     SDL_Event e;
     bool more = true;
@@ -278,6 +281,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     const Uint64 before = SDL_GetTicksNS();
     draw(t);
     ++pictures;
+    coarsest = std::min(coarsest, renderer_->stats().layer_scale);
     if (film_options.each_frame) film_options.each_frame();
     // (no waiting for the monitor on this driver, or a hidden window: do not spin)
     if (SDL_GetTicksNS() - before < 2000000) SDL_Delay(2);
@@ -288,7 +292,9 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   view.unload(*renderer_);
   char b[96];
   std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", pictures, double(result.ms) / 1000.0);
-  say(film + b);
+  std::string coarse;
+  if (coarsest < 1) coarse = "; painted skies down to " + std::to_string(int(coarsest * 100 + 0.5f)) + "% of their rows to keep up";
+  say(film + b + coarse);
   return result;
 }
 

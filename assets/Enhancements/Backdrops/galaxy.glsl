@@ -23,10 +23,17 @@ vec3 sparkle(vec3 d, float px) {
   }
   return c;
 }
-vec3 backdrop(vec2 u, vec3 d) {
+vec3 heart_at() { return (vec3(.09, .15, 0) - u_eye) * u_view; }  // from the camera
+// the comet's head in the picture, w: how far it still has to fall
+vec3 head(vec3 heart) {
+  float fall = pow(clamp(1. - u_progress / .66, 0., 1.), 1.7);
+  vec3 end = vec3(heart.xy + vec2(.05, .01), heart.z);
+  return vec3(end.xy / end.z * u_zoom + vec2(1.10, .46) * fall, fall);
+}
+// the disc
+vec4 soft(vec2 u, vec3 d) {
   vec3 o = u_eye;
   vec3 c = vec3(0);
-  vec3 st = sparkle(d, .68 / min(u_size.y, 1080.));
   float t = -o.y / d.y;
   if (t > 0.) {
     vec2 p = (o + d * t).xz;
@@ -52,21 +59,16 @@ vec3 backdrop(vec2 u, vec3 d) {
     c += dust * den * (1.05 + .7 * mid) + vec3(1., .20, .05) * li * (.06 + .16 * den) +
          vec3(.007, .008, .017) * edge * cl;
   }
-  // the heart
-  vec3 heart = (vec3(.09, .15, 0) - o) * u_view;
-  vec2 h = u - heart.xy / heart.z * u_zoom;
-  float q1 = length(h * vec2(1., 2.45)), q2 = length((h - vec2(0, .045)) * vec2(1.35, 1.7));
-  c += vec3(1., .78, .24) * (2.2 * exp(-pow(q1 / .275, 3.6)) + 1.3 * exp(-pow(q2 / .17, 2.6))) +
-       vec3(1., .46, .07) * (.55 * exp(-q1 * q1 * 8.) + .045 * exp(-dot(h, h) * 5.));
-  vec2 up = h * vec2(1., h.y > 0. ? .80 : 1.3);
-  c += vec3(.40, .085, .004) * exp(-dot(up, up) * 8.) * .17 * step(0., h.y + .3);
-  // the comet falls from the upper right into the heart. Its tail is a cone of gas in space: it swings round behind
-  // the head until it streams at the camera, which ends up inside it, with the wisps rushing by on every side
+  return vec4(c, 1.);
+}
+// the comet falls from the upper right into the heart. Its tail is a cone of gas in space: it swings round behind
+// the head until it streams at the camera, which ends up inside it, with the wisps rushing by on every side
+vec4 wide(vec2 u, vec3 d) {
   float pr = u_progress;
-  vec3 end = vec3(heart.xy + vec2(.05, .01), heart.z);
-  float fall = pow(clamp(1. - pr / .66, 0., 1.), 1.7);
-  vec2 at = end.xy / end.z * u_zoom + vec2(1.10, .46) * fall;
-  vec3 H = vec3(at / u_zoom, 1.) * mix(end.z, 1.9, fall);
+  vec3 heart = heart_at(), h = head(heart);
+  vec2 at = h.xy;
+  float fall = h.z;
+  vec3 H = vec3(at / u_zoom, 1.) * mix(heart.z, 1.9, fall);
   float turn = smoothstep(.22, .84, pr);
   vec3 ax = normalize(mix(vec3(1., .40, -.30), vec3(.10 - H.x, .10 - H.y, -H.z), turn));
   vec3 ex = normalize(cross(ax, vec3(.1, 1., .2))), ey = cross(ax, ex), rd = normalize(vec3(u / u_zoom, 1.));
@@ -105,6 +107,25 @@ vec3 backdrop(vec2 u, vec3 d) {
       thick += den * dt * .30 * (1. - thick);
     }
   }
+  return vec4(gas, thick);
+}
+vec3 backdrop(vec2 u, vec3 d) {
+  vec3 st = sparkle(d, .68 / min(u_size.y, 1080.));
+  vec3 c = soft_layer().rgb;
+  // the heart
+  vec3 heart = heart_at();
+  vec2 h = u - heart.xy / heart.z * u_zoom;
+  float q1 = length(h * vec2(1., 2.45)), q2 = length((h - vec2(0, .045)) * vec2(1.35, 1.7));
+  c += vec3(1., .78, .24) * (2.2 * exp(-pow(q1 / .275, 3.6)) + 1.3 * exp(-pow(q2 / .17, 2.6))) +
+       vec3(1., .46, .07) * (.55 * exp(-q1 * q1 * 8.) + .045 * exp(-dot(h, h) * 5.));
+  vec2 up = h * vec2(1., h.y > 0. ? .80 : 1.3);
+  c += vec3(.40, .085, .004) * exp(-dot(up, up) * 8.) * .17 * step(0., h.y + .3);
+  // the comet and its tail
+  float pr = u_progress;
+  vec2 at = head(heart).xy;
+  vec4 tail = wide_layer();
+  vec3 gas = tail.rgb;
+  float thick = tail.w;
   float inside = smoothstep(.55, .92, pr);
   c = c * (1. - min(.75, thick * (.5 + .5 * inside))) + gas * mix(.42, .62, inside);
   vec2 v = u - at;
