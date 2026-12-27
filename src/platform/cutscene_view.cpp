@@ -4,7 +4,8 @@
 // same moment.
 //   openafu-cutscenes [film] [--game <folder, CD drive or CD image>] [--enh <Enhancements folder>]
 // Game files: --game, else the game= line of openafu.ini beside the program. Without them there is no sound and no original.
-// Test runs: --shot <file.png> [--time t] [--view new|original|both] [--size WxH] saves one picture, without the time line, and exits (no film: the list).
+// Built with AFU_COMPARE_WITH (compare/compare_scene.h) it also shows another checkout's version: A ours, B the other, C the original.
+// Test runs: --shot <file.png> [--time t] [--view new|other|original|both|all] [--size WxH] saves one picture, without the time line (--bar: with it), and exits (no film: the list).
 // --lines <n> draws the scene at most n lines high, as the launcher's Scene Resolution does. With --bench instead of --shot a few
 // pictures are drawn unseen and the graphics card's time for one is printed.
 // --dump <file.rgb> writes every picture of the original film as raw 320 x 200 RGB, for tools/assets/match_camera.py.
@@ -36,6 +37,9 @@
 #include "afu/enhance/ship_config.h"
 #include "afu/fvf.h"
 #include "afu/maps.h"
+#ifdef AFU_COMPARE_NAME
+#include "compare/compare_scene.h"
+#endif
 #include "film_reel.h"
 #include "model_renderer.h"
 #include "scene_view.h"
@@ -103,9 +107,16 @@ void rect(std::vector<Vertex>& out, float x0, float y0, float x1, float y1, floa
 struct Film {
   std::string file, scene, title;  // "warpout1.fvf", the scene's path, the holodeck's title
   double seconds = 0;
+  bool in_other = false;  // the other version has it too (scene empty: only that one)
 };
 
-enum class Show { New, Original, Both };
+// The versions, as bits of what is shown.
+constexpr unsigned kNew = 1, kOther = 2, kOriginal = 4;
+#ifdef AFU_COMPARE_NAME
+constexpr const char* kNames[3] = {"A  OURS", "B  " AFU_COMPARE_NAME, "C  ORIGINAL"};
+#else
+constexpr const char* kNames[3] = {"NEW", "", "ORIGINAL"};
+#endif
 
 struct Player {
   SDL_Window* window = nullptr;
@@ -121,7 +132,11 @@ struct Player {
   std::string message;
 
   std::unique_ptr<platform::SceneView> view;
-  Show show = Show::New;
+  bool other = false;        // there is another version (its renderer runs)
+  double other_length = 0;   // of its scene for the open film (0: it has none)
+  unsigned show = kNew;
+  unsigned all() const { return kNew | kOriginal | (other ? kOther : 0u); }
+  double film_seconds = 0;   // of the original
   double length = 0, t = 0;
   bool playing = false, scrubbing = false, muted = false;
   Uint64 last_ns = 0, touched = 0;  // the clock; when the mouse or a key was last used
@@ -154,11 +169,46 @@ struct Player {
         if (lower(m.file) == file) f.title = m.comment;
       films.push_back(f);
     }
+#ifdef AFU_COMPARE_NAME
+    for (int k = 0, n = other ? compare_scan() : 0; k < n; ++k) {
+      const char* title = nullptr;
+      Film f;
+      f.file = compare_film(k, &title, &f.seconds);
+      f.title = title;
+      if (f.file.size() < 4 || f.file.substr(f.file.size() - 4) != ".fvf") continue;  // (also pictures of the bridge's viewer)
+      bool known = false;
+      for (Film& have : films)
+        if (have.file == f.file) known = have.in_other = true;
+      if (known) continue;
+      for (const MovieEntry& m : titles)
+        if (lower(m.file) == f.file) f.title = m.comment;
+      f.in_other = true;
+      films.push_back(f);
+    }
+    std::sort(films.begin(), films.end(), [](const Film& a, const Film& b) { return a.file < b.file; });
+#endif
     if (films.empty()) message = "No scenes in " + root + "/Cinematics";
     else for (const std::string& m : lib.messages) message = m;
   }
 
   // ---- opening and closing ----
+  void load_other(bool models) {
+    other_length = 0;
+#ifdef AFU_COMPARE_NAME
+    if (!other) return;
+    other_length = compare_open(films[std::size_t(now)].file.c_str(), models);
+    if (const std::string m = compare_message(); !m.empty() && message.empty()) message = std::string(AFU_COMPARE_NAME ": ") + m;
+#else
+    (void)models;
+#endif
+  }
+  void load(bool models) {
+    load_scene();
+    load_other(models);
+    length = std::max(view ? view->scene().duration : 0.0, other_length);
+    if (length <= 0) length = film_seconds;
+    if (length <= 0) length = 1;
+  }
   bool load_scene() {
     const std::string path = films[std::size_t(now)].scene;
     enhance::CinematicScene s;
@@ -167,6 +217,7 @@ struct Player {
     message.clear();
     if (view) view->unload(r);
     view.reset();
+    if (path.empty()) return false;
     if (!enhance::read_cinematic(path, s, notes, err)) { message = err; return false; }
     if (!notes.empty()) message = notes.front();
     notes.clear();
@@ -198,7 +249,7 @@ struct Player {
     bytes.clear();
     if (game)
       if (auto b = game->resource(f.file)) bytes = std::move(*b);
-    double film_seconds = 0;
+    film_seconds = 0;
     if (!bytes.empty()) {
       FvfDecoder d;
       if (d.open(bytes)) {
@@ -207,12 +258,10 @@ struct Player {
       }
       original.open(bytes);
     }
-    load_scene();
-    length = view ? view->scene().duration : film_seconds;
-    if (length <= 0) length = 1;
+    load(false);
     t = 0;
     touched = SDL_GetTicks();
-    if (view && show != Show::Original) {  // the first picture is the slow one
+    if (show != kOriginal) {  // the first picture is the slow one
       SDL_GetWindowSizeInPixels(window, &w, &h);
       draw(w, h);
       SDL_GL_SwapWindow(window);
@@ -223,6 +272,10 @@ struct Player {
     set_playing(false);
     if (view) view->unload(r);
     view.reset();
+#ifdef AFU_COMPARE_NAME
+    if (other) compare_close();
+#endif
+    other_length = 0;
     original.close(r);
     in_scene.close(r);
     sound.clear();
@@ -287,7 +340,7 @@ struct Player {
     q.samples = 4;
     q.max_lines = lines;
     // (the last moment, not the end: a scene may be black there)
-    view->draw(r, std::min(t, length - 1e-3), 0, x, h - y - ph, pw, ph, q);
+    view->draw(r, std::min(t, view->scene().duration - 1e-3), 0, x, h - y - ph, pw, ph, q);
   }
   void draw(int w, int h) {
     std::vector<Vertex> bg, fg, tiny;
@@ -295,22 +348,36 @@ struct Player {
     r.draw_2d_at(0, 0, 0, w, h, bg, 0, false);
     if (now < 0) { draw_list(w, h); return; }
     const float W = float(w), H = float(h);
-    if (show == Show::Both) {
-      float a[4], b[4];
-      fit(0, 0, W / 2 - 2 * ui, H, a);
-      fit(W / 2 + 2 * ui, 0, W / 2 - 2 * ui, H, b);
-      if (view) draw_new(int(a[0]), int(a[1]), int(a[2]), int(a[3]), h);
-      draw_original(b, w, h);
-      small.add(tiny, a[0] + 8 * ui, a[1] - small.size * 1.4f, "NEW", 1, 0.6f, 0.2f);
-      small.add(tiny, b[0] + 8 * ui, b[1] - small.size * 1.4f, original.is_open() ? "ORIGINAL" : "ORIGINAL (no game files)", 0.6f, 0.75f, 1);
-    } else if (show == Show::Original) {
+    std::vector<int> panes;
+    for (int k = 0; k < 3; ++k)
+      if (show & (1u << k)) panes.push_back(k);
+    const bool several = panes.size() > 1;
+    // three: in a row, or two above one if they are larger so (the time line has its own room below)
+    const float strip = several ? small.size * 1.5f : 0, room = several && !bare ? H - 94 * ui : H;
+    int cols = int(panes.size()), rows = 1;
+    if (cols == 3 && std::min(W / 2, (room / 2 - strip) * 1.6f) > std::min(W / 3, (room - strip) * 1.6f)) cols = rows = 2;
+    for (std::size_t i = 0; i < panes.size(); ++i) {
+      const int k = panes[i], line = int(i) / cols, in_line = std::min(cols, int(panes.size()) - line * cols);
+      const float cw = W / float(cols), ch = room / float(rows);
+      const float left = (W - cw * float(in_line)) / 2 + cw * float(int(i) % cols), gap = several ? 2 * ui : 0;
       float a[4];
-      fit(0, 0, W, H, a);
-      draw_original(a, w, h);
-    } else if (view) {
-      int x, y, pw, ph;
-      platform::SceneView::picture_rect(view->scene().aspect, w, h, x, y, pw, ph);
-      draw_new(x, y, pw, ph, h);
+      fit(left + gap, ch * float(line) + strip, cw - 2 * gap, ch - strip - gap, a);
+      std::string missing;
+      if (k == 2) {
+        if (original.is_open()) draw_original(a, w, h);
+        else missing = "no game files";
+      } else if (k == 0 && view) {
+        int x = int(a[0]), y = int(a[1]), pw = int(a[2]), ph = int(a[3]);
+        if (!several) platform::SceneView::picture_rect(view->scene().aspect, w, h, x, y, pw, ph);
+        draw_new(x, y, pw, ph, h);
+      } else if (k == 1 && other_length > 0) {
+#ifdef AFU_COMPARE_NAME
+        if (several) compare_draw(t, int(a[0]), int(a[1]), int(a[2]), int(a[3]), h, playing);
+        else compare_draw(t, 0, 0, w, h, h, playing);
+#endif
+      } else missing = "this version has no new scene for the film";
+      if (several) small.add(tiny, a[0] + 4 * ui, a[1] - small.size * 1.3f, kNames[k], k == 2 ? 0.6f : 1, k == 2 ? 0.75f : k ? 0.85f : 0.6f, k == 2 ? 1 : k ? 0.4f : 0.2f);
+      if (!missing.empty()) small.add(tiny, a[0] + (a[2] - small.width(missing)) / 2, a[1] + a[3] / 2, missing, 0.6f, 0.65f, 0.75f);
     }
     bg.clear();
     if (!bare && (!playing || scrubbing || SDL_GetTicks() - touched < 2500)) {
@@ -319,11 +386,13 @@ struct Player {
       rect(bg, m, yb, W - m, yb + bh, 0.2f, 0.23f, 0.3f, 1);
       rect(bg, m, yb, m + (W - 2 * m) * float(t / length), yb + bh, 1, 0.6f, 0.2f, 1);
       char b[200];
-      std::snprintf(b, sizeof b, "%s   %.1f / %.1f s   %s%s", films[std::size_t(now)].title.c_str(), t, length,
-                    show == Show::New ? "NEW" : show == Show::Original ? "ORIGINAL" : "NEW | ORIGINAL", muted ? "   muted" : "");
+      std::string shown;
+      for (const int k : panes) shown += (shown.empty() ? "" : "  |  ") + std::string(kNames[k]);
+      std::snprintf(b, sizeof b, "%s   %.1f / %.1f s   %s%s", films[std::size_t(now)].title.c_str(), t, length, shown.c_str(), muted ? "   muted" : "");
       text.add(fg, m, yb - 36 * ui, b, 1, 1, 1);
       small.add(tiny, m, yb + 14 * ui,
-                "Space pause   Left/Right 1 s (Shift: one film picture)   Tab new/original   V side by side   PgUp/PgDn film   M mute   F5 reload   F11 full screen   Esc list",
+                other ? "Space pause   Left/Right 1 s (Shift: one film picture)   1/2/3 or Tab: A/B/C alone   Shift+1/2/3: add or remove   V all   PgUp/PgDn film   M mute   F5 reload   F11 full screen   Esc list"
+                      : "Space pause   Left/Right 1 s (Shift: one film picture)   Tab new/original   V side by side   PgUp/PgDn film   M mute   F5 reload   F11 full screen   Esc list",
                 0.7f, 0.75f, 0.85f);
     }
     if (!message.empty()) small.add(tiny, 12 * ui, 10 * ui, message, 1, 0.4f, 0.3f);
@@ -361,7 +430,7 @@ struct Player {
       if (k == row) rect(bg, m - 10 * ui, y, float(w) - m + 10 * ui, y + row_height() - 4 * ui, 0.16f, 0.3f, 0.52f, 1);
       text.add(fg, m, y + 3 * ui, f.title, 1, 1, 1);
       char b[80];
-      std::snprintf(b, sizeof b, "%s   %.0f s", f.file.c_str(), f.seconds);
+      std::snprintf(b, sizeof b, "%s%s   %.0f s", !other ? "" : f.scene.empty() ? "only B   " : f.in_other ? "A + B   " : "only A   ", f.file.c_str(), f.seconds);
       small.add(tiny, float(w) - m - small.width(b), y + 7 * ui, b, 0.7f, 0.75f, 0.85f);
     }
     std::string foot = "Click or Enter: play   Up/Down: choose   F5: read the folder again   F11: full screen   Esc: quit";
@@ -378,8 +447,8 @@ struct Player {
 
 int main(int argc, char** argv) {
   Player p;
-  std::string film, shot, dump, view = "new", picked;
-  bool bench = false;
+  std::string film, shot, dump, view, picked;
+  bool bench = false, bar = false;
   int width = 1280, height = 800;
   double at = 0;
   const char* bp = SDL_GetBasePath();
@@ -396,6 +465,7 @@ int main(int argc, char** argv) {
     else if (a == "--dump") dump = next();
     else if (a == "--lines") p.lines = std::atoi(next().c_str());
     else if (a == "--bench") bench = true;
+    else if (a == "--bar") bar = true;
     else if (a == "--time") at = std::atof(next().c_str());
     else if (a == "--view") view = next();
     else if (a == "--size") { const std::string s = next(); std::sscanf(s.c_str(), "%dx%d", &width, &height); }
@@ -458,7 +528,16 @@ int main(int argc, char** argv) {
   p.ui = std::max(1.0f, SDL_GetWindowDisplayScale(p.window));
   p.text.make(p.r, 22 * p.ui);
   p.small.make(p.r, 15 * p.ui);
-  p.show = view == "original" ? Show::Original : view == "both" ? Show::Both : Show::New;
+#ifdef AFU_COMPARE_NAME
+  std::string other_root = to_utf8(base / "Enhancements-other");
+#ifdef AFU_COMPARE_ENHANCEMENTS  // the other checkout's own folder
+  if (fs::is_directory(from_utf8(AFU_COMPARE_ENHANCEMENTS), ec)) other_root = AFU_COMPARE_ENHANCEMENTS;
+#endif
+  p.other = compare_start(SDL_GL_GetProcAddress, other_root.c_str());
+  if (!p.other) std::fprintf(stderr, "%s: %s\n", AFU_COMPARE_NAME, compare_message());
+  if (view.empty()) view = "all";
+#endif
+  p.show = view == "original" ? kOriginal : view == "both" ? kNew | kOriginal : view == "all" ? p.all() : view == "other" && p.other ? kOther : kNew;
   p.find_films();
   if (!film.empty()) {
     int k = 0;
@@ -474,18 +553,20 @@ int main(int argc, char** argv) {
     int w, h;
     SDL_GetWindowSizeInPixels(p.window, &w, &h);
     p.playing = false;
-    p.bare = true;
+    p.bare = !bar;
     p.t = std::clamp(at, 0.0, std::max(p.length, 0.0));
     std::vector<std::uint8_t> px;
     if (bench) {
-      double best = 1e9;
+      double best = 1e9, whole = 1e9;
       for (int k = 0; k < 7; ++k) {  // (the time comes two pictures later; short breaks keep the card cool)
+        const Uint64 start = SDL_GetTicksNS();
         p.draw(w, h);
         p.r.read_pixels(0, 0, 0, 1, 1, px);
+        if (k > 2) whole = std::min(whole, double(SDL_GetTicksNS() - start) / 1e6);
         if (k > 2 && p.r.stats().gpu_ms > 0) best = std::min(best, p.r.stats().gpu_ms);
         SDL_Delay(60);
       }
-      std::printf("%dx%d, at most %d lines, %.1f s: %.1f ms\n", w, h, p.lines, p.t, best);
+      std::printf("%dx%d, at most %d lines, %.1f s: %.1f ms (all versions shown, until the picture is there: %.1f ms)\n", w, h, p.lines, p.t, best, whole);
       return 0;
     }
     p.draw(w, h);
@@ -542,8 +623,16 @@ int main(int argc, char** argv) {
           else if (k == SDLK_RIGHT) p.seek(p.t + jump);
           else if (k == SDLK_HOME) p.seek(0);
           else if (k == SDLK_END) p.seek(p.length);
-          else if (k == SDLK_TAB) p.show = p.show == Show::New ? Show::Original : Show::New;
-          else if (k == SDLK_V) p.show = p.show == Show::Both ? Show::New : Show::Both;
+          else if (k == SDLK_TAB) {  // the next version alone
+            unsigned next = p.show == kNew ? kOther : p.show == kOther ? kOriginal : kNew;
+            if (!(next & p.all())) next = kOriginal;
+            p.show = next;
+          } else if (k == SDLK_V) p.show = p.show == p.all() ? kNew : p.all();
+          else if (p.other && e.key.scancode >= SDL_SCANCODE_1 && e.key.scancode <= SDL_SCANCODE_3) {
+            const unsigned one = 1u << (e.key.scancode - SDL_SCANCODE_1);
+            if (!(e.key.mod & SDL_KMOD_SHIFT)) p.show = one;
+            else if (p.show != one) p.show ^= one;
+          }
           else if (k == SDLK_M) { p.muted = !p.muted; p.sync_sound(); }
           else if (k == SDLK_PAGEDOWN) p.open((p.now + 1) % n);
           else if (k == SDLK_PAGEUP) p.open((p.now + n - 1) % n);
@@ -555,7 +644,7 @@ int main(int argc, char** argv) {
               p.ships = {};
               p.ships.scan(p.root);
             }
-            if (p.load_scene()) p.length = p.view->scene().duration;
+            p.load((e.key.mod & SDL_KMOD_SHIFT) != 0);
             p.seek(p.t);
           }
         }
@@ -569,6 +658,9 @@ int main(int argc, char** argv) {
     if (SDL_GetTicksNS() - before < 2000000) SDL_Delay(4);  // (no waiting for the monitor: do not spin)
   }
   p.close();
+#ifdef AFU_COMPARE_NAME
+  compare_stop();
+#endif
   p.r.unload_all();
   if (p.stream) SDL_DestroyAudioStream(p.stream);
   SDL_GL_DestroyContext(context);
