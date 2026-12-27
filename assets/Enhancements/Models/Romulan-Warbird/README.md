@@ -15,9 +15,9 @@ The adapted model keeps Wholock's license. Retain the author, source, license an
 
 ## Files and use
 
-| File | Use | Triangles (LOD0 / 1) | Hull maps |
+| File | Use | Triangles (LOD0 / 1 / 2) | Hull maps |
 | --- | --- | ---: | ---: |
-| cinematic.glb | Real-time cinematics (the viewscreen's warbird and ROMVADE) | 447,012 / 36,030 | 4096 × 4096 |
+| cinematic.glb | Real-time cinematics (the viewscreen's warbird and ROMVADE) | 447,012 / 229,268 / 36,030 | 4096 × 4096 |
 | ship.json | OpenAFU's description. Replaces nothing in battle | | |
 
 There is no battle version. The game's `romulan.3dv` stays in use there.
