@@ -1,0 +1,27 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Neutral Zone Outpost",
+ "faction": "Federation",
+ "class": "Outpost",
+ "replaces": [],
+ "length_m": 264.4,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "emission": {
+  "Lights_Red": 1.0,
+  "Windows": 1.0,
+  "Lamps": 1.0
+ },
+ "cinematic": {
+  "shadows": true,
+  "emission_scale": 1.0
+ }
+}

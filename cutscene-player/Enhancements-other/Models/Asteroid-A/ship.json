@@ -1,0 +1,35 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Asteroid A",
+ "faction": "",
+ "class": "Asteroid",
+ "replaces": [],
+ "length_m": 2.254,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb",
+   "lods": [
+    {
+     "lod": 0,
+     "min_screen": 0.16
+    },
+    {
+     "lod": 1,
+     "min_screen": 0.035
+    },
+    {
+     "lod": 2
+    }
+   ]
+  }
+ },
+ "fit": {
+  "mode": "none"
+ },
+ "cinematic": {
+  "shadows": false,
+  "emission_scale": 1.0
+ }
+}

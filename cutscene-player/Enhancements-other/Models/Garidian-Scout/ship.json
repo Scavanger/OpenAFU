@@ -1,0 +1,30 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  // Modelled from scratch for OpenAFU. See README.md.
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Garidian Scout",
+  "faction": "Garidian",
+  "class": "Scout",
+  "replaces": [],                           // the original game has no tactical model of this craft: cinematics only
+  "length_m": 16.32,
+  "credit": "Made for OpenAFU, modelled from scratch after the original game's viewscreen picture and film.",
+  "variants": {
+    "tactical": {
+      "file": "tactical.glb",
+      "lods": [ { "lod": 0, "min_screen": 0.07 }, { "lod": 1 } ]
+    },
+    "cinematic": {
+      "file": "cinematic.glb",
+      "lods": [ { "lod": 0, "min_screen": 0.12 }, { "lod": 1 } ]
+    }
+  },
+  "fit": { "mode": "none" },
+  "emission": {
+    "Windows_Cockpit": 1.0,
+    "Nacelle_*":       { "strength": 1.0, "pattern": "pulse", "period": 4.0, "min": 0.85 },
+    "Engine_Fwd_*":    1.0
+  },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": true,  "emission_scale": 1.0 }
+}
