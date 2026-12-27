@@ -16,8 +16,8 @@
   ],
   "objects": [
     {"id": "enterprise", "model": "Enterprise-D", "emission": {"Windows_*": 0.6, "Nacelle_*": 0.8, "Bussard_*": 1.2, "Deflector": 1, "Impulse_*": 0.3, "NavLight_*": 0.3, "Strobe": 0.3}},
-    {"id": "warbird", "model": "Garidian-Warbird-B", "emission": {"Windows_*": 0.8, "Nacelle_*": 1.4, "Bussard_*": 1.4}, "ripple": {"size": 0, "length": 120, "period": 1.6}},
-    {"id": "scout", "model": "Garidian-Scout-B", "emission": {"Windows_*": 1.2, "Nacelle_*": 5, "Bussard_*": 5}, "shadows": false},
+    {"id": "warbird", "model": "Garidian-Warbird-Cinematic", "emission": {"Windows_*": 0.8, "Nacelle_*": 1.4, "Bussard_*": 1.4}, "ripple": {"size": 0, "length": 120, "period": 1.6}},
+    {"id": "scout", "model": "Garidian-Scout-Cinematic", "emission": {"Windows_*": 1.2, "Nacelle_*": 5, "Bussard_*": 5}, "shadows": false},
     {"id": "tractor", "position": [-53.0, 82.9, 120], "ray": {"on": "warbird", "to": [0, 0, 0], "to_on": "scout", "soft_end": 8, "colour": [0.02, 0.2, 0.75], "brightness": 0, "width": 5}}
   ],
   "camera": {"position": [0, 0, 0], "orientation": [0, 0, 0, 1], "fov": 29.01, "frame": 1.6, "near": 2, "far": 200000},

@@ -2,7 +2,7 @@
   // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
   "format": "openafu-ship",
   "version": 1,
-  "name": "Garidian-Warbird-B",
+  "name": "Garidian-Warbird-Cinematic",
   "faction": "Garidian",
   "class": "Warbird",
   "replaces": [],  // cinematics only: combat keeps the original model

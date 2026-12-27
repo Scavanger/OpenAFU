@@ -19,8 +19,8 @@
   ],
   "objects": [
     {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "emission": {"Windows_*": 0.2, "Nacelle_*": 0.5, "Bussard_*": 0.8, "Deflector": 0.7, "Impulse_*": 0.1, "NavLight_*": 0, "Strobe": 0}, "position": [0, 0, 0], "orientation": [0, 0, 0, 1]},
-    {"id": "warbird", "model": "Garidian-Warbird-B", "emission": {"Windows_*": 0.12, "Nacelle_*": 1.2, "Bussard_*": 1.2}},
-    {"id": "scout", "model": "Garidian-Scout-B", "emission": {"Windows_*": 1.5, "Nacelle_*": 6, "Bussard_*": 6}},
+    {"id": "warbird", "model": "Garidian-Warbird-Cinematic", "emission": {"Windows_*": 0.12, "Nacelle_*": 1.2, "Bussard_*": 1.2}},
+    {"id": "scout", "model": "Garidian-Scout-Cinematic", "emission": {"Windows_*": 1.5, "Nacelle_*": 6, "Bussard_*": 6}},
     {"id": "tractor", "position": [0, 97, 213], "ray": {"on": "warbird", "to": [0, 0, 0], "to_on": "scout", "soft_end": 16, "colour": [0.02, 0.35, 0.75], "brightness": 0.75, "width": 3.5}},
     {"id": "strike", "position": [0, 0, 0], "flare": {"on": "enterprise", "colour": [0.45, 0.85, 1], "size": 0.0035, "vertical": 0.004, "horizontal": 0.004, "brightness": 0}}
   ],

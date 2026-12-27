@@ -2,7 +2,7 @@
   // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
   "format": "openafu-ship",
   "version": 1,
-  "name": "Garidian-Scout-B",
+  "name": "Garidian-Scout-Cinematic",
   "faction": "Garidian",
   "class": "Scout",
   "replaces": [],  // cinematics only

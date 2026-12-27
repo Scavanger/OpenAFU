@@ -13,7 +13,7 @@
   {"id": "rim", "type": "directional", "direction": [-0.287, -0.575, 0.766], "colour": [0.5, 0.68, 1], "intensity": 0.6}
  ],
  "objects": [
-  {"id": "ship", "model": "Garidian-Warbird-B", "variant": "cinematic", "emission": {}}
+  {"id": "ship", "model": "Garidian-Warbird-Cinematic", "variant": "cinematic", "emission": {}}
  ],
  "camera": {"position": [180.845, 74.419, 1538.622], "target": [-3.675, 12.176, -0.157], "fov": 22.878, "near": 7.8, "far": 2000000},
  "tracks": [
