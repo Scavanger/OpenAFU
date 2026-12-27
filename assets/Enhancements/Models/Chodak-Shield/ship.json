@@ -1,0 +1,15 @@
+{
+  // OpenAFU ship description. Patches of the Chodak dreadnought's shield, lit where a shot strikes. Place it exactly at the ship.
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Chodak Shield",
+  "faction": "Chodak",
+  "class": "Shield",
+  "replaces": [],
+  "length_m": 645.4,
+  "credit": "Drawn from scratch for OpenAFU.",
+  "variants": { "cinematic": { "file": "cinematic.glb", "lods": [ { "lod": 0 } ] } },
+  "fit": { "mode": "original_length" },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": false, "emission_scale": 1.0 }
+}
