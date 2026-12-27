@@ -11,12 +11,13 @@ The adapted model keeps Wholock's license. Retain the author, source, license an
 - Wholock's green paint kept, a little purer and brighter to match the game. The dark panel on the face is now hull green.
 - Textures resampled to 4K (without AI) and given fine hull plating, with normal and roughness maps derived from them.
 - Engines blue-cyan with a small green side panel, as on the game's viewscreen and in ROMVADE.FVF. Windows fewer and dimmer.
+- In the detailed level, the inner faces of the wings and both engines have new hull plates, pipes and fittings, and a recessed grille with slats and ribs; the sides and back of the head have new hull plates cut from the supplied surface, and its window bands have new pictures with frames. All of these are made from formulas for OpenAFU, in this ship's own green and glow (`Animation-Handover/Garidian-Warbird/Tools/Inner-wing`: `romulan_textures.py`, then `inner_wing.py` with this model as the input). The outline, size and attachment points are unchanged.
 
 ## Files and use
 
 | File | Use | Triangles (LOD0 / 1) | Hull maps |
 | --- | --- | ---: | ---: |
-| cinematic.glb | Real-time cinematics (the viewscreen's warbird and ROMVADE) | 124,412 / 36,030 | 4096 × 4096 |
+| cinematic.glb | Real-time cinematics (the viewscreen's warbird and ROMVADE) | 447,012 / 36,030 | 4096 × 4096 |
 | ship.json | OpenAFU's description. Replaces nothing in battle | | |
 
 There is no battle version. The game's `romulan.3dv` stays in use there.
