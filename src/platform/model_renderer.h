@@ -153,6 +153,9 @@ class ModelRenderer {
     std::map<std::string, float> emission;  // more levels by group pattern (cinematic tracks)
     float emission_scale = 1;
     bool shadows = true;                  // casts shadows
+    float opacity = 1;                    // of the whole model (render_hdr only)
+    float ripple = 0;                     // waves over its picture, as through running water: how far they push it (metres; render_hdr only)
+    float ripple_length = 0, ripple_period = 0;  // from crest to crest (metres), and the seconds until the next one comes by
   };
   void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
   void add(const Instance& instance);

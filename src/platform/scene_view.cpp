@@ -269,6 +269,11 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
     in.time = t;
     in.emission = o.emission;
     in.lod = lod;
+    in.opacity = o.opacity;
+    in.shadows = o.shadows;
+    in.ripple = o.ripple.size;
+    in.ripple_length = o.ripple.length;
+    in.ripple_period = o.ripple.period;
     const enhance::ModelAsset* a = r.asset(in.model);
     if (a && !o.animation.empty())
       for (std::size_t k = 0; k < a->animations.size(); ++k)

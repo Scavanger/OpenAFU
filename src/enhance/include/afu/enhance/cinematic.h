@@ -113,7 +113,9 @@ struct SceneObject {
   SceneRay ray;
   SceneBackdrop backdrop;
   SceneText text;
-  float opacity = 1;             // backdrops and texts
+  float opacity = 1;             // of models, backdrops and texts
+  bool shadows = true;           // models: casts shadows (where a light has them)
+  struct Ripple { float size = 0, length = 90, period = 1.6f; } ripple;  // models: waves running in over its picture (metres, seconds)
 };
 
 struct SceneLight {

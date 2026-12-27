@@ -1093,7 +1093,8 @@ static int session(int argc, char** argv) {
         if (g.log) { std::fprintf(g.log, "%s\n", t.c_str()); std::fflush(g.log); }
       });
       if (g.log) std::fprintf(g.log, "%s\n", g.display.models_summary().c_str());
-      if (new_title()) g.display.expect_film("title.fvf");  // read from now on: it needs a few seconds
+      if (new_title())  // read from now on: it needs a few seconds (the teaser's ships include the title's; without a new teaser the title's own)
+        for (const char* f : {"teaser.fvf", "title.fvf"}) g.display.expect_film(f);
       // the ship models and the sky onto the card now, before the game begins (a loading picture meanwhile)
       g.display.prepare_models("PREPARING ENHANCEMENTS");
     }
@@ -1212,9 +1213,10 @@ static int session(int argc, char** argv) {
   // The original then goes to the bridge (main/shiploop.cpp 0x1319a), which is not native yet: the away
   // screen follows instead.
   auto run_startup = [&] {
-    // the new title sequence goes onto the card while the legal text stands still, or when the text is skipped,
-    // so that no black pause comes before it
+    // the new teaser and title sequence go onto the card while the legal text stands still, or when the text is
+    // skipped, so that no black pause comes before them
     bool title_ready = !new_title();
+    auto prepare_opening = [&] { return g.display.prepare_film("teaser.fvf") && g.display.prepare_film("title.fvf"); };
     const int file = r.bank->load("legaleze.spr");
     if (file >= 0) {
       Room show;
@@ -1315,7 +1317,7 @@ static int session(int argc, char** argv) {
         if (set1 || !new_card || !g.display.show_still("legaleze.spr", double(done) / 72.8)) g.display.present(out.data(), 640, 480);
         if (!title_ready && !set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped)) {
           const Uint64 before = SDL_GetTicks();
-          title_ready = g.display.prepare_film("title.fvf");
+          title_ready = prepare_opening();
           t0 += SDL_GetTicks() - before;  // the legal text stays that much longer
         }
         SDL_Delay(5);
@@ -1325,7 +1327,7 @@ static int session(int argc, char** argv) {
       std::memcpy(&snd, &show.actors[0].s[afu::sprite::spr::kSound], 4);
       if (snd && sounds) sounds->free(snd);  // the music stops with the picture
       while (running && !title_ready) {
-        title_ready = g.display.prepare_film("title.fvf");
+        title_ready = prepare_opening();
         if (!title_ready) SDL_Delay(5);
         SDL_PumpEvents();
       }

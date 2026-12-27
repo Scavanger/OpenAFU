@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) and the Enterprise blocking its tractor beam (`tracbloc.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) the Enterprise blocking its tractor beam (`tracbloc.json`) and the space shots of the teaser (`teaser.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -61,6 +61,17 @@ The Enterprise comes between the warbird and the scout: from picture 196 to 229 
 The scout must therefore be further off than the Enterprise. 3,300 m fits the way from the spot of light to the scout, and there it needs a scale of about 3 to look as large as in the film.
 How the scout lies cannot be told from the film's few points. In the second shot it is turned by 38 degrees, so that a glowing engine shows, and `scout_light` lights it from the camera's side.
 The beam's root differs between the shots, because the film's does. The blue light over the Enterprise's stern and the lights in the warbird are tracks that ride with the ships.
+
+`teaser` keeps the film's own pictures for the crew ("Shots" below) and draws its five space shots anew. In all of them the camera stands at the origin and only turns, as
+measured from the stars. In the first (pictures 0 to 315) it does not turn at all: the Enterprise comes straight at it, some 64 m closer in each picture at first and 14 m at the end, and passes over it. The stars run
+together behind the ship, so the camera flies ahead of it. The film mixes stars that stand still with fast ones; ours all move, the near ones faster.
+In the second (471 to 651) the scout passes and the camera whips round after it. Between pictures 554 and 574 no star can be followed, so the turn there
+was fitted to the length and direction of the star streaks: up to 14 degrees a picture, most of it a roll. The ship is out of the picture then (`visible`).
+In the third (742 to 844) the camera follows the scout.
+In the fourth (1126 to 1274) the warbird decloaks behind the scout (`opacity` from picture 1146 to 1249, with waves running over it, `ripple`, strongest from 1206 to 1232). Its attitude is a compromise: the film ship's engines
+stand at another angle to its head than our model's (as in `tracbloc`), so the head sits about eight points too far left when the engine fits.
+In the fifth (1435 to 1563) the warbird's outline fits throughout. The scout is placed 960 m away, a guess from its size. The Enterprise's saucer was fitted by its rim alone, which many distances fit;
+the camera is 157 m below the ship.
 
 ## Coordinates and units
 
@@ -124,6 +135,13 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `rotation`: yaw (about +Y), pitch (about +X), roll (about +Z) in degrees, applied roll first.
   `orientation`: a quaternion `[x, y, z, w]` instead.
 - `emission`: levels per group pattern, multiplying `ship.json`'s (§13 of the asset contract).
+- `opacity` of a model (1 at first, mostly tracked): below 1 the whole ship is see-through, for one that cloaks. The stars and whatever stands behind it show
+  through its nearest surface, but not its own inside. Its lights fade with it. At 0 it is not drawn. Beams and flares count it as solid as soon as it is drawn.
+- `"ripple": { "size": 0, "length": 90, "period": 1.6 }` of a model: waves over its picture, as through running water, for a cloak going up or down. `size` (metres
+  at the ship's middle, tracked as `<object>.ripple`) is how far they push the picture, `length` the way from crest to crest, `period` the seconds until the next
+  one comes by; they run in towards the ship's middle. The ship is drawn by itself and laid over the scene, so the stars and other ships stay still. All of it
+  counts as being as far away as its middle: nothing should fly between its parts while `size` is above 0.
+- `"shadows": false`: this model casts no shadow, neither on others nor on itself.
 - `planet.texture`: an equirectangular PNG or JPEG in `Enhancements/Environments` (longitude
   across, north at the top). Without one, `colour` is used.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
@@ -196,7 +214,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness`, `colour` (3) (flares, rays; texts: `colour` only), `to` (3) (flares, rays), `width`, `start`, `end`, `soft_start`, `soft_end` (rays), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness`, `colour` (3) (flares, rays; texts: `colour` only), `to` (3) (flares, rays), `width`, `start`, `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |

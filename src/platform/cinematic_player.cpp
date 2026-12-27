@@ -77,6 +77,7 @@ void Cinematics::expect(const std::string& film, int cap) {
 bool Cinematics::load_scene(const std::string& film, const enhance::CinematicScene& scene, int cap, SceneView& view) {
   if (reader_.joinable()) reader_.join();
   if (texture_cap_ != cap) {
+    drop_prepared();
     renderer_->unload_all();
     on_card_.clear();
     texture_cap_ = cap;
@@ -106,14 +107,13 @@ bool Cinematics::load_scene(const std::string& film, const enhance::CinematicSce
 
 bool Cinematics::prepare(const std::string& film, const Screen& screen, const Options& options) {
   if (reader_.joinable() && !read_done_) return false;
-  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) return true;
+  if (prepared_.count(film) && texture_cap_ == options.texture_cap) return true;
   const std::string path = library_.for_film(film);
   enhance::CinematicScene scene;
   std::vector<std::string> notes;
   std::string err;
   if (path.empty() || !enhance::read_cinematic(path, scene, notes, err) || !ensure_renderer()) return true;  // (play() says why)
   const Uint64 t0 = SDL_GetTicks();
-  drop_prepared();
   auto view = std::make_unique<SceneView>();
   if (!load_scene(film, scene, options.texture_cap, *view)) return true;
   // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
@@ -126,8 +126,7 @@ bool Cinematics::prepare(const std::string& film, const Screen& screen, const Op
     SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
     view->draw(*renderer_, scene.duration * (k + 0.5) / 12, target, x, h - y - ph, pw, ph, q, options.shadows);
   }
-  prepared_ = std::move(view);
-  prepared_film_ = film;
+  prepared_[film] = std::move(view);
   say(film + ": prepared in " + std::to_string(SDL_GetTicks() - t0) + " ms");
   return true;
 }
@@ -177,9 +176,8 @@ void Cinematics::end_still() {
 }
 
 void Cinematics::drop_prepared() {
-  if (prepared_) prepared_->unload(*renderer_);
-  prepared_.reset();
-  prepared_film_.clear();
+  for (auto& [film, view] : prepared_) view->unload(*renderer_);
+  prepared_.clear();
 }
 
 FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
@@ -207,14 +205,14 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   screen.end();
   const Uint64 t0 = SDL_GetTicks();
   std::unique_ptr<SceneView> loaded;
-  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) {
-    loaded = std::move(prepared_);
+  if (const auto it = prepared_.find(film); it != prepared_.end() && texture_cap_ == options.texture_cap) {
+    loaded = std::move(it->second);
+    prepared_.erase(it);
   } else {
     drop_prepared();
     loaded = std::make_unique<SceneView>();
     if (!load_scene(film, scene, options.texture_cap, *loaded)) return result;
   }
-  prepared_film_.clear();
   SceneView& view = *loaded;
   if (reel.is_open()) view.set_film(&reel);
 

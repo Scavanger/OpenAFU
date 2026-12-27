@@ -358,6 +358,28 @@ static void film_shot_tests() {
   CHECK(!parse_cinematic(j, sc, warn, err));
   CHECK(Json::parse(R"({"duration": 5, "shots": [{"id": "a"}]})", j, err));
   CHECK(parse_cinematic(j, sc, warn, err) && !sc.shows_film());
+
+  // a ship that decloaks, and one that casts no shadow
+  warn.clear();
+  SceneState st;
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird"}, {"id":"scout","model":"Garidian-Scout","shadows":false}],
+    "tracks": [{"target":"bird.opacity","keys":[[1,0],[3,1]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  CHECK(sc.objects[0].shadows && !sc.objects[1].shadows);
+  evaluate(sc, 0, st);
+  CHECK(st.objects[0].opacity == 0 && st.objects[1].opacity == 1);
+  evaluate(sc, 2, st);
+  CHECK(near(st.objects[0].opacity, 0.5f));
+  evaluate(sc, 4, st);
+  CHECK(st.objects[0].opacity == 1);
+
+  // waves over a model's picture
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird","ripple":{"length":120,"period":2}}, {"id":"scout","model":"Garidian-Scout"}],
+    "tracks": [{"target":"bird.ripple","keys":[[0,0],[2,6],[4,0]]}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err) && warn.empty());
+  evaluate(sc, 1, st);
+  CHECK(near(st.objects[0].ripple.size, 3) && st.objects[0].ripple.length == 120 && st.objects[0].ripple.period == 2 && st.objects[1].ripple.size == 0);
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird","ripple":{"length":0}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
 }
 
 static void title_tests() {

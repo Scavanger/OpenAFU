@@ -278,6 +278,7 @@ uniform float u_exposure;
 uniform float u_glint;          // (tactical glow) reflected light above this glows too
 uniform bool u_game_depth;
 uniform float u_depth_scale;
+uniform float u_opacity;        // of the whole model (a ship that cloaks)
 uniform int u_debug;
 uniform vec3 u_lodcol;
 in vec3 v_wpos;
@@ -441,7 +442,7 @@ void main() {
   else if (u_debug == 7) c = u_lodcol * (0.35 + 0.65 * max(dot(n, normalize(vec3(0.3, 0.8, 0.5))), 0.0));
   bool raw = u_debug >= 1 && u_debug <= 5;
 
-  float alpha = m_alpha == 2 ? base.a : 1.0;
+  float alpha = (m_alpha == 2 ? base.a : 1.0) * u_opacity;
   // the glow: what the surface gives off, and only the brightest glints of reflected light
   o_glow = vec4(raw ? vec3(0.0) : (max(emis, 0.0) + max(c - emis - vec3(u_glint), 0.0)) * u_exposure, alpha);
   if (u_out == 1) {
@@ -514,6 +515,23 @@ void main() {  // 3x3 tent, added to the larger level
   vec3 o = s(vec2(-1, -1)) + 2.0 * s(vec2(0, -1)) + s(vec2(1, -1)) + 2.0 * s(vec2(-1, 0)) + 4.0 * s(vec2(0, 0)) + 2.0 * s(vec2(1, 0)) +
            s(vec2(-1, 1)) + 2.0 * s(vec2(0, 1)) + s(vec2(1, 1));
   o_col = vec4(o / 16.0, 1.0);
+})";
+
+// A ship drawn by itself, seen as through running water, over the scene (a cloak going up or down).
+const char* kRippleFs = R"(
+uniform sampler2D u_ship;       // premultiplied
+uniform vec2 u_centre;          // the middle of the waves, pixels
+uniform float u_size, u_length; // pixels
+uniform float u_turns;          // waves gone by
+uniform float u_opacity, u_depth;
+out vec4 o_col;
+void main() {
+  float a = (length(gl_FragCoord.xy - u_centre) / u_length + u_turns) * 6.2831853;
+  vec2 off = u_size * vec2(0.6 * sin(a + 1.3), sin(a));
+  vec4 c = texture(u_ship, (gl_FragCoord.xy + off) / vec2(textureSize(u_ship, 0))) * u_opacity;
+  if (c.a <= 0.002) discard;
+  o_col = c;
+  gl_FragDepth = u_depth;
 })";
 
 const char* kCompositeFs = R"(
@@ -1124,6 +1142,7 @@ struct DrawItem {
   bool flip = false;
   int lod = 0;
   bool shadows = true;
+  float opacity = 1;
 };
 
 void frustum_planes(const Mat4& vp, float planes[6][4]) {
@@ -1540,6 +1559,42 @@ struct ModelRenderer::Impl {
     return gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   }
 
+  // a picture of one ship by itself, as large as the scene
+  bool layer_target(int w, int h, int samples) {
+    if (w == layer_w && h == layer_h && samples == layer_samples && layer_fb) return true;
+    drop_layer();
+    gl.GenFramebuffers(1, &layer_fb);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, layer_fb);
+    const GLenum formats[2] = {GL_RGBA16F, GL_DEPTH_COMPONENT32F}, places[2] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
+    for (int i = 0; i < 2; ++i) {
+      gl.GenRenderbuffers(1, &layer_buffers[i]);
+      gl.BindRenderbuffer(GL_RENDERBUFFER, layer_buffers[i]);
+      if (samples > 1) gl.RenderbufferStorageMultisample(GL_RENDERBUFFER, samples, formats[i], w, h);
+      else gl.RenderbufferStorage(GL_RENDERBUFFER, formats[i], w, h);
+      gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, places[i], GL_RENDERBUFFER, layer_buffers[i]);
+    }
+    bool ok = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    gl.GenFramebuffers(1, &layer_resolve_fb);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, layer_resolve_fb);
+    layer_tex = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false, false);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer_tex, 0);
+    ok = ok && gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (!ok) { drop_layer(); return false; }
+    layer_w = w, layer_h = h, layer_samples = samples;
+    return true;
+  }
+  void drop_layer() {
+    if (!layer_fb) return;
+    gl.DeleteFramebuffers(1, &layer_fb); gl.DeleteFramebuffers(1, &layer_resolve_fb);
+    for (GLuint& b : layer_buffers) { gl.DeleteRenderbuffers(1, &b); b = 0; }
+    gl.DeleteTextures(1, &layer_tex);
+    layer_fb = layer_resolve_fb = layer_tex = 0;
+    layer_w = layer_h = layer_samples = 0;
+  }
+  GLuint layer_fb = 0, layer_resolve_fb = 0, layer_buffers[2] = {}, layer_tex = 0;
+  int layer_w = 0, layer_h = 0, layer_samples = 0;
+  Prog ripple;
+
   bool shadow_target(int size) {
     if (size == shadow_size && shadow_fb) return true;
     if (shadow_fb) { gl.DeleteFramebuffers(1, &shadow_fb); gl.DeleteTextures(1, &shadow_tex); }
@@ -1584,7 +1639,7 @@ bool ModelRenderer::init(std::string& error) {
   struct Source { Prog* p; const char* vs; const char* fs; };
   const Source progs[] = {
       {&P.model, kModelVs, kModelFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
-      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs}, {&P.ray, kRayVs, kRayFs}, {&P.sides, kSidesVs, kSidesFs},
+      {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.ripple, kFullVs, kRippleFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs}, {&P.ray, kRayVs, kRayFs}, {&P.sides, kSidesVs, kSidesFs},
       {&P.planet, kPlanetVs, kPlanetFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
@@ -1797,6 +1852,9 @@ namespace {
 // Everything of one frame to draw, worked out once for the shadow and the colour pass.
 struct FrameItems {
   std::vector<DrawItem> opaque, blend;
+  std::vector<DrawItem> faint;  // the solid parts of models that are see-through as a whole
+  struct Rippled { const ModelRenderer::Instance* ship; std::vector<DrawItem> solid, blend; };
+  std::vector<Rippled> rippled;  // models seen as through running water, each drawn by itself
   Vec3 shadow_centre;
   float shadow_radius = 0;
   bool any_shadow = false;
@@ -1835,6 +1893,9 @@ static void gather(ModelRenderer::Impl& P, const RenderQuality& q, FrameItems& i
   Vec3 smin{1e30f, 1e30f, 1e30f}, smax{-1e30f, -1e30f, -1e30f};
   std::vector<Mat4> pose;
   for (const ModelRenderer::Instance& in : P.instances) {
+    if (in.opacity <= 0) continue;
+    const bool ripples = in.ripple > 0 && in.ripple_length > 0;
+    if (ripples) items.rippled.push_back({&in, {}, {}});
     const GpuModel& g = *P.models[std::size_t(in.model)];
     const enhance::ModelAsset& a = *g.asset;
     const int lod = choose_lod(g, in, P.cam, q.lod_bias);
@@ -1869,6 +1930,7 @@ static void gather(ModelRenderer::Impl& P, const RenderQuality& q, FrameItems& i
         it.flip = det < 0;
         it.lod = lod;
         it.shadows = in.shadows;
+        it.opacity = ripples ? 1.0f : std::min(1.0f, in.opacity);
         const Vec3 vpos = P.cam.view.point(c);
         it.depth = -vpos.z;
         // emission: the material's colour x strength x the group's level
@@ -1883,7 +1945,9 @@ static void gather(ModelRenderer::Impl& P, const RenderQuality& q, FrameItems& i
           level *= in.emission_scale * q.emission_scale * (q.emission ? 1.0f : 0.0f);
           it.emission = Vec3{mat->emissive[0] * col[0], mat->emissive[1] * col[1], mat->emissive[2] * col[2]} * (mat->emissive_strength * level);
         }
-        (mat && mat->alpha == enhance::AlphaMode::Blend ? items.blend : items.opaque).push_back(it);
+        const bool glass = mat && mat->alpha == enhance::AlphaMode::Blend;
+        if (ripples) (glass ? items.rippled.back().blend : items.rippled.back().solid).push_back(it);
+        else (glass ? items.blend : it.opacity < 1 ? items.faint : items.opaque).push_back(it);
       }
     }
     // attachment gizmos and bounds (developer views)
@@ -1926,7 +1990,9 @@ static void gather(ModelRenderer::Impl& P, const RenderQuality& q, FrameItems& i
     items.shadow_centre = (smin + smax) * 0.5f;
     items.shadow_radius = enhance::length(smax - smin) * 0.5f;
   }
-  std::sort(items.blend.begin(), items.blend.end(), [](const DrawItem& x, const DrawItem& y) { return x.depth > y.depth; });
+  auto far_first = [](const DrawItem& x, const DrawItem& y) { return x.depth > y.depth; };
+  std::sort(items.blend.begin(), items.blend.end(), far_first);
+  for (auto& r : items.rippled) std::sort(r.blend.begin(), r.blend.end(), far_first);
 }
 
 static void bind_texture(int unit, GLuint t) {
@@ -1976,6 +2042,7 @@ static void draw_items(ModelRenderer::Impl& P, const std::vector<DrawItem>& item
     gl.Uniform1f(pr["m_cutoff"], m.alpha_cutoff);
     gl.Uniform1i(pr["m_alpha"], m.alpha == enhance::AlphaMode::Mask ? 1 : m.alpha == enhance::AlphaMode::Blend ? 2 : 0);
     gl.Uniform1i(pr["m_unlit"], m.unlit ? 1 : 0);
+    gl.Uniform1f(pr["u_opacity"], it.opacity);
     set3(pr["m_emis"], it.emission);
     static const float lodcol[4][3] = {{0.3f, 1, 0.4f}, {1, 0.9f, 0.2f}, {1, 0.45f, 0.15f}, {1, 0.2f, 0.6f}};
     gl.Uniform3f(pr["u_lodcol"], lodcol[std::min(it.lod, 3)][0], lodcol[std::min(it.lod, 3)][1], lodcol[std::min(it.lod, 3)][2]);
@@ -2136,7 +2203,10 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
   const bool shadows = q.shadows && sun && sun->shadows && items.any_shadow && debug.view == 0;
   if (shadows) {
     // casters: the visible opaque parts (parts outside the view do not cast into it; enough for ships)
-    render_shadow(P, items, *sun, std::max(256, q.shadow_size), items.opaque);
+    std::vector<DrawItem> casters = items.opaque;
+    casters.insert(casters.end(), items.faint.begin(), items.faint.end());
+    for (const auto& r : items.rippled) casters.insert(casters.end(), r.solid.begin(), r.solid.end());
+    render_shadow(P, items, *sun, std::max(256, q.shadow_size), casters);
   } else P.shadow_ready = false;
 
   // the scene into the HDR target
@@ -2289,6 +2359,25 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
   model_uniforms(P, q, 0, int(q.tone_map), q.exposure * P.env.exposure, shadows, false, 1, debug);
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_LINE);
   draw_items(P, items.opaque, false, stats_, debug);
+  for (auto& r : items.rippled) {
+    if (P.layer_target(w, h, samples)) continue;
+    for (DrawItem& it : r.solid) it.opacity = std::min(1.0f, r.ship->opacity);  // (no room on the card: without the waves)
+    for (DrawItem& it : r.blend) it.opacity = std::min(1.0f, r.ship->opacity);
+    items.faint.insert(items.faint.end(), r.solid.begin(), r.solid.end());
+    items.blend.insert(items.blend.end(), r.blend.begin(), r.blend.end());
+    r.ship = nullptr;
+  }
+  gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+  if (!items.faint.empty()) {
+    // depth first, so that the stars show through the nearest surface and not the ship's own inside
+    gl.ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    draw_items(P, items.faint, false, stats_, debug);
+    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.Enable(GL_BLEND);
+    gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    draw_items(P, items.faint, true, stats_, debug);
+    gl.Disable(GL_BLEND);
+  }
   if (!items.blend.empty()) {
     gl.Enable(GL_BLEND);
     gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -2298,6 +2387,44 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.Disable(GL_BLEND);
   }
   if (debug.wireframe) gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  for (const auto& r : items.rippled) {
+    if (!r.ship || r.solid.size() + r.blend.size() == 0) continue;
+    const Vec3 mid = r.ship->world.point({0, 0, 0});
+    const Mat4 m = P.cam.projection * P.cam.view;
+    float c[4];
+    for (int k = 0; k < 4; ++k) c[k] = m.at(k, 0) * mid.x + m.at(k, 1) * mid.y + m.at(k, 2) * mid.z + m.at(k, 3);
+    const float ahead = std::max(c[3], 1.0f), metre = P.cam.projection.at(1, 1) * 0.5f * float(h) / ahead;  // pixels at the ship's middle
+    gl.BindFramebuffer(GL_FRAMEBUFFER, P.layer_fb);
+    gl.ClearColor(0, 0, 0, 0);
+    gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gl.UseProgram(P.model.id);
+    draw_items(P, r.solid, false, stats_, debug);
+    gl.Enable(GL_BLEND);
+    if (!r.blend.empty()) {
+      gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      gl.DepthMask(GL_FALSE);
+      draw_items(P, r.blend, true, stats_, debug);
+      gl.DepthMask(GL_TRUE);
+    }
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, P.layer_fb);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, P.layer_resolve_fb);
+    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+    gl.UseProgram(P.ripple.id);
+    gl.Uniform1i(P.ripple["u_ship"], 0);
+    bind_texture(0, P.layer_tex);
+    gl.Uniform2f(P.ripple["u_centre"], (c[0] / ahead * 0.5f + 0.5f) * float(w), (c[1] / ahead * 0.5f + 0.5f) * float(h));
+    gl.Uniform1f(P.ripple["u_size"], r.ship->ripple * metre);
+    gl.Uniform1f(P.ripple["u_length"], std::max(1.0f, r.ship->ripple_length * metre));
+    gl.Uniform1f(P.ripple["u_turns"], r.ship->ripple_period > 0 ? float(std::fmod(r.ship->time / r.ship->ripple_period, 1.0)) : 0.0f);
+    gl.Uniform1f(P.ripple["u_opacity"], std::min(1.0f, r.ship->opacity));
+    gl.Uniform1f(P.ripple["u_depth"], std::clamp(c[2] / ahead * 0.5f + 0.5f, 0.0f, 1.0f));  // the ship's middle hides and is hidden
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.Disable(GL_CULL_FACE);
+    gl.BindVertexArray(P.empty_vao);
+    gl.DrawArrays(GL_TRIANGLES, 0, 3);
+    gl.Disable(GL_BLEND);
+  }
   auto draw_flare = [&](const RenderFlare& f) {
     const Mat4 m = P.cam.projection * P.cam.view;
     float c[4], e[4];

@@ -55,7 +55,7 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
                                   "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth",
-                                  "width", "start", "end", "soft_start", "soft_end"};
+                                  "width", "start", "end", "soft_start", "soft_end", "ripple"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -115,6 +115,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   else if (prop == "soft_start") o.ray.soft_start = v[0];
   else if (prop == "soft_end") o.ray.soft_end = v[0];
   else if (prop == "opacity") o.opacity = v[0];
+  else if (prop == "ripple") o.ripple.size = v[0];
   else if (prop == "depth") o.text.depth = v[0];
   else if (prop == "progress") o.backdrop.progress = v[0];
   else if (prop == "sun") o.backdrop.sun = v3();
@@ -337,6 +338,13 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     else read_vec3(o["scale"], so.scale);
     so.visible = o.flag("visible", true);
     so.opacity = float(o.num("opacity", 1));
+    so.shadows = o.flag("shadows", true);
+    if (const Json& r = o["ripple"]; r.is_object()) {
+      so.ripple.size = float(r.num("size", 0));
+      so.ripple.length = float(r.num("length", so.ripple.length));
+      so.ripple.period = float(r.num("period", so.ripple.period));
+      if (so.ripple.length <= 0 || so.ripple.period <= 0) { error = "object \"" + so.id + "\": a ripple's \"length\" and \"period\" must be above 0"; return false; }
+    }
     so.animation = o.str("animation");
     so.animation_speed = float(o.num("animation_speed", 1));
     so.animation_loop = o.flag("animation_loop", true);
