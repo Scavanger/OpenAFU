@@ -62,6 +62,12 @@ The scout must therefore be further off than the Enterprise. 3,300 m fits the wa
 How the scout lies cannot be told from the film's few points. In the second shot it is turned by 38 degrees, so that a glowing engine shows, and `scout_light` lights it from the camera's side.
 The beam's root differs between the shots, because the film's does. The blue light over the Enterprise's stern and the lights in the warbird are tracks that ride with the ships.
 
+`romvade` has four shots, with cuts at 14.5, 28 and 35.53 s. In the first the camera stands at the origin of the scene and turns by some 150 degrees, measured from the stars (pictures 52 to 216); the ships'
+tracks are relative to it. Five warbirds fly past: each one's place was fitted to its extents in the film, mostly within 3 points, with one attitude for all. Which ship before the turn is which after it is a guess, as all but
+the near one leave the picture in between. In the second the film shows no ships; the two that curve over the outpost are ours, and the guns hit them: `head0`, `head1`, `torp0` to `torp7`, `hit0` to `hit7`
+(in the ship's frame), `boom0` to `boom7` and the light `blaze` were worked out from the ships' tracks and hulls and must be found again if a track changes. The third is one shot without a cut, as in the film: the near warbird was fitted to its outline and its engines, the far one to its extents. The film's phasers leave the head lower down
+than ours, which start at its middle; their times are the film's.
+
 `teaser` keeps the film's own pictures for the crew ("Shots" below) and draws its five space shots anew. In all of them the camera stands at the origin and only turns, as
 measured from the stars. In the first (pictures 0 to 315) it does not turn at all: the Enterprise comes straight at it, some 64 m closer in each picture at first and 14 m at the end, and passes over it. The stars run
 together behind the ship, so the camera flies ahead of it. The film mixes stars that stand still with fast ones; ours all move, the near ones faster.
