@@ -73,6 +73,7 @@ measured from the stars. In the first (pictures 0 to 315) it does not turn at al
 together behind the ship, so the camera flies ahead of it. The film mixes stars that stand still with fast ones; ours all move, the near ones faster.
 In the second (471 to 651) the scout passes and the camera whips round after it. Between pictures 554 and 574 no star can be followed, so the turn there
 was fitted to the length and direction of the star streaks: up to 14 degrees a picture, most of it a roll. The ship is out of the picture then (`visible`).
+The scout's track there is one smooth path fitted to the whole shot, at an almost even speed with the nose along the path. It is not fitted picture by picture: far away the film ship is only a few pixels wide, and following those made it tip and drift.
 In the third (742 to 844) the camera follows the scout.
 In the fourth (1126 to 1274) the warbird decloaks behind the scout (`opacity` from picture 1146 to 1249, with waves running over it, `ripple`, strongest from 1206 to 1232). Its attitude is a compromise: the film ship's engines
 stand at another angle to its head than our model's (as in `tracbloc`), so the head sits about eight points too far left when the engine fits.
