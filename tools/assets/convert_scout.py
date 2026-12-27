@@ -4,7 +4,7 @@
 #   python convert_scout.py <scout.stl> <out cinematic.glb>
 #
 # The source is a model for 3D printing: one closed skin without colours or a map. This gives it soft normals with
-# hard edges, a map, light and shade in its corners (vertex colours), the Garidian paint of the original films and
+# hard edges, a map, light and shade in its corners (vertex colours), the paint of OpenAFU's own Garidian scout and
 # glowing engines. It is flattened and shortened to the film ship's proportions, and gets the thin bow over the
 # neck and the two prongs under the tail which the film ship has. Places below are in the STL's own units.
 import io, json, struct, sys
@@ -19,6 +19,9 @@ WIDTH = 40.2                           # metres
 SHAPE = np.array([1, .65, .78])        # height and length against the width, fitted to the films
 MID = np.array([0, 0, -1.2])           # metres: the middle of the length, prongs included
 NACELLE = 35.1                         # the nacelles' middle, sideways
+L_CHART = int(WIDTH / 2 * PX) + 26     # where the second chart of the map begins
+STAR = -.25                            # metres: the middle of the painted star along the ship
+RAYS = [(11.8, 1.35), (13.4, -.8), (13.5, -3.3), (12.8, -5.7), (11.4, -8.0), (9.0, -9.9), (6.1, -11.0)]  # metres from there to the rays' tips
 
 
 def read_stl(path):  # -> triangles: x port, y up, z forward, the middle of the bounds at 0
@@ -206,39 +209,56 @@ def main():
         low[box] = np.where(here[box], nd.grey_closing(h, size=(33, 33)) - h, 0)
     groove = np.clip((low - .012) / .05, 0, 1)
 
-    beige, pale, slate = np.array([142, 130, 112.]), np.array([176, 166, 146.]), np.array([66, 65, 64.])
-    wine, dark = np.array([96, 24, 40.]), np.array([34, 34, 37.])
+    beige, tan, slate = np.array([140, 128, 105.]), np.array([174, 149, 101.]), np.array([66, 65, 64.])
+    wine = np.array([95, 18, 30.])
     body = x < 32.4
+    xm, zm = np.abs(at[..., 0]), at[..., 2]   # metres
+    hull = np.isin(wide, (0, 1, 4))
 
-    # the wine-red burst round the wings' root, with rays along the wings
-    r = np.zeros((SIZE, SIZE), np.float32)
-    lengths = [25, 15, 29, 19, 27, 14, 24, 17, 21, 13]
-    for i, l in enumerate(lengths):
-        a = np.radians(13 - i * 6.2)
-        dx, dz = x - 2, z - 7
-        along, across = dx * np.cos(a) + dz * np.sin(a), np.abs(-dx * np.sin(a) + dz * np.cos(a))
-        r = np.maximum(r, soft(1.15 * (1 - along / l) - across, .22) * (along > 0) * soft(l * .93 - along, 5))
-    r *= (z < 12.2) * body
-    tube = x < 5.9
-    red = np.where(under | top, r * np.where(top, .8, 1), 0)
-    red = np.maximum(red, under * tube * soft(11.5 - z, .3) * soft(z + 9 - 3 * x / 5.9, .5))
-    # two streaks under the head, a crest on the back
-    red = np.maximum(red, under * (z > 20) * soft(.33 - np.abs(x - (3.1 - (z - 21) * .1)), .1) * soft(41 - z, 3))
-    red = np.maximum(red, top * soft(np.interp(z, [-40, -30, -8, 6, 11.5], [0, 1.5, 2.1, 3.4, 5.6]) - x, .15) * (z < 11.5) * (y > 3))
-    red = red.clip(0, 1)[..., None]
+    # the wine-red star round the back's middle, on both sides of the ship: thin rays that run out over the wings
+    r = soft(1.35 - np.hypot(xm, (zm - STAR) * .8), .06)
+    for tx, tz in RAYS:
+        l = np.hypot(tx, tz)
+        along, across = (xm * tx + (zm - STAR) * tz) / l, np.abs(xm * tz - (zm - STAR) * tx) / l
+        r = np.maximum(r, soft(.33 * (1 - along / l) - across, .05) * (along > 0) * (along < l))
+    red = r * hull * body
+    # the stripe along the middle: from the windows over the neck into the star and out along the crest
+    red = np.maximum(red, (top | (wide == 4) & (y > 3)) * soft(np.interp(zm, [-16, -11, -4.6, -1.6, .4, 3, 14], [0, .24, .36, 1.1, .95, .42, .36]) - xm, .05) * (zm > -16) * soft(14.0 - zm, .1))
+    red = np.maximum(red, under * soft(np.interp(zm, [-19, -5, -1.6, .4, 3, 6], [.55, .8, 1.2, 1.1, .5, .42]) - xm, .05) * (zm < 6))
+    red = np.maximum(red, under * soft(.15 - xm, .04) * (zm > 7.4) * soft(14.6 - zm, .1))
+    # the head: a field with round corners before the windows, a thin line on each side
+    field = np.hypot(np.maximum(xm - .34, 0), np.maximum(np.abs(zm - 17.6) - .85, 0))
+    red = np.maximum(red, top * soft(.24 - field, .06))
+    fx, fz = xm - 2.55, zm - 14.2
+    along, across = (fx * 1.9 + fz * .85) / 2.08, np.abs(fx * .85 - fz * 1.9) / 2.08
+    red = np.maximum(red, np.isin(wide, (0, 4, 5)) * soft(.05 - across, .04) * (along > 0) * (along < 2.9))
+    # the nacelles' backs
+    red = np.maximum(red, (x > 32.4) * (y > 2.95) * (z > -19) * (z < 21))
+    # small chips in the red
+    chips = nd.gaussian_filter((np.random.default_rng(31).random((SIZE, SIZE)) < .00035).astype(np.float32), 1.3) * 11
+    red = (red * (1 - .55 * chips.clip(0, 1))).clip(0, 1)[..., None]
+
+    # sand-coloured edges: along the wings, round the head, at the nacelles' tips
+    edge = np.zeros((SIZE, SIZE), np.float32)
+    for k in (0, 1):
+        here = nd.binary_closing(chart == k, iterations=6)
+        wing = here & (x > 10.8) & (x < 32.0)
+        rows = np.arange(SIZE)[:, None]
+        cols = wing.any(0)
+        first_row, last_row = np.where(cols, wing.argmax(0), 0), np.where(cols, SIZE - 1 - wing[::-1].argmax(0), 0)
+        edge = np.maximum(edge, wing * soft(.42 * PX - (rows - first_row), 3))
+        edge = np.maximum(edge, wing * soft(.17 * PX - (last_row - rows), 3))
+        head = here & (zm > 9.2) & (xm < 7)
+        far = nd.distance_transform_edt(nd.binary_fill_holes(head) | (np.arange(SIZE) < 8 + (L_CHART if k else 0)) | (zm <= 9.2) & here)
+        edge = np.maximum(edge, head * soft(.20 * PX - far, 3) * (zm > 9.6) * (xm > .8))
+    edge = np.maximum(edge, (x > 32.4) * soft(zm - 11.2, .06))
 
     ribs = (np.isin(wide, (5, 6)) & (x > 9) & body & (y > -3.2) & (y < .4))
     base = np.where(ribs[..., None], beige * .62, beige)
-    rim = np.isin(wide, (0, 1, 5)) & (x > 10.8) & body & (near > -1e8) & (z > 0)
-    front = 11.0 + np.interp(x, [6, 12, 20, 26, 32], [.4, -1.0, -.9, .1, 1.7])   # the wings' bent front edge
-    base = base + (pale - base) * (rim & ~ribs)[..., None] * soft(z - front, .5)[..., None]
-    dome = ~under & (z > 28.8) & (y > -3.2) & (x < 12)
-    base = base + (slate * .9 - base) * (dome * .9)[..., None]
+    edge = np.maximum(edge, (wide == 5) & (x > 10.8) & body & (z > 0) & ~ribs)
+    base = base + (tan - base) * edge[..., None]
     neck = (z > 13.2) & (z < 15.9) & (x < 6)
     base = np.where(neck[..., None], slate, base)
-    engine = x > 32.4
-    fin = engine & ((y > 2.95) | (y < -5.65)) & (z > -19) & (z < 21)
-    base = np.where(fin[..., None], slate * .8, base)
 
     # the glowing panel on the nacelle's outer side: the outline its groove has
     ez = np.maximum(np.abs(z - 4.15) - (13.75 - 1.45), 0)
@@ -292,7 +312,7 @@ def main():
         base = base * (1 - shape) + (np.array([26, 27, 30.]) + tint[cell] * .25) * shape
         glow = np.maximum(glow, tint[cell] * shape)
         print('cabins', int(there.sum()), 'lit', int(home.sum()))
-    base[SIZE - 170:, 3260:3440] = slate
+    base[SIZE - 170:, 3260:3440] = wine
     rows = np.arange(SIZE - 170, SIZE) + .5
     base[SIZE - 170:, 3440:SIZE - 200] = (beige * .8 + (wine - beige * .8) * soft(rows - (SIZE - 66), 4)[:, None])[:, None]
     glow[SIZE - 170:, 3260:SIZE - 200] = 0

@@ -13,7 +13,7 @@
   {"id": "rim", "type": "directional", "direction": [-0.191, -0.477, 0.858], "colour": [0.5, 0.68, 1], "intensity": 0.6}
  ],
  "objects": [
-  {"id": "ship", "model": "Garidian-Scout", "variant": "cinematic", "emission": {"Windows*": 1, "Nacelle_*": 1, "Engine_Fwd_*": 1}}
+  {"id": "ship", "model": "Garidian-Scout-B", "variant": "cinematic", "scale": 0.356, "emission": {"Windows*": 1, "Nacelle_*": 1, "Bussard_*": 1}}
  ],
  "camera": {"position": [22.754, 6.626, 49.858], "target": [-2.857, 2.653, 0.977], "fov": 19.808, "near": 0.5, "far": 2000000},
  "tracks": [

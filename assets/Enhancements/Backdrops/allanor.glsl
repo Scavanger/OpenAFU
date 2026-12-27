@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Allanor and its grey moon, as in the game's own film of the arrival there (ADMARRIV.FVF): a soft, cloudy green day side with torn
+// Allanor, as in the game's own film of the arrival there (ADMARRIV.FVF): a soft, cloudy green day side with torn
 // ground along the edge of night, and a night side that is not quite dark.
-// The ship's camera stays at the origin. "progress" (0 to 1 over the film) moves the eye past planet and moon in a straight line instead.
+// The ship's camera stays at the origin. "progress" (0 to 1 over the film) moves the eye past the planet in a straight line instead. (Its moon is an object of the scene, on the same course: see admarriv.json.)
 // Lengths are in radii of the planet, whose middle is the origin.
 const vec3 FROM = vec3(1.06314, -.13743, -3.14994), WAY = vec3(-.1030, .0675, .5396);  // where the eye starts, and its way
-const vec3 MOON = vec3(1.7761, .5445, .3644);
-const float MOON_R = .1448;
 // the lamp of the film stands close to the planet, so that it lights less than half: day begins where dot(n, SUN) is DAWN
 const vec3 SUN = vec3(.8048, .5823, .1150), DARK = vec3(-.5760, -.6980, -.4250);  // DARK: the way to the weak light on the night side
 const float DAWN = .200;
-const vec3 MOON_SUN = vec3(.6130, .7860, .0800);
 const vec3 ALONG = vec3(-.5507, .8050, -.2223);  // along the edge of night, towards the upper right
 const vec3 RIGHT = vec3(-.9436, -.0119, -.3310), UP = vec3(0., .9994, -.0359);  // the ground as a map, seen from the eye
 float blot(vec2 q, vec2 a, float r) { q -= a; return exp(-dot(q, q) / (r * r)); }
@@ -44,44 +41,17 @@ vec3 planet(vec3 n) {
   c = mix(c, c * vec3(1.06, 1.10, .92), max(blot(q, vec2(-.55, .20), .14), blot(q, vec2(-.78, -.25), .15)) * .5);
   return c * l * 1.10 + night;
 }
-// one size of craters: bowls with a rim
-float bowls(vec3 p) {
-  float s = 0.;
-  vec3 i = floor(p - .5);
-  for (int k = 0; k < 8; k++) {
-    vec3 j = i + vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1), r = h3(j + 5.);
-    float d = length(p - j - .3 - .4 * r) / (.20 + .28 * r.x);
-    s += (smoothstep(.25, .95, d) - 1.) * (1. - smoothstep(1., 1.02, d)) + .55 * exp(-pow((d - 1.) * 5., 2.));
-  }
-  return s;
-}
-float moon_height(vec3 n) { return bowls(n * 4.3) * .030 + bowls(n * 9.7 + 40.) * .013 + bowls(n * 21. + 80.) * .006 + fbm(n * 14., 5) * .045; }
-vec3 moon(vec3 n) {
-  float s = dot(n, MOON_SUN), e = .006;
-  float slope = (moon_height(normalize(n + MOON_SUN * e)) - moon_height(n)) / e;
-  float l = smoothstep(-.03, .75, s - slope * .42 + .02) * smoothstep(-.09, .03, s);
-  vec3 c = vec3(.150, .136, .116) * (.45 + 1.1 * fbm(n * 8. + 20., 5));
-  return c * l * 1.35 + vec3(.0125, .0088, .0070) * (.8 + .4 * n3(n * 6.));
-}
 vec3 backdrop(vec2 p, vec3 d) {
   vec3 o = FROM + WAY * u_progress, c = vec3(0.);
   float px = 2. / (u_size.y * u_zoom);
   cover = 0.;
-  // the moon, then the planet: each with a smooth edge one point wide
-  vec3 m = o - MOON;
-  float b = -dot(m, d), h = length(m + d * b);
-  float a = b > 0. ? smoothstep(.75, -.75, (h - MOON_R) / (px * b)) : 0.;
-  if (a > 0.) {
-    vec2 hit = sph(m, d, MOON_R);
-    c = moon(normalize(m + d * (hit.x > 0. ? hit.x : b))) * a;
-    cover = a;
-  }
-  b = -dot(o, d), h = length(o + d * b);
-  a = b > 0. ? smoothstep(.75, -.75, (h - 1.) / (px * b)) : 0.;
+  // a smooth edge one point wide
+  float b = -dot(o, d), h = length(o + d * b);
+  float a = b > 0. ? smoothstep(.75, -.75, (h - 1.) / (px * b)) : 0.;
   if (a > 0.) {
     vec2 hit = sph(o, d, 1.);
-    c = mix(c, planet(normalize(o + d * (hit.x > 0. ? hit.x : b))), a);
-    cover = max(cover, a);
+    c = planet(normalize(o + d * (hit.x > 0. ? hit.x : b))) * a;
+    cover = a;
   }
   return c;
 }

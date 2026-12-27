@@ -4,7 +4,7 @@
 
 Fan art. The adapted model stays under CC BY 4.0. Keep the author, source, license and change notice with any copies. No endorsement or grant of separate Star Trek franchise rights is implied.
 
-Changes for OpenAFU (2026-12-26), all made by `tools/assets/convert_scout.py`: converted from STL (a model for 3D printing, without colours) to glTF; scaled to 40.2 m width, flattened and shortened to the proportions of the ship in the original films; normals, UV map and baked shade added; painted in the Garidian colours of the films (beige hull, wine-red rays, dark dome, turquoise engines); a thin bow over the neck and two prongs under the tail added; cabin windows along the head and the tail, some of them lit.
+Changes for OpenAFU (2026-12-27), all made by `tools/assets/convert_scout.py`: converted from STL (a model for 3D printing, without colours) to glTF; scaled to 40.2 m width, flattened and shortened to the proportions of the ship in the original films; normals, UV map and baked shade added; painted after the scout in `Garidian-Scout`, which was made for OpenAFU (beige hull with sand-coloured edges, a wine-red star with thin rays on the back and the belly, a red stripe along the middle, red fields on the head and the nacelles, turquoise engines); a thin bow over the neck and two prongs under the tail added; cabin windows along the head and the tail, some of them lit.
 
 | File | Use | Triangles | Maps |
 | --- | --- | ---: | ---: |
