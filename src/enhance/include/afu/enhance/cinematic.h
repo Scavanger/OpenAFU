@@ -29,6 +29,7 @@ struct Track {
   std::vector<Key> keys; // sorted by time
   int width = 0;         // numbers per key (0: text)
   bool rotation = false; // Euler degrees (3) or quaternion (4): interpolated as rotations
+  int shot = -1;         // only in this shot (-1: in all)
 };
 
 struct ScenePlanet {
@@ -63,6 +64,10 @@ struct SceneFlare {
   float horizontal = 0.2f;
   bool beam = false;             // the show's burst: a tall, soft shaft of light and a fan of rays, instead of a star
   bool disc = false;             // a sun: `size` is its radius, brightness that of its glare
+  bool glow = false;             // engines flaring up: white out to size around a line, then a hem of colour, vertical wide;
+                                 // over everything that stands there
+  Vec3 to;                       // where the line ends, from the position
+  std::string on;                // the object it is fixed to: position and to are in its frame (empty: the scene's)
 };
 
 // A beam between two points (a phaser, a tractor beam). Each end is a point of an object (in its own axes) or of the scene.
@@ -89,6 +94,18 @@ struct SceneBurst {
   float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
 };
 
+// A beam of light between two points: a phaser, a tractor beam. What stands in front of it hides it.
+struct SceneRay {
+  float colour[3] = {1, 1, 1};
+  float brightness = 1;
+  float width = 4;               // metres
+  Vec3 to;                       // the far end (the object's position is the near one)
+  std::string on, to_on;         // the objects the near and the far end are fixed to (empty: the scene; to_on: as on)
+  float start = 0, end = 1;      // the part of the way that shines (0..1, animated as it shoots out)
+  float soft_start = 0, soft_end = 0;  // metres over which the shining part fades out towards its two ends
+  std::vector<Vec3> path;        // points the way passes between its ends, in the near end's frame (empty: straight)
+};
+
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
 struct SceneBackdrop {
   std::string shader;            // file name
@@ -105,16 +122,20 @@ struct SceneTextLine {
   float y = 0.5f;                // the baseline, from the picture's top
 };
 
-// Flat letters over the finished picture: no light, bloom or tone mapping changes their colour.
+// Letters over the finished picture: no light, bloom or tone mapping changes their colour.
 struct SceneText {
   std::string font;              // file name in Enhancements/Fonts
   float colour[3] = {1, 1, 1};   // as shown on the screen (sRGB)
   std::vector<SceneTextLine> lines;
+  // solid letters: their sides run back towards a point of the picture and fade out there; scale is then about that point
+  float depth = 0;               // how far back, in distances from the eye at scale 1 (0: flat; can be animated)
+  float side[3] = {0, 0, 0};     // the sides' colour (sRGB)
+  float vanish[2] = {0, 0.5f};   // the point: from the picture's middle, from its top
 };
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Ray, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -129,9 +150,12 @@ struct SceneObject {
   SceneFlare flare;
   SceneBeam beam;
   SceneBurst burst;
+  SceneRay ray;
   SceneBackdrop backdrop;
   SceneText text;
-  float opacity = 1;             // backdrops and texts
+  float opacity = 1;             // of models, backdrops and texts
+  bool shadows = true;           // models: casts shadows (where a light has them)
+  struct Ripple { float size = 0, length = 90, period = 1.6f; } ripple;  // models: waves running in over its picture (metres, seconds)
 };
 
 struct SceneLight {
@@ -153,6 +177,7 @@ struct SceneCamera {
   Quat orientation;              // looks along its +Z with +Y up, like a ship
   std::string follow;            // object id: position is in that object's frame
   float fov_deg = 40;            // vertical
+  float frame = 0;               // >0: the shape (width / height) the shots are composed for; narrower pictures show more above and below
   float focal_mm = 0;            // >0: overrides fov with a 36 x 24 mm camera's focal length
   float roll_deg = 0;
   float near_m = 1, far_m = 2.0e6f;
@@ -168,6 +193,7 @@ struct SceneEnvironment {
   int drift_count = 0;
   float drift_depth = 20000;
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
+  Quat star_turn;                // how they are turned (to carry the same sky across a jump of the camera); star_travel is in their frame
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
   float warp = 0;                // 0..1: star streaks
   float exposure = 1;
@@ -182,6 +208,14 @@ struct SceneEvent {
   Json params;
 };
 
+// A camera shot. Shots follow one another; each may dissolve in over the one before it, which goes on meanwhile.
+struct SceneShot {
+  std::string id;
+  double from = 0;               // seconds
+  double dissolve = 0;           // seconds from `from` until only this shot shows (0: a cut)
+  bool film = false;             // shows the original film's own pictures of these moments
+};
+
 struct SceneAudio {
   enum class Source { None, Film, File } source = Source::Film;  // Film: the replaced FVF's own sound
   std::string file;              // (File) relative to Enhancements/Cinematics
@@ -193,12 +227,13 @@ struct CinematicScene {
   std::string path, name;
   std::vector<std::string> replaces;  // original films ("warpout1.fvf"), lower case
   double duration = 0;
-  std::string aspect = "fill";   // "fill" (whole window), "4:3", "16:9", "2.39:1"
+  std::string aspect = "fill";   // "fill" (whole window), "4:3", "8:5", "16:9", "2.39:1"
   std::vector<SceneObject> objects;
   std::vector<SceneLight> lights;
   SceneCamera camera;
   SceneEnvironment environment;
   std::vector<Track> tracks;
+  std::vector<SceneShot> shots;    // by time (empty: the scene is one shot)
   std::vector<SceneEvent> events;  // sorted by time
   SceneAudio audio;
 
@@ -206,11 +241,18 @@ struct CinematicScene {
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
+  int find_shot(const std::string& id) const;
+  int shot_at(double t) const;               // the shot that has begun last (-1: the scene has none)
+  bool shows_film() const;                   // in one shot or more
+  // The original film's picture (from 0) for time t of this shot (-1: the one shot_at() gives). Never one of the shot before
+  // or after, whichever way the times round, so that none of their pictures flashes up at a cut.
+  int film_picture(double t, int shot, double seconds_per_picture) const;
+  float shot_share(int shot, double t) const;  // how much of it shows over the shot before it (0..1)
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
-// side of a "cut" event (a new shot).
-double shutter_open(const CinematicScene& scene, double t);
+// side of a "cut" event or of the shot's start. shot: as in evaluate().
+double shutter_open(const CinematicScene& scene, double t, int shot = -1);
 
 // The scene at one moment.
 struct SceneState {
@@ -228,7 +270,10 @@ struct SceneState {
 
 bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
 bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string>& warnings, std::string& error);
-void evaluate(const CinematicScene& scene, double t, SceneState& out);
+// shot: whose tracks count (-1: the one shot_at() gives). In a dissolve the shot before is asked for by its number.
+void evaluate(const CinematicScene& scene, double t, SceneState& out, int shot = -1);
+// The vertical field of view (degrees) for a picture of this shape: opened up when it is narrower than camera.frame.
+float framed_fov(const SceneState& st, float aspect);
 // Events with from < t <= to (playback calls this each frame with the last and current time).
 void events_between(const CinematicScene& scene, double from, double to, std::vector<const SceneEvent*>& out);
 // The ease curve: u in 0..1 -> 0..1.
