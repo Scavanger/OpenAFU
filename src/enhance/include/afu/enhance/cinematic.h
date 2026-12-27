@@ -89,6 +89,21 @@ struct SceneBurst {
   float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
 };
 
+// Fire that never ends: a tongue of burning gas from a point along a direction, or a ball of it around a glowing core.
+// All of it follows from the scene's clock.
+struct SceneFire {
+  std::string on;                // object id: the place and the direction are in its axes, and it moves with it
+  Vec3 direction{0, 1, 0};
+  float length = 40;             // metres the flames reach (a ball: from its middle)
+  float width = 12;              // metres from the axis to the flames' edge at the source (a ball: the core's radius)
+  bool ball = false;
+  int sparks = 0;
+  unsigned seed = 1;
+  float speed = 1;               // how fast it burns
+  float brightness = 1;
+  float colour[3] = {0, 0, 0};   // black: the red to yellow of fire
+};
+
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
 struct SceneBackdrop {
   std::string shader;            // file name
@@ -114,7 +129,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Fire, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -129,6 +144,7 @@ struct SceneObject {
   SceneFlare flare;
   SceneBeam beam;
   SceneBurst burst;
+  SceneFire fire;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // backdrops and texts
@@ -139,6 +155,7 @@ struct SceneLight {
   enum class Type { Directional, Point, Ambient } type = Type::Directional;
   Vec3 direction{-0.4f, -0.3f, -1.0f};  // the way the light travels
   Vec3 position;
+  std::string on;                // point: an object id; the position is in its axes
   float colour[3] = {1, 1, 1};
   float intensity = 3;
   float range = 0;               // point: 0 = no limit

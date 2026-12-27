@@ -139,6 +139,17 @@ struct RenderBurst {
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
+struct RenderFire {
+  enhance::Vec3 position, direction;  // direction: unit length
+  float length = 40, width = 12; // metres
+  bool ball = false;
+  int sparks = 0;
+  unsigned seed = 1;
+  float time = 0;                // seconds, the fire's speed included
+  float brightness = 1;
+  float colour[3] = {0, 0, 0};   // black: fire
+};
+
 struct RenderBackdrop {
   int shader = -1;
   float progress = 0;
@@ -198,6 +209,7 @@ class ModelRenderer {
   void add(const RenderFlare& flare);  // (render_hdr only)
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
+  void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).

@@ -105,7 +105,7 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   else if ((prop == "rotation" || prop == "orientation") && q) o.rotation = *q;
   else if (prop == "scale") o.scale = v3();
   else if (prop == "colour" || prop == "color") std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.kind == SceneObject::Kind::Beam ? o.beam.colour : o.flare.colour);
-  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = v[0];
+  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = o.fire.brightness = v[0];
   else if (prop == "start" && o.kind == SceneObject::Kind::Beam) o.beam.start = v[0];
   else if (prop == "reach") o.beam.reach = v[0];
   else if (prop == "width") o.beam.width = v[0];
@@ -290,6 +290,20 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       read_vec3(b["drift"], so.burst.drift);
       Vec3 gas{0, 0, 0};
       if (read_vec3(b["colour"], gas)) so.burst.colour[0] = gas.x, so.burst.colour[1] = gas.y, so.burst.colour[2] = gas.z;
+    } else if (o["fire"].is_object()) {
+      so.kind = SceneObject::Kind::Fire;
+      const Json& f = o["fire"];
+      so.fire.on = f.str("on");
+      read_vec3(f["direction"], so.fire.direction);
+      if (length(so.fire.direction) <= 0) so.fire.direction = {0, 1, 0};
+      so.fire.length = std::max(0.01f, float(f.num("length", 40)));
+      so.fire.width = std::max(0.01f, float(f.num("width", 12)));
+      so.fire.ball = f.num("ball", 0) > 0;
+      so.fire.sparks = std::clamp(int(f.num("sparks", 0)), 0, 3000);
+      so.fire.seed = unsigned(f.num("seed", 1));
+      so.fire.speed = float(f.num("speed", 1));
+      so.fire.brightness = float(f.num("brightness", 1));
+      f.vec("colour", so.fire.colour, 3) || f.vec("color", so.fire.colour, 3);
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -315,7 +329,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"backdrop\" or \"text\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"fire\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -343,6 +357,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     l.vec("colour", sl.colour, 3) || l.vec("color", sl.colour, 3);
     sl.intensity = float(l.num("intensity", 3));
     sl.range = float(l.num("range", 0));
+    sl.on = l.str("on");
     sl.shadows = l.flag("shadows", false);
     out.lights.push_back(sl);
   }
@@ -461,8 +476,10 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   if (out.duration <= 0) { error = "the scene has no length (set \"duration\" in seconds)"; return false; }
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
   for (const SceneObject& o : out.objects)
-    for (const std::string* end : {&o.beam.from, &o.beam.to})
-      if (end->size() && out.find_object(*end) < 0) { error = "beam \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
+    for (const std::string* end : {&o.beam.from, &o.beam.to, &o.fire.on})
+      if (end->size() && out.find_object(*end) < 0) { error = "object \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
+  for (const SceneLight& l : out.lights)
+    if (l.on.size() && out.find_object(l.on) < 0) { error = "light \"" + l.id + "\": no object called \"" + l.on + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;
