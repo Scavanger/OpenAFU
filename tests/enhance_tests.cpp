@@ -273,6 +273,20 @@ static void cinematic_tests() {
   CHECK(near(tow_from.x, 10, 1e-3f) && near(tow_from.y, 2, 1e-3f) && near(st.place("b", {}).z, 100, 1e-3f));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"tow","beam":{"from":"nobody"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
+  // fires and lights that ride on an object
+  CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"base","position":[0,5,0],"intensity":10}],
+    "objects": [{"id":"base","model":"x","position":[100,0,0]},
+    {"id":"flame","position":[0,8,0],"fire":{"on":"base","direction":[0,0,0],"length":30,"width":6,"sparks":99999,"colour":[0.5,0,1]}}],
+    "tracks": [{"target":"flame.brightness","keys":[[0,1],[4,3]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[1].kind == SceneObject::Kind::Fire && sc.objects[1].fire.on == "base" && !sc.objects[1].fire.ball && sc.lights[0].on == "base");
+  CHECK(near(sc.objects[1].fire.direction.y, 1) && near(sc.objects[1].fire.length, 30) && sc.objects[1].fire.sparks == 3000 && near(sc.objects[1].fire.colour[2], 1));
+  evaluate(sc, 2.0, st);
+  CHECK(near(st.objects[1].fire.brightness, 2) && near(st.place("base", {0, 8, 0}).x, 100) && near(st.place("base", {0, 8, 0}).y, 8));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"flame","fire":{"on":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"nobody"}], "objects": [{"id":"base","model":"x"}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // a spline keeps an even speed through unevenly spaced keys
   CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
     "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));

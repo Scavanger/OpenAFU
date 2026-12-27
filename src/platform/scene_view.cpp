@@ -176,7 +176,7 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
     rl.type = l.type == enhance::SceneLight::Type::Point ? RenderLight::Type::Point
             : l.type == enhance::SceneLight::Type::Ambient ? RenderLight::Type::Ambient : RenderLight::Type::Directional;
     rl.direction = l.direction;
-    rl.position = l.position;
+    rl.position = l.on.empty() ? l.position : st.place(l.on, l.position);
     for (int k = 0; k < 3; ++k) rl.colour[k] = l.colour[k] * l.intensity;
     rl.range = l.range;
     rl.shadows = l.shadows && shadows;
@@ -247,6 +247,22 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       rb.tractor = s.tractor;
       rb.time = float(t);
       r.add(rb);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Fire) {
+      const enhance::SceneFire& s = o.fire;
+      RenderFire rf;
+      rf.position = st.place(s.on, o.position);
+      rf.direction = enhance::normalized(st.place(s.on, o.position + s.direction) - rf.position);
+      rf.length = s.length * o.scale.y;
+      rf.width = s.width * o.scale.x;
+      rf.ball = s.ball;
+      rf.sparks = s.sparks;
+      rf.seed = s.seed;
+      rf.time = float(t * s.speed);
+      rf.brightness = s.brightness;
+      std::copy(s.colour, s.colour + 3, rf.colour);
+      r.add(rf);
       continue;
     }
     if (o.kind == SceneObject::Kind::Burst) {
