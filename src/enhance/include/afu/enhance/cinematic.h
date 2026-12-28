@@ -7,6 +7,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -202,6 +203,7 @@ struct SceneEnvironment {
   float drift_depth = 20000;
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
+  float drift_per_warp = 0;      // metres a second through the drifting stars for each warp factor of the game's own ship
   float warp = 0;                // 0..1: star streaks
   float exposure = 1;
   float bloom = 1;               // strength multiplier
@@ -225,6 +227,7 @@ struct SceneAudio {
 struct CinematicScene {
   std::string path, name;
   std::vector<std::string> replaces;  // original films ("warpout1.fvf"), lower case
+  std::vector<std::string> stars_behind;  // pictures of the viewer that keep what they show, with this scene as their sky
   double duration = 0;
   std::string aspect = "fill";   // "fill" (whole window), "4:3", "16:9", "2.39:1"
   std::vector<SceneObject> objects;
@@ -239,6 +242,15 @@ struct CinematicScene {
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
+};
+
+// How far the game's own ship has flown through the viewer's stars. Its speed follows the ship's smoothly: a new
+// speed is reached in about two seconds, without a jump at either end.
+struct StarTravel {
+  double distance = 0;  // warp factor x seconds
+  float speed = 0;      // the warp factor shown now
+  float rate = 0;       // how fast that changes, a second
+  void step(float warp, double seconds);
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
@@ -270,9 +282,11 @@ float ease(Ease e, float u);
 // Enhancements/Cinematics: which scene replaces which film.
 struct CinematicLibrary {
   std::map<std::string, std::string> by_film;  // "warpout1.fvf" -> scene path
+  std::set<std::string> sky_only;              // those whose scene is only the sky behind the original picture
   std::vector<std::string> messages;
   void scan(const std::string& enhancements_root);
   std::string for_film(const std::string& film) const;
+  bool only_sky(const std::string& picture) const;
 };
 
 }  // namespace afu::enhance

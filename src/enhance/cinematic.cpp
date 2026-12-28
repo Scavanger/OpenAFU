@@ -214,6 +214,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   const Json& rep = j["replaces"];
   if (rep.is_string()) out.replaces.push_back(lower(rep.as_string()));
   for (const Json& r : rep.items()) out.replaces.push_back(lower(r.as_string()));
+  for (const Json& r : j["stars_behind"].items()) out.stars_behind.push_back(lower(r.as_string()));
   out.aspect = j.str("aspect", "fill");
   if (out.aspect != "fill" && out.aspect != "4:3" && out.aspect != "16:9" && out.aspect != "2.39:1" && out.aspect != "1.85:1")
     warnings.push_back("aspect \"" + out.aspect + "\" unknown (fill, 4:3, 16:9, 1.85:1, 2.39:1); using fill");
@@ -410,6 +411,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.drift_count = int(stars.num("drift", 0));
       e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
       e.shutter = std::max(0.0f, float(stars.num("shutter", 1.0 / 30)));
+      e.drift_per_warp = float(stars.num("per_warp", 0));
     } else if (stars.is_bool() && !stars.as_bool()) e.star_count = 0;
     e.warp = float(env.num("warp", 0));
     e.exposure = float(env.num("exposure", 1));
@@ -506,6 +508,17 @@ bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<st
   out.path = path;
   if (!parse_cinematic(j, out, warnings, error)) { error = path + ": " + error; return false; }
   return true;
+}
+
+void StarTravel::step(float warp, double seconds) {
+  if (seconds <= 0) return;
+  // a critically damped spring, worked out exactly: the same path at any frame rate
+  constexpr double kPull = 2.6;
+  const double off = double(speed) - warp, push = (rate + kPull * off) * seconds, left = std::exp(-kPull * seconds);
+  const float before = speed;
+  speed = std::max(0.0f, float(warp + (off + push) * left));
+  rate = float((rate - kPull * push) * left);
+  distance += 0.5 * (double(before) + speed) * seconds;
 }
 
 double shutter_open(const CinematicScene& sc, double t) {
@@ -612,6 +625,7 @@ void CinematicLibrary::scan(const std::string& root) {
   for (const auto& e : fs::directory_iterator(dir, ec))
     if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".json") files.push_back(e.path());
   std::sort(files.begin(), files.end());
+  std::vector<std::pair<std::string, std::string>> skies;  // picture, scene
   for (const fs::path& f : files) {
     CinematicScene s;
     std::vector<std::string> warn;
@@ -625,8 +639,13 @@ void CinematicLibrary::scan(const std::string& root) {
       if (by_film.count(film)) messages.push_back(film + " is replaced by two scenes; " + by_film[film] + " is used");
       else by_film[film] = p;
     }
+    for (const std::string& picture : s.stars_behind) skies.emplace_back(picture, p);
   }
+  for (const auto& [picture, scene] : skies)  // (a scene of the picture's own comes first)
+    if (by_film.emplace(picture, scene).second) sky_only.insert(picture);
 }
+
+bool CinematicLibrary::only_sky(const std::string& picture) const { return sky_only.count(lower(picture)) != 0; }
 
 std::string CinematicLibrary::for_film(const std::string& film) const {
   const auto it = by_film.find(lower(film));

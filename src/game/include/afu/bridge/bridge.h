@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -107,6 +108,10 @@ void toggle_viewscreen(BridgeScreen& b, away::LoadedRoom& r, std::int32_t ship_f
 // Where the viewer's frame (viewscr.spr) is open: 640 x 364, 255 inside, the edge softened over a pixel. Empty
 // if the picture is missing. box: the opening's bounds (x0, y0, x1, y1; the ends exclusive).
 std::vector<std::uint8_t> viewer_opening(away::SpriteBank& bank, std::array<int, 4>& box);
+// The sky of a viewer picture (640 x 364, its colours): the part of `opening` around the ship, station or glow it shows.
+// Painted stars, small bright spots on their own, belong to the sky.
+std::vector<std::uint8_t> viewer_sky(std::span<const std::uint8_t> picture, const FullPalette& colours,
+                                     std::span<const std::uint8_t> opening);
 // 0x63278: the viewscreen for a conversation with `object`; `picture` is its sprite.lst index (object
 // i16 +0xe) or, for none (-1 / -2), the space picture (0x634ee)
 bool open_view_talk(BridgeScreen& b, away::LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame);

@@ -112,6 +112,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
   `shutter` (seconds) is open, from the camera's and the stars' real movement.
+  `per_warp` (metres a second for each warp factor, viewer scenes only) moves them straight ahead at the ship's own speed instead:
+  the game eases into a new speed over about two seconds. `openafu-modelview --warp "0:5,10:9"` tries warp 5, then 9 from 10 s on.
 - `lights`: a point light's `on` names an object, and its `position` is then in that object's own axes.
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
@@ -124,6 +126,10 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 `"replaces"` can also name a picture of the main viewer, such as `"vwscout.spr"`. The scene is then drawn live inside the
 viewer's frame, also while someone speaks, and starts over at the end of its `duration`: make the last key equal the first.
 If its models are not there, the original picture shows.
+
+`"stars_behind": ["vwwonk.spr"]` lists viewer pictures without a scene of their own. The original picture stays, and this scene is
+drawn in place of its painted stars: whatever is lit and larger than a star counts as the ship, station or glow and is kept.
+A scene that `replaces` a picture wins over `stars_behind`. `viewscreen-stars.json` is open space, `viewscreen-warp.json` travel at warp.
 
 ## Tracks
 

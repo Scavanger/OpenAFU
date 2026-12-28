@@ -73,6 +73,7 @@ struct RenderEnvironment {
   int drift_count = 0;
   float drift_depth = 20000;
   enhance::Vec3 star_travel, open_travel, open_eye;
+  int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
   float fade = 0, flash = 0;     // to black / to white (0..1)
   float exposure = 1;            // multiplies RenderQuality::exposure

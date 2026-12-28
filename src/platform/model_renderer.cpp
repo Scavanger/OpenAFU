@@ -579,12 +579,15 @@ uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
 uniform float u_depth, u_bright;
+uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
 flat out vec3 v_col;
 flat out float v_len, v_r;
 out vec2 v_at;                          // pixels along and across the streak
 void main() {
-  vec3 q = fract(a_at - u_place) - 0.5;
+  vec3 at = a_at;
+  if (u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
+  vec3 q = fract(at - u_place) - 0.5;
   float far = length(q) * 2.0;
   vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + u_back);
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -2612,6 +2615,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     set3(P.drift["u_place"], {wrap(at.x), wrap(at.y), wrap(at.z)});
     set3(P.drift["u_back"], at - open);
     gl.Uniform1f(P.drift["u_depth"], depth);
+    gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
     gl.Disable(GL_DEPTH_TEST);

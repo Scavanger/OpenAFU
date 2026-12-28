@@ -417,6 +417,32 @@ static void shipped_scene_tests() {
   }
 }
 
+// The bridge viewer's stars: the ship's speed is eased into, and the same at any frame rate.
+static void star_travel_tests() {
+  StarTravel fine, coarse;
+  fine.speed = coarse.speed = 2;
+  float before = 2;
+  for (int i = 0; i < 1200; ++i) {
+    fine.step(9, 1 / 240.0);
+    CHECK(fine.speed >= before - 1e-4f && fine.speed <= 9.001f && fine.speed - before < 0.05f);  // no jump, no overshoot
+    before = fine.speed;
+  }
+  for (int i = 0; i < 100; ++i) coarse.step(9, 1 / 20.0);
+  CHECK(std::fabs(fine.speed - 9) < 0.01f && std::fabs(fine.speed - coarse.speed) < 0.01f);
+  CHECK(std::fabs(fine.distance - coarse.distance) < 0.2);
+  const double gone = fine.distance;
+  fine.step(9, 0);
+  CHECK(fine.distance == gone);
+  for (int i = 0; i < 2400; ++i) fine.step(0, 1 / 240.0);
+  CHECK(fine.speed >= 0 && fine.speed < 0.01f);  // and to rest
+
+  CinematicLibrary cl;
+  cl.scan(AFU_SOURCE_ENHANCEMENTS);
+  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwstunit.spr", "vwwonk.spr", "vwsthole.spr"})
+    CHECK(cl.only_sky(picture));
+  for (const char* picture : {"vwspace.spr", "vwwarped.spr", "viewpent.spr"}) CHECK(!cl.only_sky(picture));
+}
+
 static void convention_tests() {
   // glTF +X (port) is the game's -x (x is starboard there); up is -y in the game; forward stays +z.
   const Vec3 g = gltf_to_game({1, 2, 3});
@@ -437,6 +463,7 @@ int main() {
   planet_tests();
   title_tests();
   shipped_scene_tests();
+  star_travel_tests();
   convention_tests();
   std::printf("enhance tests: %d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

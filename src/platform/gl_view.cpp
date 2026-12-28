@@ -1524,8 +1524,9 @@ void GlView::present_layers(const sprite::Layers& layers, const uint32_t* palett
       gl.DepthMask(GL_TRUE);
       gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
       gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-      if (viewer_opening_ != o.opening.data()) {
+      if (viewer_opening_ != o.opening.data() || viewer_version_ != o.version) {
         viewer_opening_ = o.opening.data();
+        viewer_version_ = o.version;
         if (viewer_mask_) gl.DeleteTextures(1, &viewer_mask_);
         gl.ActiveTexture(GL_TEXTURE7);
         viewer_mask_ = make_texture(GL_R8, 640, 364, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR);

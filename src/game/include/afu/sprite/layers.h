@@ -169,6 +169,7 @@ struct Layers {
     std::string picture;
     std::span<const std::uint8_t> opening;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // the opening's bounds
+    unsigned version = 0;                // a new number when the opening at the same address has changed
     explicit operator bool() const { return !picture.empty() && opening.size() == 640 * 364 && x1 > x0 && y1 > y0; }
   } viewer;
   AwayView away;

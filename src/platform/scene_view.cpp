@@ -134,7 +134,7 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
 }
 
 void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
-                     int lod) const {
+                     int lod, const enhance::StarTravel* travel) const {
   if (w < 1 || h < 1) return;
   RenderQuality q = quality;
   q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
@@ -170,6 +170,12 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
     env.open_travel = open.environment.star_travel;
     env.open_eye = open.eye;
     env.open_view = Mat4::look_at(open.eye, open.look, open.up);
+    if (travel && e.drift_per_warp > 0) {
+      const double boxes = travel->distance * double(e.drift_per_warp) / double(e.drift_depth), whole = std::floor(boxes);
+      env.star_turns = int(std::fmod(whole, 1024.0));
+      env.star_travel = {0, 0, float((boxes - whole) * double(e.drift_depth))};
+      env.open_travel = {0, 0, env.star_travel.z - travel->speed * e.drift_per_warp * e.shutter};
+    }
   }
   std::vector<RenderLight> lights;
   for (const enhance::SceneLight& l : st.lights) {
