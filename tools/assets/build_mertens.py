@@ -447,7 +447,7 @@ def station(out):
     for k in range(4):
         arm(parts, k)
     m.mesh('Station', parts.list(skin))
-    m.save(out, 'Mertens-Station-Cinematic', 'Made for OpenAFU', 'build_mertens.py')
+    m.save(out, 'Mertens-Station', 'Made for OpenAFU', 'build_mertens.py')
 
 
 if __name__ == '__main__':
