@@ -73,11 +73,16 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   - The surface: `size` (texels along a quarter of the way round, 2048; 64 to 4096. 2048 takes about 200 MB of graphics
     memory, four times that at 4096), `seed` (a number: another planet of the same kind), `features` (how many times smaller everything on it is,
     for close views), `close` (`{ "at": [x, y, z], "spread": 20, "size": 4096 }`: the part around the direction `at`, in the planet's own axes and
-    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
+    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB, or a list of up to six, a later one over the ones before it), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
   - The air: `atmosphere` (its colour), `atmosphere_thickness` (part of the radius, 0: none), `atmosphere_density` (how much
     light it scatters, 0.12; the films use 0.004 to 0.02) and `haze` (its glow towards the sun).
   - `night_light`: how bright the night side is. `sun`: the way its sunlight travels, if not the light's own (a moon with the
     phase a shot needs). `spin_period`: seconds a turn. The object's `rotation` or `orientation` turns the planet, `scale` its radius.
+    `opacity` (animated) lets the backdrop show through it, as mist does.
+  - `lights`: signs and lamps in the ground, `{ "brightness": 1.25, "range": 1.7e-5, "colour": [1, 0.17, 0.01], "hot": [1, 0.36, 0.03] }`. The surface
+    shader gives their shapes (see below), sharp from close above. `range`: about twice the width of the finest line, in radii. The colour lies between `colour` and `hot`.
+  - `ring`: a hoop of light around it, as wide as a wheel's rim and seen through: `radius` and `width` (in radii), `axis` (in the planet's own axes), `brightness`
+    and `bands` (2 to 24 of `{ "at": 0.5, "colour": [r, g, b], "cover": 0.3 }` from one edge, 0, to the other, 1, the way the axis points).
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
   `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
@@ -169,7 +174,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (planets, backdrops, texts), `progress`, `sun` (3) (backdrops) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
@@ -194,10 +199,10 @@ prints the card's time for each part of the picture, and `--layers 0.6` shows th
 
 `Enhancements/Planets/<name>.glsl` defines `void surface(vec3 n, inout vec3 colour, inout float height, inout float cloud)` for
 the point in direction `n` from the planet's middle: the linear `colour` of the ground, the `height` in planet radii (0.005 is
-already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
+already rugged) and the `cloud` cover (0 to 1; for a planet with `lights` it is `lamp(d)`, `d` the distance to the nearest light's edge in radii, below 0 inside it). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
 engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
-`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
-`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world).
+`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `u_texel` is a texel's size in radii: leave out what is finer. `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
+`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe`, `unity-device` and `planet` (grey rock to tint, for any other world).
 
 ## Lettering
 
@@ -218,7 +223,8 @@ its ink ends), `advance` and `bearing` (added in front, except at a line's start
 
 Events fire once when playback passes their time, and again after a rewind. The viewer lists them
 as they fire and marks them on the timeline. `marker` is for authors. `cut` marks a new camera shot:
-the drifting stars' streaks do not reach across it. `sound` and `music` are **(reserved)**: they do
+the drifting stars' streaks do not reach across it. `dissolve` (with `duration`, 1 second) lets the last picture
+before it stand still and fade over the new shot. `sound` and `music` are **(reserved)**: they do
 not play yet. The game plays only the replaced film's own sound.
 
 ## Errors

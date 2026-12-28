@@ -84,11 +84,12 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
       const std::string file = u8(enhance::utf8_path(root) / "Planets" / enhance::utf8_path(o.planet.surface));
       std::vector<std::uint8_t> source;
       std::string err;
-      ModelRenderer::ClosePart close{o.planet.close_at, o.planet.close_spread, o.planet.close_size};
-      if (options.max_texture_size > 0) close.size = std::min(close.size, std::max(512, options.max_texture_size));
+      std::vector<enhance::ScenePlanet::Close> close = o.planet.close;
+      if (options.max_texture_size > 0)
+        for (enhance::ScenePlanet::Close& c : close) c.size = std::min(c.size, std::max(512, options.max_texture_size));
       const int cap = options.max_texture_size > 0 ? std::max(256, options.max_texture_size / 2) : o.planet.size;  // (a quarter turn, not a whole picture)
       if (!enhance::read_binary_file(file, source)) err = "cannot be read";
-      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, err);
+      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, o.planet.light_range, err);
       if (!surfaces_[i].paint) {
         problems.push_back(file + ": " + err);
         whole = false;
@@ -117,6 +118,9 @@ void SceneView::unload(ModelRenderer& r) {
     if (d.texture) r.delete_texture(d.texture);
   drawn_.clear();
   letters_.clear();
+  if (held_) r.delete_texture(held_);
+  held_ = 0;
+  held_event_ = -1;
   handles_.clear();
   configs_.clear();
 }
@@ -136,6 +140,27 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
 void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
                      int lod, const enhance::StarTravel* travel) const {
   if (w < 1 || h < 1) return;
+  // a dissolve: the shot before stands still, as it was at its end, and fades over the new one
+  for (std::size_t k = 0; k < scene_.events.size(); ++k) {
+    const enhance::SceneEvent& e = scene_.events[k];
+    if (e.type != "dissolve" || t < e.t || t >= e.t + e.params.num("duration", 1)) continue;
+    if (held_event_ != int(k) || held_w_ != w || held_h_ != h) {
+      draw(r, e.t - 1e-3, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+      held_ = r.hold_picture(target_fbo, x, y, w, h, held_);
+      held_event_ = int(k), held_w_ = w, held_h_ = h;
+    }
+    draw_shot(r, t, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+    const float u = float((t - e.t) / e.params.num("duration", 1)), a = 1 - u * u * (3 - 2 * u);
+    auto v = [&](float px, float py) { return ModelRenderer::Vertex2D{px * float(w), py * float(h), px, 1 - py, 1, 1, 1, a}; };
+    r.draw_2d_at(target_fbo, x, y, w, h, {v(0, 0), v(1, 0), v(0, 1), v(1, 0), v(1, 1), v(0, 1)}, held_, true);
+    return;
+  }
+  held_event_ = -1;
+  draw_shot(r, t, target_fbo, x, y, w, h, quality, shadows, lod, travel);
+}
+
+void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
+                          int lod, const enhance::StarTravel* travel) const {
   RenderQuality q = quality;
   q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
   q.shadow_softness = std::max(q.shadow_softness, 1.5f);
@@ -211,6 +236,8 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       p.spin = o.planet.spin_period > 0 ? float(t / o.planet.spin_period * 6.283185307) : 0;
       p.texture = i < textures_.size() ? textures_[i] : 0;
       if (i < surfaces_.size()) p.surface = surfaces_[i];
+      if (o.planet.lights > 0 || !o.planet.ring.empty()) p.more = &o.planet;
+      p.opacity = std::clamp(o.opacity, 0.0f, 1.0f);
       r.add(p);
       continue;
     }
