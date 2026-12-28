@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) the Enterprise blocking its tractor beam (`tracbloc.json`), the arrival at the starbase (`basarriv.json`), the arrival at the burning station (`labarriv.json`) and the space shots of the teaser (`teaser.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) the Enterprise blocking its tractor beam (`tracbloc.json`), the arrival at the starbase (`basarriv.json`), the arrival at the burning station (`labarriv.json`) the space shots of the teaser (`teaser.json`) and most of `finale2` (`finale2.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -97,6 +97,16 @@ stand at another angle to its head than our model's (as in `tracbloc`), so the h
 In the fifth (1435 to 1563) the warbird's outline fits throughout. The scout is placed 960 m away, a guess from its size. The Enterprise's saucer was fitted by its rim alone, which many distances fit;
 the camera is 157 m below the ship.
 
+`finale2` is mixed in the same way, but only one film shot is left (68.5 to 79.7 s, the captain close by). Where it dissolves, the film's pictures already hold a ghost of the old ship. Ours stands where the
+film's does, so the ghost lies under it. In the four space shots (film pictures 0 to 203, 408 to 660, 814 to 1043 and from 1174) the camera stands at the origin and only turns, and its turning was measured
+from the stars; the ship flies on straight. In the third the picture comes out of white (`env.flash`, which is mixed in as light: the film's grey to the power of 2.2). The leap at 85.5 s goes
+along the ship's own axis, up to three times stretched. The nebula (`red-nebula.glsl`) has a fixed place on the sky, and the dome (`Glass-Capsule`) is a model of our own.
+In the dome shot (188 to 421) the camera keeps still, so `Glass-Dome` is painted for that one view. The ship's reflection is a second, tiny `Enterprise-D` in front of the glass. Models that are see-through as a whole are
+drawn before glass and would punch a hole into it; with a `ripple` too small to see they are drawn last instead. The Chodak shot (637 to 814) has no reflections either: figure and hall are there twice, the second time with a
+negative `scale` below a see-through floor. He does not rise, the liquid sinks. Camera, hands and balls of light were solved from marks in 18 pictures, with his height set to 1.3 m; everything is four times as large in the
+scene, because the camera shows nothing nearer than 2 m (`near`). His arms' shadow is a flattened copy (`shadow.glb`).
+The mist is nine upright sheets that drift against one another. In the dome shot the man pushes his upper body up from the floor; his shadow is a sheared copy of him, drawn with `opacity` alone, because a model with `ripple` has one depth for all of it.
+
 ## Coordinates and units
 
 The same as the models: metres, right-handed, +Y up, +Z forward. A ship placed with rotation
@@ -181,6 +191,10 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   at the ship's middle, tracked as `<object>.ripple`) is how far they push the picture, `length` the way from crest to crest, `period` the seconds until the next
   one comes by; they run in towards the ship's middle. The ship is drawn by itself and laid over the scene, so the stars and other ships stay still. All of it
   counts as being as far away as its middle: nothing should fly between its parts while `size` is above 0.
+- `"transport": { "start": 20.2, "duration": 3.7, "linger": 1, "height": 1, "heart": [x, y, z], "seed": 0 }` of a model: it is beamed out from `start` on (seconds), with the light of the
+  game's own new transporter (`transporter_light.h`, one shader for both). `duration` is all of it, and for the last `linger` seconds only glitter is left, about the point `heart` (in the
+  model's axes). `height` (metres) sets how close and how fast the threads of light are: a standing person's, less for one seen foreshortened. The curtain keeps to the model's outline. Like `ripple`,
+  it draws the model by itself, over whatever is see-through, and nothing should stand in front of it. Other things that belong to it, such as a painted shadow, need their own `opacity` track.
 - `"shadows": false`: this model casts no shadow, neither on others nor on itself.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.

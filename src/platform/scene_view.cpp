@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "afu/enhance/image_io.h"
+#include "afu/sprite/render.h"
 
 namespace afu::platform {
 
@@ -410,6 +411,11 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
     in.ripple = o.ripple.size;
     in.ripple_length = o.ripple.length;
     in.ripple_period = o.ripple.period;
+    if (o.transport.start >= 0 && t >= o.transport.start) {
+      const auto b = sprite::ScaledPicture::Beam::at(float(t - o.transport.start), true, o.transport.duration, o.transport.linger);
+      if (b.tail >= 1) continue;
+      in.transport = {b.seconds, b.opacity, b.progress, b.tail, o.transport.seed, o.transport.height, o.transport.heart};
+    }
     const enhance::ModelAsset* a = r.asset(in.model);
     if (a && !o.animation.empty())
       for (std::size_t k = 0; k < a->animations.size(); ++k)

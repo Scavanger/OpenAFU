@@ -470,6 +470,13 @@ static void film_shot_tests() {
   evaluate(sc, 1, st);
   CHECK(near(st.objects[0].ripple.size, 3) && st.objects[0].ripple.length == 120 && st.objects[0].ripple.period == 2 && st.objects[1].ripple.size == 0);
   CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 4, "objects": [{"id":"bird","model":"Garidian-Warbird","ripple":{"length":0}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
+
+  // a figure that is beamed out
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 9, "objects": [{"id":"man","model":"Dome-Figure","transport":{"start":2,"duration":3.7,"height":1.2}}, {"id":"other","model":"Dome-Figure"}]})", j, err));
+  CHECK(parse_cinematic(j, sc, warn, err));
+  CHECK(sc.objects[0].transport.start == 2 && near(sc.objects[0].transport.duration, 3.7f) && sc.objects[0].transport.linger == 1 && near(sc.objects[0].transport.height, 1.2f));
+  CHECK(sc.objects[1].transport.start < 0);
+  CHECK(Json::parse(R"({"format": "openafu-cinematic", "duration": 9, "objects": [{"id":"man","model":"Dome-Figure","transport":{"duration":1.5}}]})", j, err) && !parse_cinematic(j, sc, warn, err));
 }
 
 static void title_tests() {

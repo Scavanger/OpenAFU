@@ -472,6 +472,18 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.ripple.period = float(r.num("period", so.ripple.period));
       if (so.ripple.length <= 0 || so.ripple.period <= 0) { error = "object \"" + so.id + "\": a ripple's \"length\" and \"period\" must be above 0"; return false; }
     }
+    if (const Json& r = o["transport"]; r.is_object()) {
+      so.transport.start = float(r.num("start", 0));
+      so.transport.duration = float(r.num("duration", so.transport.duration));
+      so.transport.linger = float(r.num("linger", so.transport.linger));
+      so.transport.height = float(r.num("height", so.transport.height));
+      so.transport.seed = float(r.num("seed", 0));
+      read_vec3(r["heart"], so.transport.heart);
+      if (so.transport.start < 0 || so.transport.linger <= 0 || so.transport.height <= 0 || so.transport.duration < so.transport.linger + 1) {
+        error = "object \"" + so.id + "\": a transport's \"start\" must not be below 0, \"linger\" and \"height\" must be above 0 and \"duration\" at least 1 s longer than \"linger\"";
+        return false;
+      }
+    }
     so.animation = o.str("animation");
     so.animation_speed = float(o.num("animation_speed", 1));
     so.animation_loop = o.flag("animation_loop", true);

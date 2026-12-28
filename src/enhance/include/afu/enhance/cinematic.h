@@ -216,6 +216,8 @@ struct SceneObject {
   float opacity = 1;             // of models, planets (behind thinning mist), backdrops and texts
   bool shadows = true;           // models: casts shadows (where a light has them)
   struct Ripple { float size = 0, length = 90, period = 1.6f; } ripple;  // models: waves running in over its picture (metres, seconds)
+  // models: beamed out from `start` on (seconds), as in the transporter room; height: a standing person's, metres; heart: where the last glitter is, in its axes
+  struct Transport { float start = -1, duration = 4.5f, linger = 1, height = 1.8f, seed = 0; Vec3 heart; } transport;
 };
 
 struct SceneLight {

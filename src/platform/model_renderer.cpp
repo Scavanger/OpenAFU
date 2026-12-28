@@ -8,6 +8,7 @@
 #endif
 #endif
 #include "model_renderer.h"
+#include "transporter_light.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
@@ -538,6 +539,34 @@ void main() {
   vec4 c = texture(u_ship, (gl_FragCoord.xy + off) / vec2(textureSize(u_ship, 0))) * u_opacity;
   if (c.a <= 0.002) discard;
   o_col = c;
+  gl_FragDepth = u_depth;
+})";
+
+// A model drawn by itself and beamed away, over the scene. The light is in display values, the scene is not.
+const char* kTransportFs = R"(
+uniform sampler2D u_ship;       // premultiplied
+uniform vec4 u_box;             // the model on the screen: left, bottom, width, height, pixels
+uniform vec3 u_transport, u_shape;
+uniform vec2 u_heart;
+uniform float u_opacity, u_depth;
+out vec4 o_col;
+void main() {
+  vec4 c = texelFetch(u_ship, ivec2(gl_FragCoord.xy), 0) * u_opacity;
+  vec2 texel = vec2(gl_FragCoord.x - u_box.x, u_box.y + u_box.w - gl_FragCoord.y);
+  // The curtain is made for someone who stands and fills his picture. Here it only reaches a little over the outline, further up and down.
+  float reach = 0.13 * u_shape.y, near = c.a;
+  if (any(lessThan(texel, vec2(-reach))) || any(greaterThan(texel, u_box.zw + reach))) discard;
+  for (int j = -12; j <= 12 && near < 1.0; ++j)
+    for (int i = -3; i <= 3; ++i) {
+      vec2 way = vec2(float(i) / 3.0 * 0.35, float(j) / 12.0);
+      ivec2 at = clamp(ivec2(gl_FragCoord.xy + way * reach), ivec2(0), textureSize(u_ship, 0) - 1);
+      near = max(near, texelFetch(u_ship, at, 0).a * smoothstep(1.0, 0.0, length(way * vec2(2.6, 1.0))));
+    }
+  vec4 light = transporterLight(vec4(0, 0, 0, c.a), texel, u_box.zw, 1.0, u_transport, u_shape, u_heart) * near;
+  vec4 lit = transporterLight(c.aaaa, texel, u_box.zw, 1.0, u_transport, u_shape, u_heart) * near;
+  float keep = clamp((lit.g - light.g) / max(c.a, 1e-3), 0.0, 1.0);  // what the light and the fading leave of the model
+  o_col = vec4(c.rgb * keep + pow(max(light.rgb, 0.0), vec3(2.2)), clamp(light.a, 0.0, 1.0));
+  if (max(max(o_col.r, o_col.g), max(o_col.b, o_col.a)) <= 0.002) discard;
   gl_FragDepth = u_depth;
 })";
 
@@ -2259,7 +2288,7 @@ struct ModelRenderer::Impl {
   }
   GLuint ship_fb = 0, ship_resolve_fb = 0, ship_buffers[2] = {}, ship_tex = 0;
   int ship_w = 0, ship_h = 0, ship_samples = 0;
-  Prog ripple;
+  Prog ripple, transport;
 
   bool shadow_target(int size) {
     if (size == shadow_size && shadow_fb) return true;
@@ -2305,13 +2334,14 @@ bool ModelRenderer::init(std::string& error) {
   struct Source { Prog* p; const char* vs; const char* fs; };
   const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
   const std::string fireball = std::string("#define MORE 0\n") + kNoise + kFireballFs;
+  const std::string transport = std::string(kTransporterLight) + kTransportFs;
   const std::string plain_planet = std::string("#define PLAIN\n") + kPlanetFs;
   const Source progs[] = {
       {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
       {&P.planet, kFullVs, kPlanetFs}, {&P.plain_planet, kFullVs, plain_planet.c_str()},
       {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs}, {&P.fire, kFireVs, kFireFs}, {&P.spark, kSparksVs, kSparksFs},
-      {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.fireball, kFireballVs, fireball.c_str()}, {&P.sides, kSidesVs, kSidesFs},
+      {&P.ripple, kFullVs, kRippleFs}, {&P.transport, kFullVs, transport.c_str()}, {&P.ray, kRayVs, kRayFs}, {&P.fireball, kFireballVs, fireball.c_str()}, {&P.sides, kSidesVs, kSidesFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
@@ -2676,7 +2706,7 @@ struct FrameItems {
   std::vector<DrawItem> opaque, blend;
   std::vector<DrawItem> faint;  // the solid parts of models that are see-through as a whole
   struct Rippled { const ModelRenderer::Instance* ship; std::vector<DrawItem> solid, blend; };
-  std::vector<Rippled> rippled;  // models seen as through running water, each drawn by itself
+  std::vector<Rippled> rippled;  // models seen as through running water or being beamed away, each drawn by itself
   Vec3 shadow_centre;
   float shadow_radius = 0;
   bool any_shadow = false;
@@ -2716,7 +2746,7 @@ static void gather(ModelRenderer::Impl& P, const RenderQuality& q, FrameItems& i
   std::vector<Mat4> pose;
   for (const ModelRenderer::Instance& in : P.instances) {
     if (in.opacity <= 0) continue;
-    const bool ripples = in.ripple > 0 && in.ripple_length > 0;
+    const bool ripples = (in.ripple > 0 && in.ripple_length > 0) || in.transport.seconds >= 0;  // drawn by itself
     if (ripples) items.rippled.push_back({&in, {}, {}});
     const GpuModel& g = *P.models[std::size_t(in.model)];
     const enhance::ModelAsset& a = *g.asset;
@@ -3299,8 +3329,9 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
   draw_items(P, items.opaque, false, stats_, debug);
   for (auto& r : items.rippled) {
     if (P.ship_target(w, h, samples)) continue;
-    for (DrawItem& it : r.solid) it.opacity = std::min(1.0f, r.ship->opacity);  // (no room on the card: without the waves)
-    for (DrawItem& it : r.blend) it.opacity = std::min(1.0f, r.ship->opacity);
+    const float left = std::min(1.0f, r.ship->opacity) * (r.ship->transport.seconds >= 0 ? r.ship->transport.opacity : 1.0f);
+    for (DrawItem& it : r.solid) it.opacity = left;  // (no room on the card: without the waves or the light)
+    for (DrawItem& it : r.blend) it.opacity = left;
     items.faint.insert(items.faint.end(), r.solid.begin(), r.solid.end());
     items.blend.insert(items.blend.end(), r.blend.begin(), r.blend.end());
     r.ship = nullptr;
@@ -3348,18 +3379,50 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, P.ship_resolve_fb);
     gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     gl.BindFramebuffer(GL_FRAMEBUFFER, P.msaa_fb);
+    bind_texture(0, P.ship_tex);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.Disable(GL_CULL_FACE);
+    gl.BindVertexArray(P.empty_vao);
+    if (const auto& beam = r.ship->transport; beam.seconds >= 0) {
+      float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, nearest = 1;  // the model on the screen
+      for (const auto* list : {&r.solid, &r.blend})
+        for (const DrawItem& it : *list)
+          for (int k = 0; k < 8; ++k) {
+            const Vec3 a = it.prim->min, b = it.prim->max;
+            const Vec3 v = it.world.point({k & 1 ? b.x : a.x, k & 2 ? b.y : a.y, k & 4 ? b.z : a.z});
+            float e[4];
+            for (int i = 0; i < 4; ++i) e[i] = m.at(i, 0) * v.x + m.at(i, 1) * v.y + m.at(i, 2) * v.z + m.at(i, 3);
+            if (e[3] <= 0) continue;
+            x0 = std::min(x0, (e[0] / e[3] * 0.5f + 0.5f) * float(w)), x1 = std::max(x1, (e[0] / e[3] * 0.5f + 0.5f) * float(w));
+            y0 = std::min(y0, (e[1] / e[3] * 0.5f + 0.5f) * float(h)), y1 = std::max(y1, (e[1] / e[3] * 0.5f + 0.5f) * float(h));
+            nearest = std::min(nearest, e[2] / e[3] * 0.5f + 0.5f);
+          }
+      if (x1 > x0 && y1 > y0) {
+        gl.UseProgram(P.transport.id);
+        gl.Uniform1i(P.transport["u_ship"], 0);
+        gl.Uniform4f(P.transport["u_box"], x0, y0, x1 - x0, y1 - y0);
+        gl.Uniform3f(P.transport["u_transport"], beam.seconds, beam.opacity, beam.progress);
+        gl.Uniform3f(P.transport["u_shape"], beam.seed, beam.height * metre, beam.tail);
+        const Vec3 at = r.ship->world.point(beam.heart);
+        float e[4];
+        for (int i = 0; i < 4; ++i) e[i] = m.at(i, 0) * at.x + m.at(i, 1) * at.y + m.at(i, 2) * at.z + m.at(i, 3);
+        const float ex = (e[0] / std::max(e[3], 1e-3f) * 0.5f + 0.5f) * float(w), ey = (e[1] / std::max(e[3], 1e-3f) * 0.5f + 0.5f) * float(h);
+        gl.Uniform2f(P.transport["u_heart"], (ex - (x0 + x1) * 0.5f) / (y1 - y0), (y1 - ey) / (y1 - y0));
+        gl.Uniform1f(P.transport["u_opacity"], std::min(1.0f, r.ship->opacity));
+        gl.Uniform1f(P.transport["u_depth"], std::clamp(nearest, 0.0f, 1.0f));  // its nearest corner hides and is hidden
+        gl.DrawArrays(GL_TRIANGLES, 0, 3);
+      }
+      gl.Disable(GL_BLEND);
+      continue;
+    }
     gl.UseProgram(P.ripple.id);
     gl.Uniform1i(P.ripple["u_ship"], 0);
-    bind_texture(0, P.ship_tex);
     gl.Uniform2f(P.ripple["u_centre"], (c[0] / ahead * 0.5f + 0.5f) * float(w), (c[1] / ahead * 0.5f + 0.5f) * float(h));
     gl.Uniform1f(P.ripple["u_size"], r.ship->ripple * metre);
     gl.Uniform1f(P.ripple["u_length"], std::max(1.0f, r.ship->ripple_length * metre));
     gl.Uniform1f(P.ripple["u_turns"], r.ship->ripple_period > 0 ? float(std::fmod(r.ship->time / r.ship->ripple_period, 1.0)) : 0.0f);
     gl.Uniform1f(P.ripple["u_opacity"], std::min(1.0f, r.ship->opacity));
     gl.Uniform1f(P.ripple["u_depth"], std::clamp(c[2] / ahead * 0.5f + 0.5f, 0.0f, 1.0f));  // the ship's middle hides and is hidden
-    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    gl.Disable(GL_CULL_FACE);
-    gl.BindVertexArray(P.empty_vao);
     gl.DrawArrays(GL_TRIANGLES, 0, 3);
     gl.Disable(GL_BLEND);
   }

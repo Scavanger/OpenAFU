@@ -245,6 +245,8 @@ class ModelRenderer {
     float opacity = 1;                    // of the whole model (render_hdr only)
     float ripple = 0;                     // waves over its picture, as through running water: how far they push it (metres; render_hdr only)
     float ripple_length = 0, ripple_period = 0;  // from crest to crest (metres), and the seconds until the next one comes by
+    // being beamed away (render_hdr only; see transporter_light.h): seconds since the start (below 0: not), a person's height in metres and the last glitter's place
+    struct Transport { float seconds = -1, opacity = 1, progress = 0, tail = 0, seed = 0, height = 1.8f; enhance::Vec3 heart; } transport;
   };
   void begin(const RenderCamera& camera, const RenderEnvironment& env, const std::vector<RenderLight>& lights);
   void add(const Instance& instance);
