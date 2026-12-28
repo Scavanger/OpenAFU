@@ -54,7 +54,7 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth",
+                                  "star_brightness", "star_distant", "shutter", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth",
                                   "width", "start", "reach", "end", "soft_start", "soft_end", "ripple", "core", "size"};
   for (const char* s : singles)
     if (prop == s) return 1;
@@ -84,6 +84,8 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
     else if (prop == "fade") e.fade = v[0];
     else if (prop == "flash") e.flash = v[0];
     else if (prop == "star_brightness") e.star_brightness = v[0];
+    else if (prop == "star_distant") e.drift_distant = std::clamp(v[0], 0.0f, 1.0f);
+    else if (prop == "shutter") e.shutter = std::max(0.0f, v[0]);
     else if (prop == "star_travel") e.star_travel = v3();
     else if (prop == "star_turn" && q) e.star_turn = *q;
     else if (prop == "background") std::copy(v.begin(), v.begin() + 3, e.background);
@@ -281,13 +283,40 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       p.vec("colour", so.planet.colour, 3) || p.vec("color", so.planet.colour, 3);
       p.vec("cloud_colour", so.planet.cloud, 3) || p.vec("cloud_color", so.planet.cloud, 3);
       so.planet.features = std::clamp(float(p.num("features", 1)), 0.1f, 20.0f);
-      if (const Json& c = p["close"]; c.is_object()) {
-        if (float at[3] = {}; c.vec("at", at, 3) && (at[0] != 0 || at[1] != 0 || at[2] != 0)) {
-          so.planet.close_at = {at[0], at[1], at[2]};
-          so.planet.close_spread = std::clamp(float(c.num("spread", 20)), 1.0f, 60.0f);
-          so.planet.close_size = std::clamp(int(c.num("size", 4096)), 256, 4096);
+      const auto close = [&](const Json& c) {
+        if (so.planet.close.size() >= ScenePlanet::kMostClose) {
+          warnings.push_back("planet \"" + so.id + "\": more than " + std::to_string(ScenePlanet::kMostClose) + " \"close\" parts");
+        } else if (float at[3] = {}; c.vec("at", at, 3) && (at[0] != 0 || at[1] != 0 || at[2] != 0)) {
+          so.planet.close.push_back({{at[0], at[1], at[2]}, std::clamp(float(c.num("spread", 20)), 0.01f, 60.0f), std::clamp(int(c.num("size", 4096)), 256, 4096)});
         } else {
           warnings.push_back("planet \"" + so.id + "\": \"close\" needs \"at\", a direction");
+        }
+      };
+      if (const Json& c = p["close"]; c.is_object()) close(c);
+      else for (const Json& one : c.items()) close(one);
+      if (const Json& l = p["lights"]; l.is_object()) {
+        so.planet.lights = float(l.num("brightness", 1));
+        so.planet.light_range = std::max(1e-8f, float(l.num("range", 1e-5)));
+        l.vec("colour", so.planet.light_colour, 3) || l.vec("color", so.planet.light_colour, 3);
+        std::copy(so.planet.light_colour, so.planet.light_colour + 3, so.planet.light_hot);
+        l.vec("hot", so.planet.light_hot, 3);
+      }
+      if (const Json& r = p["ring"]; r.is_object()) {
+        so.planet.ring_radius = std::max(1.0f, float(r.num("radius", 3)));
+        so.planet.ring_width = float(r.num("width", 0.5));
+        so.planet.ring_brightness = float(r.num("brightness", 1));
+        if (float a[3] = {}; r.vec("axis", a, 3) && (a[0] != 0 || a[1] != 0 || a[2] != 0)) so.planet.ring_axis = {a[0], a[1], a[2]};
+        for (const Json& b : r["bands"].items()) {
+          ScenePlanet::Band k;
+          k.at = float(b.num("at", 0));
+          k.cover = float(b.num("cover", 0));
+          b.vec("colour", k.colour, 3) || b.vec("color", k.colour, 3);
+          if (!so.planet.ring.empty() && k.at < so.planet.ring.back().at) { error = "planet \"" + so.id + "\": the ring's bands must go from one edge to the other"; return false; }
+          if (so.planet.ring.size() < ScenePlanet::kMostBands) so.planet.ring.push_back(k);
+        }
+        if (so.planet.ring.size() < 2 || so.planet.ring_width <= 0) {
+          so.planet.ring.clear();
+          warnings.push_back("planet \"" + so.id + "\": a ring needs a \"width\" and two \"bands\" or more");
         }
       }
       if (float sun[3] = {}; p.vec("sun", sun, 3)) so.planet.sun = {sun[0], sun[1], sun[2]};
@@ -499,6 +528,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.star_brightness = float(stars.num("brightness", 1));
       e.drift_count = int(stars.num("drift", 0));
       e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
+      e.drift_distant = std::clamp(float(stars.num("distant", 0)), 0.0f, 1.0f);
       e.shutter = std::max(0.0f, float(stars.num("shutter", 1.0 / 30)));
       e.drift_per_warp = float(stars.num("per_warp", 0));
     } else if (stars.is_bool() && !stars.as_bool()) e.star_count = 0;
@@ -640,8 +670,8 @@ void StarTravel::step(float warp, double seconds) {
   distance += 0.5 * (double(before) + speed) * seconds;
 }
 
-double shutter_open(const CinematicScene& sc, double t, int shot) {
-  double from = std::max(0.0, t - double(sc.environment.shutter));
+double shutter_open(const CinematicScene& sc, double t, int shot, double shutter) {
+  double from = std::max(0.0, t - (shutter < 0 ? double(sc.environment.shutter) : shutter));
   if (shot < 0) shot = sc.shot_at(t);
   if (shot > 0) from = std::max(from, std::min(t, sc.shots[std::size_t(shot)].from));
   for (const SceneEvent& e : sc.events)

@@ -104,6 +104,8 @@ struct Gl {
   AFU_GL(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat))
   AFU_GL(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint))
   AFU_GL(void, Uniform3fv, (GLint, GLsizei, const GLfloat*))
+  AFU_GL(void, Uniform2fv, (GLint, GLsizei, const GLfloat*))
+  AFU_GL(void, Uniform4fv, (GLint, GLsizei, const GLfloat*))
   AFU_GL(void, Uniform1fv, (GLint, GLsizei, const GLfloat*))
   AFU_GL(void, UniformMatrix4fv, (GLint, GLsizei, GLboolean, const GLfloat*))
   AFU_GL(void, UniformMatrix3fv, (GLint, GLsizei, GLboolean, const GLfloat*))
@@ -165,7 +167,7 @@ bool load_gl(std::string& missing) {
   R(TexParameterf) R(TexParameterfv) R(PixelStorei) R(GenerateMipmap) R(CreateShader) R(DeleteShader) R(ShaderSource)
   R(CompileShader) R(GetShaderiv) R(GetShaderInfoLog) R(CreateProgram) R(DeleteProgram) R(AttachShader) R(BindAttribLocation)
   R(LinkProgram) R(GetProgramiv) R(GetProgramInfoLog) R(UseProgram) R(GetUniformLocation) R(Uniform1i) R(Uniform1f) R(Uniform2f)
-  R(Uniform3f) R(Uniform4f) R(Uniform4i) R(Uniform3fv) R(Uniform1fv) R(UniformMatrix4fv) R(UniformMatrix3fv) R(GenVertexArrays)
+  R(Uniform3f) R(Uniform4f) R(Uniform4i) R(Uniform3fv) R(Uniform2fv) R(Uniform4fv) R(Uniform1fv) R(UniformMatrix4fv) R(UniformMatrix3fv) R(GenVertexArrays)
   R(DeleteVertexArrays) R(BindVertexArray) R(GenBuffers) R(DeleteBuffers) R(BindBuffer) R(BufferData) R(VertexAttribPointer)
   R(VertexAttrib4f) R(EnableVertexAttribArray) R(DisableVertexAttribArray) R(DrawArrays) R(DrawElements) R(ReadPixels)
   R(GenFramebuffers) R(DeleteFramebuffers) R(BindFramebuffer) R(GenRenderbuffers) R(DeleteRenderbuffers) R(BindRenderbuffer)
@@ -624,6 +626,7 @@ uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
 uniform float u_depth, u_bright;
+uniform int u_distant;                  // this many of them are too far off to pass by: only the camera's turning moves them
 uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
 flat out vec3 v_col;
@@ -631,10 +634,11 @@ flat out float v_len, v_r;
 out vec2 v_at;                          // pixels along and across the streak
 void main() {
   vec3 at = a_at;
-  if (u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
-  vec3 q = fract(at - u_place) - 0.5;
+  bool distant = gl_VertexID / 6 < u_distant;
+  if (!distant && u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
+  vec3 q = distant ? at - 0.5 : fract(at - u_place) - 0.5;
   float far = length(q) * 2.0;
-  vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + u_back);
+  vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + (distant ? vec3(0.0) : u_back));
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   v_col = vec3(0.0); v_len = 0.0; v_r = 1.0; v_at = vec2(0.0);
   float fade = smoothstep(1.0, 0.75, far) * smoothstep(0.015, 0.06, far);
@@ -1261,15 +1265,30 @@ uniform mat3 u_axes;                // the camera's right, up and forward
 uniform float u_zoom;               // 1 / tan(half the vertical field of view)
 uniform vec3 u_eye;                 // the camera from the planet's centre, in radii
 uniform mat3 u_turn;                // the world -> the planet
+uniform float u_opacity;
 uniform bool u_solid;               // the ground, or only the air around it
 uniform vec2 u_depth;               // the projection's depth terms, for a distance ahead in radii
 uniform sampler2D u_tex;            // equirectangular
 uniform samplerCube u_paint, u_height;  // painted: the colour's square root and the cloud cover; the height
 uniform int u_kind;                 // 0 one colour, 1 u_tex, 2 painted
 uniform float u_texels;             // of a face
-uniform sampler2D u_part_paint, u_part_height;  // the finely painted part
-uniform mat3 u_part;                // the planet -> its right, up and outwards
-uniform vec2 u_part_size;           // half its side at distance 1 (0: none), its texels
+uniform int u_parts;                // finely painted parts, a later one over the ones before it
+// PLAIN: a planet with at most one such part and without lights and a ring, which most are; shorter, so faster
+uniform sampler2D u_paint0, u_paint1, u_paint2, u_paint3, u_paint4, u_paint5, u_height0, u_height1, u_height2, u_height3, u_height4, u_height5;
+uniform mat3 u_part[6];             // the planet -> each part's right, up and outwards
+uniform vec2 u_part_size[6];        // half its side at distance 1, its texels
+uniform vec3 u_lamp, u_lamp_hot;    // the lights in the ground (their shapes are in the paint's alpha): brightness included
+#ifdef PLAIN
+const float u_range = 0.;
+const int u_bands = 0;
+#else
+uniform float u_range;              // how far around a light its shape reaches, in radii (0: no lights)
+uniform int u_bands;                // the ring's (0: no ring)
+#endif
+uniform vec4 u_band[24];            // light, cover
+uniform float u_band_at[24];
+uniform vec3 u_ring_axis;
+uniform vec2 u_ring;                // its radius and its width in the planet's radii
 uniform vec3 u_colour, u_cloud, u_atmo, u_sun_dir, u_sun_col;
 uniform float u_relief, u_detail, u_night, u_thick, u_dense, u_haze;
 out vec4 o_col;
@@ -1297,19 +1316,79 @@ float fine(vec3 n, float foot, float texel) {
   return s;
 }
 // where a direction lies on the finely painted part, and how much it counts there
-vec3 part(vec3 n) {
-  if (u_part_size.x <= 0.) return vec3(0.);
-  vec3 k = u_part * n;
+vec3 part(vec3 n, int i) {
+  vec3 k = u_part[i] * n;
   if (k.z <= 0.) return vec3(0.);
-  vec2 u = k.xy / (k.z * u_part_size.x);
+  vec2 u = k.xy / (k.z * u_part_size[i].x);
   return vec3(u * .5 + .5, 1. - smoothstep(.80, .98, max(abs(u.x), abs(u.y))));
 }
+int first = 0;                      // one more than the last part that this place or its surroundings lie in
+void look_up(vec3 n) {
+  for (first = u_parts; first > 0; first--) {
+    vec3 k = u_part[first - 1] * n;
+    if (k.z > 0. && max(abs(k.x), abs(k.y)) < k.z * u_part_size[first - 1].x * 1.1) break;
+  }
+}
+#ifdef PLAIN
+vec4 part_paint(int i, vec2 k, vec2 x, vec2 y) { return textureGrad(u_paint0, k, x, y); }
+float part_height(int i, vec2 k, float lod) { return textureLod(u_height0, k, lod).r; }
+#else
+vec4 part_paint(int i, vec2 k, vec2 x, vec2 y) {
+  return i == 0 ? textureGrad(u_paint0, k, x, y) : i == 1 ? textureGrad(u_paint1, k, x, y) : i == 2 ? textureGrad(u_paint2, k, x, y) : i == 3 ? textureGrad(u_paint3, k, x, y) : i == 4 ? textureGrad(u_paint4, k, x, y) : textureGrad(u_paint5, k, x, y);
+}
+float part_height(int i, vec2 k, float lod) {
+  return i == 0 ? textureLod(u_height0, k, lod).r : i == 1 ? textureLod(u_height1, k, lod).r : i == 2 ? textureLod(u_height2, k, lod).r : i == 3 ? textureLod(u_height3, k, lod).r : i == 4 ? textureLod(u_height4, k, lod).r : textureLod(u_height5, k, lod).r;
+}
+#endif
 float ground(vec3 n, float foot, float blur) {
-  vec3 k = part(n);
-  float h = 0.;
-  if (k.z < 1.) h = textureLod(u_height, n, max(blur, log2(foot * u_texels / 1.5708))).r;
-  if (k.z > 0.) h = mix(h, textureLod(u_part_height, k.xy, max(blur, log2(foot * u_part_size.y / (2. * u_part_size.x)))).r, k.z);
-  return h;
+  float h = 0., left = 1.;                    // what the parts looked at so far leave open
+  for (int i = first - 1; i >= 0; i--) {
+    vec3 k = part(n, i);
+    if (k.z <= 0.) continue;
+    h += left * k.z * part_height(i, k.xy, max(blur, log2(foot * u_part_size[i].y / (2. * u_part_size[i].x))));
+    left *= 1. - k.z;
+    if (left <= 0.) return h;
+  }
+  return h + left * textureLod(u_height, n, max(blur, log2(foot * u_texels / 1.5708))).r;
+}
+// the paint at n, lx and ly: a pixel's step on the planet; and a texel's size there
+vec4 painted(vec3 n, vec3 lx, vec3 ly, out float texel) {
+  vec4 t = vec4(0.);
+  float left = 1.;
+  texel = 0.;
+  for (int i = first - 1; i >= 0 && left > 0.; i--) {
+    vec3 k = part(n, i);
+    if (k.z <= 0.) continue;
+    t += left * k.z * part_paint(i, k.xy, part(n + lx, i).xy - k.xy, part(n + ly, i).xy - k.xy);
+    texel += left * k.z * 2. * u_part_size[i].x / u_part_size[i].y;
+    left *= 1. - k.z;
+  }
+  if (left > 0.) t += left * textureGrad(u_paint, n, lx, ly);
+  texel += left * 1.5708 / u_texels;
+  return t;
+}
+// the hoop where the ray meets it at t: its light and its cover (px1: a pixel's width at distance 1)
+vec4 ring(vec3 d, float px1, float t) {
+  if (t <= 0.) return vec4(0.);
+  vec3 p = u_eye + d * t;
+  float h = dot(p, u_ring_axis), x = h / u_ring.y + .5;
+  vec3 out_ = (p - u_ring_axis * h) / u_ring.x;
+  float w = max(t * px1 * length(vec2(1., dot(d, u_ring_axis) / max(abs(dot(d, out_)), .02))) / u_ring.y, 1e-5);  // a pixel's width across the bands
+  if (x < -w || x > 1. + w) return vec4(0.);
+  vec4 c = vec4(0.);
+  for (int k = 0; k < 4; k++) {               // several places within the pixel, as the bands can be finer
+    float y = x + w * (float(k) - 1.5) * .25;
+    if (y < 0. || y > 1.) continue;
+    int i = 1;
+    while (i < u_bands - 1 && u_band_at[i] < y) i++;
+    vec4 v = mix(u_band[i - 1], u_band[i], smoothstep(0., 1., clamp((y - u_band_at[i - 1]) / max(u_band_at[i] - u_band_at[i - 1], 1e-5), 0., 1.)));
+    // threads finer than the bands
+    float f = 1. + smoothstep(.02, .004, w) * .7 * (n3(vec3(y * 90., 3., 7.)) - .5) + smoothstep(.006, .001, w) * .6 * (n3(vec3(y * 410., 9., 2.)) - .5);
+    c += v * vec4(vec3(f), 1.) * .25;
+  }
+  // more of it lies along the ray where it is seen from the side
+  float more = min(1. / max(abs(dot(d, out_)), .12), 5.);
+  return vec4(c.rgb * more, 1. - pow(1. - min(c.a, .99), more));
 }
 float high(vec3 n, float foot, float texel) {
   return ground(n, foot, 0.) + (u_detail > 0. ? u_detail * fine(n, foot, texel) * texel / 1.5708 : 0.);
@@ -1341,26 +1420,45 @@ void main() {
   float b = dot(u_eye, d);
   vec3 q = u_eye - d * b;                     // where the ray passes nearest the centre
   float m2 = dot(q, q), m = sqrt(m2), px = max(-b, 0.) * 2. / (u_size.y * u_zoom);
-  if (b > 0. || m > 1. + max(u_thick, px)) discard;
-  float cover = clamp((1. - m) / px + .5, 0., 1.);
+  bool beside = b > 0. || m > 1. + max(u_thick, px);
+  float cover = beside ? 0. : clamp((1. - m) / px + .5, 0., 1.);
   if ((cover > .5) != u_solid) discard;
+  vec2 far = vec2(0.);                        // where the ray meets the ring: behind (or, inside it, anywhere) and before
+  vec4 band = vec4(0.), fore = vec4(0.);
+  if (u_bands > 1) {
+    vec3 e = u_eye - u_ring_axis * dot(u_eye, u_ring_axis), k = d - u_ring_axis * dot(d, u_ring_axis);
+    float A = max(dot(k, k), 1e-9), B = dot(e, k), D = B * B - A * (dot(e, e) - u_ring.x * u_ring.x);
+    if (D > 0.) {
+      far = (-B + vec2(1, -1) * sqrt(D)) / A;
+      if (cover < 1.) band = ring(d, 2. / (u_size.y * u_zoom), far.x);  // (nothing of it shows through the planet)
+      fore = ring(d, 2. / (u_size.y * u_zoom), far.y);
+    }
+  }
+  if (beside) {                               // only the ring
+    band = band * (1. - fore.a) + fore;
+    if (band.a + band.r + band.g + band.b < .002) discard;
+    o_col = band * u_opacity;
+    gl_FragDepth = clamp((u_depth.x + u_depth.y / max((fore.a > 0. ? far.y : far.x) * dot(d, u_axes[2]), 1e-6)) * .5 + .5, 0., .9999999);
+    return;
+  }
   float into = sqrt(max(1. - m2, 0.));
   vec3 n = normalize(q - d * into), v = -d;
   vec3 l = u_turn * n;                        // the same point on the planet itself
-  float day = dot(n, u_sun_dir), facing = max(dot(n, v), 0.), foot = px / max(facing, .08);
+  float day = dot(n, u_sun_dir), facing = max(dot(n, v), 0.);
+  // a pixel's width on the ground: from close above it the ground is far nearer than the planet's middle
+  float foot = (u_range > 0. && dot(u_eye, u_eye) < 1.21 ? max(-b - into, 0.) * 2. / (u_size.y * u_zoom) : px) / max(facing, .08);
   vec3 c = u_colour;
   float cloud = 0., lit = max(day, 0.);
+  vec3 lamps = vec3(0.);
   if (u_kind == 1) c *= texture(u_tex, vec2(atan(-l.z, l.x) / (2. * PI), acos(clamp(l.y, -1., 1.)) / PI)).rgb;
   if (u_kind == 2) {
-    vec4 t = texture(u_paint, l);
-    vec3 k = part(l);
-    vec2 kx = dFdx(k.xy), ky = dFdy(k.xy);
-    if (k.z > 0.) t = mix(t, textureGrad(u_part_paint, k.xy, kx, ky), k.z);
+    vec3 lx = dFdx(l), ly = dFdy(l);
+    float texel;
+    look_up(l);
+    vec4 t = painted(l, lx, ly, texel);
     c *= t.rgb * t.rgb;
     vec3 s = u_turn * u_sun_dir;
     vec3 a = normalize(cross(l, abs(l.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(l, a);
-    float texel = 1.5708 / u_texels;
-    if (k.z > 0.) texel = mix(texel, 2. * u_part_size.x / u_part_size.y, k.z);
     float e = max(texel * .8, foot * .7);
     float h = high(l, foot, texel);
     vec2 g = vec2(high(normalize(l + a * e), foot, texel), high(normalize(l + e2 * e), foot, texel)) - h;
@@ -1370,32 +1468,45 @@ void main() {
     float shade = 1.;
     for (int i = 1; i <= 7; i++) {
       float w = texel * 1.6 * float(i * i);
+      if (u_range > 0. && w < foot * .4) continue;  // (seen from far or flat: a shadow well within the pixel)
       float over = (ground(normalize(l + along * w), foot, float(i) * .5) - h) * u_relief - w * max(day, 0.);
       shade = min(shade, 1. - smoothstep(0., w * .30 + texel * .4, over));
     }
     float rough = max(dot(bump, s), 0.) * smoothstep(-.03, .10, day) * mix(1., shade, .8);
     if (u_detail > 0.) c *= 1. + .5 * u_detail * fine(l + 3., foot, texel);
     // clouds stand a little above the ground: their shadow falls away from the sun
-    vec3 kl = part(normalize(l + along * .004));
-    float under = texture(u_paint, normalize(l + along * .004)).a;
-    if (kl.z > 0.) under = mix(under, textureGrad(u_part_paint, kl.xy, kx, ky).a, kl.z);
-    cloud = t.a;
+    float under = 0.;
+    if (u_range > 0.) {
+      // lights: sharp where their shapes are larger than a pixel, by how much of it they fill where they are smaller
+      float edge = max(foot * .5 / u_range, .02);
+      float sharp = smoothstep(.5 - edge, .5 + edge, t.a);
+      vec3 hue = mix(u_lamp, u_lamp_hot, smoothstep(.3, .7, n3(l * .02 / u_range)));
+      lamps = hue * (mix(sharp, t.a * .5, smoothstep(.35, 1.2, max(foot, texel) / u_range)) + .035 * t.a * t.a);
+    } else {
+      float was;
+      under = painted(normalize(l + along * .004), lx, ly, was).a;
+      cloud = t.a;
+    }
     lit = mix(rough * (1. - .45 * under), max(mix(day, dot(bump, s), .35), 0.), cloud);
     c = mix(c, u_cloud, cloud);
   }
-  c = c / PI * (u_sun_col * lit + vec3(u_night));  // Lambert, as the models
+  c = c / PI * (u_sun_col * lit + vec3(u_night)) + lamps;  // Lambert, as the models
   c *= cover;
   float a = cover;
   if (u_thick > 0. && u_dense > 0.) {
     float top = (1. + u_thick) * (1. + u_thick), edge = sqrt(max(top - m2, 0.));
-    vec4 front = air(q, d, -edge, -into, m2), back = cover < 1. ? air(q, d, edge, 0., m2) * (1. - cover) : vec4(0.);
+    vec4 front = air(q, d, max(-edge, b), -into, m2), back = cover < 1. ? air(q, d, edge, 0., m2) * (1. - cover) : vec4(0.);
     float t1 = exp(-front.a), t2 = exp(-back.a);
     vec3 f = front.rgb / max(front.a, 1e-5) * (1. - t1), k = back.rgb / max(back.a, 1e-5) * (1. - t2);
     c = c * t1 + (f + k * t1) * u_sun_col / PI;
     a = 1. - (1. - cover) * t1 * t2;
   }
+  if (u_bands > 1) {                          // the ring's far side behind the planet and its air, its near side before them
+    c = (c + band.rgb * (1. - a)) * (1. - fore.a) + fore.rgb;
+    a = 1. - (1. - a) * (1. - band.a) * (1. - fore.a);
+  }
   if (a < .002) discard;
-  o_col = vec4(c, a);
+  o_col = vec4(c, a) * u_opacity;
   float ahead = (-b - into) * dot(d, u_axes[2]);
   gl_FragDepth = clamp((u_depth.x + u_depth.y / max(ahead, 1e-6)) * .5 + .5, 0., .9999999);
 })";
@@ -1408,6 +1519,14 @@ uniform float u_features;           // how many times smaller everything is than
 uniform mat3 u_part;                // face 6: the finely painted part's right, up and outwards
 uniform float u_reach;
 uniform int u_more;                 // more octaves of noise there
+uniform float u_texel;              // a texel's size in planet radii
+uniform float u_range;              // the scene's lights: see lamp()
+// for a planet with lights, `cloud` holds their shapes: d is the distance to a light's edge in planet radii, below 0 inside it.
+// Several lights: the largest value.
+float lamp(float d) {
+  float r = max(u_range, u_texel);
+  return clamp(.5 - d / (2. * r), 0., 1.) * u_range / r;
+}
 #define MORE u_more
 layout(location = 0) out vec4 o_paint;
 layout(location = 1) out float o_height;
@@ -1807,7 +1926,7 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, fire, spark, fireball, sides, planet, line, ui, sky, glow_add;
+  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, fire, spark, fireball, sides, planet, plain_planet, line, ui, sky, glow_add;
   Prog* model_now = &model;         // (model: with its own depths, for combat)
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
@@ -2186,10 +2305,11 @@ bool ModelRenderer::init(std::string& error) {
   struct Source { Prog* p; const char* vs; const char* fs; };
   const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
   const std::string fireball = std::string("#define MORE 0\n") + kNoise + kFireballFs;
+  const std::string plain_planet = std::string("#define PLAIN\n") + kPlanetFs;
   const Source progs[] = {
       {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
-      {&P.planet, kFullVs, kPlanetFs},
+      {&P.planet, kFullVs, kPlanetFs}, {&P.plain_planet, kFullVs, plain_planet.c_str()},
       {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs}, {&P.fire, kFireVs, kFireFs}, {&P.spark, kSparksVs, kSparksFs},
       {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.fireball, kFireballVs, fireball.c_str()}, {&P.sides, kSidesVs, kSidesFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
@@ -2288,7 +2408,8 @@ void ModelRenderer::delete_backdrop(int handle) {
   b = Impl::Backdrop{};
   while (!p_->backdrop_progs.empty() && !p_->backdrop_progs.back().whole.id) p_->backdrop_progs.pop_back();
 }
-PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, const ClosePart& close, std::string& error) {
+PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, const Vec3& seed, float features, const std::vector<enhance::ScenePlanet::Close>& close,
+                                          float light_range, std::string& error) {
   const std::string fs = std::string(kSurfaceHead) + kNoise + "#line 1\n" + source + kSurfaceMain;
   Prog prog;
   prog.id = program(kFullVs, fs.c_str(), error);
@@ -2317,28 +2438,30 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
   s.paint = cube(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
   if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
   s.height = cube(GL_R16F, GL_RED, GL_FLOAT);
-  if (close.spread > 0) {
+  for (const enhance::ScenePlanet::Close& c : close) {
+    if (s.closes >= PlanetSurface::kMostClose) break;
+    PlanetSurface::Close& part = s.close[s.closes++];
     auto flat = [&](GLenum internal, GLenum format, GLenum type) {
       GLuint t = 0;
       gl.GenTextures(1, &t);
       gl.BindTexture(GL_TEXTURE_2D, t);
-      gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(internal), close.size, close.size, 0, format, type, nullptr);
+      gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(internal), c.size, c.size, 0, format, type, nullptr);
       gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
       gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
       gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
       return t;
     };
-    s.close_size = close.size;
-    s.close_reach = std::tan(std::min(close.spread, 60.0f) * 3.14159265f / 180);
-    s.close_paint = flat(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    part.size = c.size;
+    part.reach = std::tan(std::min(c.spread, 60.0f) * 3.14159265f / 180);
+    part.paint = flat(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
     if (p_->max_aniso > 1) gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, std::min(8.0f, p_->max_aniso));
-    s.close_height = flat(GL_R16F, GL_RED, GL_FLOAT);
+    part.height = flat(GL_R16F, GL_RED, GL_FLOAT);
     gl.BindTexture(GL_TEXTURE_2D, 0);
-    const Vec3 out = enhance::normalized(close.at);
+    const Vec3 out = enhance::normalized(c.at);
     const Vec3 right = enhance::normalized(enhance::cross(std::fabs(out.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, out)), up = enhance::cross(out, right);
     const float axes[9] = {right.x, right.y, right.z, up.x, up.y, up.z, out.x, out.y, out.z};
-    std::copy(axes, axes + 9, s.close_axes);
+    std::copy(axes, axes + 9, part.axes);
   }
   GLuint fb = 0;
   gl.GenFramebuffers(1, &fb);
@@ -2349,27 +2472,31 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
   gl.Disable(GL_BLEND);
   gl.Enable(GL_SCISSOR_TEST);
   gl.UseProgram(prog.id);
-  gl.Uniform1f(prog["u_texels"], float(size));
+  gl.Uniform1f(prog["u_range"], light_range);
   set3(prog["u_seed"], seed);
   gl.Uniform1f(prog["u_features"], features);
   gl.BindVertexArray(p_->empty_vao);
   const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1};
   bool whole = true;
-  for (int f = 0; f < (s.close_size ? 7 : 6) && whole; ++f) {
-    const bool part = f == 6;
-    const int side = part ? s.close_size : size;
+  for (int f = 0; f < 6 + s.closes && whole; ++f) {
+    const PlanetSurface::Close* part = f >= 6 ? &s.close[f - 6] : nullptr;
+    const int side = part ? part->size : size;
     const GLenum face = part ? GL_TEXTURE_2D : GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, part ? s.close_paint : s.paint, 0);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, part ? s.close_height : s.height, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, face, part ? part->paint : s.paint, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, face, part ? part->height : s.height, 0);
     gl.Viewport(0, 0, side, side);
     gl.Uniform1f(prog["u_texels"], float(side));
-    gl.UniformMatrix3fv(prog["u_part"], 1, GL_FALSE, s.close_axes);
-    gl.Uniform1f(prog["u_reach"], s.close_reach);
+    const float texel = part ? 2 * part->reach / float(side) : 1.5708f / float(side);
+    gl.Uniform1f(prog["u_texel"], texel);
+    if (part) {
+      gl.UniformMatrix3fv(prog["u_part"], 1, GL_FALSE, part->axes);
+      gl.Uniform1f(prog["u_reach"], part->reach);
+    }
     // as many more octaves as its texels are finer
-    gl.Uniform1i(prog["u_more"], part ? std::clamp(int(std::lround(std::log2(1.5708f * float(side) / (2 * s.close_reach * float(size))))), 0, 5) : 0);
+    gl.Uniform1i(prog["u_more"], part ? std::clamp(int(std::lround(std::log2(1.5708f / float(size) / texel))), 0, 5) : 0);
     gl.DrawBuffers(2, both);
     whole = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    gl.Uniform1i(prog["u_face"], f);
+    gl.Uniform1i(prog["u_face"], std::min(f, 6));
     // in pieces, so that a slow card is never busy with one of them for long
     for (int y = 0; y < side && whole; y += 512)
       for (int x = 0; x < side; x += 512) {
@@ -2387,12 +2514,13 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
     gl.GenerateMipmap(GL_TEXTURE_CUBE_MAP);
   }
   gl.BindTexture(GL_TEXTURE_CUBE_MAP, 0);
-  for (GLuint t : {s.close_paint, s.close_height}) {
-    if (!t) continue;
-    gl.BindTexture(GL_TEXTURE_2D, t);
-    gl.GenerateMipmap(GL_TEXTURE_2D);
-  }
-  if (s.close_paint) gl.BindTexture(GL_TEXTURE_2D, 0);
+  for (const PlanetSurface::Close& c : s.close)
+    for (GLuint t : {c.paint, c.height}) {
+      if (!t) continue;
+      gl.BindTexture(GL_TEXTURE_2D, t);
+      gl.GenerateMipmap(GL_TEXTURE_2D);
+    }
+  if (s.closes) gl.BindTexture(GL_TEXTURE_2D, 0);
   gl.BindVertexArray(GLuint(vao));
   gl.Viewport(vp[0], vp[1], vp[2], vp[3]);
   gl.Scissor(box[0], box[1], box[2], box[3]);
@@ -2409,8 +2537,10 @@ PlanetSurface ModelRenderer::paint_planet(const std::string& source, int size, c
 void ModelRenderer::delete_surface(PlanetSurface& s) {
   if (s.paint) gl.DeleteTextures(1, &s.paint);
   if (s.height) gl.DeleteTextures(1, &s.height);
-  if (s.close_paint) gl.DeleteTextures(1, &s.close_paint);
-  if (s.close_height) gl.DeleteTextures(1, &s.close_height);
+  for (const PlanetSurface::Close& c : s.close) {
+    if (c.paint) gl.DeleteTextures(1, &c.paint);
+    if (c.height) gl.DeleteTextures(1, &c.height);
+  }
   s = {};
 }
 void ModelRenderer::delete_texture(unsigned t) {
@@ -2978,6 +3108,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     set3(P.drift["u_place"], {wrap(at.x), wrap(at.y), wrap(at.z)});
     set3(P.drift["u_back"], at - open);
     gl.Uniform1f(P.drift["u_depth"], depth);
+    gl.Uniform1i(P.drift["u_distant"], int(float(P.env.drift_count) * P.env.drift_distant + 0.5f));
     gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
@@ -3063,9 +3194,10 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     return enhance::length(a.position - P.cam.eye) > enhance::length(b.position - P.cam.eye);
   });
   for (const RenderPlanet& pl : P.planets) {
-    if (pl.radius <= 0) continue;
-    Prog& prog = P.planet;
+    if (pl.radius <= 0 || pl.opacity <= 0) continue;
+    Prog& prog = pl.surface.closes > 1 || (pl.more && (pl.more->lights > 0 || !pl.more->ring.empty())) ? P.planet : P.plain_planet;
     gl.UseProgram(prog.id);
+    gl.Uniform1f(prog["u_opacity"], pl.opacity);
     gl.Uniform2f(prog["u_size"], float(w), float(h));
     const Mat4& v = P.cam.view;
     const float axes[9] = {v.at(0, 0), v.at(0, 1), v.at(0, 2), v.at(1, 0), v.at(1, 1), v.at(1, 2), -v.at(2, 0), -v.at(2, 1), -v.at(2, 2)};
@@ -3102,12 +3234,43 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.paint ? pl.surface.paint : P.black_cube);
     gl.ActiveTexture(GL_TEXTURE0 + 2);
     gl.BindTexture(GL_TEXTURE_CUBE_MAP, pl.surface.height ? pl.surface.height : P.black_cube);
-    gl.Uniform1i(prog["u_part_paint"], 3);
-    gl.Uniform1i(prog["u_part_height"], 4);
-    gl.UniformMatrix3fv(prog["u_part"], 1, GL_TRUE, pl.surface.close_axes);
-    gl.Uniform2f(prog["u_part_size"], pl.surface.close_reach, float(std::max(1, pl.surface.close_size)));
-    bind_texture(3, pl.surface.close_paint ? pl.surface.close_paint : P.white_srgb);
-    bind_texture(4, pl.surface.close_height ? pl.surface.close_height : P.white_srgb);
+    gl.Uniform1i(prog["u_parts"], pl.surface.closes);
+    float axes_of[9 * PlanetSurface::kMostClose] = {}, size_of[2 * PlanetSurface::kMostClose] = {};
+    for (int k = 0; k < PlanetSurface::kMostClose; ++k) {
+      const PlanetSurface::Close& c = pl.surface.close[k];
+      const std::string n = std::to_string(k);
+      gl.Uniform1i(prog[("u_paint" + n).c_str()], 3 + 2 * k);
+      gl.Uniform1i(prog[("u_height" + n).c_str()], 4 + 2 * k);
+      bind_texture(3 + 2 * k, c.paint ? c.paint : P.white_srgb);
+      bind_texture(4 + 2 * k, c.height ? c.height : P.white_srgb);
+      std::copy(c.axes, c.axes + 9, axes_of + 9 * k);
+      size_of[2 * k] = c.reach;
+      size_of[2 * k + 1] = float(std::max(1, c.size));
+    }
+    gl.UniformMatrix3fv(prog["u_part"], PlanetSurface::kMostClose, GL_TRUE, axes_of);
+    gl.Uniform2fv(prog["u_part_size"], PlanetSurface::kMostClose, size_of);
+    const enhance::ScenePlanet* more = pl.more;
+    const float lamps = more && pl.surface.paint ? more->lights : 0;
+    gl.Uniform1f(prog["u_range"], more && more->lights > 0 ? more->light_range : 0);
+    gl.Uniform3f(prog["u_lamp"], more ? more->light_colour[0] * lamps : 0, more ? more->light_colour[1] * lamps : 0, more ? more->light_colour[2] * lamps : 0);
+    gl.Uniform3f(prog["u_lamp_hot"], more ? more->light_hot[0] * lamps : 0, more ? more->light_hot[1] * lamps : 0, more ? more->light_hot[2] * lamps : 0);
+    const int bands = more ? int(std::min(more->ring.size(), enhance::ScenePlanet::kMostBands)) : 0;
+    gl.Uniform1i(prog["u_bands"], bands);
+    if (bands) {
+      float band[4 * enhance::ScenePlanet::kMostBands] = {}, at[enhance::ScenePlanet::kMostBands] = {};
+      for (int k = 0; k < bands; ++k) {
+        const enhance::ScenePlanet::Band& one = more->ring[std::size_t(k)];
+        for (int c = 0; c < 3; ++c) band[4 * k + c] = one.colour[c] * more->ring_brightness;
+        band[4 * k + 3] = one.cover;
+        at[k] = one.at;
+      }
+      gl.Uniform4fv(prog["u_band"], bands, band);
+      gl.Uniform1fv(prog["u_band_at"], bands, at);
+      const Vec3 ax = enhance::normalized(more->ring_axis);
+      set3(prog["u_ring_axis"], {turn.at(0, 0) * ax.x + turn.at(0, 1) * ax.y + turn.at(0, 2) * ax.z, turn.at(1, 0) * ax.x + turn.at(1, 1) * ax.y + turn.at(1, 2) * ax.z,
+                                 turn.at(2, 0) * ax.x + turn.at(2, 1) * ax.y + turn.at(2, 2) * ax.z});
+      gl.Uniform2f(prog["u_ring"], more->ring_radius, more->ring_width);
+    }
     const GLboolean seams = gl.IsEnabled(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     gl.Enable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     gl.Disable(GL_CULL_FACE);

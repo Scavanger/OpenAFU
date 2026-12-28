@@ -165,11 +165,16 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   - The surface: `size` (texels along a quarter of the way round, 2048; 64 to 4096. 2048 takes about 200 MB of graphics
     memory, four times that at 4096), `seed` (a number: another planet of the same kind), `features` (how many times smaller everything on it is,
     for close views), `close` (`{ "at": [x, y, z], "spread": 20, "size": 4096 }`: the part around the direction `at`, in the planet's own axes and
-    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
+    `spread` degrees to each side, painted again with finer noise for a close shot; about 130 MB, or a list of up to six, a later one over the ones before it), `relief` (the heights' strength), `detail` (roughness finer than the surface) and `cloud_colour`.
   - The air: `atmosphere` (its colour), `atmosphere_thickness` (part of the radius, 0: none), `atmosphere_density` (how much
     light it scatters, 0.12; the films use 0.004 to 0.02) and `haze` (its glow towards the sun).
   - `night_light`: how bright the night side is. `sun`: the way its sunlight travels, if not the light's own (a moon with the
     phase a shot needs). `spin_period`: seconds a turn. The object's `rotation` or `orientation` turns the planet, `scale` its radius.
+    `opacity` (animated) lets the backdrop show through it, as mist does.
+  - `lights`: signs and lamps in the ground, `{ "brightness": 1.25, "range": 1.7e-5, "colour": [1, 0.17, 0.01], "hot": [1, 0.36, 0.03] }`. The surface
+    shader gives their shapes (see below), sharp from close above. `range`: about twice the width of the finest line, in radii. The colour lies between `colour` and `hot`.
+  - `ring`: a hoop of light around it, as wide as a wheel's rim and seen through: `radius` and `width` (in radii), `axis` (in the planet's own axes), `brightness`
+    and `bands` (2 to 24 of `{ "at": 0.5, "colour": [r, g, b], "cover": 0.3 }` from one edge, 0, to the other, 1, the way the axis points).
 - `opacity` of a model (1 at first, mostly tracked): below 1 the whole ship is see-through, for one that cloaks. The stars and whatever stands behind it show
   through its nearest surface, but not its own inside. Its lights fade with it. At 0 it is not drawn. Beams and flares count it as solid as soon as it is drawn.
 - `"ripple": { "size": 0, "length": 90, "period": 1.6 }` of a model: waves over its picture, as through running water, for a cloak going up or down. `size` (metres
@@ -226,6 +231,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
   `shutter` (seconds) is open, from the camera's and the stars' real movement.
+  `distant` (0 to 1, 0 if left out) is the part of them that is too far off to pass by: they only turn with the camera.
   `per_warp` (metres a second for each warp factor, viewer scenes only) moves them straight ahead at the ship's own speed instead:
   the game eases into a new speed over about two seconds. `openafu-modelview --warp "0:5,10:9"` tries warp 5, then 9 from 10 s on.
 - `lights`: a point light's `on` names an object, and its `position` is then in that object's own axes.
@@ -284,10 +290,10 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays, fires, fireballs), `core`, `size` (fireballs), `colour` (3) (flares, beams, rays, fireballs, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays, fires, fireballs), `core`, `size` (fireballs), `colour` (3) (flares, beams, rays, fireballs, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, planets, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
-| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |
+| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_distant`, `shutter`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |
 
 ## Shots
 
@@ -333,10 +339,10 @@ prints the card's time for each part of the picture, and `--layers 0.6` shows th
 
 `Enhancements/Planets/<name>.glsl` defines `void surface(vec3 n, inout vec3 colour, inout float height, inout float cloud)` for
 the point in direction `n` from the planet's middle: the linear `colour` of the ground, the `height` in planet radii (0.005 is
-already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
+already rugged) and the `cloud` cover (0 to 1; for a planet with `lights` it is `lamp(d)`, `d` the distance to the nearest light's edge in radii, below 0 inside it). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
 engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
-`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
-`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world). `allanor` is a closed cover of cloud, as `Backdrops/allanor.glsl` in `admarriv`: no craters.
+`n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `u_texel` is a texel's size in radii: leave out what is finer. `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
+`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe`, `unity-device` and `planet` (grey rock to tint, for any other world). `allanor` is a closed cover of cloud, as `Backdrops/allanor.glsl` in `admarriv`: no craters.
 In `chodesc` the dreadnought leaps at 25.73 s, where the film's picture and its sound have it.
 
 `Chodak-Bridge` (scale 10, 14.1 to 17.6 s) is made by `tools/assets/build_chodak_bridge.py`: Brodnack is a broad cone, as the game draws the Chodak, and stands in a hall 15 m wide and 13 m deep. The hall lights itself (emission groups `Hall`, `Lamps`, `Screens`); the scene's `face`, `side` and `wall` lights are for him. He and each of the crew blink at their own times (`Eyes`, `Eyes_Crew_1` to `Eyes_Crew_4`). Seen from outside, the window is a picture of that model on the dreadnought's display, put there by `tools/assets/paint_chodak_window.py`. After changing the bridge, take that picture again: camera 0.9 m before the glass at x = -0.34, 53.13 degrees, the frame cut off.

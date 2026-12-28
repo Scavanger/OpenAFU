@@ -40,9 +40,13 @@ struct ScenePlanet {
   int size = 2048;               // the painted surface's detail: texels along a quarter of the way round
   Vec3 seed;                     // moves the shader's noise: another planet of the same kind
   float features = 1;            // how many times smaller everything on it is than the shader draws it (a close view)
-  Vec3 close_at;                 // the direction, in the planet's own axes, of a part painted much finer
-  float close_spread = 0;        // degrees from its middle to its sides, 0: none
-  int close_size = 4096;
+  struct Close {                 // a part painted much finer; a later one lies over the ones before it
+    Vec3 at;                     // its direction, in the planet's own axes
+    float spread = 20;           // degrees from its middle to its sides
+    int size = 4096;
+  };
+  static constexpr std::size_t kMostClose = 6;
+  std::vector<Close> close;
   float colour[3] = {0.4f, 0.5f, 0.7f};
   float atmosphere[3] = {0.35f, 0.55f, 1.0f};
   float atmosphere_thickness = 0;  // part of the radius (0: none)
@@ -54,6 +58,17 @@ struct ScenePlanet {
   float spin_period = 0;         // seconds per turn (0: still)
   float light_wrap = 0.05f;      // night side ambient
   Vec3 sun{0, 0, 0};             // the way its sunlight travels, if not the scene's (a moon with a phase of its own)
+  // lights in the ground: the surface shader's `cloud` then holds their shapes (lamp() in its head)
+  float lights = 0;              // their brightness (0: none)
+  float light_range = 1e-5f;     // how far from a light's edge its shape is kept, in radii: about twice the width of the finest line
+  float light_colour[3] = {1, 0.25f, 0.02f}, light_hot[3] = {1, 0.45f, 0.05f};
+  // a hoop around it: a curtain of light as wide as a wheel's rim, seen through
+  struct Band { float at = 0, colour[3] = {0, 0, 0}, cover = 0; };  // from one edge (0) to the other (1), the way its axis points
+  static constexpr std::size_t kMostBands = 24;
+  std::vector<Band> ring;
+  float ring_radius = 3, ring_width = 0.5f;  // in the planet's radii
+  float ring_brightness = 1;
+  Vec3 ring_axis{0, 1, 0};       // in the planet's own axes
 };
 
 // A burst of light: a hot core with spikes, always facing the camera (the flash as a ship goes to warp).
@@ -198,7 +213,7 @@ struct SceneObject {
   SceneSparks sparks;
   SceneBackdrop backdrop;
   SceneText text;
-  float opacity = 1;             // of models, backdrops and texts
+  float opacity = 1;             // of models, planets (behind thinning mist), backdrops and texts
   bool shadows = true;           // models: casts shadows (where a light has them)
   struct Ripple { float size = 0, length = 90, period = 1.6f; } ripple;  // models: waves running in over its picture (metres, seconds)
 };
@@ -238,6 +253,7 @@ struct SceneEnvironment {
   // stars that drift past as the ship travels: a box of them this many metres deep around the camera
   int drift_count = 0;
   float drift_depth = 20000;
+  float drift_distant = 0;       // the part of them (0..1) too far off to pass by: they only turn with the camera
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
   Quat star_turn;                // how they are turned (to carry the same sky across a jump of the camera); star_travel is in their frame
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
@@ -284,7 +300,6 @@ struct CinematicScene {
   std::vector<SceneShot> shots;    // by time (empty: the scene is one shot)
   std::vector<SceneEvent> events;  // sorted by time
   SceneAudio audio;
-
   // The largest value a track gives an object's scale (its own scale if none does).
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
@@ -308,8 +323,8 @@ struct StarTravel {
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
-// side of a "cut" event or of the shot's start. shot: as in evaluate().
-double shutter_open(const CinematicScene& scene, double t, int shot = -1);
+// side of a "cut" event or of the shot's start. shot: as in evaluate(). shutter: seconds, where a track changes it (below 0: the scene's own).
+double shutter_open(const CinematicScene& scene, double t, int shot = -1, double shutter = -1);
 
 // The scene at one moment.
 struct SceneState {

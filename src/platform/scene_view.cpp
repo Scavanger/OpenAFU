@@ -84,11 +84,12 @@ bool SceneView::load(ModelRenderer& r, const enhance::CinematicScene& scene, con
       const std::string file = u8(enhance::utf8_path(root) / "Planets" / enhance::utf8_path(o.planet.surface));
       std::vector<std::uint8_t> source;
       std::string err;
-      ModelRenderer::ClosePart close{o.planet.close_at, o.planet.close_spread, o.planet.close_size};
-      if (options.max_texture_size > 0) close.size = std::min(close.size, std::max(512, options.max_texture_size));
+      std::vector<enhance::ScenePlanet::Close> close = o.planet.close;
+      if (options.max_texture_size > 0)
+        for (enhance::ScenePlanet::Close& c : close) c.size = std::min(c.size, std::max(512, options.max_texture_size));
       const int cap = options.max_texture_size > 0 ? std::max(256, options.max_texture_size / 2) : o.planet.size;  // (a quarter turn, not a whole picture)
       if (!enhance::read_binary_file(file, source)) err = "cannot be read";
-      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, err);
+      else surfaces_[i] = r.paint_planet(std::string(source.begin(), source.end()), std::min(o.planet.size, cap), o.planet.seed, o.planet.features, close, o.planet.light_range, err);
       if (!surfaces_[i].paint) {
         problems.push_back(file + ": " + err);
         whole = false;
@@ -181,8 +182,9 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
   env.drift_count = e.drift_count;
   if (e.drift_count > 0) {
     enhance::SceneState open;
-    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, shot), open, shot);
+    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, shot, e.shutter), open, shot);
     env.drift_depth = e.drift_depth;
+    env.drift_distant = e.drift_distant;
     env.star_travel = e.star_travel;
     env.star_turn = e.star_turn;
     env.open_travel = open.environment.star_travel;
@@ -229,6 +231,8 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
       p.spin = o.planet.spin_period > 0 ? float(t / o.planet.spin_period * 6.283185307) : 0;
       p.texture = i < textures_.size() ? textures_[i] : 0;
       if (i < surfaces_.size()) p.surface = surfaces_[i];
+      if (o.planet.lights > 0 || !o.planet.ring.empty()) p.more = &o.planet;
+      p.opacity = std::clamp(o.opacity, 0.0f, 1.0f);
       r.add(p);
       continue;
     }

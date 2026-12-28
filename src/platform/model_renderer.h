@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "afu/enhance/cinematic.h"
 #include "afu/enhance/model_asset.h"
 #include "afu/enhance/ship_config.h"
 
@@ -73,6 +74,7 @@ struct RenderEnvironment {
   // a streak from where it stood when the shutter opened (the `open` values) to where it stands now.
   int drift_count = 0;
   float drift_depth = 20000;
+  float drift_distant = 0;       // the part of them (0..1) that is too far off to pass by
   enhance::Vec3 star_travel, open_travel, open_eye;
   int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
@@ -88,11 +90,16 @@ struct PlanetSurface {
   unsigned paint = 0;            // the colour's square root; alpha: the cloud cover
   unsigned height = 0;           // in planet radii
   int size = 0;
-  // the part a close shot looks at, painted again much finer (flat, from the planet's middle onto a square)
-  unsigned close_paint = 0, close_height = 0;
-  int close_size = 0;
-  float close_axes[9] = {};      // the planet's axes -> the square's right, up and outwards
-  float close_reach = 0;         // half its side at distance 1
+  // the parts close shots look at, painted again much finer (flat, from the planet's middle onto a square)
+  struct Close {
+    unsigned paint = 0, height = 0;
+    int size = 0;
+    float axes[9] = {};          // the planet's axes -> the square's right, up and outwards
+    float reach = 0;             // half its side at distance 1
+  };
+  static constexpr int kMostClose = int(enhance::ScenePlanet::kMostClose);
+  Close close[kMostClose];
+  int closes = 0;
 };
 
 struct RenderPlanet {
@@ -111,6 +118,8 @@ struct RenderPlanet {
   float night = 0.05f;
   unsigned texture = 0;          // 0: plain colour (equirectangular otherwise; colour tints it)
   PlanetSurface surface;         // instead of a texture
+  float opacity = 1;             // below 1 the backdrops show through it
+  const enhance::ScenePlanet* more = nullptr;  // its lights and its ring (until render_hdr is done), if it has any
 };
 
 // A burst of light facing the camera (enhance::SceneFlare): sizes are parts of the picture's height.
@@ -212,12 +221,9 @@ class ModelRenderer {
   void delete_texture(unsigned t);
   // Paints a planet with a surface shader (its contract is in docs/agent-notes/cinematic-format.md). Empty with error if it
   // does not compile. seed: moves its noise. features: how many times smaller everything on it is.
-  struct ClosePart {             // `spread`: degrees from its middle to its sides, 0: none
-    enhance::Vec3 at;
-    float spread = 0;
-    int size = 4096;
-  };
-  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, const ClosePart& close, std::string& error);
+  // light_range: ScenePlanet's.
+  PlanetSurface paint_planet(const std::string& source, int size, const enhance::Vec3& seed, float features, const std::vector<enhance::ScenePlanet::Close>& close,
+                             float light_range, std::string& error);
   void delete_surface(PlanetSurface& s);
   // A backdrop's shader (its contract is in docs/agent-notes/cinematic-format.md). A handle, or -1 with error.
   int load_backdrop(const std::string& source, std::string& error);

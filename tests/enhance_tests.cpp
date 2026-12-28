@@ -247,17 +247,24 @@ static void cinematic_tests() {
   evaluate(sc, 0.5, st);
   CHECK(st.camera.look_at == "a");
   // stars that drift past, the warp burst and the shutter
-  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "shutter": 0.05}},
+  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05}},
     "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9, "beam": 1}}],
     "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
     "events": [{"t": 2, "type": "cut"}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
   CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f) && sc.objects[0].flare.beam);
-  CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.shutter, 0.05f));
+  CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.drift_distant, 0.8f) && near(sc.environment.shutter, 0.05f));
   evaluate(sc, 1.5, st);
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  CHECK(near(float(shutter_open(sc, 1.5, -1, 0.25)), 1.25f));
+  {
+    CinematicScene per;
+    CHECK(Json::parse(R"({"duration": 4, "tracks": [{"target": "env.shutter", "keys": [[0, 0.1], [2, 0.3]]}, {"target": "env.star_distant", "keys": [[0, 0.5]]}]})", bad, err) && parse_cinematic(bad, per, warn, err));
+    evaluate(per, 1, st);
+    CHECK(near(st.environment.shutter, 0.2f) && near(st.environment.drift_distant, 0.5f));
+  }
   // beams between two moving objects, and explosions
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"},{"id":"b","model":"y","position":[0,0,100]},
     {"id":"tow","beam":{"from":"a","from_offset":[0,2,0],"to":"b","colour":[0,0,1],"width":9,"style":"tractor"}},
@@ -365,7 +372,22 @@ static void planet_tests() {
   CHECK(plain.surface.empty() && near(plain.colour[0], 0.4f) && plain.features == 1 && length(plain.sun) == 0);
   CHECK(moon.surface == "moon.glsl" && moon.size == 4096 && near(moon.features, 0.1f) && moon.sun.z == -1 && length(moon.seed) > 0);
   CHECK(moon.colour[0] == 1 && moon.colour[2] == 1 && near(sc.objects[2].planet.colour[1], 0.25f));  // painted: not tinted unless asked
-  CHECK(plain.close_spread == 0 && sc.objects[2].planet.close_at.z == 2 && sc.objects[2].planet.close_spread == 60 && sc.objects[2].planet.close_size == 4096);
+  CHECK(plain.close.empty() && sc.objects[2].planet.close.size() == 1 && sc.objects[2].planet.close[0].at.z == 2 && sc.objects[2].planet.close[0].spread == 60 &&
+        sc.objects[2].planet.close[0].size == 4096);
+  {  // several finely painted parts, lights and a ring; a planet behind mist
+    CinematicScene many;
+    CHECK(Json::parse(R"({"format":"openafu-cinematic","version":1,"duration":4,"objects":[{"id":"device","opacity":0.5,"planet":{"radius":10,
+      "close":[{"at":[0,1,0],"spread":5},{"at":[0,1,0],"spread":0.5,"size":1024},{"spread":3}],"lights":{"brightness":2,"range":0.00002,"colour":[1,0.2,0]},
+      "ring":{"radius":4,"width":0.5,"axis":[0,0,1],"bands":[{"at":0,"colour":[0,0,1]},{"at":1,"colour":[0,1,0],"cover":0.5}]}}}],
+      "tracks":[{"target":"device.opacity","keys":[[0,0.5],[4,1]]}]})", j, err));
+    CHECK(parse_cinematic(j, many, warn, err));
+    const ScenePlanet& d = many.objects[0].planet;
+    CHECK(d.close.size() == 2 && d.close[1].size == 1024 && near(d.close[1].spread, 0.5f));  // (a part without a direction is left out)
+    CHECK(d.lights == 2 && near(d.light_hot[1], 0.2f) && d.ring.size() == 2 && d.ring_radius == 4 && d.ring_axis.z == 1 && near(d.ring[1].cover, 0.5f));
+    SceneState half;
+    evaluate(many, 2, half);
+    CHECK(near(half.objects[0].opacity, 0.75f));
+  }
   CHECK(near(moon.relief, 0.5f) && near(moon.detail, 0.25f) && near(moon.atmosphere_density, 0.01f) && near(moon.haze, 0.2f) && near(moon.cloud[2], 0.3f));
   SceneState st;
   evaluate(sc, 1, st);
@@ -570,9 +592,9 @@ static void star_travel_tests() {
 
   CinematicLibrary cl;
   cl.scan(AFU_SOURCE_ENHANCEMENTS);
-  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwstunit.spr", "vwwonk.spr", "vwsthole.spr"})
+  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwwonk.spr", "vwsthole.spr"})
     CHECK(cl.only_sky(picture));
-  for (const char* picture : {"vwspace.spr", "vwwarped.spr", "viewpent.spr"}) CHECK(!cl.only_sky(picture));
+  for (const char* picture : {"vwspace.spr", "vwwarped.spr", "viewpent.spr", "vwstunit.spr"}) CHECK(!cl.only_sky(picture));
 }
 
 static void convention_tests() {
