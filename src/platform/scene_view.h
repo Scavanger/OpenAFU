@@ -57,6 +57,11 @@ class SceneView {
     float left = 0, top = 0, w = 0, h = 0;  // from the picture's middle, in its pixels
   };
   mutable std::vector<DrawnText> drawn_;
+  // the last picture of the shot before a dissolve
+  mutable unsigned held_ = 0;
+  mutable int held_event_ = -1, held_w_ = 0, held_h_ = 0;
+  void draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows, int lod,
+                 const enhance::StarTravel* travel) const;
   void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };
 

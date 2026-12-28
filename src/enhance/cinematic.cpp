@@ -236,13 +236,40 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       p.vec("colour", so.planet.colour, 3) || p.vec("color", so.planet.colour, 3);
       p.vec("cloud_colour", so.planet.cloud, 3) || p.vec("cloud_color", so.planet.cloud, 3);
       so.planet.features = std::clamp(float(p.num("features", 1)), 0.1f, 20.0f);
-      if (const Json& c = p["close"]; c.is_object()) {
-        if (float at[3] = {}; c.vec("at", at, 3) && (at[0] != 0 || at[1] != 0 || at[2] != 0)) {
-          so.planet.close_at = {at[0], at[1], at[2]};
-          so.planet.close_spread = std::clamp(float(c.num("spread", 20)), 1.0f, 60.0f);
-          so.planet.close_size = std::clamp(int(c.num("size", 4096)), 256, 4096);
+      const auto close = [&](const Json& c) {
+        if (so.planet.close.size() >= ScenePlanet::kMostClose) {
+          warnings.push_back("planet \"" + so.id + "\": more than " + std::to_string(ScenePlanet::kMostClose) + " \"close\" parts");
+        } else if (float at[3] = {}; c.vec("at", at, 3) && (at[0] != 0 || at[1] != 0 || at[2] != 0)) {
+          so.planet.close.push_back({{at[0], at[1], at[2]}, std::clamp(float(c.num("spread", 20)), 0.01f, 60.0f), std::clamp(int(c.num("size", 4096)), 256, 4096)});
         } else {
           warnings.push_back("planet \"" + so.id + "\": \"close\" needs \"at\", a direction");
+        }
+      };
+      if (const Json& c = p["close"]; c.is_object()) close(c);
+      else for (const Json& one : c.items()) close(one);
+      if (const Json& l = p["lights"]; l.is_object()) {
+        so.planet.lights = float(l.num("brightness", 1));
+        so.planet.light_range = std::max(1e-8f, float(l.num("range", 1e-5)));
+        l.vec("colour", so.planet.light_colour, 3) || l.vec("color", so.planet.light_colour, 3);
+        std::copy(so.planet.light_colour, so.planet.light_colour + 3, so.planet.light_hot);
+        l.vec("hot", so.planet.light_hot, 3);
+      }
+      if (const Json& r = p["ring"]; r.is_object()) {
+        so.planet.ring_radius = std::max(1.0f, float(r.num("radius", 3)));
+        so.planet.ring_width = float(r.num("width", 0.5));
+        so.planet.ring_brightness = float(r.num("brightness", 1));
+        if (float a[3] = {}; r.vec("axis", a, 3) && (a[0] != 0 || a[1] != 0 || a[2] != 0)) so.planet.ring_axis = {a[0], a[1], a[2]};
+        for (const Json& b : r["bands"].items()) {
+          ScenePlanet::Band k;
+          k.at = float(b.num("at", 0));
+          k.cover = float(b.num("cover", 0));
+          b.vec("colour", k.colour, 3) || b.vec("color", k.colour, 3);
+          if (!so.planet.ring.empty() && k.at < so.planet.ring.back().at) { error = "planet \"" + so.id + "\": the ring's bands must go from one edge to the other"; return false; }
+          if (so.planet.ring.size() < ScenePlanet::kMostBands) so.planet.ring.push_back(k);
+        }
+        if (so.planet.ring.size() < 2 || so.planet.ring_width <= 0) {
+          so.planet.ring.clear();
+          warnings.push_back("planet \"" + so.id + "\": a ring needs a \"width\" and two \"bands\" or more");
         }
       }
       if (float sun[3] = {}; p.vec("sun", sun, 3)) so.planet.sun = {sun[0], sun[1], sun[2]};
