@@ -179,7 +179,7 @@ struct SceneObject {
   SceneSparks sparks;
   SceneBackdrop backdrop;
   SceneText text;
-  float opacity = 1;             // backdrops, texts and planets (behind thinning mist)
+  float opacity = 1;             // backdrops, texts, models (a ship that cloaks) and planets (behind thinning mist)
 };
 
 struct SceneLight {
@@ -216,6 +216,7 @@ struct SceneEnvironment {
   // stars that drift past as the ship travels: a box of them this many metres deep around the camera
   int drift_count = 0;
   float drift_depth = 20000;
+  float drift_distant = 0;       // the part of them (0..1) too far off to pass by: they only turn with the camera
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
   float drift_per_warp = 0;      // metres a second through the drifting stars for each warp factor of the game's own ship
@@ -239,6 +240,12 @@ struct SceneAudio {
   double offset = 0;             // seconds into the sound at t = 0
 };
 
+// A stretch of the scene in which the original film's own picture shows, in seconds.
+struct FilmPassage {
+  double from = 0, to = 0;
+};
+constexpr double kFilmFrame = 0.066666;  // seconds a picture of the original films stands (66666 microseconds in every one)
+
 struct CinematicScene {
   std::string path, name;
   std::vector<std::string> replaces;  // original films ("warpout1.fvf"), lower case
@@ -252,7 +259,10 @@ struct CinematicScene {
   std::vector<Track> tracks;
   std::vector<SceneEvent> events;  // sorted by time
   SceneAudio audio;
+  std::vector<FilmPassage> film;  // in order; the scene is drawn between them
 
+  // Whether the original film's picture shows at this time instead of the scene.
+  bool shows_film(double t) const;
   // The largest value a track gives an object's scale (its own scale if none does).
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
@@ -269,8 +279,9 @@ struct StarTravel {
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
-// side of a "cut" event (a new shot).
-double shutter_open(const CinematicScene& scene, double t);
+// side of a "cut" event (a new shot) or of a passage of the original film.
+// `shutter`: seconds, where a track changes it (below 0: the scene's own).
+double shutter_open(const CinematicScene& scene, double t, double shutter = -1);
 
 // The scene at one moment.
 struct SceneState {

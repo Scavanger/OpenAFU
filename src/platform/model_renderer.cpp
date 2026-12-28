@@ -64,6 +64,7 @@ struct Gl {
   AFU_GL(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean))
   AFU_GL(void, BlendFunc, (GLenum, GLenum))
   AFU_GL(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum))
+  AFU_GL(void, BlendColor, (GLfloat, GLfloat, GLfloat, GLfloat))
   AFU_GL(void, CullFace, (GLenum))
   AFU_GL(void, FrontFace, (GLenum))
   AFU_GL(void, PolygonMode, (GLenum, GLenum))
@@ -162,7 +163,7 @@ bool load_gl(std::string& missing) {
 #define R(name) if (!load_one(gl.name, "gl" #name, true, missing)) return false;
 #define O(name) load_one(gl.name, "gl" #name, false, missing);
   R(GetError) R(Viewport) R(Scissor) R(ClearColor) R(ClearDepth) R(Clear) R(Enable) R(Disable) R(IsEnabled) R(DepthFunc)
-  R(DepthMask) R(ColorMask) R(BlendFunc) R(BlendFuncSeparate) R(CullFace) R(FrontFace) R(PolygonMode) R(PolygonOffset)
+  R(DepthMask) R(ColorMask) R(BlendFunc) R(BlendFuncSeparate) R(BlendColor) R(CullFace) R(FrontFace) R(PolygonMode) R(PolygonOffset)
   R(GetIntegerv) R(GetBooleanv) R(GetFloatv) R(GenTextures) R(DeleteTextures) R(BindTexture) R(ActiveTexture) R(TexImage2D) R(TexParameteri)
   R(TexParameterf) R(TexParameterfv) R(PixelStorei) R(GenerateMipmap) R(CreateShader) R(DeleteShader) R(ShaderSource)
   R(CompileShader) R(GetShaderiv) R(GetShaderInfoLog) R(CreateProgram) R(DeleteProgram) R(AttachShader) R(BindAttribLocation)
@@ -582,6 +583,7 @@ uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
 uniform float u_depth, u_bright;
+uniform int u_distant;                  // this many of them are too far off to pass by: only the camera's turning moves them
 uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
 flat out vec3 v_col;
@@ -589,10 +591,11 @@ flat out float v_len, v_r;
 out vec2 v_at;                          // pixels along and across the streak
 void main() {
   vec3 at = a_at;
-  if (u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
-  vec3 q = fract(at - u_place) - 0.5;
+  bool distant = gl_VertexID / 6 < u_distant;
+  if (!distant && u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
+  vec3 q = distant ? at - 0.5 : fract(at - u_place) - 0.5;
   float far = length(q) * 2.0;
-  vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + u_back);
+  vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + (distant ? vec3(0.0) : u_back));
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   v_col = vec3(0.0); v_len = 0.0; v_r = 1.0; v_at = vec2(0.0);
   float fade = smoothstep(1.0, 0.75, far) * smoothstep(0.015, 0.06, far);
@@ -2674,7 +2677,7 @@ static void draw_lines(ModelRenderer::Impl& P, bool ldr) {
   gl.DepthFunc(GL_LEQUAL);
 }
 
-void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q) {
+void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, float cover) {
   Impl& P = *p_;
   stats_ = Stats{.gpu_ms = stats_.gpu_ms};
   if (w <= 0 || h <= 0 || !ready_) return;
@@ -2694,7 +2697,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     }
     gl.BeginQuery(GL_TIME_ELAPSED, P.queries[slot]);
   }
-  P.mark_names.clear();
+  if (cover >= 1) P.mark_names.clear();
   auto mark = [&](const char* name) { if (debug.profile) P.mark(name); };
   mark("start");
   const int samples = std::max(1, q.samples);
@@ -2759,6 +2762,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
     set3(P.drift["u_place"], {wrap(at.x), wrap(at.y), wrap(at.z)});
     set3(P.drift["u_back"], at - open);
     gl.Uniform1f(P.drift["u_depth"], depth);
+    gl.Uniform1i(P.drift["u_distant"], int(float(P.env.drift_count) * P.env.drift_distant + 0.5f));
     gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
@@ -3124,7 +3128,13 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int w, int h, 
   gl.Uniform1f(P.composite["u_flash"], P.env.flash);
   bind_texture(0, P.resolve_tex);
   bind_texture(1, bloom ? P.bloom_tex[0] : P.black);
+  if (cover < 1) {
+    gl.Enable(GL_BLEND);
+    gl.BlendColor(0, 0, 0, std::max(0.0f, cover));
+    gl.BlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+  }
   gl.DrawArrays(GL_TRIANGLES, 0, 3);
+  if (cover < 1) gl.Disable(GL_BLEND);
   gl.BindVertexArray(0);
   gl.ActiveTexture(GL_TEXTURE0);
   if (P.queries[0] && gl.EndQuery) {

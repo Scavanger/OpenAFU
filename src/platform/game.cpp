@@ -759,10 +759,10 @@ static int session(int argc, char** argv) {
     }
     g.sound_device = g.voice ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
   }
-  // the opening films are to play, with the new title sequence (a film with subtitles stays the film)
-  auto new_title = [&] {
-    return startup_on && !g.started && !SDL_getenv("AFU_NOSTARTUP") && g.movies_on && find_game_file(folders, "title.fvf") &&
-           (!g.text_on || afu::language::pack.subtitles("title.fvf").empty());
+  // whether one of the opening films is to play, as a new scene where there is one (a film with subtitles stays the film)
+  auto opening_film = [&](const char* film) {
+    return startup_on && !g.started && !SDL_getenv("AFU_NOSTARTUP") && g.movies_on && find_game_file(folders, film) &&
+           (!g.text_on || afu::language::pack.subtitles(film).empty());
   };
   SDL_AudioStream* voice = g.voice;
   if (voice) SDL_ClearAudioStream(voice);
@@ -1095,7 +1095,8 @@ static int session(int argc, char** argv) {
         if (g.log) { std::fprintf(g.log, "%s\n", t.c_str()); std::fflush(g.log); }
       });
       if (g.log) std::fprintf(g.log, "%s\n", g.display.models_summary().c_str());
-      if (new_title()) g.display.expect_film("title.fvf");  // read from now on: it needs a few seconds
+      for (const char* f : {"teaser.fvf", "title.fvf"})
+        if (opening_film(f)) g.display.expect_film(f);  // read from now on: it needs a few seconds
       // the ship models and the sky onto the card now, before the game begins (a loading picture meanwhile)
       g.display.prepare_models("PREPARING ENHANCEMENTS");
     }
@@ -1221,9 +1222,15 @@ static int session(int argc, char** argv) {
   // The original then goes to the bridge (main/shiploop.cpp 0x1319a), which is not native yet: the away
   // screen follows instead.
   auto run_startup = [&] {
-    // the new title sequence goes onto the card while the legal text stands still, or when the text is skipped,
-    // so that no black pause comes before it
-    bool title_ready = !new_title();
+    // the new opening films go onto the card while the legal text stands still, or when the text is skipped,
+    // so that no black pause comes before them. True: this one is ready (or there is none)
+    bool teaser_ready = !opening_film("teaser.fvf"), title_ready = !opening_film("title.fvf");
+    auto prepare_opening = [&](const char* film, bool& ready) {
+      if (ready) return true;
+      ready = g.display.prepare_film(film);
+      if (ready && !title_ready) g.display.expect_film("title.fvf");  // (one is read at a time)
+      return ready;
+    };
     const int file = r.bank->load("legaleze.spr");
     if (file >= 0) {
       Room show;
@@ -1319,9 +1326,9 @@ static int session(int argc, char** argv) {
           shot_at.erase(shot_at.begin());
         }
         g.display.present(out.data(), 640, 480);
-        if (!title_ready && !set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped)) {
+        if (!(teaser_ready && title_ready) && !set1 && (show.actors[0].s[afu::sprite::spr::kFlags] & afu::sprite::spr::kStopped)) {
           const Uint64 before = SDL_GetTicks();
-          title_ready = g.display.prepare_film("title.fvf");
+          if (prepare_opening("teaser.fvf", teaser_ready)) prepare_opening("title.fvf", title_ready);
           t0 += SDL_GetTicks() - before;  // the legal text stays that much longer
         }
         SDL_Delay(5);
@@ -1329,9 +1336,8 @@ static int session(int argc, char** argv) {
       std::uint32_t snd;
       std::memcpy(&snd, &show.actors[0].s[afu::sprite::spr::kSound], 4);
       if (snd && sounds) sounds->free(snd);  // the music stops with the picture
-      while (running && !title_ready) {
-        title_ready = g.display.prepare_film("title.fvf");
-        if (!title_ready) SDL_Delay(5);
+      while (running && !(prepare_opening("teaser.fvf", teaser_ready) && prepare_opening("title.fvf", title_ready))) {
+        SDL_Delay(5);
         SDL_PumpEvents();
       }
       host.trace.push_back("legaleze " + std::to_string(SDL_GetTicks() - t0) + " ms");

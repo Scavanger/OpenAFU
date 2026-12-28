@@ -184,13 +184,14 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
   env.warp = e.warp;
   env.exposure = e.exposure;
   env.bloom = e.bloom;
-  env.fade = e.fade;
+  env.fade = scene_.shows_film(t) ? 1 : e.fade;  // (the original's picture belongs here: the game shows it)
   env.flash = e.flash;
   env.drift_count = e.drift_count;
   if (e.drift_count > 0) {
     enhance::SceneState open;
-    enhance::evaluate(scene_, enhance::shutter_open(scene_, t), open);
+    enhance::evaluate(scene_, enhance::shutter_open(scene_, t, e.shutter), open);
     env.drift_depth = e.drift_depth;
+    env.drift_distant = e.drift_distant;
     env.star_travel = e.star_travel;
     env.open_travel = open.environment.star_travel;
     env.open_eye = open.eye;
@@ -214,6 +215,12 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
     rl.shadows = l.shadows && shadows;
     lights.push_back(rl);
   }
+  // Models that are only partly there (a ship that cloaks) are laid over the picture without them, one after the other:
+  // a ship is then as see-through as the scene says, whatever parts of it lie behind each other.
+  std::vector<std::size_t> faint;
+  for (std::size_t i = 0; i < st.objects.size(); ++i)
+    if (const SceneObject& o = st.objects[i]; o.kind == SceneObject::Kind::Model && o.visible && o.opacity > 0 && o.opacity < 1) faint.push_back(i);
+  for (std::size_t pass = 0; pass <= faint.size(); ++pass) {
   r.begin(cam, env, lights);
   for (std::size_t i = 0; i < st.objects.size(); ++i) {
     const SceneObject& o = st.objects[i];
@@ -346,7 +353,8 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
       r.add(rb);
       continue;
     }
-    if (i >= handles_.size() || handles_[i] < 0) continue;
+      if (i >= handles_.size() || handles_[i] < 0 || o.opacity <= 0) continue;
+      if (std::find(faint.begin() + std::ptrdiff_t(pass), faint.end(), i) != faint.end()) continue;
     ModelRenderer::Instance in;
     in.model = handles_[i];
     in.world = Mat4::trs(o.position, o.rotation, o.scale);
@@ -368,7 +376,8 @@ void SceneView::draw_shot(ModelRenderer& r, double t, unsigned target_fbo, int x
     }
     r.add(in);
   }
-  r.render_hdr(target_fbo, x, y, w, h, q);
+    r.render_hdr(target_fbo, x, y, w, h, q, pass == 0 ? 1.0f : st.objects[faint[pass - 1]].opacity);
+  }
   draw_texts(r, st, target_fbo, x, y, w, h);
 }
 
