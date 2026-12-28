@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 #include "afu/sprite/layers.h"
+#include "afu/enhance/cinematic.h"
 #include "film_player.h"
 
 #include <cstdint>
@@ -169,6 +170,10 @@ class Display {
   // The bridge viewer's picture made anew: starts getting its scene ready (call it every frame). True: ready, and
   // present_layers shows the scene where Layers::viewer names the picture.
   bool prepare_viewer(const std::string& picture);
+  // That scene is only a sky: the original picture stays in front of it (Layers::viewer's opening leaves it out).
+  bool viewer_sky_only(const std::string& picture) const;
+  // The ship's flight through the viewer's stars, from now on.
+  void set_star_travel(const enhance::StarTravel& t) { star_travel_ = t; }
   FilmResult play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device, const FilmOptions& options);
   // The new ship models and the generated sky put on the graphics card, under a loading picture: when the
   // game starts (detail: the picture's second line), and again when a battle begins if anything is still
@@ -212,6 +217,7 @@ class Display {
   std::map<std::pair<int, int>, SDL_Texture*> textures_;
   std::unique_ptr<GlView> gl_;
   std::unique_ptr<Cinematics> cinematics_;  // (as models_)
+  enhance::StarTravel star_travel_;
   std::unique_ptr<TacticalModels> models_;  // (after gl_: goes first, while the OpenGL context still exists)
   bool gl_window_ = false, gl_ok_ = false, started_ = false;
   std::string gl_problem_, description_;

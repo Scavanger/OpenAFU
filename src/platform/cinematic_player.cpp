@@ -170,14 +170,15 @@ bool Cinematics::viewer_ready(const std::string& picture, const Options& options
   return false;
 }
 
-void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options) {
+void Cinematics::draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options,
+                             const enhance::StarTravel& travel) {
   const auto it = viewers_.find(picture);
   if (it == viewers_.end()) return;
   RenderQuality q;
   q.samples = std::max(1, options.samples);
   double t = double(SDL_GetTicksNS()) / 1e9;
   if (static const char* at = SDL_getenv("AFU_VIEWERAT"); at) t = std::atof(at);  // (tests: this moment)
-  it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows);
+  it->second->draw(*renderer_, std::fmod(t, std::max(0.1, it->second->scene().duration)), target_fbo, 0, 0, w, h, q, options.shadows, -1, &travel);
 }
 
 FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,

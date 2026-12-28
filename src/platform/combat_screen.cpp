@@ -158,8 +158,8 @@ class CombatSession::Services final : public afu::space::CombatServices {
   }
   void show_frame(const std::uint8_t* pixels, const std::uint8_t* palette, bool battle) {
     frame_.assign(pixels, pixels + 640 * 480);
-    if (s_.wide && battle) s_.indexed_ = frame_;
-    else draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);
+    if ((s_.wide && battle) || (s_.host_ && s_.host_->background == "cheap.pic")) s_.indexed_ = frame_;
+    if (!(s_.wide && battle)) draw_pointer(frame_, s_.mouse_.x, s_.mouse_.y, 0x8f, 0x80);
     s_.rgb_.resize(640 * 480);
     auto full = [](int v) { return std::uint32_t(v * 4 + v / 16); };  // the DAC's 6-bit levels at full range
     for (int k = 0; k < 256; ++k) {
@@ -427,6 +427,7 @@ std::uint32_t CombatSession::clock() const { return arena_->r32(arena_->g(0x1595
 void CombatSession::pointer(afu::sprite::Canvas& c,int x,int y) const {
   draw_pointer(c.pixels,x,y,0x8f,0x80,&c);
 }
+void CombatSession::pointer(afu::sprite::Canvas& c) const { pointer(c, mouse_.x, mouse_.y); }
 
 int CombatSession::station_page() const {
   const auto screen = arena_->r32(arena_->g(0x1896a4));

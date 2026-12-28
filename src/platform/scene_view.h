@@ -28,9 +28,10 @@ class SceneView {
   // Lets go of the planet textures, backdrops and letters (the models stay with the renderer).
   void unload(ModelRenderer& r);
 
+  // `travel`: the game's own ship under way, for stars with "per_warp" (the camera looks along +Z there).
   // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
   void draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows = true,
-            int lod = -1) const;
+            int lod = -1, const enhance::StarTravel* travel = nullptr) const;
 
   const enhance::CinematicScene& scene() const { return scene_; }
   int first_model() const { return handles_.empty() ? -1 : handles_[0]; }

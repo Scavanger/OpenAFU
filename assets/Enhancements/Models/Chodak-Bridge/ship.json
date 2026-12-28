@@ -1,0 +1,15 @@
+{
+  // OpenAFU ship description. The dreadnought's bridge as seen through its window in the film CHODESC: the display on the glass, the room and Brodnack.
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Chodak Bridge",
+  "faction": "Chodak",
+  "class": "Set",
+  "replaces": [],
+  "length_m": 2.3,
+  "credit": "Drawn from scratch for OpenAFU.",
+  "variants": { "cinematic": { "file": "cinematic.glb", "lods": [ { "lod": 0 } ] } },
+  "fit": { "mode": "original_length" },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": true, "emission_scale": 1.0 }
+}

@@ -273,6 +273,25 @@ static void cinematic_tests() {
   CHECK(near(tow_from.x, 10, 1e-3f) && near(tow_from.y, 2, 1e-3f) && near(st.place("b", {}).z, 100, 1e-3f));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"tow","beam":{"from":"nobody"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
+  // fires and lights that ride on an object
+  CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"base","position":[0,5,0],"intensity":10}],
+    "objects": [{"id":"base","model":"x","position":[100,0,0]},
+    {"id":"flame","position":[0,8,0],"fire":{"on":"base","direction":[0,0,0],"length":30,"width":6,"colour":[0.5,0,1]}},
+    {"id":"torn","sparks":{"on":"base","sources":[[1,2,3,0,0,2,50],[4,5,6]],"count":99999,"every":0}}],
+    "tracks": [{"target":"flame.brightness","keys":[[0,1],[4,3]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  CHECK(sc.objects[1].kind == SceneObject::Kind::Fire && sc.objects[1].fire.on == "base" && !sc.objects[1].fire.ball && sc.lights[0].on == "base");
+  CHECK(near(sc.objects[1].fire.direction.y, 1) && near(sc.objects[1].fire.length, 30) && near(sc.objects[1].fire.colour[2], 1));
+  CHECK(sc.objects[2].kind == SceneObject::Kind::Sparks && sc.objects[2].sparks.sources.size() == 2 && sc.objects[2].sparks.count == 1000 && sc.objects[2].sparks.every > 0);
+  CHECK(near(sc.objects[2].sparks.sources[0].direction.z, 1) && near(sc.objects[2].sparks.sources[0].reach, 50) && near(sc.objects[2].sparks.sources[1].direction.y, 1));
+  evaluate(sc, 2.0, st);
+  CHECK(near(st.objects[1].fire.brightness, 2) && near(st.place("base", {0, 8, 0}).x, 100) && near(st.place("base", {0, 8, 0}).y, 8));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"flame","fire":{"on":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"torn","sparks":{"on":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"nobody"}], "objects": [{"id":"base","model":"x"}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // a spline keeps an even speed through unevenly spaced keys
   CHECK(Json::parse(R"({"duration": 6, "objects": [{"id":"a","model":"x"}],
     "tracks": [{"target":"a.position","ease":"spline","keys":[[0,[0,0,0]],[1,[10,0,0]],[1.5,[15,0,0]],[5,[50,0,0]],[6,[60,0,0]]]}]})", bad, err));
@@ -398,6 +417,32 @@ static void shipped_scene_tests() {
   }
 }
 
+// The bridge viewer's stars: the ship's speed is eased into, and the same at any frame rate.
+static void star_travel_tests() {
+  StarTravel fine, coarse;
+  fine.speed = coarse.speed = 2;
+  float before = 2;
+  for (int i = 0; i < 1200; ++i) {
+    fine.step(9, 1 / 240.0);
+    CHECK(fine.speed >= before - 1e-4f && fine.speed <= 9.001f && fine.speed - before < 0.05f);  // no jump, no overshoot
+    before = fine.speed;
+  }
+  for (int i = 0; i < 100; ++i) coarse.step(9, 1 / 20.0);
+  CHECK(std::fabs(fine.speed - 9) < 0.01f && std::fabs(fine.speed - coarse.speed) < 0.01f);
+  CHECK(std::fabs(fine.distance - coarse.distance) < 0.2);
+  const double gone = fine.distance;
+  fine.step(9, 0);
+  CHECK(fine.distance == gone);
+  for (int i = 0; i < 2400; ++i) fine.step(0, 1 / 240.0);
+  CHECK(fine.speed >= 0 && fine.speed < 0.01f);  // and to rest
+
+  CinematicLibrary cl;
+  cl.scan(AFU_SOURCE_ENHANCEMENTS);
+  for (const char* picture : {"vwklingn.spr", "VWREBROK.SPR", "vwrelay.spr", "vwstfern.spr", "vwstunit.spr", "vwwonk.spr", "vwsthole.spr"})
+    CHECK(cl.only_sky(picture));
+  for (const char* picture : {"vwspace.spr", "vwwarped.spr", "viewpent.spr"}) CHECK(!cl.only_sky(picture));
+}
+
 static void convention_tests() {
   // glTF +X (port) is the game's -x (x is starboard there); up is -y in the game; forward stays +z.
   const Vec3 g = gltf_to_game({1, 2, 3});
@@ -418,6 +463,7 @@ int main() {
   planet_tests();
   title_tests();
   shipped_scene_tests();
+  star_travel_tests();
   convention_tests();
   std::printf("enhance tests: %d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

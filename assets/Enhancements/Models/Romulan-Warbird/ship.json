@@ -14,7 +14,7 @@
   "variants": {
     "cinematic": {
       "file": "cinematic.glb",
-      "lods": [ { "lod": 0, "min_screen": 0.15 }, { "lod": 1 } ]
+      "lods": [ { "lod": 0, "min_screen": 0.8 }, { "lod": 1, "min_screen": 0.15 }, { "lod": 2 } ]
     }
   },
   "fit": { "mode": "original_length" },

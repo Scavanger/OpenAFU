@@ -108,6 +108,7 @@ void rect(std::vector<platform::ModelRenderer::Vertex2D>& out, float x0, float y
 }
 
 struct Options {
+  std::string warp;
   std::string open, shot, enh;
   int width = 1600, height = 900, frames = 3, view = 0, lod = -1;
   std::string times;
@@ -144,6 +145,35 @@ struct Viewer {
   platform::SceneView scene;
   enhance::EnhancementLibrary library;
   double scene_time = 0;
+  enhance::StarTravel travel;
+  double travel_time = -1;
+  // --warp's journey up to this time
+  const enhance::StarTravel& travel_to(double t) {
+    std::vector<std::pair<double, float>> speeds;
+    for (const char* p = opt.warp.c_str(); *p;) {
+      double at = 0;
+      float warp = 0;
+      if (std::sscanf(p, "%lf:%f", &at, &warp) == 2) speeds.emplace_back(at, warp);
+      const char* q = std::strchr(p, ',');
+      if (!q) break;
+      p = q + 1;
+    }
+    if (speeds.empty()) return travel;
+    if (travel_time < 0 || t < travel_time) {
+      travel = {};
+      travel.speed = speeds[0].second;
+      travel_time = 0;
+    }
+    while (travel_time < t) {
+      const double step = std::min(t - travel_time, 1.0 / 240);
+      float warp = speeds[0].second;
+      for (const auto& [at, w] : speeds)
+        if (travel_time >= at) warp = w;
+      travel.step(warp, step);
+      travel_time += step;
+    }
+    return travel;
+  }
   bool playing = true;
   std::vector<std::string> event_log;
   // camera (model mode)
@@ -337,7 +367,7 @@ struct Viewer {
     cam.height = ph;
     r.debug.view = opt.view;
     if (mode == Mode::Scene) {
-      scene.draw(r, scene_time, 0, px, wh - py - ph, pw, ph, q, shadows, lod);
+      scene.draw(r, scene_time, 0, px, wh - py - ph, pw, ph, q, shadows, lod, &travel_to(scene_time));
       if (with_ui) ui(ww, wh, px, py, pw, ph);
       return;
     } else {
@@ -507,6 +537,7 @@ int main(int argc, char** argv) {
     else if (a == "--enh") o.enh = next();
     else if (a == "--msaa") o.samples = std::max(1, std::atoi(next().c_str()));
     else if (a == "--layers") o.layers = float(std::atof(next().c_str()));  // coarser painted skies, as a slow card gets them
+    else if (a == "--warp") o.warp = next();  // "0:5,10:9": the ship's warp factor from these times on, for stars that follow it
     else if (a == "--bench") o.bench = true;  // with --times: the card's milliseconds for each pass at each time
     else o.open = a;
   }

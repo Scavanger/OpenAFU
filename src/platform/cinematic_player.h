@@ -57,8 +57,10 @@ class Cinematics {
   // Reads the scene's models on the thread and puts them on the card once they are read. False: not ready yet, or
   // there is none (the original picture shows). Call it again every frame.
   bool viewer_ready(const std::string& picture, const Options& options);
-  // Draws it (after viewer_ready) into the whole of a w x h target.
-  void draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options);
+  // Draws it (after viewer_ready) into the whole of a w x h target. travel: the ship's flight through the stars.
+  void draw_viewer(const std::string& picture, unsigned target_fbo, int w, int h, const Options& options, const enhance::StarTravel& travel);
+  // The scene is only the sky behind the original picture, which stays.
+  bool only_sky(const std::string& picture) const { return library_.only_sky(picture); }
 
  private:
   bool ensure_renderer();

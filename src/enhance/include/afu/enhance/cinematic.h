@@ -7,6 +7,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -89,6 +90,36 @@ struct SceneBurst {
   float colour[3] = {0, 0, 0};   // of its gas, white where it is hottest (black: the red to yellow of fire)
 };
 
+// Fire that never ends: a tongue of burning gas from a point along a direction, or a ball of it around a glowing core.
+// All of it follows from the scene's clock.
+struct SceneFire {
+  std::string on;                // object id: the place and the direction are in its axes, and it moves with it
+  Vec3 direction{0, 1, 0};
+  float length = 40;             // metres the flames reach (a ball: from its middle)
+  float width = 12;              // metres from the axis to the flames' edge at the source (a ball: the core's radius)
+  bool ball = false;
+  unsigned seed = 1;
+  float speed = 1;               // how fast it burns
+  float brightness = 1;
+  float colour[3] = {0, 0, 0};   // black: the red to yellow of fire
+};
+
+// Sparks spat out of broken places on an object, in short bursts that come and go irregularly. As in space they fly straight on,
+// never slow down or fall, and fade as they cool. All of it follows from the scene's clock.
+struct SceneSparks {
+  struct Source {
+    Vec3 position, direction;    // in the axes of `on`
+    float reach = 40;            // metres the fastest spark flies
+  };
+  std::string on;                // object id
+  std::vector<Source> sources;
+  int count = 40;                // in one burst
+  float spread = 16;             // degrees to each side of the direction
+  float every = 3;               // seconds between a source's bursts, about
+  unsigned seed = 1;
+  float brightness = 1;
+};
+
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
 struct SceneBackdrop {
   std::string shader;            // file name
@@ -114,7 +145,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Fire, Sparks, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -129,6 +160,8 @@ struct SceneObject {
   SceneFlare flare;
   SceneBeam beam;
   SceneBurst burst;
+  SceneFire fire;
+  SceneSparks sparks;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // backdrops and texts
@@ -139,6 +172,7 @@ struct SceneLight {
   enum class Type { Directional, Point, Ambient } type = Type::Directional;
   Vec3 direction{-0.4f, -0.3f, -1.0f};  // the way the light travels
   Vec3 position;
+  std::string on;                // point: an object id; the position is in its axes
   float colour[3] = {1, 1, 1};
   float intensity = 3;
   float range = 0;               // point: 0 = no limit
@@ -169,6 +203,7 @@ struct SceneEnvironment {
   float drift_depth = 20000;
   Vec3 star_travel;              // how far the ship has flown through them (metres, usually animated)
   float shutter = 1.0f / 30;     // seconds the shutter stays open: the drifting stars' streaks
+  float drift_per_warp = 0;      // metres a second through the drifting stars for each warp factor of the game's own ship
   float warp = 0;                // 0..1: star streaks
   float exposure = 1;
   float bloom = 1;               // strength multiplier
@@ -192,6 +227,7 @@ struct SceneAudio {
 struct CinematicScene {
   std::string path, name;
   std::vector<std::string> replaces;  // original films ("warpout1.fvf"), lower case
+  std::vector<std::string> stars_behind;  // pictures of the viewer that keep what they show, with this scene as their sky
   double duration = 0;
   std::string aspect = "fill";   // "fill" (whole window), "4:3", "16:9", "2.39:1"
   std::vector<SceneObject> objects;
@@ -206,6 +242,15 @@ struct CinematicScene {
   float largest_scale(const SceneObject& o) const;
   int find_object(const std::string& id) const;
   int find_light(const std::string& id) const;
+};
+
+// How far the game's own ship has flown through the viewer's stars. Its speed follows the ship's smoothly: a new
+// speed is reached in about two seconds, without a jump at either end.
+struct StarTravel {
+  double distance = 0;  // warp factor x seconds
+  float speed = 0;      // the warp factor shown now
+  float rate = 0;       // how fast that changes, a second
+  void step(float warp, double seconds);
 };
 
 // The time whose picture the shutter opened on for time t: at most `shutter` before it, and never on the other
@@ -237,9 +282,11 @@ float ease(Ease e, float u);
 // Enhancements/Cinematics: which scene replaces which film.
 struct CinematicLibrary {
   std::map<std::string, std::string> by_film;  // "warpout1.fvf" -> scene path
+  std::set<std::string> sky_only;              // those whose scene is only the sky behind the original picture
   std::vector<std::string> messages;
   void scan(const std::string& enhancements_root);
   std::string for_film(const std::string& film) const;
+  bool only_sky(const std::string& picture) const;
 };
 
 }  // namespace afu::enhance
