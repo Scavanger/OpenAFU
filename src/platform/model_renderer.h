@@ -143,11 +143,21 @@ struct RenderFire {
   enhance::Vec3 position, direction;  // direction: unit length
   float length = 40, width = 12; // metres
   bool ball = false;
-  int sparks = 0;
   unsigned seed = 1;
   float time = 0;                // seconds, the fire's speed included
   float brightness = 1;
   float colour[3] = {0, 0, 0};   // black: fire
+};
+
+// One burst of sparks out of a broken place, `age` seconds ago (enhance::SceneSparks).
+struct RenderSparks {
+  static constexpr float kLongest = 2.1f;  // seconds until the last spark is cold
+  enhance::Vec3 position, direction;  // direction: unit length
+  float reach = 40;              // metres the fastest spark flies
+  float spread = 0.3f;           // radians to each side
+  float age = 0, brightness = 1;
+  int count = 40;
+  unsigned seed = 1;
 };
 
 struct RenderBackdrop {
@@ -209,6 +219,7 @@ class ModelRenderer {
   void add(const RenderFlare& flare);  // (render_hdr only)
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
+  void add(const RenderSparks& sparks);  // (render_hdr only)
   void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 

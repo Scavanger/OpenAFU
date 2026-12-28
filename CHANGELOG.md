@@ -12,7 +12,7 @@
 - Starbases repair the ship again. Flying to Starbase 45 or Starbase 131 now plays the docking film, brings the starbase on the viewer and repairs every system, as in the original. OpenAFU had taken the starbase for an ordinary star system and only went into orbit. Tactical shows the starbase while the ship is there.
 - The Garidian and Romulan warbirds stand up to a close look, as in the film where the Enterprise crosses the tractor beam: the inner sides of their wings, their warp engines and their heads have real hull plates, with pipes, deep glowing warp grilles and sharp rows of windows.
 - **New Cutscenes** draws the Chodak dreadnought, a new model made from scratch: live on the bridge's viewscreen, in the film of the attack on Outpost Delta Zero Eight, where every shot heard is now seen, and in the film of its escape from Allanor, with Brodnack behind his window. The sound is the original's.
-- **New Cutscenes** draws Mertens Station anew: the burning station with its pulsing core in the film of the Enterprise's arrival and in the film of the Chodak probe, with the original sound, and live on the bridge's viewscreen, burning and later calmer. The Chodak probe has a new model too.
+- **New Cutscenes** draws Mertens Station anew: the burning station with its pulsing core in the film of the Enterprise's arrival and in the film of the Chodak probe, with the original sound, and live on the bridge's viewscreen, burning and later calmer. Sparks burst from its torn edges and broken conduits, and the hull hides what is behind it. The Chodak probe has a new model too.
 
 ## 0.3.2-alpha
 

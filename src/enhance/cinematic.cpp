@@ -299,11 +299,26 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.fire.length = std::max(0.01f, float(f.num("length", 40)));
       so.fire.width = std::max(0.01f, float(f.num("width", 12)));
       so.fire.ball = f.num("ball", 0) > 0;
-      so.fire.sparks = std::clamp(int(f.num("sparks", 0)), 0, 3000);
       so.fire.seed = unsigned(f.num("seed", 1));
       so.fire.speed = float(f.num("speed", 1));
       so.fire.brightness = float(f.num("brightness", 1));
       f.vec("colour", so.fire.colour, 3) || f.vec("color", so.fire.colour, 3);
+    } else if (o["sparks"].is_object()) {
+      so.kind = SceneObject::Kind::Sparks;
+      const Json& f = o["sparks"];
+      so.sparks.on = f.str("on");
+      for (const Json& p : f["sources"].items()) {
+        float v[7] = {0, 0, 0, 0, 1, 0, 40};
+        for (std::size_t k = 0; k < std::min<std::size_t>(7, p.items().size()); ++k) v[k] = float(p.items()[k].as_number());
+        SceneSparks::Source from{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, std::max(0.01f, v[6])};
+        from.direction = length(from.direction) > 0 ? normalized(from.direction) : Vec3{0, 1, 0};
+        so.sparks.sources.push_back(from);
+      }
+      so.sparks.count = std::clamp(int(f.num("count", 40)), 0, 1000);
+      so.sparks.spread = std::clamp(float(f.num("spread", 16)), 0.0f, 80.0f);
+      so.sparks.every = std::max(0.2f, float(f.num("every", 3)));
+      so.sparks.seed = unsigned(f.num("seed", 1));
+      so.sparks.brightness = float(f.num("brightness", 1));
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -476,7 +491,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   if (out.duration <= 0) { error = "the scene has no length (set \"duration\" in seconds)"; return false; }
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
   for (const SceneObject& o : out.objects)
-    for (const std::string* end : {&o.beam.from, &o.beam.to, &o.fire.on})
+    for (const std::string* end : {&o.beam.from, &o.beam.to, &o.fire.on, &o.sparks.on})
       if (end->size() && out.find_object(*end) < 0) { error = "object \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
   for (const SceneLight& l : out.lights)
     if (l.on.size() && out.find_object(l.on) < 0) { error = "light \"" + l.id + "\": no object called \"" + l.on + "\""; return false; }

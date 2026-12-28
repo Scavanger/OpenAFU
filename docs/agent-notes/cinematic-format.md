@@ -92,10 +92,16 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
   `colour` (linear) gives gas and sparks that colour, white where they are hottest. Without it they glow like fire.
 - `fire`: flames that burn as long as the scene runs, such as `"fire": {"on": "station", "direction": [0, 1, 0], "length": 90, "width": 30,
-  "sparks": 60, "seed": 3, "speed": 0.6, "brightness": 1}`. With `on` (an object) `position` and `direction` are in that object's own axes, so the
+  "seed": 3, "speed": 0.6, "brightness": 1}`. With `on` (an object) `position` and `direction` are in that object's own axes, so the
   fire rides and turns with it. `length` is how far the flames reach and `width` the radius of their foot, in metres. `"ball": 1`
   burns outwards on all sides of a core of radius `width`, as far as `length`. `speed`: below 1 for large fires. `colour` as in `burst`. Fires throw no light:
   put a point light with the same `on` beside them and let its `intensity` flicker.
+  Keep the foot inside an opening: a flame that starts behind plating shows through wherever it is wider than the hull around it.
+- `sparks`: short, irregular bursts out of broken places, such as `"sparks": {"on": "station", "sources": [[x, y, z, dx, dy, dz, reach], ...],
+  "count": 120, "spread": 15, "every": 1.9, "seed": 4, "brightness": 2.4}`. Each source is a place and a direction in the axes of `on`, and
+  the metres its fastest spark flies. `spread` is in degrees to each side, and `every` the seconds between a source's bursts, about. Sparks fly
+  straight on and fade as they cool. Whatever stands in front hides them, but nothing stops them: put sources on torn edges and
+  in open ends, and check that no plating stands within `reach` in their cone.
 - `backdrop`: a sky painted by a shader from `Enhancements/Backdrops`. It covers the stars behind it and
   stands behind everything else. See "Backdrop shaders" below.
 - `text`: flat letters over the finished picture. Exposure, tone mapping and bloom do not change their

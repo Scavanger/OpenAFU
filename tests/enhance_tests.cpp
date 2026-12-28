@@ -276,14 +276,19 @@ static void cinematic_tests() {
   // fires and lights that ride on an object
   CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"base","position":[0,5,0],"intensity":10}],
     "objects": [{"id":"base","model":"x","position":[100,0,0]},
-    {"id":"flame","position":[0,8,0],"fire":{"on":"base","direction":[0,0,0],"length":30,"width":6,"sparks":99999,"colour":[0.5,0,1]}}],
+    {"id":"flame","position":[0,8,0],"fire":{"on":"base","direction":[0,0,0],"length":30,"width":6,"colour":[0.5,0,1]}},
+    {"id":"torn","sparks":{"on":"base","sources":[[1,2,3,0,0,2,50],[4,5,6]],"count":99999,"every":0}}],
     "tracks": [{"target":"flame.brightness","keys":[[0,1],[4,3]]}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
   CHECK(sc.objects[1].kind == SceneObject::Kind::Fire && sc.objects[1].fire.on == "base" && !sc.objects[1].fire.ball && sc.lights[0].on == "base");
-  CHECK(near(sc.objects[1].fire.direction.y, 1) && near(sc.objects[1].fire.length, 30) && sc.objects[1].fire.sparks == 3000 && near(sc.objects[1].fire.colour[2], 1));
+  CHECK(near(sc.objects[1].fire.direction.y, 1) && near(sc.objects[1].fire.length, 30) && near(sc.objects[1].fire.colour[2], 1));
+  CHECK(sc.objects[2].kind == SceneObject::Kind::Sparks && sc.objects[2].sparks.sources.size() == 2 && sc.objects[2].sparks.count == 1000 && sc.objects[2].sparks.every > 0);
+  CHECK(near(sc.objects[2].sparks.sources[0].direction.z, 1) && near(sc.objects[2].sparks.sources[0].reach, 50) && near(sc.objects[2].sparks.sources[1].direction.y, 1));
   evaluate(sc, 2.0, st);
   CHECK(near(st.objects[1].fire.brightness, 2) && near(st.place("base", {0, 8, 0}).x, 100) && near(st.place("base", {0, 8, 0}).y, 8));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"flame","fire":{"on":"nobody"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"torn","sparks":{"on":"nobody"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
   CHECK(Json::parse(R"({"duration": 4, "lights": [{"id":"glow","type":"point","on":"nobody"}], "objects": [{"id":"base","model":"x"}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));

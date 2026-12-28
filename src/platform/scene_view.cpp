@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 
 #include "afu/enhance/image_io.h"
@@ -257,12 +258,43 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
       rf.length = s.length * o.scale.y;
       rf.width = s.width * o.scale.x;
       rf.ball = s.ball;
-      rf.sparks = s.sparks;
       rf.seed = s.seed;
       rf.time = float(t * s.speed);
       rf.brightness = s.brightness;
       std::copy(s.colour, s.colour + 3, rf.colour);
       r.add(rf);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Sparks) {
+      const enhance::SceneSparks& s = o.sparks;
+      const auto rnd = [&s](std::size_t source, int turn, int what) {  // 0 to 1, always the same for one burst
+        std::uint32_t h = s.seed * 2654435761u ^ std::uint32_t(source + 1) * 40503u ^ std::uint32_t(turn + 7) * 2246822519u ^ std::uint32_t(what + 1) * 3266489917u;
+        h = (h ^ (h >> 15)) * 2246822519u;
+        h = (h ^ (h >> 13)) * 3266489917u;
+        return float((h ^ (h >> 16)) & 0xffffffu) / 16777216.0f;
+      };
+      for (std::size_t k = 0; k < s.sources.size(); ++k) {
+        const enhance::SceneSparks::Source& from = s.sources[k];
+        const float every = s.every * (0.7f + 0.6f * rnd(k, 0, 0)), clock = float(t) / every + rnd(k, 0, 1);
+        for (int turn = int(std::floor(clock)) - 1; turn <= int(std::floor(clock)); ++turn) {
+          if (rnd(k, turn, 2) < 0.2f) continue;  // now and then a source stays dark
+          RenderSparks rs;
+          rs.age = (clock - float(turn) - 0.8f * rnd(k, turn, 3)) * every;
+          if (rs.age <= 0 || rs.age >= RenderSparks::kLongest) continue;
+          const float strength = 0.35f + 0.65f * rnd(k, turn, 4);
+          rs.position = st.place(s.on, from.position);
+          const enhance::Vec3 way = st.place(s.on, from.position + from.direction) - rs.position;
+          const float scale = enhance::length(way);
+          if (scale <= 0) continue;
+          rs.direction = way * (1 / scale);
+          rs.reach = from.reach * scale * (0.6f + 0.4f * strength);
+          rs.spread = s.spread * kDeg;
+          rs.count = int(float(s.count) * strength);
+          rs.seed = unsigned(rnd(k, turn, 5) * 997);
+          rs.brightness = s.brightness;
+          r.add(rs);
+        }
+      }
       continue;
     }
     if (o.kind == SceneObject::Kind::Burst) {

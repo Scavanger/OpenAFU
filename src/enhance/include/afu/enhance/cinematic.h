@@ -97,11 +97,26 @@ struct SceneFire {
   float length = 40;             // metres the flames reach (a ball: from its middle)
   float width = 12;              // metres from the axis to the flames' edge at the source (a ball: the core's radius)
   bool ball = false;
-  int sparks = 0;
   unsigned seed = 1;
   float speed = 1;               // how fast it burns
   float brightness = 1;
   float colour[3] = {0, 0, 0};   // black: the red to yellow of fire
+};
+
+// Sparks spat out of broken places on an object, in short bursts that come and go irregularly. As in space they fly straight on,
+// never slow down or fall, and fade as they cool. All of it follows from the scene's clock.
+struct SceneSparks {
+  struct Source {
+    Vec3 position, direction;    // in the axes of `on`
+    float reach = 40;            // metres the fastest spark flies
+  };
+  std::string on;                // object id
+  std::vector<Source> sources;
+  int count = 40;                // in one burst
+  float spread = 16;             // degrees to each side of the direction
+  float every = 3;               // seconds between a source's bursts, about
+  unsigned seed = 1;
+  float brightness = 1;
 };
 
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
@@ -129,7 +144,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Fire, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Fire, Sparks, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -145,6 +160,7 @@ struct SceneObject {
   SceneBeam beam;
   SceneBurst burst;
   SceneFire fire;
+  SceneSparks sparks;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // backdrops and texts
