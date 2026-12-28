@@ -266,6 +266,22 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
       r.add(ray);
       continue;
     }
+    if (o.kind == SceneObject::Kind::Fire) {
+      RenderFire f;
+      f.position = o.position;
+      if (const int on = scene_.find_object(o.fire.on); on >= 0) {
+        const SceneObject& b = st.objects[std::size_t(on)];
+        f.position = b.position + b.rotation.rotate({o.position.x * b.scale.x, o.position.y * b.scale.y, o.position.z * b.scale.z});
+      }
+      for (int k = 0; k < 3; ++k) f.colour[k] = o.fire.colour[k] * o.fire.brightness;
+      f.core = o.fire.core * o.scale.x;
+      f.size = o.fire.size * o.scale.x;
+      f.rough = o.fire.rough;
+      f.time = float(t);
+      f.seed = float(i) * 7.3f;
+      r.add(f);
+      continue;
+    }
     if (o.kind == SceneObject::Kind::Flare) {
       RenderFlare f;
       f.position = o.position;

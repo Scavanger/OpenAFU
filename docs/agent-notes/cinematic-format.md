@@ -9,7 +9,7 @@ pause and scrub it. `openafu-cutscenes [film]` (`src/platform/cutscene_view.cpp`
 original's sound, with the original film instead (Tab) or beside it (V) at the same moment. It reads the scenes from the
 repository, so F5 shows an edit at once; `--shot file.png --time t --view new|original|both` saves a picture, and `--bench --time t --size 3840x2160 [--lines n]` prints
 the graphics card's time for one picture. Playback inside the game is section 5 of `enhanced-models-architecture.md`.
-The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) the Enterprise blocking its tractor beam (`tracbloc.json`), the arrival at the starbase (`basarriv.json`) and the space shots of the teaser (`teaser.json`) ship with the game.
+The five warp sequences (`warpout1.json` to `warpout5.json`) and the arrivals at Horst III (`ho3arriv.json`), Shonoisho Epsilon VI (`5tharriv.json`), Allanor (`admarriv.json`), Morassia (`zooarriv.json`) and the Unity Device (`udarriv1.json`, and `udarriv2.json` over its surface) the warning shot at the Garidian warbird (`warnshot.json`) the Enterprise blocking its tractor beam (`tracbloc.json`), the arrival at the starbase (`basarriv.json`), the arrival at the burning station (`labarriv.json`) and the space shots of the teaser (`teaser.json`) ship with the game.
 
 Cameras that follow an original film are found with `tools/assets/match_camera.py`: `openafu-cutscenes <film> --dump film.rgb`
 writes the film's pictures, a few places on the ship are marked by hand in two or so of them, and the script matches the
@@ -76,6 +76,14 @@ without shadows, since the film's ship throws none on the roof. The lamps on the
 From picture 336 to 393 a few dark points cross the hall from the right to the left: `shuttle`. Its way on the picture was followed to about 0.65 points; its distance (2,000 m at picture 388) and thus its size, and its shape, are guesses. All three models come from `tools/assets/build_spacedock.py`.
 The other ships are our addition, the film does not have them. In the first shot `type6` comes from under the camera and flies off over the station's rim (from picture 102 on, lit by `near_lamp` at the camera), `berlin` is parked in front of the roof (its place against the station is fixed) and `cab1` and `cab2` fly
 further off. These three small craft fly dead straight through space, so they do not wobble, and stay clear of the station's outline in the picture, or they seem to run into it. In the hall `galaxy`, `nebula` and `trial` lie by the column and its pier; the tubes to them belong to the gate's model (`CRATES` in `build_spacedock.py`: move ship and tube together). `hop1` to `hop5` fly about. `hall_lamp` and `hall_glow` light them all; `hall_lamp` must stay below the plane of the roof, or it lights the roof from outside. The ships come from `tools/assets/convert_dock_ships.py`.
+
+In `labarriv` the camera stands still at the origin and looks along -Z, so places in the file are what the picture shows: x to the right, y up. Only the stars turn (`env.star_turn`, measured from the stars, up and down alone).
+There are two shots, which dissolve from 12.87 to 13.8 s. The station's shape came from the transporter room's side view and the viewscreen's two pictures; its length of 1,646 m from the Enterprise beside it.
+Its turn (some 1.5 degrees a picture) was fitted to marks on arms, drums and bowl: to about 1.5 to 3 points in the first shot, and up to 7 in the second, where the film's arms and drums stand at slightly other distances than our model's.
+The Enterprise was fitted in single pictures by saucer rim, engines and pylons, with one smooth path through them (up to 2.6 points beside the single fits, for an even speed); before picture 26 it is above the picture, and that part is a guess. In the second shot it does not move.
+The planet's edge is a circle of 22.75 degrees to within a point; its surface (`mertens.glsl`) is our own in the film's colours.
+`fire` is the reactor. Its white core was measured in every second picture (it swells about every 28 pictures) and drives `fire.core`, `fire.size` and `reactor.intensity` alike. `ember0`, `ember1` and `drums` are the light of the broken arms and drums, `rim` that on the Enterprise in the second shot. Lights cannot be fixed to an object, so their tracks follow the station's: change them together.
+The station comes from `tools/assets/build_mertens.py`.
 
 `teaser` keeps the film's own pictures for the crew ("Shots" below) and draws its five space shots anew. In all of them the camera stands at the origin and only turns, as
 measured from the stars. In the first (pictures 0 to 315) it does not turn at all: the Enterprise comes straight at it, some 64 m closer in each picture at first and 14 m at the end, and passes over it. The stars run
@@ -185,6 +193,9 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `burst`: an explosion at `position`, such as `"burst": {"start": 6.5, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900,
   "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
   `colour` (linear) gives gas and sparks that colour, white where they are hottest. Without it they glow like fire.
+- `fire`: something that burns on, at `position`, such as `"fire": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.3, 0.055], "brightness": 1.5, "rough": 0.35}`.
+  `core` is the radius of its white ball (0, the default: only the glow), `size` where the uneven, streaming glow ends, both in metres. `rough` (0 to 1) makes the glow more ragged.
+  `"on"` fixes the position to an object: it is then in its frame. The fire adds its light to the picture and faces the camera; what stands in front of its middle hides it. It lights nothing by itself: put a point light beside it.
 - `ray`: a beam of light (phaser, tractor beam) from `position` to `to`, `width` metres wide. It adds its light and is hidden by what stands in
   front of it. `"on"` fixes the near end to an object and `"to_on"` the far end (left out: the same object as `on`); each is then in its object's frame. Only the part of the way
   from `start` to `end` (0..1) shines: track `end` to let it shoot out and `start` to let it run out. `soft_start` and `soft_end`
@@ -255,7 +266,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays), `colour` (3) (flares, beams, rays, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays, fires), `core`, `size` (fires), `colour` (3) (flares, beams, rays, fires, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |

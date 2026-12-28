@@ -300,6 +300,18 @@ static void cinematic_tests() {
   CHECK(!parse_cinematic(bad, sc, warn, err));
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"beam","ray":{"to":[0,0,9],"on":"ship"}}]})", bad, err));
   CHECK(!parse_cinematic(bad, sc, warn, err));
+  // a fire on a ship that grows; one without a size, and one on a ship that is not there
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"ship","model":"x"},
+    {"id":"blaze","position":[0,-7,0],"fire":{"on":"ship","core":40,"size":200,"brightness":2,"rough":0.3}}],
+    "tracks": [{"target":"blaze.core","keys":[[1,40],[2,60]]}, {"target":"blaze.size","keys":[[1,200],[2,300]]}, {"target":"blaze.brightness","keys":[[1,2],[2,4]]}]})", bad, err));
+  CHECK(parse_cinematic(bad, sc, warn, err));
+  evaluate(sc, 1.5, st);
+  CHECK(sc.objects[1].kind == SceneObject::Kind::Fire && sc.objects[1].fire.on == "ship" && near(sc.objects[1].fire.rough, 0.3f));
+  CHECK(near(st.objects[1].fire.core, 50) && near(st.objects[1].fire.size, 250) && near(st.objects[1].fire.brightness, 3));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"blaze","fire":{"core":40}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
+  CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"blaze","fire":{"size":40,"on":"ship"}}]})", bad, err));
+  CHECK(!parse_cinematic(bad, sc, warn, err));
   // solid letters, and a sky that turns
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"logo","text":{"font":"f.json","lines":[{"text":"A"}],
     "sides":{"depth":0.5,"colour":[0,0.5,1],"vanish":[0.1,0.9]}}}],

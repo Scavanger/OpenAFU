@@ -152,6 +152,15 @@ struct RenderRay {
   float width = 4;               // metres
 };
 
+// Something that burns on (enhance::SceneFire): a white core in an uneven glow, facing the camera.
+struct RenderFire {
+  enhance::Vec3 position;
+  float colour[3] = {1, 0.36f, 0.09f};  // linear, brightness included
+  float core = 0, size = 100, rough = 0.6f;  // metres, metres, 0..1
+  float time = 0;                // seconds
+  float seed = 0;                // another fire's flames
+};
+
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
 struct RenderBackdrop {
   int shader = -1;
@@ -216,6 +225,7 @@ class ModelRenderer {
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
   void add(const RenderRay& ray);      // (render_hdr only)
+  void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).

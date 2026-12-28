@@ -761,6 +761,39 @@ void main() {
   o_col = vec4((u_colour * (body + halo) + vec3(most * 0.16) * exp(-d * d * 7.0)) * shine, 1.0);  // the middle a little whiter
 })";
 
+// A fire that burns on: v_p is the place on a strip that faces the camera, in metres from its middle.
+const char* kFireVs = R"(
+uniform mat4 u_view, u_proj;
+uniform vec3 u_at;
+uniform float u_size;
+out vec2 v_p;
+void main() {
+  v_p = vec2((gl_VertexID & 1) * 2 - 1, (gl_VertexID >> 1) * 2 - 1) * u_size;
+  gl_Position = u_proj * (u_view * vec4(u_at, 1.0) + vec4(v_p, 0.0, 0.0));
+})";
+const char* kFireFs = R"(
+in vec2 v_p;
+out vec4 o_col;
+uniform vec3 u_colour;
+uniform float u_size, u_core, u_rough, u_time, u_seed;
+void main() {
+  float r = length(v_p), whole = r / u_size;
+  if (whole >= 1.0) discard;
+  vec2 way = v_p / max(r, 1e-3);
+  // flames: noise that streams outwards, finer near the core
+  vec3 at = vec3(way * 2.6, u_seed);
+  float slow = fbm(at + vec3(0.0, 0.0, r / u_size * 2.2 - u_time * 0.7), 4);
+  float fine = fbm(vec3(v_p / u_size * 9.0, u_time * 0.9 + u_seed * 3.0) + slow, 5);
+  float uneven = 1.0 + u_rough * (1.5 * (slow - 0.47) + 1.9 * (fine - 0.47));
+  float d = max(r - u_core, 0.0) / max(u_size - u_core, 1e-3);   // 0 at the core's edge, 1 where the glow ends
+  float glow = exp(-d * 5.2 / max(uneven, 0.35)) * smoothstep(1.0, 0.45, d) * max(uneven, 0.0);
+  float edge = u_core * (1.0 + 0.10 * u_rough * (fine - 0.47));
+  float ball = u_core > 0.0 ? smoothstep(edge * 1.12, edge * 0.80, r) : 0.0;
+  float most = max(u_colour.r, max(u_colour.g, u_colour.b));
+  vec3 hot = mix(u_colour, vec3(1.0, 0.52, 0.15) * most, u_core > 0.0 ? exp(-d * 11.0) : 0.0);  // yellow next to the core
+  o_col = vec4(hot * glow + vec3(1.0, 0.95, 0.84) * most * 2.2 * ball, 1.0);
+})";
+
 // A burst of light: a hot core, a soft halo and tapering spikes.
 const char* kFlareVs = R"(
 uniform vec4 u_centre;                  // clip space
@@ -1598,7 +1631,7 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, sides, planet, line, ui, sky, glow_add;
+  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, fire, sides, planet, line, ui, sky, glow_add;
   Prog* model_now = &model;         // (model: with its own depths, for combat)
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
@@ -1614,6 +1647,7 @@ struct ModelRenderer::Impl {
   std::vector<RenderBeam> beams;
   std::vector<RenderBurst> bursts;
   std::vector<RenderRay> rays;
+  std::vector<RenderFire> fires;
   std::vector<RenderBackdrop> backdrops;
   struct Backdrop {
     Prog whole, layer[kLayers];           // (layer id 0: it has none)
@@ -1973,12 +2007,13 @@ bool ModelRenderer::init(std::string& error) {
   gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
   struct Source { Prog* p; const char* vs; const char* fs; };
   const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
+  const std::string fire = std::string("#define MORE 0\n") + kNoise + kFireFs;
   const Source progs[] = {
       {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
       {&P.planet, kFullVs, kPlanetFs},
       {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs},
-      {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.sides, kSidesVs, kSidesFs},
+      {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.fire, kFireVs, fire.c_str()}, {&P.sides, kSidesVs, kSidesFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
@@ -2306,6 +2341,7 @@ void ModelRenderer::begin(const RenderCamera& camera, const RenderEnvironment& e
   p_->beams.clear();
   p_->bursts.clear();
   p_->rays.clear();
+  p_->fires.clear();
   p_->backdrops.clear();
   p_->line_data.clear();
 }
@@ -2318,6 +2354,7 @@ void ModelRenderer::add(const RenderFlare& flare) { p_->flares.push_back(flare);
 void ModelRenderer::add(const RenderBeam& beam) { p_->beams.push_back(beam); }
 void ModelRenderer::add(const RenderBurst& burst) { p_->bursts.push_back(burst); }
 void ModelRenderer::add(const RenderRay& ray) { p_->rays.push_back(ray); }
+void ModelRenderer::add(const RenderFire& fire) { p_->fires.push_back(fire); }
 void ModelRenderer::add(const RenderBackdrop& backdrop) { p_->backdrops.push_back(backdrop); }
 
 namespace {
@@ -3076,6 +3113,28 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   };
+  // fires (added; hidden by what stands in front of their middle)
+  for (const RenderFire& f : P.fires) {
+    if (f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) continue;
+    gl.UseProgram(P.fire.id);
+    set_mat4(P.fire["u_view"], P.cam.view);
+    set_mat4(P.fire["u_proj"], P.cam.projection);
+    set3(P.fire["u_at"], f.position);
+    gl.Uniform3f(P.fire["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
+    gl.Uniform1f(P.fire["u_size"], f.size);
+    gl.Uniform1f(P.fire["u_core"], std::clamp(f.core, 0.0f, f.size * 0.95f));
+    gl.Uniform1f(P.fire["u_rough"], f.rough);
+    gl.Uniform1f(P.fire["u_time"], f.time);
+    gl.Uniform1f(P.fire["u_seed"], f.seed);
+    gl.Disable(GL_CULL_FACE);
+    gl.Enable(GL_BLEND);
+    gl.BlendFunc(GL_ONE, GL_ONE);
+    gl.DepthMask(GL_FALSE);
+    gl.BindVertexArray(P.empty_vao);
+    gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    gl.DepthMask(GL_TRUE);
+    gl.Disable(GL_BLEND);
+  }
   // beams (added; hidden by what stands in front of them)
   for (const RenderRay& r : P.rays) {
     if (r.points.size() < 2 || r.width <= 0 || r.colour[0] + r.colour[1] + r.colour[2] <= 0) continue;

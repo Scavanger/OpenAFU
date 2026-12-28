@@ -106,6 +106,17 @@ struct SceneRay {
   std::vector<Vec3> path;        // points the way passes between its ends, in the near end's frame (empty: straight)
 };
 
+// Something that burns on without going out (a leaking reactor, glowing wreckage): a white core in an uneven, flickering glow.
+// What stands in front of its middle hides it.
+struct SceneFire {
+  float colour[3] = {1, 0.36f, 0.09f};  // of the glow; the core is white
+  float brightness = 1;
+  float core = 0;                // the white ball's radius, metres (0: only the glow)
+  float size = 100;              // where the glow ends, metres from the middle
+  float rough = 0.6f;            // how uneven the glow is (0..1)
+  std::string on;                // the object the position is fixed to (empty: the scene)
+};
+
 // A painted sky that fills the picture behind everything else, drawn by a shader (Enhancements/Backdrops).
 struct SceneBackdrop {
   std::string shader;            // file name
@@ -135,7 +146,7 @@ struct SceneText {
 
 struct SceneObject {
   std::string id;
-  enum class Kind { Model, Planet, Flare, Beam, Burst, Ray, Backdrop, Text } kind = Kind::Model;
+  enum class Kind { Model, Planet, Flare, Beam, Burst, Ray, Fire, Backdrop, Text } kind = Kind::Model;
   std::string model;             // ship name or folder in Enhancements/Models, or a .glb path
   std::string variant = "cinematic";
   Vec3 position;
@@ -151,6 +162,7 @@ struct SceneObject {
   SceneBeam beam;
   SceneBurst burst;
   SceneRay ray;
+  SceneFire fire;
   SceneBackdrop backdrop;
   SceneText text;
   float opacity = 1;             // of models, backdrops and texts

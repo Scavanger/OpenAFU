@@ -55,7 +55,7 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
                                   "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "depth",
-                                  "width", "start", "reach", "end", "soft_start", "soft_end", "ripple"};
+                                  "width", "start", "reach", "end", "soft_start", "soft_end", "ripple", "core", "size"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -108,13 +108,15 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   else if (prop == "scale") o.scale = v3();
   else if (prop == "colour" || prop == "color")
     std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.kind == SceneObject::Kind::Beam ? o.beam.colour
-                                      : o.kind == SceneObject::Kind::Ray ? o.ray.colour : o.flare.colour);
-  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = o.ray.brightness = v[0];
+                                      : o.kind == SceneObject::Kind::Ray ? o.ray.colour : o.kind == SceneObject::Kind::Fire ? o.fire.colour : o.flare.colour);
+  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = o.ray.brightness = o.fire.brightness = v[0];
   else if (prop == "to") o.flare.to = o.ray.to = v3();
   else if (prop == "width") o.beam.width = o.ray.width = v[0];
   else if (prop == "start") o.beam.start = o.ray.start = v[0];
   else if (prop == "reach") o.beam.reach = v[0];
   else if (prop == "end") o.ray.end = v[0];
+  else if (prop == "core") o.fire.core = v[0];
+  else if (prop == "size") o.fire.size = v[0];
   else if (prop == "soft_start") o.ray.soft_start = v[0];
   else if (prop == "soft_end") o.ray.soft_end = v[0];
   else if (prop == "opacity") o.opacity = v[0];
@@ -354,6 +356,16 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.ray.on = r.str("on");
       so.ray.to_on = r.str("to_on", so.ray.on);
       if (!read_vec3(r["to"], so.ray.to)) { error = "ray \"" + so.id + "\" needs \"to\" (three numbers)"; return false; }
+    } else if (o["fire"].is_object()) {
+      so.kind = SceneObject::Kind::Fire;
+      const Json& f = o["fire"];
+      f.vec("colour", so.fire.colour, 3) || f.vec("color", so.fire.colour, 3);
+      so.fire.brightness = float(f.num("brightness", 1));
+      so.fire.core = float(f.num("core", 0));
+      so.fire.size = float(f.num("size", 0));
+      so.fire.rough = float(f.num("rough", 0.6));
+      so.fire.on = f.str("on");
+      if (so.fire.size <= 0) { error = "fire \"" + so.id + "\" needs \"size\" (metres)"; return false; }
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -384,7 +396,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"ray\", \"backdrop\" or \"text\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"ray\", \"fire\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -568,6 +580,8 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   for (const SceneObject& o : out.objects)
     for (const std::string& on : {o.ray.on, o.ray.to_on})
       if (on.size() && out.find_object(on) < 0) { error = "ray \"" + o.id + "\": no object called \"" + on + "\""; return false; }
+  for (const SceneObject& o : out.objects)
+    if (o.fire.on.size() && out.find_object(o.fire.on) < 0) { error = "fire \"" + o.id + "\": no object called \"" + o.fire.on + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;
