@@ -247,17 +247,31 @@ static void cinematic_tests() {
   evaluate(sc, 0.5, st);
   CHECK(st.camera.look_at == "a");
   // stars that drift past, the warp burst and the shutter
-  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "shutter": 0.05}},
+  CHECK(Json::parse(R"({"duration": 4, "environment": {"starfield": {"count": 10, "drift": 500, "depth": 9000, "distant": 0.8, "shutter": 0.05}},
     "objects": [{"id":"burst","flare":{"brightness": 0, "size": 0.05, "vertical": 0.9, "beam": 1}}],
     "tracks": [{"target":"env.star_travel","keys":[[0,[0,0,0]],[4,[0,0,400]]]}, {"target":"burst.brightness","keys":[[1,0],[2,8]]}],
     "events": [{"t": 2, "type": "cut"}]})", bad, err));
   CHECK(parse_cinematic(bad, sc, warn, err));
   CHECK(sc.objects.size() == 1 && sc.objects[0].kind == SceneObject::Kind::Flare && near(sc.objects[0].flare.vertical, 0.9f) && sc.objects[0].flare.beam);
-  CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.shutter, 0.05f));
+  CHECK(sc.environment.drift_count == 500 && near(sc.environment.drift_depth, 9000) && near(sc.environment.drift_distant, 0.8f) && near(sc.environment.shutter, 0.05f));
   evaluate(sc, 1.5, st);
   CHECK(near(st.environment.star_travel.z, 150, 1e-2f) && near(st.objects[0].flare.brightness, 4, 1e-3f));
   CHECK(near(float(shutter_open(sc, 1.5)), 1.45f) && shutter_open(sc, 0.01) == 0);
   CHECK(shutter_open(sc, 2.01) == 2 && near(float(shutter_open(sc, 2.5)), 2.45f));  // no streak across the cut
+  CHECK(near(float(shutter_open(sc, 1.5, 0.25)), 1.25f));
+  {
+    CinematicScene per;
+    CHECK(Json::parse(R"({"duration": 4, "tracks": [{"target": "env.shutter", "keys": [[0, 0.1], [2, 0.3]]}, {"target": "env.star_distant", "keys": [[0, 0.5]]}]})", bad, err) && parse_cinematic(bad, per, warn, err));
+    evaluate(per, 1, st);
+    CHECK(near(st.environment.shutter, 0.2f) && near(st.environment.drift_distant, 0.5f));
+  }
+  // passages of the original film, by its picture numbers
+  CinematicScene fs;
+  CHECK(Json::parse(R"({"duration": 20, "film": [[30, 60], [90, 150]]})", bad, err) && parse_cinematic(bad, fs, warn, err));
+  CHECK(fs.film.size() == 2 && !fs.shows_film(29 * kFilmFrame) && fs.shows_film(30 * kFilmFrame) && fs.shows_film(59.9 * kFilmFrame) && !fs.shows_film(60 * kFilmFrame));
+  CHECK(shutter_open(fs, 60 * kFilmFrame + 0.001) == 60 * kFilmFrame);  // a new shot follows
+  for (const char* wrong : {R"({"duration": 20, "film": [[60, 30]]})", R"({"duration": 20, "film": [[30, 60], [50, 90]]})", R"({"duration": 20, "film": [[1.5, 3]]})", R"({"duration": 20, "film": [30, 60]})"})
+    CHECK(Json::parse(wrong, bad, err) && !parse_cinematic(bad, fs, warn, err));
   // beams between two moving objects, and explosions
   CHECK(Json::parse(R"({"duration": 4, "objects": [{"id":"a","model":"x"},{"id":"b","model":"y","position":[0,0,100]},
     {"id":"tow","beam":{"from":"a","from_offset":[0,2,0],"to":"b","colour":[0,0,1],"width":9,"style":"tractor"}},

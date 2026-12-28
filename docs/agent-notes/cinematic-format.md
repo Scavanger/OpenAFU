@@ -25,6 +25,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   "duration": 9.6,                        // seconds (default: the last key or event)
   "aspect": "fill",                       // fill (whole window), 4:3, 16:9, 1.85:1, 2.39:1 (bars around)
   "audio": { "source": "film" },          // film: the replaced FVF's own sound; file: {"file": "x.wav"}; none
+  "film": [[316, 471], [652, 742]],       // passages that stay the original film (left out: none; below)
   "environment": {
     "starfield": { "count": 6000, "seed": 7, "brightness": 1.0,    // or false
                    "drift": 0, "depth": 20000, "shutter": 0.0333 },          // stars that pass by (below)
@@ -62,6 +63,11 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 }
 ```
 
+- `film`: passages in which the original film's own picture shows, straight from the player's copy of the game, such as the
+  bridge scenes of `teaser.json`. Each is `[first, one after the last]` in the film's own pictures (15 a second, counted from
+  0; one lasts 0.066666 s), in order. It needs `"audio": {"source": "film"}`. Passage ends are cuts by themselves. The film's
+  picture keeps its 4:3 shape, so use `"aspect": "4:3"` for the scene too, or the picture changes shape at each cut. Nothing
+  of the scene is drawn during a passage. A film with subtitles from a language pack plays as the original.
 - `model`: a ship's `name` or folder in `Enhancements/Models` (or a path to a `.glb`). `variant`:
   `cinematic` (the default) or `tactical`. If the variant is missing, the other one is used.
 - `rotation`: yaw (about +Y), pitch (about +X), roll (about +Z) in degrees, applied roll first.
@@ -83,6 +89,8 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
     shader gives their shapes (see below), sharp from close above. `range`: about twice the width of the finest line, in radii. The colour lies between `colour` and `hot`.
   - `ring`: a hoop of light around it, as wide as a wheel's rim and seen through: `radius` and `width` (in radii), `axis` (in the planet's own axes), `brightness`
     and `bands` (2 to 24 of `{ "at": 0.5, "colour": [r, g, b], "cover": 0.3 }` from one edge, 0, to the other, 1, the way the axis points).
+- A model's `opacity` (animated, 1 if left out) lets a cloaked ship fade in: the finished picture with it is laid over the one
+  without it, so nothing inside the ship shows through. While it is between 0 and 1 the whole scene is drawn once more for each such model.
 - `flare`: a burst of light with spikes that always faces the camera (the flash as a ship goes to
   warp). `size` (the core's radius), `vertical` and `horizontal` (the spikes) are parts of the picture's height.
   `"disc": 1` draws a sun instead: a blinding disc of radius `size` that a planet's edge cuts as it rises, in a soft glare (`brightness`,
@@ -117,6 +125,7 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
   `shutter` (seconds) is open, from the camera's and the stars' real movement.
+  `distant` (0 to 1, 0 if left out) is the part of them that is too far off to pass by: they only turn with the camera.
   `per_warp` (metres a second for each warp factor, viewer scenes only) moves them straight ahead at the ship's own speed instead:
   the game eases into a new speed over about two seconds. `openafu-modelview --warp "0:5,10:9"` tries warp 5, then 9 from 10 s on.
 - `lights`: a point light's `on` names an object, and its `position` is then in that object's own axes.
@@ -174,10 +183,10 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (planets, backdrops, texts), `progress`, `sun` (3) (backdrops) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, fires), `colour` (3) (flares, beams, texts), `start`, `reach`, `width` (beams), `opacity` (models, backdrops, texts), `progress`, `sun` (3) (backdrops) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
-| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `background` (3), `ambient` (3) |
+| `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_distant`, `shutter`, `star_travel` (3), `background` (3), `ambient` (3) |
 
 ## Backdrop shaders
 

@@ -39,6 +39,7 @@ class Cinematics {
   struct Screen {
     std::function<unsigned(int& w, int& h)> begin;  // binds and clears the picture to draw into (w x h pixels)
     std::function<void()> end;                      // shows it
+    std::function<void(const std::uint32_t* rgb)> film;  // shows a picture of an original film (320 x 200) as the film player does
   };
   struct Options {
     int texture_cap = 0;
@@ -46,7 +47,7 @@ class Cinematics {
     bool shadows = true;
   };
   // Puts the expected film's scene on the card and draws a few pictures of it without showing them, so that play()
-  // starts at once. Takes a moment: for a time when the picture stands still. False: still being read, ask again.
+  // starts at once. Several films can wait like this. Takes a moment: for a time when the picture stands still. False: still being read, ask again.
   bool prepare(const std::string& film, const Screen& screen, const Options& options);
   // Plays the scene that replaces `film` (its bytes: for the sound), as play_film does. result.played is false
   // if it could not start: the caller plays the film.
@@ -78,8 +79,7 @@ class Cinematics {
   int texture_cap_ = 0;
   std::set<std::string> on_card_;  // model files
 
-  std::unique_ptr<SceneView> prepared_;  // by prepare(), until its film plays
-  std::string prepared_film_;
+  std::map<std::string, std::unique_ptr<SceneView>> prepared_;  // by film: by prepare(), until it plays
 
   std::map<std::string, std::unique_ptr<SceneView>> viewers_;  // by picture
   std::set<std::string> viewers_tried_, viewers_failed_;

@@ -54,7 +54,7 @@ int width_of(const std::string& object_kind, const std::string& prop, bool& rota
   if (prop == "look_at" || prop == "follow" || prop == "animation") return 0;
   if (prop.rfind("emission.", 0) == 0) return 1;
   static const char* singles[] = {"fov", "focal_length", "roll", "intensity", "range", "exposure", "bloom", "warp", "fade", "flash",
-                                  "star_brightness", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "start", "reach", "width"};
+                                  "star_brightness", "star_distant", "shutter", "brightness", "visible", "animation_time", "animation_speed", "opacity", "progress", "start", "reach", "width"};
   for (const char* s : singles)
     if (prop == s) return 1;
   (void)object_kind;
@@ -83,6 +83,8 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
     else if (prop == "fade") e.fade = v[0];
     else if (prop == "flash") e.flash = v[0];
     else if (prop == "star_brightness") e.star_brightness = v[0];
+    else if (prop == "star_distant") e.drift_distant = std::clamp(v[0], 0.0f, 1.0f);
+    else if (prop == "shutter") e.shutter = std::max(0.0f, v[0]);
     else if (prop == "star_travel") e.star_travel = v3();
     else if (prop == "background") std::copy(v.begin(), v.begin() + 3, e.background);
     else if (prop == "ambient") std::copy(v.begin(), v.begin() + 3, e.ambient);
@@ -437,6 +439,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.star_brightness = float(stars.num("brightness", 1));
       e.drift_count = int(stars.num("drift", 0));
       e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
+      e.drift_distant = std::clamp(float(stars.num("distant", 0)), 0.0f, 1.0f);
       e.shutter = std::max(0.0f, float(stars.num("shutter", 1.0 / 30)));
       e.drift_per_warp = float(stars.num("per_warp", 0));
     } else if (stars.is_bool() && !stars.as_bool()) e.star_count = 0;
@@ -505,6 +508,21 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     out.tracks.push_back(std::move(tr));
   }
 
+  // "film": [[316, 471], ...]: the original film's pictures from the first number up to (not including) the second
+  for (const Json& p : j["film"].items()) {
+    const double a = p[0].as_number(-1), b = p[1].as_number(-1);
+    if (!p.is_array() || p.size() != 2 || a < 0 || b <= a || a != std::floor(a) || b != std::floor(b)) {
+      error = "\"film\" needs pairs of the original's picture numbers, [first, the one after the last] (line " + std::to_string(p.line) + ")";
+      return false;
+    }
+    const FilmPassage f{a * kFilmFrame, b * kFilmFrame};
+    if (!out.film.empty() && f.from < out.film.back().to) { error = "\"film\": the passages must be in order and apart (line " + std::to_string(p.line) + ")"; return false; }
+    last = std::max(last, f.to);
+    out.film.push_back(f);
+  }
+  if (!out.film.empty() && (out.audio.source != SceneAudio::Source::Film || out.audio.offset != 0))
+    warnings.push_back("\"film\" passages without the film's own sound from its start: picture and sound may not belong together");
+
   for (const Json& ej : j["events"].items()) {
     SceneEvent ev;
     ev.t = ej.num("t", 0);
@@ -548,10 +566,18 @@ void StarTravel::step(float warp, double seconds) {
   distance += 0.5 * (double(before) + speed) * seconds;
 }
 
-double shutter_open(const CinematicScene& sc, double t) {
-  double from = std::max(0.0, t - double(sc.environment.shutter));
+bool CinematicScene::shows_film(double t) const {
+  for (const FilmPassage& f : film)
+    if (t >= f.from && t < f.to) return true;
+  return false;
+}
+
+double shutter_open(const CinematicScene& sc, double t, double shutter) {
+  double from = std::max(0.0, t - (shutter < 0 ? double(sc.environment.shutter) : shutter));
   for (const SceneEvent& e : sc.events)
     if (e.type == "cut" && e.t <= t) from = std::max(from, e.t);
+  for (const FilmPassage& f : sc.film)
+    if (f.to <= t) from = std::max(from, f.to);
   return from;
 }
 

@@ -73,6 +73,7 @@ struct RenderEnvironment {
   // a streak from where it stood when the shutter opened (the `open` values) to where it stands now.
   int drift_count = 0;
   float drift_depth = 20000;
+  float drift_distant = 0;       // the part of them (0..1) that is too far off to pass by
   enhance::Vec3 star_travel, open_travel, open_eye;
   int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
@@ -232,7 +233,8 @@ class ModelRenderer {
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 
   // Cinematic: draws into target_fbo's rectangle (x, y from the bottom left, w x h pixels).
-  void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q);
+  // cover: below 1 the picture is laid over the one that is there already, this much of it.
+  void render_hdr(unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, float cover = 1);
 
   // Tactical: draws into the framebuffer that is bound now, in its current viewport, without stars or
   // planets. game_depth: write gl_FragDepth = 1 / (distance ahead), compared GREATER (the combat's).

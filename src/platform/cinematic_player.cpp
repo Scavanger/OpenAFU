@@ -11,6 +11,8 @@
 
 namespace afu::platform {
 
+using enhance::kFilmFrame;
+
 Cinematics::~Cinematics() {
   if (reader_.joinable()) reader_.join();
 }
@@ -82,6 +84,7 @@ void Cinematics::expect(const std::string& film, int cap) {
 bool Cinematics::load_scene(const std::string& film, const enhance::CinematicScene& scene, int cap, SceneView& view) {
   if (reader_.joinable()) reader_.join();
   if (texture_cap_ != cap) {
+    drop_prepared();
     renderer_->unload_all();
     on_card_.clear();
     for (auto& [name, v] : viewers_) v->unload(*renderer_);
@@ -114,35 +117,34 @@ bool Cinematics::load_scene(const std::string& film, const enhance::CinematicSce
 
 bool Cinematics::prepare(const std::string& film, const Screen& screen, const Options& options) {
   if (reader_.joinable() && !read_done_) return false;
-  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) return true;
+  if (prepared_.count(film) && texture_cap_ == options.texture_cap) return true;
   const std::string path = library_.for_film(film);
   enhance::CinematicScene scene;
   std::vector<std::string> notes;
   std::string err;
   if (path.empty() || !enhance::read_cinematic(path, scene, notes, err) || !ensure_renderer()) return true;  // (play() says why)
   const Uint64 t0 = SDL_GetTicks();
-  drop_prepared();
   auto view = std::make_unique<SceneView>();
   if (!load_scene(film, scene, options.texture_cap, *view)) return true;
   // pictures from the whole film, none of them shown: the driver sets up each shader and texture at its first use
   RenderQuality q;
   q.samples = std::max(1, options.samples);
   for (int k = 0; k < 12; ++k) {
+    const double t = scene.duration * (k + 0.5) / 12;
+    if (scene.shows_film(t)) continue;
     int w = 0, h = 0, x = 0, y = 0, pw = 0, ph = 0;
     const unsigned target = screen.begin(w, h);
     SceneView::picture_rect(scene.aspect, w, h, x, y, pw, ph);
-    view->draw(*renderer_, scene.duration * (k + 0.5) / 12, target, x, h - y - ph, pw, ph, q, options.shadows);
+    view->draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, options.shadows);
   }
-  prepared_ = std::move(view);
-  prepared_film_ = film;
+  prepared_[film] = std::move(view);
   say(film + ": prepared in " + std::to_string(SDL_GetTicks() - t0) + " ms");
   return true;
 }
 
 void Cinematics::drop_prepared() {
-  if (prepared_) prepared_->unload(*renderer_);
-  prepared_.reset();
-  prepared_film_.clear();
+  for (auto& [film, view] : prepared_) view->unload(*renderer_);
+  prepared_.clear();
 }
 
 bool Cinematics::viewer_ready(const std::string& picture, const Options& options) {
@@ -201,14 +203,14 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   screen.end();
   const Uint64 t0 = SDL_GetTicks();
   std::unique_ptr<SceneView> loaded;
-  if (prepared_ && prepared_film_ == film && texture_cap_ == options.texture_cap) {
-    loaded = std::move(prepared_);
+  if (const auto it = prepared_.find(film); it != prepared_.end() && texture_cap_ == options.texture_cap) {
+    loaded = std::move(it->second);
+    prepared_.erase(it);
   } else {
     drop_prepared();
     loaded = std::make_unique<SceneView>();
     if (!load_scene(film, scene, options.texture_cap, *loaded)) return result;
   }
-  prepared_film_.clear();
   SceneView& view = *loaded;
 
   // the film's own sound, whole
@@ -236,7 +238,21 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     view.draw(*renderer_, t, target, x, h - y - ph, pw, ph, q, options.shadows);
     screen.end();
   };
-  draw(0);
+  // the passages in which the original film's own picture shows: its pictures are made one after the other all along,
+  // since each is built from the last
+  FvfDecoder pictures;
+  bool have_pictures = !scene.film.empty() && pictures.open(bytes);
+  auto show_film = [&](double t) {
+    const int wanted = std::min(int(t / kFilmFrame + 1e-6) + 1, pictures.frame_count());
+    if (pictures.frame() > wanted) have_pictures = pictures.open(bytes);  // (tests jump back)
+    while (have_pictures && pictures.frame() < wanted && pictures.next()) {}
+  };
+  auto show = [&](double t) {
+    if (have_pictures) show_film(t);
+    if (have_pictures && scene.shows_film(t)) screen.film(pictures.rgb().data());
+    else draw(t);
+  };
+  show(0);
   say(film + ": ready in " + std::to_string(SDL_GetTicks() - t0) + " ms");
 
   // tests: AFU_SCENEAT=seconds,... shows only these times, each once (with each_frame after it)
@@ -260,7 +276,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   }
   result.played = true;
   const Uint64 start = SDL_GetTicksNS();
-  long pictures = 0;
+  long shown = 0;
   float coarsest = 1;
   for (std::size_t k = 0;;) {
     SDL_Event e;
@@ -280,8 +296,8 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
     }
     if (!more || t >= scene.duration) break;
     const Uint64 before = SDL_GetTicksNS();
-    draw(t);
-    ++pictures;
+    show(t);
+    ++shown;
     coarsest = std::min(coarsest, renderer_->stats().layer_scale);
     if (film_options.each_frame) film_options.each_frame();
     // (no waiting for the monitor on this driver, or a hidden window: do not spin)
@@ -292,7 +308,7 @@ FilmResult Cinematics::play(SDL_Window* window, const std::string& film, const s
   SDL_GL_SetSwapInterval(interval);
   view.unload(*renderer_);
   char b[96];
-  std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", pictures, double(result.ms) / 1000.0);
+  std::snprintf(b, sizeof b, ": %ld pictures in %.1f s", shown, double(result.ms) / 1000.0);
   std::string coarse;
   if (coarsest < 1) coarse = "; painted skies down to " + std::to_string(int(coarsest * 100 + 0.5f)) + "% of their rows to keep up";
   say(film + b + coarse);

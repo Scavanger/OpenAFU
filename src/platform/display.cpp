@@ -1197,7 +1197,7 @@ bool Display::prepare_film(const std::string& film) {
   Cinematics::Options o;
   o.texture_cap = settings_.model_textures;
   o.samples = settings_.antialiasing;
-  return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}}, o);
+  return cinematics_->prepare(film, {[this](int& w, int& h) { return gl_->begin_picture(w, h); }, [] {}, {}}, o);
 }
 
 bool Display::prepare_viewer(const std::string& picture) {
@@ -1221,6 +1221,11 @@ FilmResult Display::play_cinematic(const std::string& film, const std::vector<st
     if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
     if (!save_next_.empty()) gl_->keep_next();
     gl_->end_picture();
+    save_kept();
+  }, [&](const std::uint32_t* rgb) {
+    if (shots) save_next_ = std::string(shots) + "_" + std::to_string(shown++) + ".bmp";
+    if (!save_next_.empty()) gl_->keep_next();
+    present(rgb, 320, 200);
     save_kept();
   }};
   return cinematics_->play(window_, film, bytes, device, screen, o, options);
