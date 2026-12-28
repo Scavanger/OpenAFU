@@ -6,7 +6,7 @@
  "duration": 64.0,
  "aspect": "fill",
  "audio": {"source": "none"},
- "environment": {"starfield": {"count": 7000, "seed": 23, "brightness": 0.9}, "ambient": [0.026, 0.028, 0.034], "exposure": 1.0, "bloom": 0.7},
+ "environment": {"starfield": {"count": 0, "seed": 23, "brightness": 8, "drift": 73000, "depth": 200000, "shutter": 0.02}, "ambient": [0.026, 0.028, 0.034], "exposure": 1.0, "bloom": 0.7},
  "lights": [
   {"id": "key", "type": "directional", "direction": [0.304, -0.695, -0.652], "colour": [1, 0.94, 0.85], "intensity": 1.9, "shadows": true},
   {"id": "fill", "type": "directional", "direction": [-0.843, 0.105, -0.527], "colour": [0.65, 0.78, 1], "intensity": 0.35},

@@ -207,6 +207,8 @@ class Model:
              'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}], 'buffers': [{'byteLength': len(self.blob)}]}
         if self.animations:
             j['animations'] = self.animations
+        if getattr(self, 'extensions', None):
+            j['extensionsUsed'] = self.extensions
         s = json.dumps(j, separators=(',', ':')).encode()
         s += b' ' * (-len(s) % 4)
         with open(path, 'wb') as f:

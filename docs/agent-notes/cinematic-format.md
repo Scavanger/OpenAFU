@@ -244,7 +244,7 @@ If its models are not there, the original picture shows.
 
 `"stars_behind": ["vwwonk.spr"]` lists viewer pictures without a scene of their own. The original picture stays, and this scene is
 drawn in place of its painted stars: whatever is lit and larger than a star counts as the ship, station or glow and is kept.
-A scene that `replaces` a picture wins over `stars_behind`. `viewscreen-stars.json` is open space, `viewscreen-warp.json` travel at warp.
+A scene that `replaces` a picture wins over `stars_behind`. `viewscreen-stars.json` is open space, `viewscreen-warp.json` travel at warp. All films and viewer scenes use these drifting stars (`count` 0). For the same look everywhere, choose `drift` by the lens: about 6000 / tan²(fov / 2) with `brightness` 3 in films, half as many with `brightness` 8 on the viewer, which is drawn smaller. The streaks only show while the ship travels, so check it in the game (`AFU_AUTOWARP="60,500"`: warp 5).
 
 ## Tracks
 
@@ -336,7 +336,10 @@ the point in direction `n` from the planet's middle: the linear `colour` of the 
 already rugged) and the `cloud` cover (0 to 1). It runs once, when the scene loads, into cube maps, so it may use a lot of noise. The
 engine puts `kSurfaceHead` (`model_renderer.cpp`) in front: `u_seed` (add it to `n` before any noise) and the functions `h1`, `h3`,
 `n3`, `fbm` and `ridge` (these add octaves by themselves in a scene's `close` part). `n` is longer than 1 when the scene asks for smaller `features`. Light, shadows, clouds' shadows and air are the engine's. There are
-`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world).
+`allanor`, `moon`, `morassia`, `horst-iii`, `shonoisho`, `cymkoe` and `planet` (grey rock to tint, for any other world). `allanor` is a closed cover of cloud, as `Backdrops/allanor.glsl` in `admarriv`: no craters.
+In `chodesc` the dreadnought leaps at 25.73 s, where the film's picture and its sound have it.
+
+`Chodak-Bridge` (scale 10, 14.1 to 17.6 s) is made by `tools/assets/build_chodak_bridge.py`: Brodnack is a broad cone, as the game draws the Chodak, and stands in a hall 15 m wide and 13 m deep. The hall lights itself (emission groups `Hall`, `Lamps`, `Screens`); the scene's `face`, `side` and `wall` lights are for him. He and each of the crew blink at their own times (`Eyes`, `Eyes_Crew_1` to `Eyes_Crew_4`). Seen from outside, the window is a picture of that model on the dreadnought's display, put there by `tools/assets/paint_chodak_window.py`. After changing the bridge, take that picture again: camera 0.9 m before the glass at x = -0.34, 53.13 degrees, the frame cut off.
 
 ## Lettering
 
