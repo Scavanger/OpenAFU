@@ -343,6 +343,78 @@ std::vector<std::uint8_t> viewer_opening(away::SpriteBank& bank, std::array<int,
   return {};
 }
 
+std::vector<std::uint8_t> viewer_sky(std::span<const std::uint8_t> picture, const FullPalette& colours,
+                                     std::span<const std::uint8_t> opening) {
+  constexpr int kW = 640, kH = 364, kN = kW * kH;
+  if (picture.size() < std::size_t(kN) || opening.size() != std::size_t(kN)) return {};
+  std::array<bool, 256> lit{};
+  for (int k = 0; k < 256; ++k) {
+    const Rgb& c = colours[std::size_t(k)];
+    lit[std::size_t(k)] = std::max({c.r, c.g, c.b}) >= 12;
+  }
+  auto open = [&](int i) { return opening[std::size_t(i)] != 0; };
+  // what is lit and joined together, larger than a star: a ship, a station, a glow
+  constexpr std::size_t kStar = 24;
+  std::vector<std::uint8_t> thing(std::size_t(kN), 0), seen(std::size_t(kN), 0);
+  std::vector<int> part;
+  for (int from = 0; from < kN; ++from) {
+    if (seen[std::size_t(from)] || !open(from) || !lit[picture[std::size_t(from)]]) continue;
+    part.assign(1, from);
+    seen[std::size_t(from)] = 1;
+    for (std::size_t k = 0; k < part.size(); ++k) {
+      const int x = part[k] % kW, y = part[k] / kW;
+      for (int v = std::max(0, y - 1); v <= std::min(kH - 1, y + 1); ++v)
+        for (int u = std::max(0, x - 1); u <= std::min(kW - 1, x + 1); ++u) {
+          const int i = v * kW + u;
+          if (seen[std::size_t(i)] || !open(i) || !lit[picture[std::size_t(i)]]) continue;
+          seen[std::size_t(i)] = 1;
+          part.push_back(i);
+        }
+    }
+    if (part.size() > kStar)
+      for (int i : part) thing[std::size_t(i)] = 1;
+  }
+  // its dark places count too: gaps of a pixel or two are closed, and what it encloses is filled
+  auto grown = [&](const std::vector<std::uint8_t>& a, std::uint8_t what) {
+    std::vector<std::uint8_t> out = a;
+    for (int y = 1; y + 1 < kH; ++y)
+      for (int x = 1; x + 1 < kW; ++x) {
+        const std::size_t i = std::size_t(y * kW + x);
+        if (a[i] != what && (a[i - 1] == what || a[i + 1] == what || a[i - kW] == what || a[i + kW] == what)) out[i] = what;
+      }
+    return out;
+  };
+  thing = grown(thing, 1);
+  std::vector<std::uint8_t> sky(std::size_t(kN), 0);
+  std::vector<int> todo;
+  auto reach = [&](int i) {
+    if (sky[std::size_t(i)] || thing[std::size_t(i)]) return;
+    sky[std::size_t(i)] = 1;
+    todo.push_back(i);
+  };
+  for (int i = 0; i < kN; ++i)
+    if (!open(i)) reach(i);
+  while (!todo.empty()) {
+    const int i = todo.back(), x = i % kW, y = i / kW;
+    todo.pop_back();
+    if (x > 0) reach(i - 1);
+    if (x + 1 < kW) reach(i + 1);
+    if (y > 0) reach(i - kW);
+    if (y + 1 < kH) reach(i + kW);
+  }
+  sky = grown(sky, 1);  // (back over the pixel added above)
+  std::vector<std::uint8_t> soft(std::size_t(kN), 0);
+  for (int y = 1; y + 1 < kH; ++y)
+    for (int x = 1; x + 1 < kW; ++x) {
+      int n = 0;
+      for (int j = -1; j <= 1; ++j)
+        for (int k = -1; k <= 1; ++k) n += sky[std::size_t((y + j) * kW + x + k)];
+      const std::size_t i = std::size_t(y * kW + x);
+      soft[i] = std::min(opening[i], std::uint8_t(n * 255 / 9));
+    }
+  return soft;
+}
+
 bool open_view_talk(BridgeScreen& b, LoadedRoom& r, std::int32_t object, int picture, std::int32_t ship_frame) {
   auto pal_file = away::find_game_file(r.folders, "standard.pal");
   auto file = away::find_game_file(r.folders, "viewscr.rm");

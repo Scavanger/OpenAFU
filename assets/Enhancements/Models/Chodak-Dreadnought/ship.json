@@ -1,0 +1,26 @@
+{
+  // OpenAFU ship description (docs/agent-notes/enhanced-models-asset-contract.md, section 13)
+  "format": "openafu-ship",
+  "version": 1,
+  "name": "Chodak Dreadnought",
+  "faction": "Chodak",
+  "class": "Dreadnought",
+  // empty on purpose: naming chodak.3dv here would put this hero model into battles, which has no battle version yet
+  "replaces": [],
+  "length_m": 1068,
+  "credit": "Drawn from scratch for OpenAFU. See README.md.",
+  "variants": {
+    "cinematic": {
+      "file": "cinematic.glb",
+      "lods": [ { "lod": 0, "min_screen": 0.8 }, { "lod": 1, "min_screen": 0.15 }, { "lod": 2 } ]
+    }
+  },
+  "fit": { "mode": "original_length" },
+  "emission": {
+    "Windows": 1.0,
+    "Bridge":  1.0,
+    "Engine":  { "strength": 1.0, "pattern": "pulse", "period": 5.0, "min": 0.88 }
+  },
+  "tactical":  { "shadows": false, "emission_scale": 1.0 },
+  "cinematic": { "shadows": true,  "emission_scale": 1.0 }
+}

@@ -1,0 +1,18 @@
+{
+ "format": "openafu-ship",
+ "version": 1,
+ "name": "Chodak Probe",
+ "faction": "Chodak",
+ "class": "Probe",
+ "replaces": [],
+ "length_m": 20.0,
+ "credit": "Made for OpenAFU from formulas (no pictures or models of others).",
+ "variants": {
+  "cinematic": {
+   "file": "cinematic.glb"
+  }
+ },
+ "fit": {
+  "mode": "none"
+ }
+}

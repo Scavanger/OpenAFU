@@ -12,6 +12,7 @@
 #include "afu/away/ambient.h"
 #include "afu/away/script_host.h"
 #include "afu/background.h"
+#include "afu/bridge/bridge.h"
 #include "afu/conversation/store.h"
 #include "afu/game.h"
 #include "afu/palette.h"
@@ -139,7 +140,30 @@ static void test_combat_program() {
   CHECK(rejected);
 }
 
+// The sky of a viewer picture: painted stars belong to it, a ship and its dark places do not.
+static void test_viewer_sky() {
+  constexpr int w = 640, h = 364;
+  std::vector<std::uint8_t> picture(w * h, 0), opening(w * h, 0);
+  for (int y = 40; y < 300; ++y)
+    for (int x = 60; x < 580; ++x) opening[std::size_t(y * w + x)] = 255;
+  for (int y = 100; y < 160; ++y)
+    for (int x = 200; x < 300; ++x)
+      if (y < 120 || y >= 140 || x < 230 || x >= 270) picture[std::size_t(y * w + x)] = 1;  // a ship with a dark window
+  picture[std::size_t(200 * w + 400)] = picture[std::size_t(200 * w + 401)] = 1;          // a star
+  afu::FullPalette colours{};
+  colours[1] = {200, 200, 200};
+  const auto sky = afu::bridge::viewer_sky(picture, colours, opening);
+  CHECK(sky.size() == std::size_t(w * h));
+  if (sky.size() != std::size_t(w * h)) return;
+  auto at = [&](int x, int y) { return int(sky[std::size_t(y * w + x)]); };
+  CHECK(at(400, 200) == 255 && at(100, 250) == 255);  // the star and the empty sky
+  CHECK(at(210, 110) == 0 && at(250, 130) == 0);      // the ship and its window
+  CHECK(at(20, 20) == 0);                             // the frame around the viewer
+  CHECK(afu::bridge::viewer_sky({}, colours, opening).empty());
+}
+
 int main() {
+  test_viewer_sky();
   test_combat_program();
   test_crew_recovery();
   {

@@ -284,6 +284,7 @@ class GlView {
   unsigned viewer_prog_ = 0, viewer_fb_ = 0, viewer_tex_ = 0, viewer_mask_ = 0;
   int viewer_w_ = 0, viewer_h_ = 0;
   const void* viewer_opening_ = nullptr;
+  unsigned viewer_version_ = 0;
   unsigned fx_prog_ = 0, fx_vao_ = 0, fx_vbo_ = 0;
   std::vector<FxVertex> fx_vertices_;
   std::vector<std::pair<int, int>> fx_ranges_;  // per view: first, count

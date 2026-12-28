@@ -82,8 +82,8 @@ There are two shots, which dissolve from 12.87 to 13.8 s. The station's shape ca
 Its turn (some 1.5 degrees a picture) was fitted to marks on arms, drums and bowl: to about 1.5 to 3 points in the first shot, and up to 7 in the second, where the film's arms and drums stand at slightly other distances than our model's.
 The Enterprise was fitted in single pictures by saucer rim, engines and pylons, with one smooth path through them (up to 2.6 points beside the single fits, for an even speed); before picture 26 it is above the picture, and that part is a guess. In the second shot it does not move.
 The planet's edge is a circle of 22.75 degrees to within a point; its surface (`mertens.glsl`) is our own in the film's colours.
-`fire` is the reactor. Its white core was measured in every second picture (it swells about every 28 pictures) and drives `fire.core`, `fire.size` and `reactor.intensity` alike. `ember0`, `ember1` and `drums` are the light of the broken arms and drums, `rim` that on the Enterprise in the second shot. Lights cannot be fixed to an object, so their tracks follow the station's: change them together.
-The station comes from `tools/assets/build_mertens.py`.
+The `fireball` called `fire` is the reactor. Its white core was measured in every second picture (it swells about every 28 pictures) and drives `fire.core`, `fire.size` and `reactor.intensity` alike. `ember0`, `ember1` and `drums` are the light of the broken arms and drums, `rim` that on the Enterprise in the second shot. Their tracks follow the station's, since they are older than a light's `on`: change them together.
+The station, `Mertens-Station-Cinematic`, comes from `tools/assets/build_mertens.py`. `probesc` and the viewscreen's scenes show `Mertens-Station`, another model of the same station.
 
 `teaser` keeps the film's own pictures for the crew ("Shots" below) and draws its five space shots anew. In all of them the camera stands at the origin and only turns, as
 measured from the stars. In the first (pictures 0 to 315) it does not turn at all: the Enterprise comes straight at it, some 64 m closer in each picture at first and 14 m at the end, and passes over it. The stars run
@@ -193,9 +193,20 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 - `burst`: an explosion at `position`, such as `"burst": {"start": 6.5, "radius": 21, "life": 4.6, "puffs": 120, "sparks": 900,
   "seed": 21, "brightness": 1, "drift": [0, 0, 5]}`. It begins at `start` seconds and is always the same for one `seed`.
   `colour` (linear) gives gas and sparks that colour, white where they are hottest. Without it they glow like fire.
-- `fire`: something that burns on, at `position`, such as `"fire": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.3, 0.055], "brightness": 1.5, "rough": 0.35}`.
+- `fire`: flames that burn as long as the scene runs, such as `"fire": {"on": "station", "direction": [0, 1, 0], "length": 90, "width": 30,
+  "seed": 3, "speed": 0.6, "brightness": 1}`. With `on` (an object) `position` and `direction` are in that object's own axes, so the
+  fire rides and turns with it. `length` is how far the flames reach and `width` the radius of their foot, in metres. `"ball": 1`
+  burns outwards on all sides of a core of radius `width`, as far as `length`. `speed`: below 1 for large fires. `colour` as in `burst`. Fires throw no light:
+  put a point light with the same `on` beside them and let its `intensity` flicker.
+  Keep the foot inside an opening: a flame that starts behind plating shows through wherever it is wider than the hull around it.
+- `sparks`: short, irregular bursts out of broken places, such as `"sparks": {"on": "station", "sources": [[x, y, z, dx, dy, dz, reach], ...],
+  "count": 120, "spread": 15, "every": 1.9, "seed": 4, "brightness": 2.4}`. Each source is a place and a direction in the axes of `on`, and
+  the metres its fastest spark flies. `spread` is in degrees to each side, and `every` the seconds between a source's bursts, about. Sparks fly
+  straight on and fade as they cool. Whatever stands in front hides them, but nothing stops them: put sources on torn edges and
+  in open ends, and check that no plating stands within `reach` in their cone.
+- `fireball`: something that burns on, at `position`, such as `"fireball": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.3, 0.055], "brightness": 1.5, "rough": 0.35}`.
   `core` is the radius of its white ball (0, the default: only the glow), `size` where the uneven, streaming glow ends, both in metres. `rough` (0 to 1) makes the glow more ragged.
-  `"on"` fixes the position to an object: it is then in its frame. The fire adds its light to the picture and faces the camera; what stands in front of its middle hides it. It lights nothing by itself: put a point light beside it.
+  `"on"` fixes the position to an object: it is then in its frame. The fireball adds its light to the picture and faces the camera; what stands in front of its middle hides it. It lights nothing by itself: put a point light beside it.
 - `ray`: a beam of light (phaser, tractor beam) from `position` to `to`, `width` metres wide. It adds its light and is hidden by what stands in
   front of it. `"on"` fixes the near end to an object and `"to_on"` the far end (left out: the same object as `on`); each is then in its object's frame. Only the part of the way
   from `start` to `end` (0..1) shines: track `end` to let it shoot out and `start` to let it run out. `soft_start` and `soft_end`
@@ -215,6 +226,9 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
   round, so they never run out, and `env.star_travel` says how far the ship has flown through them:
   keep the ship near the origin and move the stars. Each is drawn as a streak over the time the
   `shutter` (seconds) is open, from the camera's and the stars' real movement.
+  `per_warp` (metres a second for each warp factor, viewer scenes only) moves them straight ahead at the ship's own speed instead:
+  the game eases into a new speed over about two seconds. `openafu-modelview --warp "0:5,10:9"` tries warp 5, then 9 from 10 s on.
+- `lights`: a point light's `on` names an object, and its `position` is then in that object's own axes.
 - `camera.look_at`: aims at an object, and `target` is then an offset from it. Without `look_at`,
   `target` is a point. `follow`: the camera rides with an object, and `position` and `target` are in
   its frame (chase and bridge shots). `focal_length` (millimetres on a 36 × 24 mm frame) can replace
@@ -227,6 +241,10 @@ the frame count, so any frame rate gives the same film, and scrubbing gives the 
 `"replaces"` can also name a picture of the main viewer, such as `"vwscout.spr"`. The scene is then drawn live inside the
 viewer's frame, also while someone speaks, and starts over at the end of its `duration`: make the last key equal the first.
 If its models are not there, the original picture shows.
+
+`"stars_behind": ["vwwonk.spr"]` lists viewer pictures without a scene of their own. The original picture stays, and this scene is
+drawn in place of its painted stars: whatever is lit and larger than a star counts as the ship, station or glow and is kept.
+A scene that `replaces` a picture wins over `stars_behind`. `viewscreen-stars.json` is open space, `viewscreen-warp.json` travel at warp.
 
 ## Tracks
 
@@ -266,7 +284,7 @@ Rotation tracks (`rotation` as degrees, `orientation` as quaternions) turn along
 
 | Target | Properties |
 |---|---|
-| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays, fires), `core`, `size` (fires), `colour` (3) (flares, beams, rays, fires, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
+| `<object>` | `position` (3), `rotation` (3) / `orientation` (4), `scale` (1 or 3), `visible` (0/1), `animation` (text), `animation_time`, `animation_speed`, `emission.<group pattern>`, `brightness` (flares, beams, bursts, rays, fires, fireballs), `core`, `size` (fireballs), `colour` (3) (flares, beams, rays, fireballs, texts), `to` (3) (flares, rays), `width`, `start` (beams, rays), `reach` (beams), `end`, `soft_start`, `soft_end` (rays), `opacity` (models, backdrops, texts), `ripple` (models), `progress`, `sun` (3) (backdrops), `depth` (texts with sides) |
 | `camera` | `position`, `target` (3), `orientation` (4), `fov`, `focal_length`, `roll`, `look_at`, `follow` (text) |
 | `<light id>` | `intensity`, `colour` (3), `direction` (3), `position` (3), `range` |
 | `env` | `exposure`, `bloom`, `warp`, `fade` (0..1 to black), `flash` (0..1 to white), `star_brightness`, `star_travel` (3), `star_turn` (a quaternion that turns all drifting stars; `star_travel` is then in their frame), `background` (3), `ambient` (3) |

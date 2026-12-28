@@ -624,12 +624,15 @@ uniform mat4 u_view, u_open_view, u_proj;
 uniform vec3 u_place;                   // (eye + travel) / depth, wrapped
 uniform vec3 u_back;                    // how far both moved while the shutter was open, metres
 uniform float u_depth, u_bright;
+uniform float u_turns;                  // boxes flown through along +Z (below 0: the same stars come round again)
 uniform vec2 u_px;                      // the picture's size in pixels
 flat out vec3 v_col;
 flat out float v_len, v_r;
 out vec2 v_at;                          // pixels along and across the streak
 void main() {
-  vec3 q = fract(a_at - u_place) - 0.5;
+  vec3 at = a_at;
+  if (u_turns >= 0.0) at.xy = fract(at.xy + mod(u_turns + (at.z < u_place.z ? 1.0 : 0.0), 1024.0) * vec2(0.7548777, 0.5698403));
+  vec3 q = fract(at - u_place) - 0.5;
   float far = length(q) * 2.0;
   vec3 now = mat3(u_view) * (q * u_depth), then = mat3(u_open_view) * (q * u_depth + u_back);
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -762,7 +765,7 @@ void main() {
 })";
 
 // A fire that burns on: v_p is the place on a strip that faces the camera, in metres from its middle.
-const char* kFireVs = R"(
+const char* kFireballVs = R"(
 uniform mat4 u_view, u_proj;
 uniform vec3 u_at;
 uniform float u_size;
@@ -771,7 +774,7 @@ void main() {
   v_p = vec2((gl_VertexID & 1) * 2 - 1, (gl_VertexID >> 1) * 2 - 1) * u_size;
   gl_Position = u_proj * (u_view * vec4(u_at, 1.0) + vec4(v_p, 0.0, 0.0));
 })";
-const char* kFireFs = R"(
+const char* kFireballFs = R"(
 in vec2 v_p;
 out vec4 o_col;
 uniform vec3 u_colour;
@@ -1045,6 +1048,179 @@ void main() {
   float heat = v_heat * (0.35 + 1.25 * f);
   float cover = body * v_cover * 0.5 * smoothstep(0.15 + min(0.3, u_age * 0.08), 0.45 + min(0.3, u_age * 0.08), f);  // it thins into shreds
   o_col = vec4(glow(heat) * cover * u_bright, cover * (0.35 + 0.35 * (1.0 - v_heat)));
+})";
+
+// Fire: a square that faces the camera around the burning gas.
+const char* kFireVs = R"(
+uniform mat4 u_view, u_proj;
+uniform vec3 u_at, u_way;               // the source and the way the flames go
+uniform float u_length, u_width;
+uniform bool u_ball;
+out vec3 v_ray;                         // from the eye, in the camera's axes
+void main() {
+  int k = gl_VertexID;
+  vec2 c = vec2((k == 1 || k == 2 || k == 4) ? 1.0 : -1.0, (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0);
+  v_ray = vec3(0.0);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // the ball that holds all of the gas, and the square that covers it
+  float reach = u_ball ? u_length : u_length * 0.58 + u_width;
+  vec3 mid = (u_view * vec4(u_ball ? u_at : u_at + u_way * u_length * 0.46, 1.0)).xyz;
+  float far = length(mid);
+  if (mid.z > reach || far <= reach * 1.02) return;
+  vec3 z = mid / far, x = normalize(cross(vec3(0.0, 1.0, 0.0), z)), y = cross(z, x);
+  float wide = reach * far / sqrt(far * far - reach * reach);           // a ball looks a little wider than its middle
+  v_ray = mid + (x * c.x + y * c.y) * wide;
+  gl_Position = u_proj * vec4(v_ray, 1.0);
+})";
+const char* kFireFs = R"(
+in vec3 v_ray;
+out vec4 o_col;
+uniform mat4 u_view, u_proj;
+uniform vec3 u_at, u_way;
+uniform float u_length, u_width, u_seed, u_time, u_bright;
+uniform bool u_ball;
+uniform vec3 u_gas;                     // black: fire
+float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 glow(float h) {
+  if (u_gas.r + u_gas.g + u_gas.b > 0.0) return u_gas * h * 1.4 + mix(u_gas, vec3(1.0), 0.6) * h * h * 1.8;
+  return vec3(1.0, 0.13, 0.010) * h * 1.2 + vec3(1.0, 0.30, 0.022) * h * h * 1.1 + vec3(0.8, 0.52, 0.14) * h * h * h * h * 0.5;
+}
+// the gas at one point: x how thick, y how hot
+vec2 tongue(vec3 p) {                   // y along the flames in lengths, xz across them in widths
+  float a = p.y;
+  if (a < -0.12 || a > 1.08) return vec2(0.0);
+  float ratio = u_length / u_width;
+  vec3 q = vec3(p.x, a * ratio * 0.42 - u_time * 1.15, p.z) + u_seed;
+  vec2 sway = vec2(n3(q * 0.8), n3(q * 0.8 + 31.7)) - 0.5;
+  p.xz += sway * 1.9 * smoothstep(0.0, 0.5, a);
+  float r = length(p.xz), wide = mix(0.92, 1.25, smoothstep(0.0, 0.25, a)) * (1.0 - 0.75 * smoothstep(0.25, 1.05, a));
+  q.xz = p.xz * 1.5 + u_seed;
+  float body = -0.22 - 0.55 * r / wide * r / wide - 0.40 * a * a - 0.30 * smoothstep(0.05, -0.12, a);
+  if (body < -1.0) return vec2(0.0);    // (each noise only where it can still matter)
+  body += 0.55 * n3(q * 1.6);
+  if (body < -0.45) return vec2(0.0);
+  body += 0.28 * n3(q * 3.7 + 7.1 - vec3(0.0, u_time * 0.6, 0.0));
+  if (body < -0.17) return vec2(0.0);
+  body += 0.17 * n3(q * 8.3 + 3.3 - vec3(0.0, u_time * 1.5, 0.0));
+  float thick = smoothstep(0.0, 0.16, body);
+  return vec2(thick, (0.45 + 2.4 * max(body, 0.0)) * (1.0 - 0.62 * a));
+}
+vec2 ball(vec3 p) {                     // in core radii
+  float r = length(p), out_ = u_length / u_width, a = clamp((r - 1.0) / (out_ - 1.0), 0.0, 1.0);
+  if (a >= 1.0) return vec2(0.0);
+  vec3 w = p / max(r, 0.01), q = w * 3.2 + w * (r * 0.9 - u_time * 0.55) + u_seed;
+  q += (n3(q * 1.3 + 9.0) - 0.5) * 0.9;
+  float body = 0.52 * n3(q * 1.4) - 0.24 - 0.62 * pow(a, 0.62);
+  if (body < -0.48) return vec2(0.0);
+  body += 0.29 * n3(q * 3.3 + 5.0 - w * u_time * 0.5);
+  if (body < -0.19) return vec2(0.0);
+  body += 0.19 * n3(q * 7.9 + 11.0 - w * u_time * 1.1);
+  return vec2(smoothstep(0.0, 0.22, body) * (1.0 - a), (0.55 + 2.0 * max(body, 0.0)) * (1.0 - 0.55 * a));
+}
+void main() {
+  vec3 mid = (u_view * vec4(u_ball ? u_at : u_at + u_way * u_length * 0.46, 1.0)).xyz, d = normalize(v_ray);
+  float reach = u_ball ? u_length : u_length * 0.58 + u_width;
+  float b = dot(d, mid), h = b * b - dot(mid, mid) + reach * reach;
+  if (h <= 0.0) discard;
+  h = sqrt(h);
+  vec3 at = (u_view * vec4(u_at, 1.0)).xyz, up = mat3(u_view) * u_way;
+  float t0 = max(b - h, 0.0), t1 = b + h;
+  vec3 x = normalize(cross(up, abs(up.x) < 0.8 ? vec3(1, 0, 0) : vec3(0, 0, 1))), z = cross(x, up);
+  if (!u_ball) {                        // only the part of the ray near the flames' axis
+    float wide = u_width * 2.0, du = dot(d, up);
+    vec3 e = d - up * du, o = -at + up * dot(at, up);
+    float A = dot(e, e), B = dot(e, o), C = dot(o, o) - wide * wide, D = B * B - A * C;
+    if (A > 1e-6) {
+      if (D <= 0.0) discard;
+      t0 = max(t0, (-B - sqrt(D)) / A);
+      t1 = min(t1, (-B + sqrt(D)) / A);
+    }
+    if (t1 <= t0) discard;
+  }
+  const int kSteps = 24;
+  float step_ = (t1 - t0) / float(kSteps), jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float unit = step_ / u_width * (u_ball ? 1.1 : 2.1), seen = 1.0, far = 0.0, sum = 0.0;
+  vec3 light = vec3(0.0);
+  for (int i = 0; i < kSteps; ++i) {
+    float t = t0 + (float(i) + jitter) * step_;
+    vec3 p = d * t - at;
+    vec2 g = u_ball ? ball(vec3(dot(p, x), dot(p, up), dot(p, z)) / u_width) : tongue(vec3(dot(p, x) / u_width, dot(p, up) / u_length, dot(p, z) / u_width));
+    if (g.x <= 0.0) continue;
+    float k = g.x * unit;
+    light += glow(g.y) * k * seen;
+    far += t * k * seen;
+    sum += k * seen;
+    seen *= exp(-k * 0.55);
+    if (seen < 0.02) break;
+  }
+  if (sum < 0.002) discard;
+  // it stands where most of its light comes from (a ball: at its middle, so that what is around the core hides it)
+  vec4 c = u_proj * vec4(u_ball ? d * b : d * (far / sum), 1.0);
+  gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
+  o_col = vec4(light * u_bright * 0.30, (1.0 - seen) * 0.55 * min(1.0, u_bright));
+})";
+
+// Sparks out of a broken place: each flies straight on at its own even speed, white-hot at first, then yellow, orange and dark red.
+// Number 0 is the hot spot where they break loose.
+const char* kSparksVs = R"(
+uniform mat4 u_view, u_proj;
+uniform vec3 u_at, u_way;
+uniform float u_reach, u_spread, u_age, u_seed, u_px;
+out vec2 v_q;
+flat out float v_heat, v_cover, v_spot;
+float rnd(float n, float k) { return fract(sin(dot(vec3(n, k, u_seed), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void main() {
+  int id = gl_VertexID / 6, k = gl_VertexID % 6;
+  vec2 c = vec2((k == 1 || k == 2 || k == 4) ? 1.0 : -1.0, (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0);
+  float n = float(id);
+  v_q = c; v_heat = 0.0; v_cover = 0.0; v_spot = id == 0 ? 1.0 : 0.0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  vec2 aspect = vec2(u_proj[1][1] / u_proj[0][0], 1.0) * u_px * 0.5;
+  if (id == 0) {
+    vec3 p = (u_view * vec4(u_at, 1.0)).xyz;
+    float t = u_age / 0.42;
+    if (p.z > -1.0 || t >= 1.0) return;
+    vec4 q = u_proj * vec4(p, 1.0);
+    float size = max(u_reach * 0.022 * u_proj[1][1] / -p.z * u_px * 0.5, 1.5);
+    v_heat = 1.0;
+    v_cover = (1.0 - t) * (0.55 + 0.45 * sin(u_age * 71.0 + u_seed) * sin(u_age * 43.0));  // it sputters
+    gl_Position = vec4(q.xy / q.w + c * size / aspect, q.z / q.w, 1.0);
+    return;
+  }
+  float age = u_age - 0.40 * rnd(n, 1.0) * rnd(n, 2.0), life = mix(0.45, 1.7, rnd(n, 3.0) * rnd(n, 3.0)), t = age / life;
+  if (age <= 0.0 || t >= 1.0) return;
+  float open = u_spread * sqrt(rnd(n, 4.0)), a = rnd(n, 5.0) * 6.2831853;
+  vec3 x = normalize(cross(u_way, abs(u_way.y) < 0.8 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), y = cross(u_way, x);
+  vec3 d = (u_way * cos(open) + (x * cos(a) + y * sin(a)) * sin(open)) * u_reach / 1.7 * mix(0.35, 1.0, rnd(n, 6.0));
+  vec3 p1 = (u_view * vec4(u_at + d * age, 1.0)).xyz, p0 = (u_view * vec4(u_at + d * max(0.0, age - 0.033), 1.0)).xyz;
+  if (p1.z > -1.0 || p0.z > -1.0) return;
+  vec4 q0 = u_proj * vec4(p0, 1.0), q1 = u_proj * vec4(p1, 1.0);
+  vec2 s0 = q0.xy / q0.w * aspect, s1 = q1.xy / q1.w * aspect, e = s1 - s0;
+  float len = length(e), size = min(u_reach * mix(0.0026, 0.0062, rnd(n, 7.0)) * u_proj[1][1] / -p1.z * u_px * 0.5, u_px * 0.0016);
+  v_cover = min(1.0, size / 0.8);
+  size = max(size, 0.8);
+  v_cover *= pow(size / (size + 0.25 * len), 0.5) * (1.0 - smoothstep(0.55, 1.0, t));
+  v_heat = pow(1.0 - t, 1.3);
+  vec2 along = len > 1e-3 ? e / len : vec2(1.0, 0.0);
+  vec2 s = mix(s0, s1, c.x * 0.5 + 0.5) + along * c.x * size * 1.5 + vec2(-along.y, along.x) * c.y * size * 1.5;
+  float z0 = q0.z / q0.w, z1 = q1.z / q1.w;
+  gl_Position = vec4(s / aspect, c.x > 0.0 ? z1 : z0, 1.0);
+})";
+const char* kSparksFs = R"(
+in vec2 v_q;
+flat in float v_heat, v_cover, v_spot;
+out vec4 o_col;
+uniform float u_bright;
+void main() {
+  float k = v_spot > 0.5 ? exp(-dot(v_q, v_q) * 7.0) : exp(-v_q.y * v_q.y * 4.0) * exp(-pow(abs(v_q.x), 6.0) * 3.0), h = v_heat;
+  vec3 c = vec3(1.0, 0.20, 0.02) * (0.25 + h) + vec3(1.2, 0.75, 0.18) * h * h * 1.6 + vec3(1.4, 1.5, 1.6) * h * h * h * h * 1.6;
+  o_col = vec4(c * k * v_cover * u_bright, 0.0);
 })";
 
 // The generated sky behind the stars (a cube map): each pixel's direction from the inverse of the
@@ -1631,7 +1807,7 @@ Vec3 cube_direction(int face, float sc, float tc) {
 // ---------------------------------------------------------------------------------------------
 
 struct ModelRenderer::Impl {
-  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, fire, sides, planet, line, ui, sky, glow_add;
+  Prog model, model_seen, model_depth, shadow, prefilter, down, up, composite, star, drift, flare, beam, burst, ray, fire, spark, fireball, sides, planet, line, ui, sky, glow_add;
   Prog* model_now = &model;         // (model: with its own depths, for combat)
   std::vector<std::unique_ptr<GpuModel>> models;
   GLuint white_srgb = 0, white = 0, flat_normal = 0, black = 0;
@@ -1647,7 +1823,9 @@ struct ModelRenderer::Impl {
   std::vector<RenderBeam> beams;
   std::vector<RenderBurst> bursts;
   std::vector<RenderRay> rays;
+  std::vector<RenderFireball> fireballs;
   std::vector<RenderFire> fires;
+  std::vector<RenderSparks> sparks;
   std::vector<RenderBackdrop> backdrops;
   struct Backdrop {
     Prog whole, layer[kLayers];           // (layer id 0: it has none)
@@ -2007,13 +2185,13 @@ bool ModelRenderer::init(std::string& error) {
   gl.GetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
   struct Source { Prog* p; const char* vs; const char* fs; };
   const std::string own_depth = std::string("#define OWN_DEPTH\n") + kModelFs;
-  const std::string fire = std::string("#define MORE 0\n") + kNoise + kFireFs;
+  const std::string fireball = std::string("#define MORE 0\n") + kNoise + kFireballFs;
   const Source progs[] = {
       {&P.model, kModelVs, own_depth.c_str()}, {&P.model_seen, kModelVs, kModelFs}, {&P.model_depth, kModelVs, kShadowFs}, {&P.shadow, kShadowVs, kShadowFs}, {&P.prefilter, kFullVs, kPrefilterFs}, {&P.down, kFullVs, kDownFs},
       {&P.up, kFullVs, kUpFs}, {&P.composite, kFullVs, kCompositeFs}, {&P.star, kStarVs, kStarFs}, {&P.drift, kDriftVs, kDriftFs}, {&P.flare, kFlareVs, kFlareFs},
       {&P.planet, kFullVs, kPlanetFs},
-      {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs},
-      {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.fire, kFireVs, fire.c_str()}, {&P.sides, kSidesVs, kSidesFs},
+      {&P.beam, kBeamVs, kBeamFs}, {&P.burst, kBurstVs, kBurstFs}, {&P.fire, kFireVs, kFireFs}, {&P.spark, kSparksVs, kSparksFs},
+      {&P.ripple, kFullVs, kRippleFs}, {&P.ray, kRayVs, kRayFs}, {&P.fireball, kFireballVs, fireball.c_str()}, {&P.sides, kSidesVs, kSidesFs},
       {&P.line, kLineVs, kLineFs}, {&P.ui, k2dVs, k2dFs}, {&P.sky, kFullVs, kSkyFs},
       {&P.glow_add, kFullVs, kGlowAddFs}};
   for (const Source& src : progs) {
@@ -2341,7 +2519,9 @@ void ModelRenderer::begin(const RenderCamera& camera, const RenderEnvironment& e
   p_->beams.clear();
   p_->bursts.clear();
   p_->rays.clear();
+  p_->fireballs.clear();
   p_->fires.clear();
+  p_->sparks.clear();
   p_->backdrops.clear();
   p_->line_data.clear();
 }
@@ -2354,6 +2534,8 @@ void ModelRenderer::add(const RenderFlare& flare) { p_->flares.push_back(flare);
 void ModelRenderer::add(const RenderBeam& beam) { p_->beams.push_back(beam); }
 void ModelRenderer::add(const RenderBurst& burst) { p_->bursts.push_back(burst); }
 void ModelRenderer::add(const RenderRay& ray) { p_->rays.push_back(ray); }
+void ModelRenderer::add(const RenderFireball& fireball) { p_->fireballs.push_back(fireball); }
+void ModelRenderer::add(const RenderSparks& sparks) { p_->sparks.push_back(sparks); }
 void ModelRenderer::add(const RenderFire& fire) { p_->fires.push_back(fire); }
 void ModelRenderer::add(const RenderBackdrop& backdrop) { p_->backdrops.push_back(backdrop); }
 
@@ -2796,6 +2978,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     set3(P.drift["u_place"], {wrap(at.x), wrap(at.y), wrap(at.z)});
     set3(P.drift["u_back"], at - open);
     gl.Uniform1f(P.drift["u_depth"], depth);
+    gl.Uniform1f(P.drift["u_turns"], float(P.env.star_turns));
     gl.Uniform1f(P.drift["u_bright"], P.env.star_brightness);
     gl.Uniform2f(P.drift["u_px"], float(w), float(h));
     gl.Disable(GL_DEPTH_TEST);
@@ -3018,12 +3201,47 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.Disable(GL_BLEND);
   }
   mark("models");
-  // explosions, then beams (hidden by what stands in front of them)
-  if (!P.bursts.empty() || !P.beams.empty()) {
+  // fires (the farthest first), explosions, then beams (hidden by what stands in front of them)
+  if (!P.fires.empty() || !P.sparks.empty() || !P.bursts.empty() || !P.beams.empty()) {
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.DepthMask(GL_FALSE);
     gl.BindVertexArray(P.empty_vao);
+  }
+  std::stable_sort(P.fires.begin(), P.fires.end(), [&](const RenderFire& a, const RenderFire& b) {
+    return enhance::length(a.position - P.cam.eye) > enhance::length(b.position - P.cam.eye);
+  });
+  for (const RenderFire& f : P.fires) {
+    if (f.brightness <= 0 || f.length <= 0 || f.width <= 0) continue;
+    gl.UseProgram(P.fire.id);
+    set_mat4(P.fire["u_view"], P.cam.view);
+    set_mat4(P.fire["u_proj"], P.cam.projection);
+    set3(P.fire["u_at"], f.position);
+    set3(P.fire["u_way"], f.direction);
+    gl.Uniform1f(P.fire["u_length"], f.length);
+    gl.Uniform1f(P.fire["u_width"], f.width);
+    gl.Uniform1f(P.fire["u_seed"], float(f.seed % 97) * 1.731f);
+    gl.Uniform1f(P.fire["u_time"], f.time);
+    gl.Uniform1f(P.fire["u_bright"], f.brightness);
+    gl.Uniform3f(P.fire["u_gas"], f.colour[0], f.colour[1], f.colour[2]);
+    gl.Uniform1i(P.fire["u_ball"], f.ball ? 1 : 0);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+  }
+  for (const RenderSparks& s : P.sparks) {
+    gl.UseProgram(P.spark.id);
+    set_mat4(P.spark["u_view"], P.cam.view);
+    set_mat4(P.spark["u_proj"], P.cam.projection);
+    set3(P.spark["u_at"], s.position);
+    set3(P.spark["u_way"], s.direction);
+    gl.Uniform1f(P.spark["u_reach"], s.reach);
+    gl.Uniform1f(P.spark["u_spread"], s.spread);
+    gl.Uniform1f(P.spark["u_age"], s.age);
+    gl.Uniform1f(P.spark["u_seed"], float(s.seed % 997) * 0.731f);
+    gl.Uniform1f(P.spark["u_px"], float(h));
+    gl.Uniform1f(P.spark["u_bright"], s.brightness);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    gl.DrawArrays(GL_TRIANGLES, 0, (s.count + 1) * 6);
   }
   for (const RenderBurst& b : P.bursts) {
     if (b.age <= 0 || b.age >= b.life) continue;
@@ -3062,7 +3280,7 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.BlendFunc(GL_ONE, GL_ONE);
     gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 130);
   }
-  if (!P.bursts.empty() || !P.beams.empty()) {
+  if (!P.fires.empty() || !P.sparks.empty() || !P.bursts.empty() || !P.beams.empty()) {
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   }
@@ -3113,19 +3331,19 @@ void ModelRenderer::render_hdr(unsigned target_fbo, int x, int y, int full_w, in
     gl.DepthMask(GL_TRUE);
     gl.Disable(GL_BLEND);
   };
-  // fires (added; hidden by what stands in front of their middle)
-  for (const RenderFire& f : P.fires) {
+  // fireballs (added; hidden by what stands in front of their middle)
+  for (const RenderFireball& f : P.fireballs) {
     if (f.size <= 0 || f.colour[0] + f.colour[1] + f.colour[2] <= 0) continue;
-    gl.UseProgram(P.fire.id);
-    set_mat4(P.fire["u_view"], P.cam.view);
-    set_mat4(P.fire["u_proj"], P.cam.projection);
-    set3(P.fire["u_at"], f.position);
-    gl.Uniform3f(P.fire["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
-    gl.Uniform1f(P.fire["u_size"], f.size);
-    gl.Uniform1f(P.fire["u_core"], std::clamp(f.core, 0.0f, f.size * 0.95f));
-    gl.Uniform1f(P.fire["u_rough"], f.rough);
-    gl.Uniform1f(P.fire["u_time"], f.time);
-    gl.Uniform1f(P.fire["u_seed"], f.seed);
+    gl.UseProgram(P.fireball.id);
+    set_mat4(P.fireball["u_view"], P.cam.view);
+    set_mat4(P.fireball["u_proj"], P.cam.projection);
+    set3(P.fireball["u_at"], f.position);
+    gl.Uniform3f(P.fireball["u_colour"], f.colour[0], f.colour[1], f.colour[2]);
+    gl.Uniform1f(P.fireball["u_size"], f.size);
+    gl.Uniform1f(P.fireball["u_core"], std::clamp(f.core, 0.0f, f.size * 0.95f));
+    gl.Uniform1f(P.fireball["u_rough"], f.rough);
+    gl.Uniform1f(P.fireball["u_time"], f.time);
+    gl.Uniform1f(P.fireball["u_seed"], f.seed);
     gl.Disable(GL_CULL_FACE);
     gl.Enable(GL_BLEND);
     gl.BlendFunc(GL_ONE, GL_ONE);

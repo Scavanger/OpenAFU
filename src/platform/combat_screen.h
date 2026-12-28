@@ -81,6 +81,7 @@ class CombatSession {
   bool wide = false;
   int station_page() const;
   void pointer(afu::sprite::Canvas& c, int x, int y) const;
+  void pointer(afu::sprite::Canvas& c) const;  // where the battle has it
   const std::vector<std::uint8_t>& indexed() const { return indexed_; }
 
   const std::vector<std::uint32_t>& frame() const { return rgb_; }  // 640×480 XRGB

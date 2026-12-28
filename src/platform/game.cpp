@@ -1148,6 +1148,12 @@ static int session(int argc, char** argv) {
   std::vector<std::uint8_t> arrival_frozen;
   std::vector<std::uint8_t> viewer_opening;  // where the main viewer's frame is open (bridge::viewer_opening)
   std::array<int, 4> viewer_box{};
+  // around a picture the viewer keeps (a ship, a station): its sky, from the picture and colours it was found in
+  std::vector<std::uint8_t> viewer_sky, viewer_sky_picture;
+  afu::FullPalette viewer_sky_colours{};
+  unsigned viewer_sky_version = 0;
+  afu::enhance::StarTravel star_travel;      // the ship's flight through the viewer's stars
+  std::uint64_t star_travel_at = 0;
   bool chase_read = false;                   // the models of the chase's films are being read
   afu::FullPalette arrival_palette{};
   std::uint64_t arrival_since = 0;
@@ -2532,6 +2538,7 @@ static int session(int argc, char** argv) {
       if (!film.empty()) {
         if (sounds) sounds->set_bed("", 0, false);
         film_by_name(film);
+        star_travel_at = 0;  // (the film showed the leap to warp: the viewer opens at full speed)
         if (sounds) sounds->set_bed("bridgamb.rac", 0x3fff, true);
       }
       afu::script::Object* ship_object = host.object_find(0x5f0100);
@@ -3475,12 +3482,31 @@ static int session(int argc, char** argv) {
             layers.interface(battle_canvas);
             combat->pointer(battle_canvas,mouse_x,mouse_y);
           }
-          g.display.present_combat(combat->frame().data(), combat->scene(), combat->palette(),wide?&layers:nullptr);
+          // the bridge's viewer as the ship goes to warp (cheap.pic): the live streaks there too
+          const bool warp_viewer = combat->background() == "cheap.pic" && combat->indexed().size() == 640 * 480 &&
+                                   combat->frame()[20 * 640 + 320] != 0 && g.display.enhanced() &&  // (not while the screen is still black)
+                                   g.graphics.new_cutscenes && g.display.prepare_viewer("vwwarped.spr");
+          if (warp_viewer) {
+            if (viewer_opening.empty()) viewer_opening = afu::bridge::viewer_opening(*r.bank, viewer_box);
+            battle_canvas.pixels = combat->indexed();
+            layers.begin(battle_canvas, layout, battle_canvas.pixels);
+            layers.viewer = {"vwwarped.spr", viewer_opening, viewer_box[0], viewer_box[1], viewer_box[2], viewer_box[3]};
+            layers.interface(battle_canvas);
+            combat->pointer(battle_canvas);
+            const std::uint64_t at = SDL_GetTicksNS();
+            if (at - star_travel_at > 500'000'000) star_travel = {};  // (it begins: at the pace the original shows)
+            star_travel.speed = 5;
+            star_travel.step(5, std::min(0.1, double(at - star_travel_at) / 1e9));
+            star_travel_at = at;
+            g.display.set_star_travel(star_travel);
+          }
+          g.display.present_combat(combat->frame().data(), warp_viewer ? nullptr : combat->scene(), combat->palette(),
+                                   wide || warp_viewer ? &layers : nullptr);
           // Pace battle frames to ~20 FPS (original 1995 DOS speed where turn/steering step per frame),
           // while keeping UI/fade wait frames responsive at ~60 FPS.
-          const Uint64 interval = combat->battle_frame() ? 50 : 16;
+          const Uint64 interval = warp_viewer ? 5 : combat->battle_frame() ? 50 : 16;  // (the viewer's wait goes by the clock)
           const Uint64 now = test_ticks();
-          combat_smooth_from = combat->battle_frame() ? now : 0;
+          combat_smooth_from = combat->battle_frame() && !warp_viewer ? now : 0;
           if (combat->battle_frame()) {  // a line in openafu.log every 10 s of battle: how it was shown
             ++combat_stats.steps;
             if (!combat_stats.since) combat_stats.since = now, combat_stats.cuts = g.display.combat_cuts();
@@ -5195,12 +5221,26 @@ static int session(int argc, char** argv) {
     else holo.frozen.clear();
     // The saved indexed canvas has no side panels. During a wide hold,
     // keep the already presented frame while the scripts and audio run.
-    if (wide_stations() && (!arrival_frozen.empty() || !holo.frozen.empty()) && !menu_open) {
+    // The same for a live scene on the viewer: the canvas only has the original picture under it.
+    const bool live_viewer_held = !arrival_frozen.empty() && g.display.enhanced() && g.graphics.new_cutscenes;
+    if (((wide_stations() && (!arrival_frozen.empty() || !holo.frozen.empty())) || live_viewer_held) && !menu_open) {
       SDL_Delay(5);
       continue;
     }
     if (layered && ((eng.open && !station.view) || !arrival_frozen.empty() || !holo.frozen.empty())) layers.replace(canvas);
+    // the viewer's stars pass at the ship's own speed; a film or another screen is a pause, not a leap
+    // (a new speed takes hold after Picard's "Engage", as the viewer opens)
+    if (ship) {
+      const std::uint64_t now = SDL_GetTicksNS();
+      const float warp = bridge.ship.travelling && bridge.ship.at_warp_picture ? float(bridge.ship.warp) / 100.0f : 0.0f;
+      if (star_travel_at == 0) star_travel.speed = warp;  // (a game loaded under way)
+      else star_travel.step(engage_wait ? star_travel.speed : warp, std::min(0.1, double(now - star_travel_at) / 1e9));
+      star_travel_at = now;
+      g.display.set_star_travel(star_travel);
+    }
     // the ship outside is known before the viewer opens: its scene gets ready meanwhile
+    if (ship && !bridge.viewscreen && !bridge.talk.on && g.display.enhanced() && g.graphics.new_cutscenes && !eng.open && !astro.open)
+      for (const char* stars : {"vwwarped.spr", "vwspace.spr"}) g.display.prepare_viewer(stars);
     if (ship && !bridge.viewscreen && !bridge.talk.on && g.display.enhanced() && g.graphics.new_cutscenes && !eng.open && !astro.open)
       if (const int f = viewer_picture(); f >= 0 && f < int(r.sprite_names.size())) {
         std::string name = r.sprite_names[std::size_t(f)] + ".spr";
@@ -5222,6 +5262,18 @@ static int session(int argc, char** argv) {
           if (g.display.prepare_viewer(name)) {
             if (viewer_opening.empty()) viewer_opening = afu::bridge::viewer_opening(*r.bank, viewer_box);
             layers.viewer = {name, viewer_opening, viewer_box[0], viewer_box[1], viewer_box[2], viewer_box[3]};
+            if (g.display.viewer_sky_only(name)) {  // the picture stays: the stars only around what it shows
+              const std::span<const std::uint8_t> picture(r.room.background.data(), 640 * 364);
+              if (!std::equal(picture.begin(), picture.end(), viewer_sky_picture.begin(), viewer_sky_picture.end()) ||
+                  std::memcmp(&viewer_sky_colours, &r.palette, sizeof r.palette) != 0) {
+                viewer_sky_picture.assign(picture.begin(), picture.end());
+                viewer_sky_colours = r.palette;
+                viewer_sky = afu::bridge::viewer_sky(picture, r.palette, viewer_opening);
+                ++viewer_sky_version;
+              }
+              layers.viewer.opening = viewer_sky;
+              layers.viewer.version = viewer_sky_version;
+            }
           }
         }
       }

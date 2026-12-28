@@ -366,7 +366,7 @@ void Display::present_layers(const sprite::Layers& layers, const std::uint32_t* 
       Cinematics::Options o;
       o.texture_cap = settings_.model_textures;
       o.samples = settings_.antialiasing;
-      cinematics_->draw_viewer(layers.viewer.picture, fbo, vw, vh, o);
+      cinematics_->draw_viewer(layers.viewer.picture, fbo, vw, vh, o, star_travel_);
     };
   gl_->present_layers(layers, palette, 0, 0, 0, nullptr, viewer);
   if (!check_report_) { save_kept(); return; }
@@ -1227,6 +1227,8 @@ bool Display::prepare_viewer(const std::string& picture) {
   o.texture_cap = settings_.model_textures;
   return cinematics_->viewer_ready(picture, o);
 }
+
+bool Display::viewer_sky_only(const std::string& picture) const { return cinematics_ && cinematics_->only_sky(picture); }
 
 FilmResult Display::play_cinematic(const std::string& film, const std::vector<std::uint8_t>& bytes, SDL_AudioDeviceID device,
                                    const FilmOptions& options) {

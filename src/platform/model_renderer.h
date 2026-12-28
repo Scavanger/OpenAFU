@@ -74,6 +74,7 @@ struct RenderEnvironment {
   int drift_count = 0;
   float drift_depth = 20000;
   enhance::Vec3 star_travel, open_travel, open_eye;
+  int star_turns = -1;           // >= 0: whole boxes flown through along +Z; the stars stand elsewhere in each new one
   enhance::Mat4 open_view;
   enhance::Quat star_turn;       // turns the whole box
   float fade = 0, flash = 0;     // to black / to white (0..1)
@@ -152,8 +153,8 @@ struct RenderRay {
   float width = 4;               // metres
 };
 
-// Something that burns on (enhance::SceneFire): a white core in an uneven glow, facing the camera.
-struct RenderFire {
+// Something that burns on (enhance::SceneFireball): a white core in an uneven glow, facing the camera.
+struct RenderFireball {
   enhance::Vec3 position;
   float colour[3] = {1, 0.36f, 0.09f};  // linear, brightness included
   float core = 0, size = 100, rough = 0.6f;  // metres, metres, 0..1
@@ -162,6 +163,27 @@ struct RenderFire {
 };
 
 // A sky that fills the picture behind everything else (render_hdr), drawn by a shader made with load_backdrop.
+struct RenderFire {
+  enhance::Vec3 position, direction;  // direction: unit length
+  float length = 40, width = 12; // metres
+  bool ball = false;
+  unsigned seed = 1;
+  float time = 0;                // seconds, the fire's speed included
+  float brightness = 1;
+  float colour[3] = {0, 0, 0};   // black: fire
+};
+
+// One burst of sparks out of a broken place, `age` seconds ago (enhance::SceneSparks).
+struct RenderSparks {
+  static constexpr float kLongest = 2.1f;  // seconds until the last spark is cold
+  enhance::Vec3 position, direction;  // direction: unit length
+  float reach = 40;              // metres the fastest spark flies
+  float spread = 0.3f;           // radians to each side
+  float age = 0, brightness = 1;
+  int count = 40;
+  unsigned seed = 1;
+};
+
 struct RenderBackdrop {
   int shader = -1;
   float progress = 0;
@@ -225,6 +247,8 @@ class ModelRenderer {
   void add(const RenderBeam& beam);  // (render_hdr only)
   void add(const RenderBurst& burst);  // (render_hdr only)
   void add(const RenderRay& ray);      // (render_hdr only)
+  void add(const RenderFireball& fireball);    // (render_hdr only)
+  void add(const RenderSparks& sparks);  // (render_hdr only)
   void add(const RenderFire& fire);    // (render_hdr only)
   void add(const RenderBackdrop& backdrop);  // (render_hdr only)
 

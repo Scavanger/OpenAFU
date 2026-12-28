@@ -32,9 +32,10 @@ class SceneView {
   // The original film, for the shots that show it (null: they stay black). It must outlive this object or be taken away.
   void set_film(FilmReel* film) { film_ = film; }
 
+  // `travel`: the game's own ship under way, for stars with "per_warp" (the camera looks along +Z there).
   // The picture at time t into target_fbo's rectangle (x, y from the bottom left).
   void draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q, bool shadows = true,
-            int lod = -1) const;
+            int lod = -1, const enhance::StarTravel* travel = nullptr) const;
 
   const enhance::CinematicScene& scene() const { return scene_; }
   int first_model() const { return handles_.empty() ? -1 : handles_[0]; }
@@ -63,7 +64,7 @@ class SceneView {
   mutable std::vector<DrawnText> drawn_;
   // One shot (as in enhance::evaluate), covering what is there by share.
   void draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
-                 bool shadows, int lod) const;
+                 bool shadows, int lod, const enhance::StarTravel* travel) const;
   void draw_film(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h) const;
   void draw_texts(ModelRenderer& r, const enhance::SceneState& st, unsigned target_fbo, int x, int y, int w, int h) const;
 };

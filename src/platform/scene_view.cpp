@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 
 #include "afu/enhance/image_io.h"
@@ -134,7 +135,7 @@ void SceneView::picture_rect(const std::string& aspect, int ww, int wh, int& x, 
 }
 
 void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& quality, bool shadows,
-                     int lod) const {
+                     int lod, const enhance::StarTravel* travel) const {
   if (w < 1 || h < 1) return;
   RenderQuality q = quality;
   q.shadow_size = std::max(q.shadow_size, 4096);  // scenes show ships close up
@@ -144,12 +145,12 @@ void SceneView::draw(ModelRenderer& r, double t, unsigned target_fbo, int x, int
   const auto film = [&](int k) { return k >= 0 && scene_.shots[std::size_t(k)].film; };
   if (film_ && scene_.shows_film())  // wound on under the other shots too: catching up at the cut would take too long
     film_->wind_to(scene_.film_picture(t, share < 1 && film(shot - 1) ? shot - 1 : shot, film_->us_per_frame() / 1e6));
-  if (share < 1) draw_shot(r, t, shot - 1, 1, target_fbo, x, y, w, h, q, shadows, lod);
-  draw_shot(r, t, shot, share, target_fbo, x, y, w, h, q, shadows, lod);
+  if (share < 1) draw_shot(r, t, shot - 1, 1, target_fbo, x, y, w, h, q, shadows, lod, travel);
+  draw_shot(r, t, shot, share, target_fbo, x, y, w, h, q, shadows, lod, travel);
 }
 
 void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, unsigned target_fbo, int x, int y, int w, int h, const RenderQuality& q,
-                          bool shadows, int lod) const {
+                          bool shadows, int lod, const enhance::StarTravel* travel) const {
   if (shot >= 0 && scene_.shots[std::size_t(shot)].film) {
     draw_film(r, t, shot, share, target_fbo, x, y, w, h);
     return;
@@ -187,6 +188,12 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
     env.open_travel = open.environment.star_travel;
     env.open_eye = open.eye;
     env.open_view = Mat4::look_at(open.eye, open.look, open.up);
+    if (travel && e.drift_per_warp > 0) {
+      const double boxes = travel->distance * double(e.drift_per_warp) / double(e.drift_depth), whole = std::floor(boxes);
+      env.star_turns = int(std::fmod(whole, 1024.0));
+      env.star_travel = {0, 0, float((boxes - whole) * double(e.drift_depth))};
+      env.open_travel = {0, 0, env.star_travel.z - travel->speed * e.drift_per_warp * e.shutter};
+    }
   }
   std::vector<RenderLight> lights;
   for (const enhance::SceneLight& l : st.lights) {
@@ -194,7 +201,7 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
     rl.type = l.type == enhance::SceneLight::Type::Point ? RenderLight::Type::Point
             : l.type == enhance::SceneLight::Type::Ambient ? RenderLight::Type::Ambient : RenderLight::Type::Directional;
     rl.direction = l.direction;
-    rl.position = l.position;
+    rl.position = l.on.empty() ? l.position : st.place(l.on, l.position);
     for (int k = 0; k < 3; ++k) rl.colour[k] = l.colour[k] * l.intensity;
     rl.range = l.range;
     rl.shadows = l.shadows && shadows;
@@ -266,17 +273,17 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
       r.add(ray);
       continue;
     }
-    if (o.kind == SceneObject::Kind::Fire) {
-      RenderFire f;
+    if (o.kind == SceneObject::Kind::Fireball) {
+      RenderFireball f;
       f.position = o.position;
-      if (const int on = scene_.find_object(o.fire.on); on >= 0) {
+      if (const int on = scene_.find_object(o.fireball.on); on >= 0) {
         const SceneObject& b = st.objects[std::size_t(on)];
         f.position = b.position + b.rotation.rotate({o.position.x * b.scale.x, o.position.y * b.scale.y, o.position.z * b.scale.z});
       }
-      for (int k = 0; k < 3; ++k) f.colour[k] = o.fire.colour[k] * o.fire.brightness;
-      f.core = o.fire.core * o.scale.x;
-      f.size = o.fire.size * o.scale.x;
-      f.rough = o.fire.rough;
+      for (int k = 0; k < 3; ++k) f.colour[k] = o.fireball.colour[k] * o.fireball.brightness;
+      f.core = o.fireball.core * o.scale.x;
+      f.size = o.fireball.size * o.scale.x;
+      f.rough = o.fireball.rough;
       f.time = float(t);
       f.seed = float(i) * 7.3f;
       r.add(f);
@@ -321,6 +328,53 @@ void SceneView::draw_shot(ModelRenderer& r, double t, int shot, float share, uns
       rb.tractor = s.tractor;
       rb.time = float(t);
       r.add(rb);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Fire) {
+      const enhance::SceneFire& s = o.fire;
+      RenderFire rf;
+      rf.position = st.place(s.on, o.position);
+      rf.direction = enhance::normalized(st.place(s.on, o.position + s.direction) - rf.position);
+      rf.length = s.length * o.scale.y;
+      rf.width = s.width * o.scale.x;
+      rf.ball = s.ball;
+      rf.seed = s.seed;
+      rf.time = float(t * s.speed);
+      rf.brightness = s.brightness;
+      std::copy(s.colour, s.colour + 3, rf.colour);
+      r.add(rf);
+      continue;
+    }
+    if (o.kind == SceneObject::Kind::Sparks) {
+      const enhance::SceneSparks& s = o.sparks;
+      const auto rnd = [&s](std::size_t source, int turn, int what) {  // 0 to 1, always the same for one burst
+        std::uint32_t h = s.seed * 2654435761u ^ std::uint32_t(source + 1) * 40503u ^ std::uint32_t(turn + 7) * 2246822519u ^ std::uint32_t(what + 1) * 3266489917u;
+        h = (h ^ (h >> 15)) * 2246822519u;
+        h = (h ^ (h >> 13)) * 3266489917u;
+        return float((h ^ (h >> 16)) & 0xffffffu) / 16777216.0f;
+      };
+      for (std::size_t k = 0; k < s.sources.size(); ++k) {
+        const enhance::SceneSparks::Source& from = s.sources[k];
+        const float every = s.every * (0.7f + 0.6f * rnd(k, 0, 0)), clock = float(t) / every + rnd(k, 0, 1);
+        for (int turn = int(std::floor(clock)) - 1; turn <= int(std::floor(clock)); ++turn) {
+          if (rnd(k, turn, 2) < 0.2f) continue;  // now and then a source stays dark
+          RenderSparks rs;
+          rs.age = (clock - float(turn) - 0.8f * rnd(k, turn, 3)) * every;
+          if (rs.age <= 0 || rs.age >= RenderSparks::kLongest) continue;
+          const float strength = 0.35f + 0.65f * rnd(k, turn, 4);
+          rs.position = st.place(s.on, from.position);
+          const enhance::Vec3 way = st.place(s.on, from.position + from.direction) - rs.position;
+          const float scale = enhance::length(way);
+          if (scale <= 0) continue;
+          rs.direction = way * (1 / scale);
+          rs.reach = from.reach * scale * (0.6f + 0.4f * strength);
+          rs.spread = s.spread * kDeg;
+          rs.count = int(float(s.count) * strength);
+          rs.seed = unsigned(rnd(k, turn, 5) * 997);
+          rs.brightness = s.brightness;
+          r.add(rs);
+        }
+      }
       continue;
     }
     if (o.kind == SceneObject::Kind::Burst) {

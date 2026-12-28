@@ -108,15 +108,15 @@ void apply_number(SceneState& st, const CinematicScene& sc, const std::string& t
   else if (prop == "scale") o.scale = v3();
   else if (prop == "colour" || prop == "color")
     std::copy(v.begin(), v.begin() + 3, o.kind == SceneObject::Kind::Text ? o.text.colour : o.kind == SceneObject::Kind::Beam ? o.beam.colour
-                                      : o.kind == SceneObject::Kind::Ray ? o.ray.colour : o.kind == SceneObject::Kind::Fire ? o.fire.colour : o.flare.colour);
-  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = o.ray.brightness = o.fire.brightness = v[0];
+                                      : o.kind == SceneObject::Kind::Ray ? o.ray.colour : o.kind == SceneObject::Kind::Fireball ? o.fireball.colour : o.flare.colour);
+  else if (prop == "brightness") o.flare.brightness = o.beam.brightness = o.burst.brightness = o.ray.brightness = o.fireball.brightness = o.fire.brightness = v[0];
   else if (prop == "to") o.flare.to = o.ray.to = v3();
   else if (prop == "width") o.beam.width = o.ray.width = v[0];
   else if (prop == "start") o.beam.start = o.ray.start = v[0];
   else if (prop == "reach") o.beam.reach = v[0];
   else if (prop == "end") o.ray.end = v[0];
-  else if (prop == "core") o.fire.core = v[0];
-  else if (prop == "size") o.fire.size = v[0];
+  else if (prop == "core") o.fireball.core = v[0];
+  else if (prop == "size") o.fireball.size = v[0];
   else if (prop == "soft_start") o.ray.soft_start = v[0];
   else if (prop == "soft_end") o.ray.soft_end = v[0];
   else if (prop == "opacity") o.opacity = v[0];
@@ -259,6 +259,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   const Json& rep = j["replaces"];
   if (rep.is_string()) out.replaces.push_back(lower(rep.as_string()));
   for (const Json& r : rep.items()) out.replaces.push_back(lower(r.as_string()));
+  for (const Json& r : j["stars_behind"].items()) out.stars_behind.push_back(lower(r.as_string()));
   out.aspect = j.str("aspect", "fill");
   if (out.aspect != "fill" && out.aspect != "4:3" && out.aspect != "8:5" && out.aspect != "16:9" && out.aspect != "2.39:1" && out.aspect != "1.85:1")
     warnings.push_back("aspect \"" + out.aspect + "\" unknown (fill, 4:3, 8:5, 16:9, 1.85:1, 2.39:1); using fill");
@@ -356,16 +357,45 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       so.ray.on = r.str("on");
       so.ray.to_on = r.str("to_on", so.ray.on);
       if (!read_vec3(r["to"], so.ray.to)) { error = "ray \"" + so.id + "\" needs \"to\" (three numbers)"; return false; }
+    } else if (o["fireball"].is_object()) {
+      so.kind = SceneObject::Kind::Fireball;
+      const Json& f = o["fireball"];
+      f.vec("colour", so.fireball.colour, 3) || f.vec("color", so.fireball.colour, 3);
+      so.fireball.brightness = float(f.num("brightness", 1));
+      so.fireball.core = float(f.num("core", 0));
+      so.fireball.size = float(f.num("size", 0));
+      so.fireball.rough = float(f.num("rough", 0.6));
+      so.fireball.on = f.str("on");
+      if (so.fireball.size <= 0) { error = "fireball \"" + so.id + "\" needs \"size\" (metres)"; return false; }
     } else if (o["fire"].is_object()) {
       so.kind = SceneObject::Kind::Fire;
       const Json& f = o["fire"];
-      f.vec("colour", so.fire.colour, 3) || f.vec("color", so.fire.colour, 3);
-      so.fire.brightness = float(f.num("brightness", 1));
-      so.fire.core = float(f.num("core", 0));
-      so.fire.size = float(f.num("size", 0));
-      so.fire.rough = float(f.num("rough", 0.6));
       so.fire.on = f.str("on");
-      if (so.fire.size <= 0) { error = "fire \"" + so.id + "\" needs \"size\" (metres)"; return false; }
+      read_vec3(f["direction"], so.fire.direction);
+      if (length(so.fire.direction) <= 0) so.fire.direction = {0, 1, 0};
+      so.fire.length = std::max(0.01f, float(f.num("length", 40)));
+      so.fire.width = std::max(0.01f, float(f.num("width", 12)));
+      so.fire.ball = f.num("ball", 0) > 0;
+      so.fire.seed = unsigned(f.num("seed", 1));
+      so.fire.speed = float(f.num("speed", 1));
+      so.fire.brightness = float(f.num("brightness", 1));
+      f.vec("colour", so.fire.colour, 3) || f.vec("color", so.fire.colour, 3);
+    } else if (o["sparks"].is_object()) {
+      so.kind = SceneObject::Kind::Sparks;
+      const Json& f = o["sparks"];
+      so.sparks.on = f.str("on");
+      for (const Json& p : f["sources"].items()) {
+        float v[7] = {0, 0, 0, 0, 1, 0, 40};
+        for (std::size_t k = 0; k < std::min<std::size_t>(7, p.items().size()); ++k) v[k] = float(p.items()[k].as_number());
+        SceneSparks::Source from{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, std::max(0.01f, v[6])};
+        from.direction = length(from.direction) > 0 ? normalized(from.direction) : Vec3{0, 1, 0};
+        so.sparks.sources.push_back(from);
+      }
+      so.sparks.count = std::clamp(int(f.num("count", 40)), 0, 1000);
+      so.sparks.spread = std::clamp(float(f.num("spread", 16)), 0.0f, 80.0f);
+      so.sparks.every = std::max(0.2f, float(f.num("every", 3)));
+      so.sparks.seed = unsigned(f.num("seed", 1));
+      so.sparks.brightness = float(f.num("brightness", 1));
     } else if (o["backdrop"].is_object()) {
       so.kind = SceneObject::Kind::Backdrop;
       const Json& b = o["backdrop"];
@@ -396,7 +426,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       if (so.text.font.empty() || so.text.lines.empty()) { error = "text \"" + so.id + "\" needs \"font\" (a file in Enhancements/Fonts) and \"lines\""; return false; }
     } else {
       so.model = o.str("model");
-      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"ray\", \"fire\", \"backdrop\" or \"text\""; return false; }
+      if (so.model.empty()) { error = "object \"" + so.id + "\" needs \"model\" (a ship name), \"planet\", \"flare\", \"beam\", \"burst\", \"ray\", \"fire\", \"sparks\", \"fireball\", \"backdrop\" or \"text\""; return false; }
       so.variant = o.str("variant", "cinematic");
     }
     read_vec3(o["position"], so.position);
@@ -431,6 +461,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
     l.vec("colour", sl.colour, 3) || l.vec("color", sl.colour, 3);
     sl.intensity = float(l.num("intensity", 3));
     sl.range = float(l.num("range", 0));
+    sl.on = l.str("on");
     sl.shadows = l.flag("shadows", false);
     out.lights.push_back(sl);
   }
@@ -469,6 +500,7 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
       e.drift_count = int(stars.num("drift", 0));
       e.drift_depth = std::max(1.0f, float(stars.num("depth", 20000)));
       e.shutter = std::max(0.0f, float(stars.num("shutter", 1.0 / 30)));
+      e.drift_per_warp = float(stars.num("per_warp", 0));
     } else if (stars.is_bool() && !stars.as_bool()) e.star_count = 0;
     e.warp = float(env.num("warp", 0));
     e.exposure = float(env.num("exposure", 1));
@@ -573,15 +605,17 @@ bool parse_cinematic(const Json& j, CinematicScene& out, std::vector<std::string
   if (out.duration <= 0) { error = "the scene has no length (set \"duration\" in seconds)"; return false; }
   if (last > out.duration + 1e-6) warnings.push_back("keys or events after the end (" + std::to_string(last) + " s > duration)");
   for (const SceneObject& o : out.objects)
-    for (const std::string* end : {&o.beam.from, &o.beam.to})
-      if (end->size() && out.find_object(*end) < 0) { error = "beam \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
+    for (const std::string* end : {&o.beam.from, &o.beam.to, &o.fire.on, &o.sparks.on})
+      if (end->size() && out.find_object(*end) < 0) { error = "object \"" + o.id + "\": no object called \"" + *end + "\""; return false; }
   for (const SceneObject& o : out.objects)
     if (o.flare.on.size() && out.find_object(o.flare.on) < 0) { error = "flare \"" + o.id + "\": no object called \"" + o.flare.on + "\""; return false; }
   for (const SceneObject& o : out.objects)
     for (const std::string& on : {o.ray.on, o.ray.to_on})
       if (on.size() && out.find_object(on) < 0) { error = "ray \"" + o.id + "\": no object called \"" + on + "\""; return false; }
   for (const SceneObject& o : out.objects)
-    if (o.fire.on.size() && out.find_object(o.fire.on) < 0) { error = "fire \"" + o.id + "\": no object called \"" + o.fire.on + "\""; return false; }
+    if (o.fireball.on.size() && out.find_object(o.fireball.on) < 0) { error = "fireball \"" + o.id + "\": no object called \"" + o.fireball.on + "\""; return false; }
+  for (const SceneLight& l : out.lights)
+    if (l.on.size() && out.find_object(l.on) < 0) { error = "light \"" + l.id + "\": no object called \"" + l.on + "\""; return false; }
   if (out.camera.follow.size() && out.find_object(out.camera.follow) < 0) warnings.push_back("camera follows unknown object \"" + out.camera.follow + "\"");
   if (out.camera.look_at.size() && out.find_object(out.camera.look_at) < 0) warnings.push_back("camera looks at unknown object \"" + out.camera.look_at + "\"");
   return true;
@@ -593,6 +627,17 @@ bool read_cinematic(const std::string& path, CinematicScene& out, std::vector<st
   out.path = path;
   if (!parse_cinematic(j, out, warnings, error)) { error = path + ": " + error; return false; }
   return true;
+}
+
+void StarTravel::step(float warp, double seconds) {
+  if (seconds <= 0) return;
+  // a critically damped spring, worked out exactly: the same path at any frame rate
+  constexpr double kPull = 2.6;
+  const double off = double(speed) - warp, push = (rate + kPull * off) * seconds, left = std::exp(-kPull * seconds);
+  const float before = speed;
+  speed = std::max(0.0f, float(warp + (off + push) * left));
+  rate = float((rate - kPull * push) * left);
+  distance += 0.5 * (double(before) + speed) * seconds;
 }
 
 double shutter_open(const CinematicScene& sc, double t, int shot) {
@@ -708,6 +753,7 @@ void CinematicLibrary::scan(const std::string& root) {
   for (const auto& e : fs::directory_iterator(dir, ec))
     if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".json") files.push_back(e.path());
   std::sort(files.begin(), files.end());
+  std::vector<std::pair<std::string, std::string>> skies;  // picture, scene
   for (const fs::path& f : files) {
     CinematicScene s;
     std::vector<std::string> warn;
@@ -721,8 +767,13 @@ void CinematicLibrary::scan(const std::string& root) {
       if (by_film.count(film)) messages.push_back(film + " is replaced by two scenes; " + by_film[film] + " is used");
       else by_film[film] = p;
     }
+    for (const std::string& picture : s.stars_behind) skies.emplace_back(picture, p);
   }
+  for (const auto& [picture, scene] : skies)  // (a scene of the picture's own comes first)
+    if (by_film.emplace(picture, scene).second) sky_only.insert(picture);
 }
+
+bool CinematicLibrary::only_sky(const std::string& picture) const { return sky_only.count(lower(picture)) != 0; }
 
 std::string CinematicLibrary::for_film(const std::string& film) const {
   const auto it = by_film.find(lower(film));

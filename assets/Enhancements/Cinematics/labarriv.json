@@ -20,13 +20,13 @@
   ],
   "objects": [
     {"id": "planet", "planet": {"radius": 58000, "surface": "mertens.glsl", "size": 2048, "colour": [1.4, 1.36, 1.32], "relief": 0.6, "detail": 0.15, "night_light": 0.012, "atmosphere": [0.55, 0.5, 0.42], "atmosphere_thickness": 0.012, "atmosphere_density": 0.01, "haze": 0.05, "cloud_colour": [0.42, 0.4, 0.33], "sun": [0.44, 0.32, -0.84]}, "position": [-43980, -23840, -141380], "orientation": [0, 0, 0, 1]},
-    {"id": "lab", "model": "Mertens-Station", "position": [0, 0, 0], "orientation": [0, 0, 0, 1], "emission": {"Windows_*": 0.5, "Windows_Burnt": 2.4}},
+    {"id": "lab", "model": "Mertens-Station-Cinematic", "position": [0, 0, 0], "orientation": [0, 0, 0, 1], "emission": {"Windows_*": 0.5, "Windows_Burnt": 2.4}},
     {"id": "enterprise", "model": "Enterprise-D", "variant": "cinematic", "position": [0, 0, 0], "orientation": [0, 0, 0, 1], "emission": {"Windows_*": 0.2, "Nacelle_*": 0.35, "Bussard_*": 0.8, "Deflector": 0.7, "Impulse_*": 0.15}},
-    {"id": "fire", "fire": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.30, 0.055], "brightness": 1.5, "rough": 0.35}, "position": [0, -880, 0]},
-    {"id": "glow0", "fire": {"on": "lab", "size": 330, "colour": [1, 0.27, 0.05], "brightness": 0, "rough": 0.3}, "position": [0, 180, 230]},
-    {"id": "glow1", "fire": {"on": "lab", "size": 330, "colour": [1, 0.27, 0.05], "brightness": 0, "rough": 0.3}, "position": [230, 180, 0]},
-    {"id": "glow2", "fire": {"on": "lab", "size": 210, "colour": [1, 0.3, 0.06], "brightness": 0, "rough": 0.3}, "position": [0, -125, 218]},
-    {"id": "glow3", "fire": {"on": "lab", "size": 210, "colour": [1, 0.3, 0.06], "brightness": 0, "rough": 0.3}, "position": [218, -125, 0]}
+    {"id": "fire", "fireball": {"on": "lab", "core": 100, "size": 400, "colour": [1, 0.30, 0.055], "brightness": 1.5, "rough": 0.35}, "position": [0, -880, 0]},
+    {"id": "glow0", "fireball": {"on": "lab", "size": 330, "colour": [1, 0.27, 0.05], "brightness": 0, "rough": 0.3}, "position": [0, 180, 230]},
+    {"id": "glow1", "fireball": {"on": "lab", "size": 330, "colour": [1, 0.27, 0.05], "brightness": 0, "rough": 0.3}, "position": [230, 180, 0]},
+    {"id": "glow2", "fireball": {"on": "lab", "size": 210, "colour": [1, 0.3, 0.06], "brightness": 0, "rough": 0.3}, "position": [0, -125, 218]},
+    {"id": "glow3", "fireball": {"on": "lab", "size": 210, "colour": [1, 0.3, 0.06], "brightness": 0, "rough": 0.3}, "position": [218, -125, 0]}
   ],
   "camera": {"position": [0, 0, 0], "orientation": [0, 1, 0, 0], "fov": 29.01, "frame": 1.6, "near": 10, "far": 400000},
   "tracks": [
